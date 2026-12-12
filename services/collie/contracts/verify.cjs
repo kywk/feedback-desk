@@ -14,24 +14,10 @@ for (const [dir, schema] of [['agent-results', 'agent-result'], ['events', 'tick
   assert(validate(sample), ajv.errorsText(validate.errors))
   assert(!validate(json(dir + '/invalid.json')))
   assert(!validate({...sample, schema_version: '2.0'}))
-  if (dir === 'agent-results') {
-    const assessment = Object.fromEntries(['cause_or_requirement','implementation','impact','scope_and_checks','verification']
-      .map(key => [key, {score: 2, reason: '已查證', evidence_refs: ['e1']}]))
-    for (const roleData of [
-      {role:'rd', assessment, risk_level:'R2', repositories:['repo'], verification_plan:['check'], proposed_changes:['fix']},
-      {role:'reviewer', verdict:'pass', findings:[], diff_refs:['d1']},
-      {role:'qa', outcome:'passed', coverage:['check'], gaps:[], run_refs:['r1']}
-    ]) {
-      const obj = {schema_version:'1.0', input_revision:'42', summary:'摘要', evidence_refs:['e1'], ...roleData}
-      assert(validate(obj), ajv.errorsText(validate.errors))
-      assert(!validate({...obj, approve:true}))
-      if (obj.role === 'rd') {
-        assert(!validate({...obj, assessment: {}}))
-        assert(!validate({...obj, assessment: {...assessment, impact: {...assessment.impact, score: 3}}}))
-      }
-    }
-  }
 }
+
+require('./agent-results/verify.cjs')(ajv, json)
+
 const api = require('yaml').parse(read('openapi-v1.yaml'))
 assert.equal(api.openapi, '3.1.0')
 const ids = new Set()

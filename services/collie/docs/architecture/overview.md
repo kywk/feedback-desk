@@ -1,5 +1,7 @@
 # Collie 目標架構
 
+[跨服務架構、事件時序與資料庫啟動圖](../../../../docs/architecture/clean-baseline.md)
+
 目標設計，尚未部署。參閱[業務需求](../../SPEC.md)、[來源契約](../requirements/ticket-integrations.md)及[部署決策](../adr/0005-modular-service-and-isolated-runner.md)。
 
 ## 部署與模組（Q31～Q33、Q40、Q41）
@@ -42,7 +44,7 @@
 
 Corgi 的 host_reference 模式由宿主接收並保存結果，僅憑回呼不得發布。gateway_verified 模式適用於具必要驗證步驟的文字結果，現行每階段上限為 32,768 位元組。大型證據不塞進任務輸出。契約依據為 Corgi 專案的 `contracts/http-v1.md`、`contracts/agent-resource-runtime-v2.md` 與 `docs/guides/consumer-integration.md`。
 
-Runner 按修復任務建立獨立 Git worktree，遵守工作區路徑規範。消費 Corgi 工具授權後，另外檢查業務政策、操作鍵、路徑與核准版本。只執行允許的建置及測試指令，隔離 Git 與服務憑證，交付前核對實際差異。現有 TypeScript Worker 的可用能力先以執行介面封裝，逐步評估移植。
+Runner 按修復任務建立獨立 Git worktree，遵守工作區路徑規範。消費 Corgi 工具授權後，另外檢查業務政策、操作鍵、路徑與核准版本。只執行允許的建置及測試指令，隔離 Git 與服務憑證，交付前核對實際差異。由 C6 隔離執行器實作現行契約，不依賴舊 Worker。
 
 ## 流程與恢復（Q39）
 

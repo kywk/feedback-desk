@@ -14,7 +14,7 @@ Airedale 或 Jira 保有工單與結案權。Collie 保有流程、授權與收�
 
 | 版本 | 可驗收的成果 |
 | --- | --- |
-| V1.0 · C0～C10 | Airedale 報案、AI 追問、人工接管、四角色、風險政策與獨立工作台。隔離多庫修復、GitLab MR、部署後 Whippet 重測與個別驗收。驗證切換與回復。提供 Case 資料模型及外部來源契約測試 |
+| V1.0 · C0～C10 | Airedale 報案、AI 追問、人工接管、四角色、風險政策與獨立工作台。隔離多庫修復、GitLab MR、部署後 Whippet 重測與個別驗收。驗證空庫安裝與同版重啟。提供 Case 資料模型及外部來源契約測試 |
 | V1.1 · C11 | Jira Cloud、Jira Service Management Cloud 真實接單，留言、欄位、權限與可設定的狀態同步 |
 | V1.2 | 跨來源重複問題建議、人工確認、共用修復與獨立驗收 |
 | V1.3 | Feedback SDK，擴充 Jira Data Center、GitLab Issues 等轉接器 |

@@ -11,7 +11,7 @@
 | 實作服務 | [架構](docs/architecture/overview.md) · [資料關聯](docs/architecture/data.md) · [流程](docs/workflows/lifecycle.md) |
 | 核對操作與權限 | [服務邊界與收據](contracts/service-boundaries.md) · [整合測試情境](docs/testing/scenarios.md) |
 | 串接外部服務 | [核心 API](contracts/openapi-v1.yaml) · [Ticket Adapter](contracts/ticket-adapter.md) · [Corgi](contracts/corgi-integration.md) |
-| 規劃上線 | [部署](docs/deployment/topology.md) · [遷移與回復](docs/migration/cutover.md) · [驗收](docs/testing/acceptance.md) |
+| 規劃上線 | [部署](docs/deployment/topology.md) · [全新安裝與恢復](docs/deployment/clean-install.md) · [驗收](docs/testing/acceptance.md) |
 | 接手開發 | [開發規則](AGENTS.md) · [交接](docs/tracking/handoff/current.md) · [Wave 計畫](docs/tracking/waves.md) · [派工指令](docs/guides/dispatch.md) |
 
 ## 本機啟動與檢查

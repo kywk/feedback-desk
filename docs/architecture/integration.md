@@ -1,5 +1,7 @@
 # 自動化整合契約
 
+> 歷史紀錄，已停止派工。請使用[單一版本計畫](../tracking/clean-baseline.md)與 [Collie 波次](../../services/collie/docs/tracking/waves.md)。下方指令與交接僅供查考。
+
 本文定義 Airedale、內網 Worker 與 Whippet 的目標契約。標示「規劃」的能力須實作、驗收後才可啟用。流程、分流與驗收見 [自動化需求](../requirements/automation.md)。
 
 ## 系統與權威資料

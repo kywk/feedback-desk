@@ -47,8 +47,8 @@
 | Q41 | 內網工作台與 DMZ 摘要 | [C4、C5](../../DESIGN.md) |
 | Q42 | Border Collie，簡稱 Collie | [C0](../../PRODUCT.md) |
 | Q43 | 先放 services/collie，穩定後拆出 | [C1、C10](../../PRODUCT.md) |
-| Q44 | 漸進替換舊機制 | [C9、C10](../migration/cutover.md) |
-| Q45 | 保留原單、遷移未結工作 | [C9](../migration/cutover.md) |
+| Q44 | 開發期直接移除舊執行鏈，只允許 Collie 經 Corgi 派工 | [ADR 0007](../adr/0007-clean-baseline.md) |
+| Q45 | 各庫只留單一初始版本，不匯入舊工作，維持同版恢復 | [C9](../deployment/clean-install.md) |
 | Q46 | 完整重構報案體驗及團隊操作 | [C4、C5、C8](../../DESIGN.md) |
 | Q47 | V1 完整閉環，V1.1 實接 Jira | [版本計畫](../../PRODUCT.md) |
 | Q48 | 產品、契約、UX、派工文件獨立維護 | [C0](../../README.md) |

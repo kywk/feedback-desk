@@ -1,5 +1,7 @@
 # Collie 開發規則
 
+開發期遵循[單一版本規格](../../docs/requirements/clean-baseline.md)。禁止舊版本相容層及舊工作匯入，依 G3 維護唯一 Flyway 初始檔。同版恢復、失權拒絕與外部收據核對仍為必要驗收。
+
 先讀 [目前交接](docs/tracking/handoff/current.md) 與 [Wave 計畫](docs/tracking/waves.md)，只載入當前任務卡、對應契約與驗收情境。併在 Airedale 開發期間一併遵循根目錄與 .agent-rules 規範。使用繁體中文與台灣用語。
 
 - PM 鎖定基底、共用契約與檔案所有權，分派、整合及追蹤驗收。開發角色與產品內四個 Agent 分開。平行實作使用 ~/workspace/worktrees/ 下獨立 worktree。每次提交先讀 smart-commit 並完成掃描。

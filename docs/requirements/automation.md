@@ -1,5 +1,7 @@
 # 回饋處理與巡檢自動化需求
 
+> 歷史紀錄，已停止派工。請使用[單一版本計畫](../tracking/clean-baseline.md)與 [Collie 波次](../../services/collie/docs/tracking/waves.md)。下方指令與交接僅供查考。
+
 ## 目標與範圍
 
 客戶可繼續在 Airedale 提交回饋、補資料及確認修復。內網 Worker 以專案設定內的程式庫、文件及 ELK 證據協助 PM／RD 分流。Whippet 例行巡檢發現問題時建立團隊回饋單，部署後重跑對應測試，讓團隊能追到從失敗、修正到驗證的完整結果。系統責任、事件格式、授權及重試規則見 [整合契約](../architecture/integration.md)。

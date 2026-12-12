@@ -14,9 +14,8 @@
 ├── docs/
 │   ├── adr/  # 架構決策
 │   ├── architecture/  # 服務與資料架構
-│   ├── deployment/  # 部署拓撲
+│   ├── deployment/  # 部署拓撲、全新安裝及同版恢復
 │   ├── guides/  # 開工與操作指南
-│   ├── migration/  # 切換與回復
 │   ├── requirements/  # 需求與決策
 │   ├── research/  # 整合現況與待驗假設
 │   ├── testing/  # 驗收矩陣

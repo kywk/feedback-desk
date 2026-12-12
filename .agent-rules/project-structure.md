@@ -2,7 +2,7 @@
 
 [主規範](../AGENTS.md)
 
-服務入口在 src/worker，跨入口邏輯在 src/shared，現有輪詢器在 scripts/agents。調整資料模型時一併檢查 migrations。
+服務入口在 src/worker，跨入口邏輯在 src/shared，自動化服務在 services/collie。調整資料模型時一併檢查 migrations。
 
 本次規劃文件結構如下。
 

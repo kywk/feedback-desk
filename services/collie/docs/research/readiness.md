@@ -10,7 +10,7 @@
 | C3 · Agent 整合 | [Corgi 契約](../../contracts/corgi-integration.md) 已有角色及輸出格式 | 真實 Project 及四角色已發布，無人值守身分、結果釋出、取消回收與異人拒絕均有實測 |
 | C5～C7 · 政策、Runner 與 Git | [授權與修復規格](../../SPEC.md) 已確認 | 隔離程式庫、允許目錄、基底、必要檢查、受控工具、測試映像與專用 GitLab 權限，取得真實 MR |
 | C8 · QA | [流程](../workflows/lifecycle.md) 已定義驗收門檻 | 目標部署及 Whippet 正式測試版本對應，重測可查到環境與 Run，舊成功不誤結案 |
-| C9、C10 · 遷移與維運 | [切換清單](../migration/cutover.md) 定義唯一寫入者 | 舊工作匯出、在途程序回收、增量事件、外部收據及回復演練可核對 |
+| C9、C10 · 維運 | [安裝與恢復](../deployment/clean-install.md) | 空庫啟動、錯版拒絕、停機補件、未決收據及接手後拒寫均可核對 |
 | C11 · Jira 整合 | [外部來源需求](../requirements/ticket-integrations.md) 已確認 | 隔離 Jira Cloud 與 JSM 站台分別驗證留言可見性、狀態轉換及事件重送 |
 
 ## 需優先防範的誤判

@@ -1,6 +1,6 @@
 # PM 交接
 
-**Collie 新計畫** 已完成六輪需求確認。請從 [Collie 交接](../../../services/collie/docs/tracking/handoff/current.md)接續 C0～C11。下列紀錄為既有 W1～W4 驗收基準。
+**下一項為 [G1-01 全庫盤點](../tasks/clean-baseline.md)**。先核對[交付計畫](../clean-baseline.md)及 [Collie 交接](../../../services/collie/docs/tracking/handoff/current.md)。G0 只交付文件，產品尚未清理。以下 W1～W4 均為歷史證據，請勿依此啟動舊流程。
 
 **W4 部署後重測已完成，W1–W4 均已驗收。** Airedale 整合提交為 `fe7c283`，Whippet 為 `d3032f7`，均在各自本機 main。真實 GitLab MR !6／!8 部署至隔離站後，由瀏覽器重測並回寫工單；混版與晚到結果均未誤結案。最終 Worker 377/377、CLI 134/134，W1–W3 回歸通過。現行計畫到 W4 為止。[實際指令、MR、Run 與回歸證據](../devlog/w4.md) · [重跑方式](../../../test/w4/README.md)
 

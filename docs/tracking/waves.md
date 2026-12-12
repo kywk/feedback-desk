@@ -1,5 +1,7 @@
 # 回報自動化實作波次
 
+> 歷史紀錄，已停止派工。請使用[單一版本計畫](../tracking/clean-baseline.md)與 [Collie 波次](../../services/collie/docs/tracking/waves.md)。下方指令與交接僅供查考。
+
 依序交付可靠接單、研判與修復、巡檢建單，以及部署後重測。這份文件是派工與驗收清單，目前各項皆待實作。需求見[回報自動化規格](../requirements/automation.md)，系統邊界與跨服務介面見[整合架構](../architecture/integration.md)。
 
 ## 派工與交付

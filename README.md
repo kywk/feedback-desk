@@ -1,5 +1,7 @@
 # Airedale
 
+> 開發中。現行目標與已實作能力請對照[清理計畫](docs/tracking/clean-baseline.md)。下方涉及舊指令、同卷升級及舊派工的描述僅供 G1 盤點，不可依此啟動或升級。
+
 **Airedale：開源的輕量專案溝通、任務追蹤系統，也讓 AI 互相交接。客戶開單，團隊與 AI Agent 處理到結案，多個 AI 可以認領、交接。**
 
 Lightweight open-source project communication and task tracking, with AI agent handoff.

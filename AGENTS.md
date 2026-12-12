@@ -1,53 +1,13 @@
 # 回饋系統專案規則
 
-Collie 新架構接手先讀 [C0 交接](services/collie/docs/tracking/handoff/current.md)與[服務規範](services/collie/AGENTS.md)。以下 OpenCode 說明僅適用於既有路徑。已切換至 Collie 的專案統一走 Corgi，禁止並行啟用舊輪詢。
+先讀[目前交接](docs/tracking/handoff/current.md)、[開發期規格](docs/requirements/clean-baseline.md)與[分批計畫](docs/tracking/clean-baseline.md)。Collie 另讀[服務規範](services/collie/AGENTS.md)與[交接](services/collie/docs/tracking/handoff/current.md)。
 
-## AI 自動接單與 Whippet 整合開發
+## 開發與部署
 
-接手開發先讀 [目前交接](docs/tracking/handoff/current.md)。需求與路由規則見 [功能規格](docs/requirements/automation.md)，分批派工見 [Wave 計畫](docs/tracking/waves.md)。以下開發分工適用於建置系統；既有 OpenCode PM／RD 設定描述執行時的工單角色。
-
-| 開發細則 | 讀取時機 |
-| --- | --- |
-| [tech-stack.md](.agent-rules/tech-stack.md) | 技術與執行環境 |
-| [project-structure.md](.agent-rules/project-structure.md) | 文件與實作位置 |
-| [tracking.md](.agent-rules/tracking.md) | 任務派工與交接 |
-| [verification.md](.agent-rules/verification.md) | 單項與 Wave 驗證 |
-
-## 部署架構（AI 處理機制）
-
-- Airedale 跑在 **DMZ 環境**。本機 demo 為 `http://127.0.0.1:8787`。Docker 命名與既有資料卷升級方式見 [README](README.md#docker-自行託管企業內網不用-cloudflare-帳號)。
-- **PM-Agent / RD-Agent** 跑在本機或其他可訪問 LLM 的環境，不在 DMZ。
-  - 團隊帳號：`pm-agent`（PM-Agent）、`rd-agent`（RD-Agent），工作 token 已建立於資料庫。
-  - 工具：opencode；模型 `opencode-go/muse-spark-1.3-contributor#xhigh`。
-  - 操作入口：Airedale CLI（`node dist/cli.js`，環境變數 `FEEDBACK_DESK_URL` / `FEEDBACK_DESK_TOKEN` / `FEEDBACK_DESK_AGENT`）。
-- **PM-Agent** 定期向 Airedale 取單（`reports recruitment-flow --status new --creator client`），輪詢腳本 `scripts/agents/pm_poll.sh`；也可改用 websocket 連線即時收單。
-- **PM 收單後** 透過 subagent（opencode subagent，agent 型別 general）或 agent protocol 喚起 **RD-Agent** 分析程式碼並回報。
-- 分工：
-  - PM：只讀單、認領、派發、寫交接紀錄，不改程式。
-  - RD：讀 `~/nanshan/{agent,staff,recruitment}` 程式碼與 `~/nanshan/scripts/localenv` 本機說明，分析後用 ELI5 白話回覆客戶。
-- 派發程式庫對應：增員服務 `~/nanshan/recruitment`（增員流程）、`~/nanshan/agent`、`~/nanshan/staff`。
-
-## 如何用任何 AI 工具接入擔任 PM/RD
-
-Airedale 對 AI 工具開放兩種接入方式，任何支援 MCP 或可跑 shell 的 agent／工具都能擔任 PM 或 RD：
-
-- **MCP（Streamable HTTP）**：端點 `http://127.0.0.1:8787/mcp`，Authorization 用 `Bearer <token>`。適合有原生 MCP 支援的工具（如 opencode、Claude Code）。
-- **CLI**：`node dist/cli.js`，用環境變數 `FEEDBACK_DESK_URL` / `FEEDBACK_DESK_TOKEN` / `FEEDBACK_DESK_AGENT` 連線。適合不支援 MCP、只能跑 shell 的工具。
-
-接入步驟（PM 與 RD 相同，只差角色提示詞）：
-
-1. **建團隊帳號**：`node dist/cli.js developer create pm-agent`（或 `rd-agent`）。
-2. **發 token**：MCP 用 `node dist/cli.js mcp token --agent pm-agent`；CLI 用 `node dist/cli.js token create --agent pm-agent`。
-3. **設定環境變數**：MCP 把 token 放到 `FEEDBACK_DESK_MCP_TOKEN`；CLI 放到 `FEEDBACK_DESK_TOKEN`（另設 `FEEDBACK_DESK_URL`、`FEEDBACK_DESK_AGENT`）。
-4. **貼角色提示詞**：PM 提示詞「只讀單、認領、派發 RD、寫交接紀錄，不改程式」；RD 提示詞「讀 `~/nanshan/{agent,staff,recruitment}` 與 `~/nanshan/scripts/localenv`，用 ELI5 白話回覆客戶」。
-
-本專案已備妥的 OpenCode 版本：
-
-- Agent 定義：`.opencode/agents/pm.md`（primary agent，id `pm`）、`.opencode/agents/rd.md`（subagent）。
-- 輪詢器：`scripts/agents/pm_poll.sh`（每輪呼叫 `opencode run --agent pm --session ses_pmagent` 喚起 PM 收單）。
-- MCP server 設定：`opencode.json`（server 名 `airedale`，token 走環境變數 `FEEDBACK_DESK_MCP_TOKEN`）。
-
-> **注意**：token 是祕密，正式部署一律用環境變數注入，不要寫死或進版控。
+- Airedale 在 DMZ 管理來源工單，內網 Collie 經受限 API 串接。AI 只走 Corgi。禁止啟動 OpenCode 輪詢、舊自動化 Worker 或直連模型。未接通時保留人工操作。
+- 僅支援現行格式與全新安裝，不新增歷史別名、舊設定回退、資料轉換或雙寫。保留同版重啟、收據、權限與冪等。依 G3 各庫只維護一份初始 SQL。不得自動清除既有資料或憑證。
+- 開工依 [技術環境](.agent-rules/tech-stack.md)、[專案結構](.agent-rules/project-structure.md)、[派工](.agent-rules/tracking.md)、[驗證](.agent-rules/verification.md)。提交前使用 smart-commit。舊 W1～W4 文件僅作歷史查考。
+- 一般單選優先採原生 select。同列控制項對齊，Chromium 與 WebKit 驗證實際高度。
 
 ## 介面
 
@@ -61,13 +21,13 @@ Airedale 對 AI 工具開放兩種接入方式，任何支援 MCP 或可跑 shel
 - Jira 式清單與詳情（2026-11-07 同步 Laravel 版）：以下各自只寫一份，清單、看板、詳情、單頁、右下角面板共用，改一處就是全部：
   編號與標題的連結樣式 `REPORT_LINK_CLASS`、未讀小圓點 `UNREAD_DOT_CLASS`（`src/worker/views/chat-classes.ts`）；
   相簿 `Album`（`lib/album.ts` 組清單）、活動時間軸 `Activity`（`shared/timeline.ts` 排序）、右側窄欄 `DetailSide`、確認完成視窗 `RequestCompletionDialog`（都在 `views/report.tsx`）；
-  確認留言預設文字、「通過」文字、調整重點停用提示、狀態改變提示都在 `src/shared/completion.ts`，請客戶確認完成的動作只有 `lib/completion.ts` 的 `requestCompletion` 一個，網頁、CLI、MCP、API、巡檢 API 共用。
+  確認留言預設文字、「通過」文字、狀態改變提示都在 `src/shared/completion.ts`，請客戶確認完成的動作只有 `lib/completion.ts` 的 `requestCompletion` 一個，網頁、CLI、MCP、API、巡檢 API 共用。
 - 待審留言（草稿）的附件只有團隊拿得到：相簿的草稿項目只在 `viewerIsOwner` 時組出，客戶端的 HTML 與 JSON 不含，草稿檔網址對客戶回 403（`test/worker/jira-redesign.test.ts` 有測）。
 - 改清單列／看板卡片要同時改 `rows.ts`（字串版，正式用）與 `rows-reference.tsx`（JSX 參考版），`test/worker/rows.test.tsx` 逐位元比對。
 - 清單與看板（2026-11-07 補回改版時多拿掉的欄位）：只拿掉標題旁標籤、每列留言按鈕、調整重點欄；分類、附件（縮圖，影片有播放圖示）、建立日期、操作（編輯、刪除；客戶端另有完成）照改版前順序保留，列表附件由 `routes/web.tsx` 一次載入。操作按鈕、附件縮圖是連結／按鈕／表單，`row-link.js` 本來就不把它們當整列點擊。
 - 附件縮圖與名稱：寬度只寫在 `client/app.css` 的 `--attachment-tile-width`（`attachment-tile`／`attachment-tile-thumb`，手機縮小），名稱用 `AttachmentCaption`（拖曳預覽的 JS 版樣式要一致），完整顯示、換行最多 3 行；留言、草稿、相簿、編輯表單、拖曳預覽都用這一份。
 - 相簿（附件）：詳情視窗與單頁放在說明下方、活動時間軸上方（`Album`，預設展開、超過一排由 `client/album.js` 顯示「顯示全部」）；右下角面板不放在對話串裡，由標題列相簿鈕切到面板內附件頁（`data-album-force-all`）。對話端點的 JSON 另給 `album_html`、`album_count`，單頁用 `activity?part=album`。草稿附件只有團隊看得到。
-- 編輯、收回自己的留言：每則留言旁的「⋯」選單（`MessageMenu`、`MessageEditForm`，單頁、詳情、面板共用，動作在 `client/message-edit.js`）。權限只看 `shared/message-manage.ts` 的 `canManageMessage`（團隊身分的留言任何開發者都可動；老師只能動自己的），網頁、API、MCP（edit_message、withdraw_message）、巡檢 API、CLI（message-edit、message-withdraw）共用 `lib/reports.ts` 的 `editMessage`、`withdrawMessage`。不留痕跡：不顯示「已編輯」，收回用軟刪除（`messages.deleted_at`，migration 0015），所有讀留言的 SQL 都要加 `deleted_at IS NULL`（新增查詢別忘了），附件網址一併 404；兩個動作都只動 `reports.updated_at`，不改狀態、不動「最後更新」。
+- 編輯、收回自己的留言：每則留言旁的「⋯」選單（`MessageMenu`、`MessageEditForm`，單頁、詳情、面板共用，動作在 `client/message-edit.js`）。權限只看 `shared/message-manage.ts` 的 `canManageMessage`（團隊身分的留言任何開發者都可動；老師只能動自己的），網頁、API、MCP（edit_message、withdraw_message）、巡檢 API、CLI（message-edit、message-withdraw）共用 `lib/reports.ts` 的 `editMessage`、`withdrawMessage`。不留痕跡：不顯示「已編輯」，收回用軟刪除（`messages.deleted_at`），所有讀留言的 SQL 都要加 `deleted_at IS NULL`（新增查詢別忘了），附件網址一併 404；兩個動作都只動 `reports.updated_at`，不改狀態、不動「最後更新」。
 - 附件即時更新（2026-11-07，對應 Laravel 版）：列表、看板、詳情相簿、面板相簿的附件同一套規則（`lib/album.ts`：`albumItems` 單張、`listThumbsForReports` 列表，原始附件＋未收回留言的附件，草稿只進團隊相簿）。縮圖元件 `AttachmentThumbs`（JSX）與 `attachmentThumbsHtml`（`rows.ts` 字串版，列表列、看板卡片、輪詢端點共用，測試逐位元比對）；最新的排最前、最多 3 張＋「+N」（`shared/album-thumbs.ts`），點了直接開附件燈箱（見下方規則，不開詳情）。`client/attachment-thumbs.js` 每 8 秒輪詢 `GET /p/:slug/attachment-thumbs`。面板相簿鈕固定在標題列、徽章顯示數量、有新附件變色提示，返回還原捲動位置；不要把相簿放回對話串置頂。
 - 「完成」鈕只有一個元件：JSX `CompleteButton`（詳情窄欄）與字串版 `completeButtonHtml`（列表、看板），樣式與提示文字在 `shared/complete-button.ts`。客戶端按了直接完成（不跳確認）；團隊端開確認留言視窗（`RequestCompletionDialog`），單維持等客戶，已完成不顯示。
 - 詳情窄欄（`DetailSide`）左右兩欄「標籤｜值」；`DetailActions` 編輯、完整頁一列，其他收進「⋯」選單（`data-action-menu`），刪除紅字。「留言」區標題文字只寫在 `shared/album-thumbs.ts` 的 `THREAD_HEADING`（原本叫「活動」）。

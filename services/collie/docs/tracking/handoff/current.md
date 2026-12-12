@@ -1,5 +1,7 @@
 # Collie PM 交接｜2026-12-12
 
+**先派 [G1-01](../../../../../docs/tracking/tasks/clean-baseline.md)**。G0 完成文件設計，G1～G4 未實作。C3-05 授權準備可平行，G4 與 C3-05 必須全部通過才派 C4。以下為清理前的 C 波次證據。
+
 **C3-05 本機隔離重啟、租約到期與受信回呼已通過，待受控節點驗收。** C1、C2 已驗收，C3-01～04 已整合。C4～C11 尚未派工。
 
 [下一位 PM 啟動提示詞](next-pm.md) · [服務規範](../../../AGENTS.md) · [波次與交付規則](../waves.md) · [派工指南](../../guides/dispatch.md)
@@ -18,13 +20,13 @@ git merge-base --is-ancestor c4e327153af2e4d2ba03482a316097cbb1e36798 HEAD
 git worktree list
 ```
 
-- 沿用本機 `feature/collie`。原始分支 `main` 在 `cf37ff6`，尚未合回或推送。上次交接提交為 `33b04ef`，後續 C3 驗收修正為 `5335763`。若分支或祖先不符，先查明原因，保留工作區。
+- G0 盤點時為 main@43022bc，開工重新核對實際分支與整合 SHA。舊交接中的 feature/collie 不再是固定基準。
 - 用實際 HEAD 完整 SHA 派工。若已有新驗收紀錄，從第一項未完成工作接續。前輪 Herdr 子代理、臨時工作樹及已合併子分支已清理。
-- 保留三個既有未追蹤檔案 `docs/screenshots/e2e-pm-pane.png`、`docs/tracking/devlog/README.md`、`herdr-shot.png`，不納入提交。
+- 保留工作區既有未追蹤檔案，不納入提交。
 
 | 里程碑 | 已有證據 | 接續注意事項 |
 | --- | --- | --- |
-| [C1](../devlog/C1.md) · 460959b | 真實容器、空庫、重啟、錯版停領、租戶隔離 | 新增 Flyway 遷移要同步 `internal/platform/schema.go` |
+| [C1](../devlog/C1.md) · 460959b | 真實容器、空庫、重啟、錯版停領、租戶隔離 | G3 整併為單一 Flyway V1 並同步 `internal/platform/schema.go` |
 | [C2](../devlog/C2.md) · 792bb2c | PostgreSQL 競領、中斷恢復、拒寫不殘留待送收據 | 來源為替身，正式入口預設只開探針 |
 | [C3](../devlog/C3.md) · 23bbc61 | 型別檢查、Worker 377、CLI 136、Go、契約、Flyway V1～V4 通過。另有 MinIO 實測 | Gateway 為替身，四角色實機覆蓋須分列 |
 | C3 租約複驗 · c4e3271 | 真實 PostgreSQL 搭配模擬 Gateway，四項生命週期測試通過 | 待送任務須持有效租約呼叫 RecoverWithLease 或 PollWithLease |
@@ -58,9 +60,9 @@ COLLIE_C305_LIVE=1 go test -count=1 -v -timeout=7m -run '^TestLivePM$' ./test/co
 
 ## 3. 放行與後續派工
 
-- PM 核對證據後更新 [C3 卡](../tasks/C3.md)、[波次表](../waves.md)與本文件。通過才將實際已驗收整合 SHA 填入 [C4 卡](../tasks/C4.md)。先派 C4-01 來源後端，契約固定後平行派 C4-02 報案介面及 C4-03 對話整合，合併後派 C4-04 獨立 QA。
+- PM 核對證據後更新 [C3 卡](../tasks/C3.md)、[波次表](../waves.md)與本文件。G4 與 C3-05 通過才將實際已驗收整合 SHA 填入 [C4 卡](../tasks/C4.md)。先派 C4-01 來源後端，契約固定後平行派 C4-02 報案介面及 C4-03 對話整合，合併後派 C4-04 獨立 QA。
 - 使用 `herdr-core`，確認本次 Airedale PM 父終端，勿沿用歷史 ID。以 `hc run --bg --parent` 和互動式 `codex --no-daemon` 啟動 GPT-6.3 Astra medium，確認 Herdr 側欄歸屬。用 `hc wait` 收件，讀取結果並核對 SHA 後自動關閉與移除本次子終端。
 - 平行任務各用 `~/workspace/worktrees/airedale/` 下的獨立工作樹。每張卡指定前置 SHA、允許檔案、驗收編號和交付條件。每次提交含合併提交先載入 `smart-commit` 並完成雙掃描。
-- 單項只驗受影響路徑。每波合回 `feature/collie`，獨立 QA 在根目錄跑 `npm run typecheck`、`FEEDBACK_REPAIR_DOCKER_SMOKE=1 npm test`，在服務目錄跑 `go test ./...` 及該波情境。契約變更另跑 `node contracts/verify.cjs`。修正後只複驗受影響案例。
+- 單項只驗受影響路徑。每波整合至當次指定分支，獨立 QA 在根目錄跑 `npm run typecheck`、`npm test`，在服務目錄跑 `go test ./...` 及該波情境。契約變更另跑 `node contracts/verify.cjs`。修正後只複驗受影響案例。
 - 全部波次通過後做最終整合驗證、更新文件、合回 `main`，清理本次已合併分支與乾淨工作樹。未授權不推送、不部署。
 - Airedale 與 Jira 保有工單和結案權，Collie 管理流程、授權與收據，AI 只走 Corgi，Whippet 管理驗證。禁止直讀 D1、繞過 Corgi 或並行啟用舊輪詢。

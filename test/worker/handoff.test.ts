@@ -38,12 +38,23 @@ describe('client accounts on the CLI and MCP', () => {
         expect(granted.project).toBe(seeded.project.slug);
         const token = granted.access_token;
         const me = await json<{ account_type: string; project: string }>(await api('GET', '/me', token));
-        expect(me).toMatchObject({ account_type: 'client', project: seeded.project.slug });
+        for (const identity of [granted, me]) {
+            expect(identity).toMatchObject({
+                account_type: 'client', project: seeded.project.slug, token_id: expect.any(Number),
+                client: { id: amy.account.id, username: amy.account.username, name: amy.account.name },
+            });
+            expect(identity).not.toHaveProperty('developer');
+        }
 
         const { report: visible } = await seedReport(seeded.project, { title: '客戶看得到' });
         await seedReport(seeded.project, { title: '團隊自己的', creator: 'owner_shared' });
         const listed = await json<{ reports: Array<{ title: string }> }>(await api('GET', `/projects/${seeded.project.slug}/reports`, token));
         expect(listed.reports.map((r) => r.title)).toEqual(['客戶看得到']);
+        const base = `/projects/${seeded.project.slug}/reports`;
+        expect(await json(await api('GET', `${base}?status=completed`, token))).toMatchObject({ reports: [] });
+        const invalid = await api('GET', `${base}?status=new&status=待審核`, token);
+        expect(invalid.status).toBe(422);
+        expect(await json(invalid)).toMatchObject({ error: 'invalid_status' });
         expect((await api('GET', `/projects/${other.project.slug}/reports`, token)).status).toBe(404);
         const { report: elsewhere } = await seedReport(other.project);
         expect((await api('GET', `/projects/${other.project.slug}/reports/${elsewhere.public_id}`, token)).status).toBe(404);
@@ -109,6 +120,8 @@ describe('client accounts on the CLI and MCP', () => {
             images: [{ filename: 'a.png', data_base64: btoa(String.fromCharCode(...PNG_BYTES)) }],
         });
         expect(created.isError).toBe(false);
+        const filtered = await tool(token, 'list_reports', { project: seeded.project.slug, status: ['completed'] });
+        expect(filtered.data).toMatchObject({ reports: [] });
         const other = await seedProject();
         expect((await tool(token, 'list_reports', { project: other.project.slug })).isError).toBe(true);
         const owner = await new Browser().asOwner(seeded);

@@ -10,7 +10,7 @@ import type { Env } from '../env';
 import { config } from '../env';
 import type { Author } from './access';
 import { isDeveloperSideAuthor, isDeveloperSideCreator, teamMessageName, withAgent } from './agents';
-import { attachmentsForReport, findClientAccount, findProjectBySlug, messagesForReport } from './db';
+import { attachmentsForReport, findClientAccount, findProjectBySlug, messagesForReport, placeholders } from './db';
 import { CLIENT_VISIBLE_SQL, type Attachment, type ClientAccount, type Project, type Report } from './models';
 import {
     addMessage,
@@ -27,7 +27,7 @@ import {
     viewerUnreadSql,
 } from './reports';
 import { signedAttachmentUrl } from './signed';
-import { ServiceError, validateNewReport } from './team';
+import { parseStatusFilters, ServiceError, validateNewReport } from './team';
 import { findClaimableUploads } from './uploads';
 import { paths } from '../routes/paths';
 
@@ -78,8 +78,10 @@ export async function resolveOwnReport(ctx: ClientContext, project: Project, ide
     return report;
 }
 
-export async function listOwnReports(ctx: ClientContext, slug: string) {
+export async function listOwnReports(ctx: ClientContext, slug: string, inputs: string[] = []) {
     const project = await ownProject(ctx, slug);
+    const statuses = parseStatusFilters(ctx.env, inputs);
+    const filter = statuses.length ? `AND status IN (${placeholders(statuses.length)})` : '';
     const { results } = await ctx.env.DB.prepare(
         `WITH numbered AS (
             SELECT r.*, ROW_NUMBER() OVER (ORDER BY created_at DESC, id DESC) AS number, ${viewerReadAtColumnSql('r', ctx.account)} FROM reports r WHERE project_id = ? AND ${CLIENT_VISIBLE_SQL}
@@ -87,9 +89,9 @@ export async function listOwnReports(ctx: ClientContext, slug: string) {
         SELECT n.*, ${viewerUnreadSql('n', false, ctx.account, true)} AS unread_count, ${latestMessageSql('n')} AS latest_message_at, ${creatorClientNameSql('n')} AS creator_client_name,
             (SELECT COUNT(*) FROM messages m WHERE m.deleted_at IS NULL AND m.report_id = n.id) AS messages_count,
             (SELECT COUNT(*) FROM attachments a WHERE a.report_id = n.id AND (a.message_id IS NULL OR a.message_id IN (SELECT id FROM messages WHERE deleted_at IS NULL))) AS attachments_count
-        FROM numbered n WHERE client_deleted_at IS NULL ORDER BY created_at DESC, id DESC`,
+        FROM numbered n WHERE client_deleted_at IS NULL ${filter} ORDER BY created_at DESC, id DESC`,
     )
-        .bind(project.id)
+        .bind(project.id, ...statuses)
         .all<Report & { number: number; unread_count: number; latest_message_at: string | null; creator_client_name: string | null; messages_count: number; attachments_count: number }>();
     return {
         project: project.slug,

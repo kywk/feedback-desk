@@ -46,7 +46,7 @@ describe('headers and redirects', () => {
     });
 
     it('accepts only plain same-site paths as return targets', () => {
-        expect(isSafeLocalPath('/p/demo?status=new')).toBe(true);
+        expect(isSafeLocalPath('/p/demo?tab=developer')).toBe(true);
         expect(isSafeLocalPath('//evil.example')).toBe(false);
         expect(isSafeLocalPath('/\\evil.example')).toBe(false);
         expect(isSafeLocalPath('/p/demo\n')).toBe(false);

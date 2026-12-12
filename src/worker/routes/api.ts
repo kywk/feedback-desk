@@ -218,7 +218,7 @@ api.post('/device/token', async (c) => {
             return c.json({ error: 'access_denied', message: '這個帳號已停用。' }, 400);
         }
         const token = await team.createToken(c.env, { clientAccountId: row.client_account_id as number }, row.client_name, c.get('now'), row.token_days);
-        return c.json({ access_token: token.token, token_type: 'bearer', token_id: token.id, developer: account, account_type: 'client', project: account.project });
+        return c.json({ access_token: token.token, token_type: 'bearer', token_id: token.id, client: account, account_type: 'client', project: account.project });
     }
     if (row.status !== 'pending') {
         return c.json({ error: 'invalid_grant', message: '授權碼已使用。' }, 400);
@@ -251,8 +251,7 @@ api.get('/me', (c) => {
         return c.json({ account_type: 'developer', developer: { id: developer.id, username: developer.username, name: developer.name }, ...meta });
     }
     const { account, project } = c.get('apiClient');
-    // `developer` keeps older CLIs that print "已登入：名字（帳號）" working for client accounts too.
-    return c.json({ account_type: 'client', developer: { id: account.id, username: account.username, name: account.name }, project: project.slug, ...meta });
+    return c.json({ account_type: 'client', client: { id: account.id, username: account.username, name: account.name }, project: project.slug, ...meta });
 });
 
 api.get('/projects', async (c) => {
@@ -265,7 +264,7 @@ api.get('/projects', async (c) => {
 api.post('/projects', async (c) => c.json(await team.createProject(ctx(c), await body(c)), 201));
 api.post('/projects/:slug/client-link', async (c) => c.json(await team.rotateClientLink(ctx(c), c.req.param('slug'))));
 api.post('/projects/:slug/owner-link', async (c) => c.json(await team.rotateOwnerLink(ctx(c), c.req.param('slug'))));
-api.post('/projects/:slug/client-account', async (c) => c.json(await team.setClientAccount(ctx(c), c.req.param('slug'), await body(c))));
+
 api.get('/projects/:slug/clients', async (c) => c.json(await team.listClients(ctx(c), c.req.param('slug'))));
 api.post('/projects/:slug/clients', async (c) => c.json(await team.createClient(ctx(c), c.req.param('slug'), await body(c)), 201));
 api.post('/projects/:slug/clients/:username/reset', async (c) => {
@@ -280,13 +279,14 @@ api.post('/projects/:slug/categories', async (c) => c.json(await team.reportCate
 api.post('/projects/:slug/public-reporting', async (c) => c.json(await team.setPublicReporting(ctx(c), c.req.param('slug'), await body(c))));
 
 api.get('/projects/:slug/reports', async (c) => {
-    if (isClient(c)) {
-        return c.json(await clients.listOwnReports(clientCtx(c), c.req.param('slug')));
-    }
     const query = new URL(c.req.url).searchParams;
+    const statuses = query.getAll('status');
+    if (isClient(c)) {
+        return c.json(await clients.listOwnReports(clientCtx(c), c.req.param('slug'), statuses));
+    }
     return c.json(
         await team.listReports(ctx(c), c.req.param('slug'), {
-            statuses: query.getAll('status'),
+            statuses,
             creator: query.get('creator') ?? '',
             includeDeleted: query.get('include_deleted') === '1',
             includePublic: query.get('include_public') === '1',
@@ -385,7 +385,7 @@ api.post(`${teamAutomationPath}/evidence`, async (c) => {
 
 api.post('/projects/:slug/reports/:ref/status', async (c) => {
     const input = await body<{ status?: string; force?: boolean }>(c);
-    return c.json(await team.setReportStatus(ctx(c), c.req.param('slug'), c.req.param('ref'), String(input.status ?? ''), { force: input.force === true }));
+    return c.json(await team.setReportStatus(ctx(c), c.req.param('slug'), c.req.param('ref'), typeof input.status === 'string' ? input.status : '', { force: input.force === true }));
 });
 api.post('/projects/:slug/reports/:ref/adjustment', async (c) => {
     const input = await body<{ note?: string | null; append?: boolean; upload_ids?: string[]; force?: boolean }>(c);

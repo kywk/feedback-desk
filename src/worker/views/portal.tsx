@@ -1,5 +1,5 @@
 import type { FC } from 'hono/jsx';
-import { STATUSES, statusDotClass, statusLabel, WAITING_STATUS, type ReportStatus, type StatusLabels } from '../../shared/status';
+import { STATUSES, statusDotClass, statusLabel, WAITING_STATUS, type ReportStatus, type StatusLabels, type WaitingSide } from '../../shared/status';
 import type { Attachment, Project, Report } from '../lib/models';
 import type { Notifications } from '../lib/notifications';
 import type { PortalTab } from '../lib/reports';
@@ -57,10 +57,8 @@ export interface PortalProps {
     statusCounts: Record<ReportStatus, number>;
     sort: string;
     direction: 'asc' | 'desc';
-    selectedStatus: ReportStatus | null;
-    /** 目前頁籤；舊網址用 status= 篩選時為 null。 */
-    selectedTab?: PortalTab | null;
-    tabCounts?: Record<PortalTab, number>;
+    selectedTab: PortalTab;
+    tabCounts: Record<PortalTab, number>;
     /** 分類篩選；'' 為全部，'_none' 為未分類。 */
     selectedCategory?: string;
     keyword: string;
@@ -105,7 +103,7 @@ function query(base: Record<string, string | number | null | undefined>): string
  * 清單與看板頂部的頁籤（取代狀態篩選下拉），直接對應狀態、文字＝狀態名稱：「等工程師 N」「等{客戶} N」，
  * 最右邊兩個不顯眼的小連結「已完成 N」「全部 N」。
  */
-const PortalTabs: FC<{ statusLabels: StatusLabels; selectedTab: PortalTab | null; counts: Record<PortalTab, number>; url: (tab: PortalTab) => string }> = ({ statusLabels, selectedTab, counts, url }) => {
+const PortalTabs: FC<{ statusLabels: StatusLabels; selectedTab: PortalTab; counts: Record<PortalTab, number>; url: (tab: PortalTab) => string }> = ({ statusLabels, selectedTab, counts, url }) => {
     const main: Array<[PortalTab, string]> = [
         ['developer', statusLabels[WAITING_STATUS.developer]],
         ['client', statusLabels[WAITING_STATUS.client]],
@@ -138,7 +136,7 @@ const PortalTabs: FC<{ statusLabels: StatusLabels; selectedTab: PortalTab | null
 };
 
 export const PortalPage: FC<PortalProps> = (props) => {
-    const { v, project, isOwner, rows, sort, direction, selectedStatus, keyword, viewMode, deletedFilter, creator } = props;
+    const { v, project, isOwner, rows, sort, direction, selectedTab, keyword, viewMode, deletedFilter, creator } = props;
     const unreadOnly = isOwner && props.unreadOnly;
     const labels = v.cfg.labels;
     const statusLabels = v.cfg.statusLabels;
@@ -146,8 +144,7 @@ export const PortalPage: FC<PortalProps> = (props) => {
     const baseQuery: Record<string, string | number | null> = {
         view: viewMode,
         q: keyword,
-        status: selectedStatus,
-        tab: props.selectedTab ?? null,
+        tab: selectedTab,
         category: props.selectedCategory ? props.selectedCategory : null,
         deleted: isOwner ? deletedFilter : null,
         creator: isOwner ? creator : null,
@@ -165,8 +162,7 @@ export const PortalPage: FC<PortalProps> = (props) => {
         return `${paths.portal(slug)}?${query(merged)}`;
     };
     const sortUrl = (column: string): string => portalUrl({ sort: column, direction: sort === column && direction === 'asc' ? 'desc' : 'asc' }, ['page']);
-    const statusUrl = (status: ReportStatus): string =>
-        `${paths.portal(slug)}?${query({ status, category: props.selectedCategory ? props.selectedCategory : null, creator: isOwner ? creator : null, unread: unreadOnly ? 1 : null, view: viewMode === 'board' ? 'board' : null, q: keyword })}`;
+    const tabUrl = (tab: PortalTab): string => portalUrl({ tab }, ['page']);
     const sortMark = (column: string): string => (sort === column ? (direction === 'asc' ? '↑' : '↓') : '');
     const ariaSort = (column: string): string => (sort === column ? (direction === 'asc' ? 'ascending' : 'descending') : 'none');
     const form = props.form;
@@ -175,7 +171,7 @@ export const PortalPage: FC<PortalProps> = (props) => {
     for (const row of rows) {
         pageStatusCounts[row.report.status] = (pageStatusCounts[row.report.status] ?? 0) + 1;
     }
-    const filtered = viewMode === 'board' || keyword !== '' || selectedStatus !== null || (props.selectedTab ?? 'all') !== 'all' || (props.selectedCategory ?? '') !== '' || (isOwner && (deletedFilter !== null || creator !== '' || unreadOnly));
+    const filtered = viewMode === 'board' || keyword !== '' || selectedTab !== 'all' || (props.selectedCategory ?? '') !== '' || (isOwner && (deletedFilter !== null || creator !== '' || unreadOnly));
     const attachmentUrl = (report: Report, attachment: Attachment) => paths.attachment(slug, report.public_id, attachment.id);
     const categories = projectCategories(project);
     const showCategory = categories.length > 0;
@@ -212,11 +208,14 @@ export const PortalPage: FC<PortalProps> = (props) => {
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-3 border-b border-slate-200 px-4 py-3 text-sm text-slate-700">
                     <p class="font-semibold" data-report-count>共 {props.totalCount} 題{filtered ? `（篩選後 ${props.filteredTotal} 題）` : ''}</p>
                     <ul class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs" data-status-summary>
-                        {STATUSES.map((status) => (
-                            <li data-summary-status={status}>
-                                <a href={statusUrl(status)} class="rounded font-semibold text-teal-800 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600" data-status-summary-item={status} data-label={statusLabel(status, statusLabels)}>{statusLabel(status, statusLabels)} {props.statusCounts[status] ?? 0} 題</a>
-                            </li>
-                        ))}
+                        {(Object.keys(WAITING_STATUS) as WaitingSide[]).map((tab) => {
+                            const status = WAITING_STATUS[tab];
+                            return (
+                                <li data-summary-status={status}>
+                                    <a href={tabUrl(tab)} class="rounded font-semibold text-teal-800 underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600" data-status-summary-item={status} data-label={statusLabel(status, statusLabels)}>{statusLabel(status, statusLabels)} {props.statusCounts[status] ?? 0} 題</a>
+                                </li>
+                            );
+                        })}
                     </ul>
                     <nav class="ml-auto inline-flex rounded-lg border border-slate-300 bg-slate-100 p-1" aria-label="顯示模式">
                         <a href={portalUrl({ view: 'list' })} class={cx('inline-flex min-h-8 items-center rounded-md px-3 text-xs font-semibold transition focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600', viewMode === 'list' ? 'bg-white text-slate-950 shadow-sm' : 'text-slate-600 hover:text-slate-950')} aria-current={viewMode === 'list' ? 'page' : undefined} data-view-mode="list">☷ 列表</a>
@@ -240,12 +239,11 @@ export const PortalPage: FC<PortalProps> = (props) => {
                     </div>
                 ) : null}
 
-                <PortalTabs statusLabels={v.cfg.statusLabels} selectedTab={props.selectedTab ?? null} counts={props.tabCounts ?? { developer: 0, client: 0, completed: 0, all: 0 }} url={(tab) => portalUrl({ tab }, ['status', 'page'])} />
+                <PortalTabs statusLabels={statusLabels} selectedTab={selectedTab} counts={props.tabCounts} url={tabUrl} />
 
                 <form method="get" class="grid grid-cols-2 gap-3 border-b border-slate-200 bg-slate-50 p-4 md:flex md:items-center md:justify-end">
                     <input type="hidden" name="view" value={viewMode} />
-                    {props.selectedTab ? <input type="hidden" name="tab" value={props.selectedTab} /> : null}
-                    {selectedStatus ? <input type="hidden" name="status" value={selectedStatus} /> : null}
+                    <input type="hidden" name="tab" value={selectedTab} />
                     {unreadOnly ? <input type="hidden" name="unread" value="1" /> : null}
                     <label class="relative col-span-2 block min-w-0 md:mr-auto md:w-80">
                         <span class="sr-only">搜尋問題</span>
@@ -333,7 +331,7 @@ export const PortalPage: FC<PortalProps> = (props) => {
                         </table>
                     </div>
                 ) : (
-                    <div class="overflow-x-auto overscroll-x-contain bg-slate-100/70 p-4" data-kanban-board data-status-filter={selectedStatus ?? ''}>
+                    <div class="overflow-x-auto overscroll-x-contain bg-slate-100/70 p-4" data-kanban-board>
                         <div class="grid min-w-full grid-flow-col auto-cols-[minmax(17rem,85vw)] items-start gap-4 sm:auto-cols-[19rem] xl:auto-cols-[minmax(18rem,1fr)]" role="region" aria-label="問題狀態看板">
                             {STATUSES.map((boardStatus) => {
                                 const columnClass = boardStatus === 'new' ? 'border-slate-200 bg-slate-50' : boardStatus === 'needs_input' ? 'border-amber-200 bg-amber-50/70' : 'border-emerald-200 bg-emerald-50/70';

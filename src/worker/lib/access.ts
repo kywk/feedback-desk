@@ -28,7 +28,7 @@ interface GrantEntry {
     e: number;
     /** Developer id for developer logins. */
     d?: number;
-    /** Client account id for client password logins (missing on logins from before migration 0005). */
+    /** Client account id for client password logins. */
     a?: number;
 }
 
@@ -277,18 +277,11 @@ export class Access {
             }
             expected = await this.fingerprint(project, role, entry.s, developer);
         } else if (entry.s === 'password') {
-            if (role !== 'client') {
+            if (role !== 'client' || typeof entry.a !== 'number') {
                 return null;
             }
-            if (typeof entry.a === 'number') {
-                account = await this.clientAccount(entry.a);
-                expected = account && account.project_id === project.id && !account.disabled_at ? await this.fingerprint(project, role, entry.s, null, account) : null;
-            } else {
-                // A login from before migration 0005: it was bound to the project's single client
-                // password, which now belongs to the copied account with the same username.
-                account = project.client_username ? await findClientAccountInProject(this.env.DB, project.id, project.client_username) : null;
-                expected = account && !account.disabled_at ? await this.grantFingerprint(project.id, role, 'password', account.password_hash) : null;
-            }
+            account = await this.clientAccount(entry.a);
+            expected = account && account.project_id === project.id && !account.disabled_at ? await this.fingerprint(project, role, entry.s, null, account) : null;
         } else {
             expected = await this.fingerprint(project, role, entry.s);
         }

@@ -8,6 +8,18 @@ import { Browser, JPEG_BYTES, PNG_BYTES, seedAdjustment, seedAttachment, seedPro
 const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]);
 
 describe('uploads', () => {
+    it('rejects malformed issue fields even alongside a valid report', async () => {
+        const seeded = await seedProject();
+        const client = await new Browser().asClient(seeded);
+        for (const key of ['issues[0][title][]', 'issues[0][description][]', 'issues[0][category][]', 'issues[0][upload_ids]']) {
+            const response = await client.post(`/p/${seeded.project.slug}/reports`, {
+                'issues[0][title]': 't', 'issues[0][description]': 'd', [key]: 'x',
+            });
+            expect(response.status).toBe(422);
+        }
+        expect(await env.DB.prepare('SELECT COUNT(*) FROM reports WHERE project_id = ?').bind(seeded.project.id).first('COUNT(*)')).toBe(0);
+    });
+
     it('accepts jpg, png and webp by their bytes and rejects anything else', async () => {
         const seeded = await seedProject();
         const client = await new Browser().asClient(seeded);
@@ -122,10 +134,10 @@ describe('uploads', () => {
             description: '新說明',
             'remove_attachments[]': String(remove),
             'upload_ids[]': added,
-            _back: `/p/${seeded.project.slug}?status=new`,
+            _back: `/p/${seeded.project.slug}?tab=developer`,
         });
         expect(ok.status).toBe(302);
-        expect(ok.headers.get('location')).toBe(`/p/${seeded.project.slug}?status=new`);
+        expect(ok.headers.get('location')).toBe(`/p/${seeded.project.slug}?tab=developer`);
         const row = await env.DB.prepare('SELECT title, description FROM reports WHERE id = ?').bind(report.id).first();
         expect(row).toEqual({ title: '新標題', description: '新說明' });
         const ids = (await env.DB.prepare('SELECT id FROM attachments WHERE report_id = ? ORDER BY id').bind(report.id).all<{ id: number }>()).results.map((r) => r.id);
@@ -218,10 +230,10 @@ describe('reports', () => {
         const list = await (await owner.get(`/p/${seeded.project.slug}?tab=all`)).text();
         expect(list).not.toContain(`id="edit-report-${report.public_id}"`);
         expect(list).toContain(`data-dialogs-src="/p/${seeded.project.slug}/reports/${report.public_id}/dialogs?back=`);
-        const ownerDialogs = await (await owner.get(`/p/${seeded.project.slug}/reports/${report.public_id}/dialogs?back=%2Fp%2F${seeded.project.slug}%3Fstatus%3Dnew`)).text();
+        const ownerDialogs = await (await owner.get(`/p/${seeded.project.slug}/reports/${report.public_id}/dialogs?back=%2Fp%2F${seeded.project.slug}%3Ftab%3Ddeveloper`)).text();
         expect(ownerDialogs).toContain(`id="detail-report-${report.public_id}"`);
         expect(ownerDialogs).toContain(`id="delete-report-${report.public_id}"`);
-        expect(ownerDialogs).toContain(`value="/p/${seeded.project.slug}?status=new"`);
+        expect(ownerDialogs).toContain(`value="/p/${seeded.project.slug}?tab=developer"`);
         expect(ownerDialogs).toContain('data-report-creator="true">客戶</dd>');
         const client = await new Browser().asClient(seeded);
         const clientDialogs = await (await client.get(`/p/${seeded.project.slug}/reports/${report.public_id}/dialogs?back=//evil.example`)).text();

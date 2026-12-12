@@ -17,9 +17,6 @@ export function statusLabelsFor(clientLabel: string): StatusLabels {
     return { new: STATUS_LABEL_NEW, needs_input: `等${clientLabel}`, completed: STATUS_LABEL_COMPLETED };
 }
 
-/** 改名前的中文名稱，CLI／MCP／API 輸入照樣接受（排程與舊筆記還在用）。 */
-export const LEGACY_STATUS_LABELS: Readonly<Record<string, ReportStatus>> = { 待處理: 'new', 待審核: 'needs_input' };
-
 /** 每張單在等誰（清單頁籤、每張單上的標示）：直接對應狀態，不是新的狀態值。 */
 export type WaitingSide = 'developer' | 'client' | 'completed';
 
@@ -46,19 +43,16 @@ export function isStatus(value: unknown): value is ReportStatus {
 }
 
 /**
- * Accepts the stored value (needs_input), the current Chinese name (等客戶) or an old name (待審核), case-insensitive.
+ * Accepts a case-insensitive stored value or the site’s current display name.
  * `labels` null is the CLI, which does not know the site's client label: any「等…」name passes as needs_input
  * (等工程師 as new) and the server checks it exactly.
  */
 export function statusFromInput(input: string, labels: StatusLabels | null): ReportStatus | null {
     const normalized = input.trim().toLowerCase();
     for (const status of STATUSES) {
-        if (normalized === status || (labels !== null && normalized === labels[status].toLowerCase())) {
+        if (normalized === status || (labels !== null && input.trim() === labels[status])) {
             return status;
         }
-    }
-    if (Object.hasOwn(LEGACY_STATUS_LABELS, normalized)) {
-        return LEGACY_STATUS_LABELS[normalized];
     }
     if (labels === null) {
         if (normalized === STATUS_LABEL_NEW) {

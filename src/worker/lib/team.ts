@@ -144,16 +144,20 @@ export interface ListFilters {
     unread?: boolean;
 }
 
+export function parseStatusFilters(env: Env, inputs: string[]): ReportStatus[] {
+    const labels = config(env).statusLabels;
+    return inputs.map((input) => {
+        const status = statusFromInput(input, labels);
+        if (!status) {
+            throw new ServiceError('invalid_status', `不認得的狀態「${input}」。可用值：${describedStatusOptions(labels)}`, 422);
+        }
+        return status;
+    });
+}
+
 export async function listReports(ctx: TeamContext, slug: string, filters: ListFilters) {
     const project = await projectOrFail(ctx.env, slug);
-    const statuses: ReportStatus[] = [];
-    for (const input of filters.statuses ?? []) {
-        const status = statusFromInput(input, config(ctx.env).statusLabels);
-        if (!status) {
-            throw new ServiceError('invalid_status', `不認得的狀態「${input}」。可用值：${describedStatusOptions(config(ctx.env).statusLabels)}`, 422);
-        }
-        statuses.push(status);
-    }
+    const statuses = parseStatusFilters(ctx.env, filters.statuses ?? []);
     const creator = filters.creator ?? '';
     if (creator !== '' && !CREATOR_FILTER_PATTERN.test(creator)) {
         throw new ServiceError('invalid_creator', '不認得的建立者。可用值：client、public、shared、developer:{id}', 422);
@@ -994,17 +998,6 @@ export async function deleteClient(ctx: TeamContext, slug: string, username: str
     }
     await ctx.env.DB.batch([ctx.env.DB.prepare('DELETE FROM client_accounts WHERE id = ?').bind(account.id), ...prefillStatements(ctx, project, account, null)]);
     return { project: project.slug, deleted: account.username };
-}
-
-/**
- * Older `project client-account` call: resets the account when the login name already exists in the
- * project, otherwise adds it as a new client account.
- */
-export async function setClientAccount(ctx: TeamContext, slug: string, input: { username: string; prefill?: boolean }) {
-    const project = await projectOrFail(ctx.env, slug);
-    const username = validateUsername(input.username);
-    const existing = await findClientAccountInProject(ctx.env.DB, project.id, username);
-    return existing ? resetClient(ctx, slug, username, { prefill: input.prefill }) : createClient(ctx, slug, { username, prefill: input.prefill });
 }
 
 export async function setPublicReporting(ctx: TeamContext, slug: string, input: { enabled: boolean; force?: boolean }) {

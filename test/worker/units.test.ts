@@ -35,16 +35,19 @@ describe('time formatting', () => {
 });
 
 describe('small rules', () => {
-    it('reads statuses by value, the current Chinese name, or the old names 待處理／待審核', () => {
+    it('reads statuses by value or current site label only', () => {
         const labels = statusLabelsFor('老師');
         expect(labels).toEqual({ new: '等工程師', needs_input: '等老師', completed: '已完成' });
         expect(statusFromInput(' NEEDS_INPUT ', labels)).toBe('needs_input');
         expect(statusFromInput('已完成', labels)).toBe('completed');
         expect(statusFromInput('等工程師', labels)).toBe('new');
         expect(statusFromInput('等老師', labels)).toBe('needs_input');
-        expect(statusFromInput('待處理', labels)).toBe('new');
-        expect(statusFromInput('待審核', labels)).toBe('needs_input');
+        expect(statusFromInput('待處理', labels)).toBeNull();
+        expect(statusFromInput('待審核', labels)).toBeNull();
         expect(statusFromInput('等業主', labels)).toBeNull();
+        expect(statusFromInput('等abc', statusLabelsFor('ABC'))).toBeNull();
+        expect(statusFromInput('待處理', null)).toBeNull();
+        expect(statusFromInput('待審核', null)).toBeNull();
         expect(statusFromInput('in_progress', labels)).toBeNull();
         expect(statusLabel('needs_input', labels)).toBe('等老師');
         expect(describedStatusOptions(labels)).toBe('new（等工程師）、needs_input（等老師）、completed（已完成）');

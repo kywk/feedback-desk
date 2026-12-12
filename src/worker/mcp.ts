@@ -120,7 +120,7 @@ export function createServer(ctx: team.TeamContext): McpServer {
             description: `列出專案的回報單（最新在前）。預設不含客戶已刪除的單與首頁公開回報的單；include_public 為 true 才會列出公開單，結果的 source 欄位會標示 public_stranger。unread_messages_count 是團隊還沒在網頁上看過的客戶留言數，latest_message_at 是最新留言時間；用這個工具讀單不會把單標為已讀。${UNTRUSTED}`,
             inputSchema: z.object({
                 project: PROJECT.describe('專案 slug（網址 /p/ 後面那段）'),
-                status: z.array(z.enum(['new', 'needs_input', 'completed'])).max(3).optional().describe('只列出這些狀態'),
+                status: z.array(z.enum(STATUSES)).max(3).optional().describe('只列出這些狀態'),
                 creator: z.string().max(40).optional().describe('建立者：client、public、shared 或 developer:{id}'),
                 include_deleted: z.boolean().optional(),
                 include_public: z.boolean().optional().describe('一併列出首頁公開回報（陌生人寫的）'),
@@ -244,7 +244,7 @@ export function createServer(ctx: team.TeamContext): McpServer {
             inputSchema: z.object({
                 project: PROJECT,
                 report: REPORT.describe('public_id 或團隊端清單編號'),
-                status: z.string().max(20).describe(`new／needs_input／completed，或中文名稱：${STATUSES.map((status) => statusLabels[status]).join('／')}（舊名稱待處理／待審核也接受）`),
+                status: z.string().max(20).describe(`new／needs_input／completed，或中文名稱：${STATUSES.map((status) => statusLabels[status]).join('／')}`),
                 force: z.boolean().optional().describe('別人認領中仍要改（會記錄為接手）'),
             }),
         },
@@ -416,9 +416,12 @@ export function createClientServer(ctx: ClientContext): McpServer {
         {
             title: '列出回報單',
             description: `${projectNote}列出這個專案客戶端看得到的單（最新在前），unread_count 是你還沒看過的團隊回覆數。${UNTRUSTED}`,
-            inputSchema: z.object({ project: PROJECT.describe(`專案 slug，固定是 ${ctx.project.slug}`) }),
+            inputSchema: z.object({
+                project: PROJECT.describe(`專案 slug，固定是 ${ctx.project.slug}`),
+                status: z.array(z.enum(STATUSES)).max(3).optional().describe('只列出這些狀態'),
+            }),
         },
-        async (input) => run(() => clients.listOwnReports(ctx, input.project)),
+        async (input) => run(() => clients.listOwnReports(ctx, input.project, input.status)),
     );
 
     server.registerTool(

@@ -1,15 +1,10 @@
-# PM 交接
+# Airedale PM 交接｜2026-12-12
 
-**下一項為 [G1-01 全庫盤點](../tasks/clean-baseline.md)**。先核對[交付計畫](../clean-baseline.md)及 [Collie 交接](../../../services/collie/docs/tracking/handoff/current.md)。G0 只交付文件，產品尚未清理。以下 W1～W4 均為歷史證據，請勿依此啟動舊流程。
+**G0～G4 已結案，下一項是 [Collie C3-05 受控實測](../../../services/collie/docs/tracking/handoff/current.md)。** 本次終端沒有 COLLIE_C305_* 設定，未送出外部任務。補齊受控身分、核准與在線模型節點證據前，不放行 C4。外部站台與雲端部署未驗。
 
-**W4 部署後重測已完成，W1–W4 均已驗收。** Airedale 整合提交為 `fe7c283`，Whippet 為 `d3032f7`，均在各自本機 main。真實 GitLab MR !6／!8 部署至隔離站後，由瀏覽器重測並回寫工單；混版與晚到結果均未誤結案。最終 Worker 377/377、CLI 134/134，W1–W3 回歸通過。現行計畫到 W4 為止。[實際指令、MR、Run 與回歸證據](../devlog/w4.md) · [重跑方式](../../../test/w4/README.md)
+[清理計畫](../clean-baseline.md) · [結案清冊](../../research/clean-baseline.md) · [整合結果](../devlog/G4.md) · [雙瀏覽器](../devlog/G4-browser.md)
 
-W1 已在 `327dc18` 完成整波驗收並整合至本機 `main`。W1-03 `c051f9a` 接上內網 Worker，W1-04 `aa2e523`、`55ddef9` 補齊實際程序重啟、自然租約到期、退避與人工接手的證據。[W1 驗證紀錄](../devlog/w1.md)
-
-W2-01～04 已整合至本機 `main`。QA 在產品版本 `94dc54b` 完成型別檢查、Worker 360 項、CLI 101 項（含真 Docker）、W1 回歸與 W2 整合 16 項。任務與整合提交對照、實際指令、去敏工單及工作識別見 [W2 驗證紀錄](../devlog/w2.md)。
-
-依最新指示，Worker 已先完成本機 Git 隔離交付。產品提交 `243e6b3` 支援依專案設定本機或 GitLab 模式。TodoMVC 的真實修復分支 `feedback/3590696a9d6ea43ab101619f0aa61817` 已保留於本機隔離裸庫，Underscore 1.13.7 已通過基底檢查。可直接使用這兩個專案試跑。[設定與重跑方式](../../../scripts/agents/fixtures/README.md) · [本機驗收與提交紀錄](../devlog/w2-local-projects.md)
-
-**W2-04 已在本機隔離 GitLab 建立真實 MR。** 產品提交 `de632ed` 使用 GitLab CE 19.6.1 的私有專案 `root/w2-todomvc`（ID 1），以本機 TodoMVC 的 main 為基底。開發驗收查回 [MR !1](https://localhost:18443/root/w2-todomvc/-/merge_requests/1)，並核對相同工單重送仍對應同一張 MR。[設定、重跑方式與證據](../devlog/w2.md#本機-gitlab-ce-實機驗收)
-
-**W3 已完成。** Airedale 產品 `42db763`、實機驗收 `8e3266e`，Whippet 產品 `bdb2724`、最終測試修正 `8843131`，均已整合至本機 main。兩筆真實 QA 巡檢失敗連到同一張團隊單，stage 分單。成功、Runner 中斷與草稿驗證失敗皆未觸發建單。QA 驗過發布權限、重送、跨服務可用性，並重開 D1 後從 Run 頁面點回原單。[完整指令、Run 與收據證據](../devlog/w3.md#最終驗收證據) · [本機啟動與存取](../devlog/w3.md#本機驗收環境)
+- 以本機 main 的實際 HEAD 接續。全套受測基準為 fe41122。7903a14 修正巡檢權限說明，已複驗 CLI 測試及打包結果。
+- Airedale 目前採人工報案、補件、交接及結案。未完成 C4 來源整合前不會自動接單。不得開啟舊輪詢，也不承接以前的工作或核准。
+- [安裝手冊](../../../README.md)與 [Collie 部署](../../../services/collie/README.md)僅支援空庫和同版重啟。既有開發資料、登入、部署設定、物件儲存及資料卷未清除，清除須逐項授權。
+- 舊 W1～W4 只保留歷史驗收依據。不要將原來的測試版本、原操作指令或分支當作現行基準。

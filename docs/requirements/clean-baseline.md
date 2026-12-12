@@ -1,6 +1,6 @@
 # 開發期單一版本規格
 
-2026-12-12 已確認範圍，尚未實作。適用 Airedale 與 Collie 全庫。以 [ADR 0007](../../services/collie/docs/adr/0007-clean-baseline.md) 取代漸進切換決策。產品行為依 [Collie SPEC](../../services/collie/SPEC.md)，本頁決定舊功能去留、安裝與驗收邊界。
+2026-12-12 已依 [G1～G4](../tracking/clean-baseline.md) 完成清理。適用 Airedale 與 Collie 全庫。以 [ADR 0007](../../services/collie/docs/adr/0007-clean-baseline.md) 取代漸進切換決策。產品行為依 [Collie SPEC](../../services/collie/SPEC.md)，本頁決定舊功能去留、安裝與驗收邊界。
 
 [架構與失敗流程](../architecture/clean-baseline.md) · [交付順序](../tracking/clean-baseline.md) · [任務卡](../tracking/tasks/clean-baseline.md) · [驗收手冊](../guides/clean-baseline.md)
 

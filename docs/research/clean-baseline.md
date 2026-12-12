@@ -2,7 +2,21 @@
 
 基準 `e2525879317818e652aeadd518bb87e0899e017e`，2026-12-12。依 [B01～B07](../requirements/clean-baseline.md)、[來源邊界](../architecture/clean-baseline.md)、[派工卡](../tracking/tasks/clean-baseline.md)與 [T1～T7](../guides/clean-baseline.md)分類。**保留人工來源操作，拆掉兩組自動化入口及其 D1 工作狀態。** 來源版本、身分與上傳用途需一起改，直接刪除帶舊名稱的檔案會破壞現行功能。
 
-`git ls-files` 共 408 檔。按入口追到註冊、解析、讀寫、建置與測試，SQL 按檔號及 CREATE、ALTER、DROP 判讀。下文 SC 代表 `services/collie`，Worker 內路徑相對 `src/worker`，CLI 內相對 `src/cli`。測試簡名指 `test/worker/*.test.ts(x)`，CLI 指 `test/cli/cli.test.ts`。表內同列各項共用處置、責任卡和驗證。**結案 SHA 全列待填**，由 G4-03 按列回填各卡實際整合提交。這份靜態盤點不含 G1-02 契約定稿、G1-03 實庫快照或外站使用紀錄。未在 B01 明列的別名以 CLI help、README 和頁面產生端為取捨依據，交 G1-02 核對。
+`git ls-files` 共 408 檔。按入口追到註冊、解析、讀寫、建置與測試，SQL 按檔號及 CREATE、ALTER、DROP 判讀。下文 SC 代表 `services/collie`，Worker 內路徑相對 `src/worker`，CLI 內相對 `src/cli`。測試簡名指 `test/worker/*.test.ts(x)`，CLI 指 `test/cli/cli.test.ts`。表內同列各項共用處置、責任卡和驗證。各列依責任卡對照下表的交付提交。這份靜態盤點不含 G1-02 契約定稿、G1-03 實庫快照或外站使用紀錄。未在 B01 明列的別名以 CLI help、README 和頁面產生端為取捨依據，交 G1-02 核對。
+
+## G4-03 結案對照
+
+| 責任卡 | 交付提交 | 複核結果 |
+| --- | --- | --- |
+| G1-01～03 | d6a169d、afaa8b3、2219c3b | [基準](../tracking/devlog/G1.md)與[契約](../architecture/current-interfaces.md) |
+| G2-01～03 | ca6c9ae、07cc3d4、169db5d、58b8ced | [人工流程、去除自動化和 CLI 相容入口](../tracking/devlog/G2.md) |
+| G3-01、02 | 7914b40、49b148e、8ac92c3 | D1 18 表、18 明訂索引、17 觸發器，單一初始檔 |
+| G3-03、04 | 3b92221、2be1d45、056771c | [兩庫驗證](../tracking/devlog/G3.md)，PostgreSQL 15 表、4 明訂索引，單一 V1 |
+| G4-01～03 | eb562b3、3d68dbc、e04d5c0、89094b2 | [全套驗證](../tracking/devlog/G4.md)、[瀏覽器](../tracking/devlog/G4-browser.md)、[交接](../tracking/handoff/current.md) |
+
+原表記錄清理前行為及各項判定，已移除的檔案與物件可從 e252587 追溯。現行 .feedback-desk 專案狀態、FEEDBACK_* 設定和代理來源標頭有現行讀寫端。調整欄位名稱只用於拒絕過期輸入與負面測試。依賴鎖檔中的選用套件宣告不提供派工入口。
+
+**T7 資料保留**　原有 .feedback-desk、.wrangler、使用者登入、雲端 D1/R2、Docker 資料卷及外部排程均未清除。部署狀態與密鑰可能無法復原，資料卷也可能連到其他服務。未逐項確認前維持排除，不將原資料帶入新庫。自動回收僅限本次專用測試資源和已合併工作樹。
 
 ## 對外入口與格式（B01、B03）
 

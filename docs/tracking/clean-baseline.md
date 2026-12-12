@@ -1,6 +1,15 @@
 # 開發期清理交付計畫
 
-**目前交付 G0 文件。G1～G4 尚未執行。** 盤點基準為 main 的 `43022bc83969aca9e2ae4a2f0d4a005adb77a3bb`。開工時以包含本批文件的實際整合 SHA 為準。G 是跨服務清理批次，C 是產品功能波次。
+**G0～G4 已完成。** 盤點起點為 main@43022bc，G0 為 e252587。G 批次只涵蓋跨服務清理。下一項產品工作是 C3-05 受控實測。
+
+| 批次 | 實際交付 | 驗收紀錄 |
+| --- | --- | --- |
+| G1 | 1f57f0a 合併清冊、契約與隔離基準 | [G1](devlog/G1.md) |
+| G2 | 7ed085b 合併舊入口移除，58b8ced 確認人工主流程 | [G2](devlog/G2.md) |
+| G3 | 1b97c2d 合併兩庫和調整重點清理，056771c 核對最終結構 | [G3](devlog/G3.md) |
+| G4 | fe41122 受測，89094b2 合併獨立驗收 | [G4](devlog/G4.md) · [瀏覽器](devlog/G4-browser.md) |
+
+開發與獨立 QA 由 Herdr 管理 GPT-6.3 Astra medium，任務採獨立工作樹。G1 平行準備清冊、契約及快照。G2 依程式模組平行拆分，G3 的兩庫分開驗證。G4 文件與瀏覽器在 G3 整合版先行，放行時比對後續變更。
 
 [需求規格](../requirements/clean-baseline.md) · [架構圖](../architecture/clean-baseline.md) · [任務卡](tasks/clean-baseline.md) · [QA 手冊](../guides/clean-baseline.md) · [Collie 波次](../../services/collie/docs/tracking/waves.md)
 

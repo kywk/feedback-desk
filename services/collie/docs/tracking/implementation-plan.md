@@ -30,4 +30,4 @@
 
 跨系統整合先讀[服務邊界與操作收據](../../contracts/service-boundaries.md)。QA 依[整合旅程](../testing/scenarios.md)準備去敏測試資料。
 
-先依 [G 批次](../../../../docs/tracking/clean-baseline.md) 完成清理，G4 與 C3-05 均通過才派 C4。每次交付應附可重跑的檢查與去敏證據，格式依[波次表](waves.md)。
+[G 批次](../../../../docs/tracking/clean-baseline.md) 已完成清理，G4 與 C3-05 均通過才派 C4。每次交付應附可重跑的檢查與去敏證據，格式依[波次表](waves.md)。

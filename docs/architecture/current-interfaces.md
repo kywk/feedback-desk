@@ -1,6 +1,6 @@
 # G1-02｜Airedale 來源與介面契約
 
-基準 `e2525879317818e652aeadd518bb87e0899e017e`。依 [G0 清冊](../research/clean-baseline.md)與 [B01～B03](../requirements/clean-baseline.md)固定驗收預期。基準程式仍接受部分反例。PM 整合時須與 G1-01 逐項核對入口、消費者和責任卡。本頁未宣告產品已通過驗收。
+基準 `e2525879317818e652aeadd518bb87e0899e017e`。依 [G0 清冊](../research/clean-baseline.md)與 [B01～B03](../requirements/clean-baseline.md)固定驗收預期。基準程式仍接受部分反例。清理結果見 [G4](../tracking/devlog/G4.md)。本頁未宣告產品已通過驗收。
 
 - [G2-01、G2-02](../tracking/tasks/clean-baseline.md) 分別拆除舊自動化與相容入口。G3-01、G3-02 同步移除調整重點及資料相依。依 [T1～T3](../guides/clean-baseline.md) 驗證。
 - 清理後至 C4 接通前，人工報案、補件、留言、交接及結案仍可用。未綁來源或無 Corgi 時不派工、不顯示已派工、不承諾補派。不啟動 OpenCode、舊 Worker 或直連模型。
@@ -41,7 +41,7 @@
 
 ## T3｜撤除 W1～W4 API（G2-01）
 
-依 [automation 路由](../../src/worker/routes/automation.ts) 與 [團隊 API](../../src/worker/routes/api.ts) 逐一反測。下表每個方法與路徑均撤銷，連同專用授權及執行鏈移除。`A` 代表 `/api/automation/:project_slug/:environment`，`T` 代表 `R/automation/:environment`。
+依 基準 e252587 的 automation 路由 與 [團隊 API](../../src/worker/routes/api.ts) 逐一反測。下表每個方法與路徑均撤銷，連同專用授權及執行鏈移除。`A` 代表 `/api/automation/:project_slug/:environment`，`T` 代表 `R/automation/:environment`。
 
 | 基準路由（每一項皆為反例） | 後續責任 |
 | --- | --- |
@@ -55,7 +55,7 @@
 | `GET P/automation/:environment/deployments/:deployment_id`、`GET P/automation/:environment/retest-runs/:run_id` | 移除團隊端舊部署與重測查詢 |
 | `GET T`、`POST T/review`、`POST T/evidence` | 工作台另驗成員權限、審查資格及證據可見性，不繼承舊核准 |
 
-**保留對照**　個人團隊帳號仍可 `POST R/claim`、`POST R/release`、`POST R/handoff`。他人認領時一般搶領回 409 `claimed_by_other`。強制轉交僅改認領歸屬。指派、認領、釋放或交接均不代表切換自動處理權。移除 [0016](../../migrations/0016_automation_queue.sql) 由認領推定 `automation_manual_takeover` 的回填與觸發邏輯，保留獨立的明確接手狀態及 `report_revision` 來源修訂語意，不依賴舊佇列。
+**保留對照**　個人團隊帳號仍可 `POST R/claim`、`POST R/release`、`POST R/handoff`。他人認領時一般搶領回 409 `claimed_by_other`。強制轉交僅改認領歸屬。指派、認領、釋放或交接均不代表切換自動處理權。移除 原 0016 由認領推定 `automation_manual_takeover` 的回填與觸發邏輯，保留獨立的明確接手狀態及 `report_revision` 來源修訂語意，不依賴舊佇列。
 
 ## 跨服務正反例（C4 起，E01、E10、E15）
 

@@ -1,6 +1,8 @@
 # W2 本機隔離專案驗收
 
-2026-11-20。依使用者指定，先驗收 Worker 將修復交付至本機 Git repo，再保留每個專案選用遠端 GitLab 的設定。兩份開源測資已建立於本機的 `.feedback-desk/isolated-projects/`。[準備與操作方式](../../../scripts/agents/fixtures/README.md)
+> 歷史驗收紀錄。下列執行鏈已退役，指令不適用目前版本。現行入口見[交接](../handoff/current.md)。
+
+2026-11-20。依使用者指定，先驗收 Worker 將修復交付至本機 Git repo，再保留每個專案選用遠端 GitLab 的設定。兩份開源測資已建立於本機的 `.feedback-desk/isolated-projects/`。準備與操作方式（`e252587:scripts/agents/fixtures/README.md`）
 
 | 任務 | 依賴與範圍 | 提交 |
 | --- | --- | --- |

@@ -2,7 +2,7 @@
 
 依[實作計畫](implementation-plan.md)確認各里程碑分工，環境限制見[開工準備清單](../research/readiness.md)。
 
-**C0 設計基準已提交並推送（89b6d4d）。** C1～C11 尚未派工。依 Q49 先鎖契約再實作，Q50 的情境定義與實機證據要求統一在[驗收清單](../testing/acceptance.md)。Airedale 既有 W1～W4 的驗收紀錄只供回歸比對。
+**C1 已驗收，接續 C2-01、C2-02。** 依 Q49 先鎖契約再實作，Q50 的實機證據見[驗收清單](../testing/acceptance.md)。各波次的實際分工與提交見任務卡。
 
 ## 交付順序
 

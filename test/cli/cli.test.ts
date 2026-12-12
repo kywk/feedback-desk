@@ -893,7 +893,8 @@ describe('report commands', () => {
         const help = fakeRuntime();
         await main(['help'], help.rt);
         expect(help.text()).toContain('request-completion');
-        expect(help.text()).toContain('已停用，改用 message 留言');
+        expect(help.text()).toContain('message <project>');
+        expect(help.text()).not.toMatch(/\badjust\b|調整重點|已停用，改用 message 留言/);
     });
 
     it('rejects removed statuses in writes and mixed filters before sending requests', async () => {

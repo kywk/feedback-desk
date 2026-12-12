@@ -11,7 +11,7 @@
 ```sh
 git status --short --branch
 git rev-parse HEAD
-git merge-base --is-ancestor 52c519f73ab5ffb2b0865d1c97c72c11c3626eec HEAD
+git merge-base --is-ancestor 45a69e8961db75277c020affb2cbbbcbd2a355fa HEAD
 git worktree list
 ```
 
@@ -20,8 +20,9 @@ git worktree list
 | [G3](../../../../../docs/tracking/devlog/G3.md) · 1b97c2d | 單一 Flyway V1、結構與權限、同版重啟、錯版停領、佇列恢復 | 只用新建隔離庫。歷史日誌的 V1～V4 及舊卷不適用 |
 | [G4](../../../../../docs/tracking/devlog/G4.md) · 89094b2 | 完整應用回歸、Go 與契約通過，52c519f 記錄結案 | 受控實機案例獨立驗收 |
 | [C3 本機補驗](../devlog/C3.md) · 04e11c9 | 常駐程序重啟、Runtime 跨程序對帳、租約到期與受信回呼 | 使用合成輸出及計算子程序。尚缺實際模型停止、節點回收和綁定後自動復工證據 |
+| [C3-05 預檢與復工](../devlog/C3.md#c3-05-預檢與復工) · 45a69e8 | 隔離 PostgreSQL、模擬 Gateway 及實際 app.Run 迴圈通過 | 預設命令未綁定。待真實節點與跨程序驗收 |
 
-派工填當次完整 SHA。先確認有無新證據，再依[實測說明](../../../test/corgi/README.md)凍結發布和路由，分開處理已知任務 ID 與遺失 202 的對帳。
+從 `feature/collie-c305` 接續，派工填當次完整 SHA。先確認有無新證據，再依[實測說明](../../../test/corgi/README.md)凍結發布和路由，分開處理已知任務 ID 與遺失 202 的對帳。
 
 ## 2. C3-05 待補實機證據
 
@@ -29,7 +30,7 @@ git worktree list
 
 **主責**　`collie-c3-05-live`。先讀 [C3 任務卡](../tasks/C3.md)、[驗收日誌](../devlog/C3.md)、[實測說明](../../../test/corgi/README.md)及 [Corgi 契約](../../../contracts/corgi-integration.md)。可修改 `services/collie/test/corgi/` 與 `services/collie/docs/tracking/devlog/C3.md`。產品缺陷交原模組負責人修正。
 
-1. **先做唯讀查核。** 依實測說明逐項確認執行測試的終端能取得 `COLLIE_C305_*` 設定，只列缺少的變數名稱。確認隔離 Gateway、Workspace、Project、金鑰譜系、兩位獲准身分、無人值守核准、四角色發布版本及在線節點。確認 PM 使用 `gateway_verified`。環境變數齊全仍須核對授權範圍。
+1. **先做唯讀查核。** 依實測說明逐項確認執行測試的終端能取得 `COLLIE_C305_*` 設定，只列缺少的變數名稱。確認隔離 Gateway、Workspace、Project、金鑰譜系、兩位獲准身分、無人值守核准、四角色發布版本及在線節點。確認 PM 使用 `gateway_verified`。本輪未注入設定。確認授權後，在服務目錄執行 `COLLIE_C305_PREFLIGHT=1 go test -count=1 -timeout=3m -run '^TestLivePMPreflight$' ./test/corgi`。此步只查兩人可見的 PM 發布，無法驗證節點或授權。
 2. **若缺條件。** 回報缺項、負責人及解除方式。只請使用者提供受控設定位置或另建隔離專案的明確授權，不索取金鑰內容。可同步準備測試資料、比對契約與整理驗收缺口。禁止自行發證、發布角色或操作正式站。
 3. **條件齊備才送件。** 在受限紀錄保存核准人、觸發人、目標版本與本輪 RUN。以下指令會建立兩張合成任務，重送第一張並取消第二張。在 `services/collie/` 執行。
 

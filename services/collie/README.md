@@ -16,6 +16,12 @@
 | 規劃上線 | [部署](docs/deployment/topology.md) · [C9 恢復演練計畫](docs/deployment/clean-install.md) · [驗收](docs/testing/acceptance.md) |
 | 接手開發 | [開發規則](AGENTS.md) · [交接](docs/tracking/handoff/current.md) · [Wave 計畫](docs/tracking/waves.md) · [派工指令](docs/guides/dispatch.md) |
 
+## 待送件恢復
+
+服務組裝端可在 `worker` 或 `all` 模式向 `app.Run` 傳入 `agents.Recovery`。每個綁定需提供同一資料庫、組織與專案的 Runtime、原 Corgi 身分、角色目標、即時授權檢查、來源連線及租約持有人。每輪每個綁定最多領一筆待重送工作。已知任務的補件沿用原任務與操作鍵。重送建立會先核對原發布版本，版本異動時停止並依[實測手冊](test/corgi/README.md#中斷與對帳)對帳。
+
+此迴圈僅處理待送件，已送達或取消中的任務仍須另行對帳。預設 `cmd/collie` 尚未注入綁定。驗收變數僅用於測試，無法啟動來源、建立新工單或發布結果。
+
 ## 本機啟動與檢查
 
 在 `services/collie` 使用 Docker Compose v2、OpenSSL 與 curl。以下指令都從服務目錄執行。首次建立獨立專案與空白 pgdata 卷，兩組密碼分別供遷移與應用使用。安全保存專案名稱、密碼和映像版本。同版重啟請沿用原設定，不要重跑亂數產生步驟。

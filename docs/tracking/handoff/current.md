@@ -1,6 +1,6 @@
 # Airedale 專案現況與交接｜2026-12-13
 
-**G0～G4 已完成並合回 main。下一項是 [Collie C3-05 受控實機驗收](../../../services/collie/docs/tracking/handoff/current.md)。** 交接前本機與 origin/main 同為 `52c519f73ab5ffb2b0865d1c97c72c11c3626eec`。清理批次的 14 個代理、臨時工作樹和分支均已回收。下次派工以當時的完整 HEAD 為準。
+**G0～G4 已完成並合回 main。下一項是 [Collie C3-05 受控實機驗收](../../../services/collie/docs/tracking/handoff/current.md)。** C3-05 從 `main@494f110` 開出 `feature/collie-c305`，請在該分支接續。[本機整合紀錄](../../../services/collie/docs/tracking/devlog/C3.md#c3-05-預檢與復工)涵蓋雙身分預檢、結果核對與待送件恢復。尚未放行 C4。
 
 ## 現在可以使用的功能
 
@@ -15,7 +15,7 @@
 - [最終整合](../devlog/G4.md) 在 `89094b2` 通過 Worker 348 項、CLI 60 項、兩端型別檢查、Go 與契約檢查。另已驗證套件安裝、巡檢權限說明與 Docker 同卷重啟。`52c519f` 僅更新結案文件。
 - [兩庫實測](../devlog/G3.md) 確認 D1 空庫、同版重啟及 7 組異常拒絕，PostgreSQL 另驗 11 組故障。資料結構與權限差異見[結案清冊](../../research/clean-baseline.md)。
 - [瀏覽器實測](../devlog/G4-browser.md) 涵蓋 Chromium、WebKit 各 375、768、1280px。六組主流程通過。原生選單 Tab 與字首選取通過，分類選單的方向鍵操作尚未在無頭環境確認。
-- 這次文件交接未部署雲端或連線受控模型。上述測試結果來自前一批驗收。
+- C3-05 已通過本機回歸。Worker 需由受信任的服務入口注入來源與 Corgi 綁定，預設命令仍未提供此設定。未部署雲端或連線受控模型。
 
 ## 下一步與負責人
 

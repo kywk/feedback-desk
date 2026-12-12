@@ -4,9 +4,11 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"flag"
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,17 +20,90 @@ func fingerprint(id string) string {
 	return fmt.Sprintf("%.8x", sha256.Sum256([]byte(id)))
 }
 
+type pmSetup struct {
+	base, key, run string
+	other          corgi.Scope
+	client         *corgi.Client
+	req            corgi.Request
+}
+
+func preflightPM(ctx context.Context, getenv func(string) string) (*pmSetup, error) {
+	env := make(map[string]string)
+	var missing []string
+	for _, name := range []string{"URL", "WORKSPACE", "PROJECT", "LINEAGE", "PROJECT_KEY", "USER", "OTHER_USER", "TYPE", "TARGET", "REVISION", "RUN"} {
+		full := "COLLIE_C305_" + name
+		env[name] = getenv(full)
+		if strings.TrimSpace(env[name]) == "" {
+			missing = append(missing, full)
+		}
+	}
+	if len(missing) > 0 {
+		return nil, errors.New("missing " + strings.Join(missing, ", "))
+	}
+	revision, err := strconv.ParseInt(env["REVISION"], 10, 64)
+	if err != nil || revision <= 0 {
+		return nil, errors.New("invalid COLLIE_C305_REVISION")
+	}
+	scope := corgi.Scope{WorkspaceID: env["WORKSPACE"], ProjectID: env["PROJECT"], UserID: env["USER"], LineageID: env["LINEAGE"]}
+	other := scope
+	other.UserID = env["OTHER_USER"]
+	if other.UserID == scope.UserID {
+		return nil, errors.New("two distinct approved users required")
+	}
+	base, key, run := env["URL"], env["PROJECT_KEY"], env["RUN"]
+	// The longer cancellation key must also fit before creating the first task.
+	if !strings.HasPrefix(base, "https://") || !taskIDPattern.MatchString("c305:"+run+":cancel") {
+		return nil, corgi.ErrInvalid
+	}
+	client, err := corgi.New(base, scope, key)
+	if err != nil {
+		return nil, err
+	}
+	client = client.WithRateLimitRetry()
+	peer, err := corgi.New(base, other, key)
+	if err != nil {
+		return nil, err
+	}
+	b := corgi.Binding{
+		Scope: scope, Mode: corgi.GatewayVerified, Role: "pm", TicketRef: "tk_12", InputRevision: "42",
+		Publication: corgi.Publication{Revision: revision, Target: corgi.Target{Type: env["TYPE"], ID: env["TARGET"]}},
+	}
+	input := []byte(`{"schema_version":"1.0","role":"pm","ticket_ref":"tk_12","input_revision":"42","summary":"儲存後仍在載入","evidence_refs":[]}`)
+	if err := agents.ValidateInput(b, input); err != nil {
+		return nil, err
+	}
+	req, err := client.Prepare(ctx, b, input, "c305:"+run+":pm")
+	if err != nil {
+		return nil, fmt.Errorf("USER Prepare: %w", err)
+	}
+	b.Scope = other
+	if _, err := peer.WithRateLimitRetry().Prepare(ctx, b, input, req.Key); err != nil {
+		return nil, fmt.Errorf("OTHER_USER Prepare: %w", err)
+	}
+	return &pmSetup{base: base, key: key, run: run, other: other, client: client, req: req}, nil
+}
+
+func TestLivePMPreflight(t *testing.T) {
+	if os.Getenv("COLLIE_C305_PREFLIGHT") != "1" {
+		t.Skip("requires COLLIE_C305_PREFLIGHT=1")
+	}
+	if os.Getenv("COLLIE_C305_LIVE") != "" {
+		t.Fatal("unset COLLIE_C305_LIVE for preflight")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	if _, err := preflightPM(ctx, os.Getenv); err != nil {
+		t.Fatal(err)
+	}
+	t.Log("USER and OTHER_USER can see the configured PM target and revision")
+}
+
 func TestLivePM(t *testing.T) {
 	if os.Getenv("COLLIE_C305_LIVE") != "1" {
 		t.Skip("requires approved Corgi test project")
 	}
-	env := func(name string) string {
-		t.Helper()
-		v := os.Getenv("COLLIE_C305_" + name)
-		if v == "" {
-			t.Fatal("missing COLLIE_C305_" + name)
-		}
-		return v
+	if os.Getenv("COLLIE_C305_PREFLIGHT") != "" || flag.Lookup("test.run").Value.String() != "^TestLivePM$" {
+		t.Fatal("unset COLLIE_C305_PREFLIGHT and select only ^TestLivePM$")
 	}
 	check := func(err error) {
 		t.Helper()
@@ -36,42 +111,16 @@ func TestLivePM(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	revision, err := strconv.ParseInt(env("REVISION"), 10, 64)
-	if err != nil || revision <= 0 {
-		t.Fatal("invalid publication revision")
-	}
-	scope := corgi.Scope{WorkspaceID: env("WORKSPACE"), ProjectID: env("PROJECT"), UserID: env("USER"), LineageID: env("LINEAGE")}
-	other := scope
-	other.UserID = env("OTHER_USER")
-	if other.UserID == scope.UserID {
-		t.Fatal("two distinct approved users required")
-	}
-	base, key, run := env("URL"), env("PROJECT_KEY"), env("RUN")
-	client, err := corgi.New(base, scope, key)
-	check(err)
-	client = client.WithRateLimitRetry()
-	peer, err := corgi.New(base, other, key)
-	check(err)
-	peer = peer.WithRateLimitRetry()
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 	defer cancel()
-	b := corgi.Binding{
-		Scope: scope, Mode: corgi.GatewayVerified, Role: "pm", TicketRef: "tk_12", InputRevision: "42",
-		Publication: corgi.Publication{Revision: revision, Target: corgi.Target{Type: env("TYPE"), ID: env("TARGET")}},
-	}
-	input := []byte(`{"schema_version":"1.0","role":"pm","ticket_ref":"tk_12","input_revision":"42","summary":"儲存後仍在載入","evidence_refs":[]}`)
-	check(agents.ValidateInput(b, input))
-	req, err := client.Prepare(ctx, b, input, "c305:"+run+":pm")
+	setup, err := preflightPM(ctx, os.Getenv)
 	check(err)
-	// Confirm the second identity can see the publication before testing isolation.
-	peerBinding := b
-	peerBinding.Scope = other
-	_, err = peer.Prepare(ctx, peerBinding, input, req.Key)
-	check(err)
-
+	client, req := setup.client, setup.req
+	base, key, other := setup.base, setup.key, setup.other
+	scope := req.Binding.Scope
 	ref, err := client.Send(ctx, req)
 	check(err)
-	t.Logf("publication=%d task=%s", revision, fingerprint(ref.TaskID))
+	t.Logf("publication=%d task=%s", req.Binding.Publication.Revision, fingerprint(ref.TaskID))
 	replay, err := corgi.New(base, scope, key)
 	check(err)
 	replay = replay.WithRateLimitRetry()
@@ -96,7 +145,7 @@ func TestLivePM(t *testing.T) {
 	check(probeDenied(ctx, base, other, key, ref.TaskID, true, nil))
 	t.Log("cross-user result GET=404 not_found")
 
-	stop, err := client.Prepare(ctx, b, input, "c305:"+run+":cancel")
+	stop, err := client.Prepare(ctx, req.Binding, req.Input, "c305:"+setup.run+":cancel")
 	check(err)
 	second, err := client.Send(ctx, stop)
 	check(err)

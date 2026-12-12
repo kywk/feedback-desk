@@ -1,8 +1,10 @@
 # Collie PM 交接｜2026-12-12
 
-**接手後先派獨立 QA 查核 C3-05 實機條件。** C1、C2 已驗收。C3-01～04 已整合，C3-05 本機通過，尚未取得核准的 Corgi 隔離環境與實機收據。C4～C11 尚未派工。
+**C3-05 獨立 QA 已查核，待專案核准人提供受控設定位置或明確授權另建隔離專案。** C1、C2 已驗收。C3-01～04 已整合，C3-05 本機通過，尚未取得核准的 Corgi 隔離環境與實機收據。C4～C11 尚未派工。
 
 [下一位 PM 啟動提示詞](next-pm.md) · [服務規範](../../../AGENTS.md) · [波次與交付規則](../waves.md) · [派工指南](../../guides/dispatch.md)
+
+本輪以 `33b04ef63152cbf1aef146a2d9c4f7c12050dae7` 查核，執行終端缺 11 項設定，未送件。取得授權後請在實際送件終端重新核對[缺項及分工](../devlog/C3.md)，再執行第 2 節。
 
 ## 1. 核對接手版本
 
@@ -16,7 +18,7 @@ git merge-base --is-ancestor c4e327153af2e4d2ba03482a316097cbb1e36798 HEAD
 git worktree list
 ```
 
-- 沿用本機 `feature/collie`。原始分支 `main` 在 `cf37ff6`，尚未合回或推送。上次交接提交為 `df105bf`，後續文件提交可位於其後。若分支或祖先不符，先查明原因，保留工作區。
+- 沿用本機 `feature/collie`。原始分支 `main` 在 `cf37ff6`，尚未合回或推送。上次交接提交為 `33b04ef`，後續 C3 驗收修正為 `5335763`。若分支或祖先不符，先查明原因，保留工作區。
 - 用實際 HEAD 完整 SHA 派工。若已有新驗收紀錄，從第一項未完成工作接續。前輪 Herdr 子代理、臨時工作樹及已合併子分支已清理。
 - 保留三個既有未追蹤檔案 `docs/screenshots/e2e-pm-pane.png`、`docs/tracking/devlog/README.md`、`herdr-shot.png`，不納入提交。
 
@@ -26,6 +28,8 @@ git worktree list
 | [C2](../devlog/C2.md) · 792bb2c | PostgreSQL 競領、中斷恢復、拒寫不殘留待送收據 | 來源為替身，正式入口預設只開探針 |
 | [C3](../devlog/C3.md) · 23bbc61 | 型別檢查、Worker 377、CLI 136、Go、契約、Flyway V1～V4 通過。另有 MinIO 實測 | Gateway 為替身，四角色實機覆蓋須分列 |
 | C3 租約複驗 · c4e3271 | 真實 PostgreSQL 搭配模擬 Gateway，四項生命週期測試通過 | 待送任務須持有效租約呼叫 RecoverWithLease 或 PollWithLease |
+
+C3-05 實機請使用包含 `5335763` 的版本。此版增加異人查詢任務與結果、取消後直接查詢結果共三次拒讀檢查。依[實測說明](../../../test/corgi/README.md)凍結發布和路由，區分已知 ID 與遺失 202 的對帳程序。
 
 ## 2. 第一張派工單｜C3-05 獨立 QA
 

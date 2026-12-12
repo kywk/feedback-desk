@@ -53,4 +53,4 @@ required_steps 非空時，轉接器只送候選 output 給 Gateway finish，不
 
 ## 離線驗證
 
-在儲存庫根目錄執行 `NODE_PATH=~/kywk/project/airedale/node_modules node services/collie/contracts/verify.cjs`。涵蓋四角色、閾值、交付、事件與 OpenAPI 參照。E01、E14～E16 的真實派工、重啟、重送與授權隔離仍待整合驗收。
+在儲存庫根目錄執行 `node services/collie/contracts/verify.cjs`。涵蓋四角色、閾值、交付、事件與 OpenAPI 參照。E01、E14～E16 的真實派工、重啟、重送與授權隔離仍待整合驗收。

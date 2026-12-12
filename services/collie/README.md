@@ -2,7 +2,7 @@
 
 開發從[開工指南](docs/guides/kickoff.md)開始，依[實作計畫](docs/tracking/implementation-plan.md)分工，並用[環境準備清單](docs/research/readiness.md)確認各波所需證據。
 
-**C1 已提供獨立服務與資料庫。** 先開啟[離線互動原型](docs/ux/index.html)體驗報案、補件、審查與驗收。原型使用範例資料，沒有連接工單、Git 或模型服務。
+**C1、C2 已驗收，C3 待 Corgi 實機驗收。** 先開啟[離線互動原型](docs/ux/index.html)體驗報案、補件、審查與驗收。原型使用範例資料，沒有連接工單、Git 或模型服務。
 
 | 工作 | 入口 |
 | --- | --- |
@@ -30,7 +30,7 @@ curl -fsS -i "http://$endpoint/readyz"
 docker compose logs collie
 ```
 
-三種模式都提供探針。`serve` 只啟動 HTTP 服務，`worker` 與 `all` 另執行背景檢查。C1 尚未啟用來源，背景檢查通過會記錄 `worker idle`。切換模式時修改 `COLLIE_MODE` 後重跑上方的啟動與檢查指令，重新取得本機連接埠。
+三種模式都提供探針。`serve` 只啟動 HTTP 服務，`worker` 與 `all` 另執行背景檢查。預設未綁定來源，背景檢查通過會記錄 `worker idle`。切換模式時修改 `COLLIE_MODE` 後重跑上方的啟動與檢查指令，重新取得本機連接埠。
 
 - `GET /healthz` 回傳 200 表示 HTTP 服務存活。
 - `GET /readyz` 與背景工作共用 `platform.CheckSchema`，核對成功的 Flyway 版本序列與應用帳號的資料表讀取權限。通過時回傳 200，檢查失敗時回傳 503 並阻擋背景工作。若遷移本身失敗，先查 `docker compose logs flyway`。
@@ -50,3 +50,9 @@ docker compose up -d --wait --wait-timeout 120
 ## 工單事件與佇列
 
 在服務目錄執行 `bash test/intake/run.sh`，以隔離 PostgreSQL、Flyway 與模擬來源驗證事件重送、游標補讀、雙 Worker 競領、中斷恢復及拒寫。查詢步驟見 [C2 驗收紀錄](docs/tracking/devlog/C2.md)。`app.Events` 需要呼叫端提供經驗證的來源綁定，預設服務仍只開放探針。
+
+## Corgi 角色與結果
+
+[角色契約](contracts/corgi-integration.md)區分私有回呼與 Gateway 驗證後釋出的結果。預設入口不會派工。整合端需提供核准身分、角色目標、即時授權與回收查核，私有回呼由 `app.AgentResults` 處理。Worker 恢復待送任務須取得有效租約並用 `RecoverWithLease` 或 `PollWithLease`，沿用已保存的操作鍵。
+
+[本機測試紀錄](docs/tracking/devlog/C3.md)與[隔離實機測試](test/corgi/README.md)分開。未配置實機測試時，TestLivePM 會跳過。

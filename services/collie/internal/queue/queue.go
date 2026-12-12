@@ -32,8 +32,34 @@ const source = `
  WHERE c.organization_id=$1 AND c.project_id=$2 AND c.id=$3 AND c.source_instance=$4
  AND c.writer_enabled AND w.stage='analyze' `
 
+const available = ` AND ((w.state='pending' AND w.available_at<=clock_timestamp()) OR
+ (w.state='leased' AND w.lease_until<=clock_timestamp()))
+`
+
+// RecoveryCandidates shares the same eligibility checks as the locked claim.
+func RecoveryCandidates(ctx context.Context, db *sql.DB, c adapters.Connection, identity string) (*sql.Rows, error) {
+	const q = `SELECT w.id,a.agent_role,a.progress FROM public.agent_tasks a
+ JOIN (SELECT w.id,w.organization_id,w.project_id,w.available_at ` + source + available + `) w
+ ON (a.organization_id,a.project_id,a.work_id)=(w.organization_id,w.project_id,w.id)
+ WHERE a.identity_digest=$5 AND NOT a.reclaimed ORDER BY w.available_at,w.id,a.agent_role`
+	return db.QueryContext(ctx, q, c.OrganizationID, c.ProjectID, c.ID, c.SourceInstance, identity)
+}
+
 // Claim returns sql.ErrNoRows if no current item is available.
 func Claim(ctx context.Context, db *sql.DB, c adapters.Connection, owner string, ttl time.Duration) (Lease, error) {
+	return claim(ctx, db, c, owner, ttl, "")
+}
+
+// ClaimWork acquires only the specified work after a worker restart.
+// Never consume an unrelated queue item when the requested lease is busy.
+func ClaimWork(ctx context.Context, db *sql.DB, c adapters.Connection, owner string, ttl time.Duration, id string) (Lease, error) {
+	if id == "" {
+		return Lease{}, ErrFenced
+	}
+	return claim(ctx, db, c, owner, ttl, id)
+}
+
+func claim(ctx context.Context, db *sql.DB, c adapters.Connection, owner string, ttl time.Duration, id string) (Lease, error) {
 	if strings.TrimSpace(owner) == "" || strings.TrimSpace(c.ServiceAccountID) == "" || ttl.Microseconds() < 1 {
 		return Lease{}, ErrFenced
 	}
@@ -41,15 +67,15 @@ func Claim(ctx context.Context, db *sql.DB, c adapters.Connection, owner string,
 		return Lease{}, err
 	}
 	const q = `WITH candidate AS (SELECT w.id,t.external_id,v.source_revision ` + source + `
- AND ((w.state='pending' AND w.available_at<=clock_timestamp()) OR
- (w.state='leased' AND w.lease_until<=clock_timestamp()))
+ AND ($7::text='' OR w.id=$7)
+ ` + available + `
  ORDER BY w.available_at,w.id LIMIT 1 FOR UPDATE OF w SKIP LOCKED)
  UPDATE public.work_items w SET state='leased',lease_owner=$5,lease_token=lease_token+1,
  lease_until=clock_timestamp()+$6::bigint * interval '1 microsecond'
  FROM candidate x WHERE w.organization_id=$1 AND w.project_id=$2 AND w.id=x.id
  RETURNING w.id,w.ticket_id,x.external_id,w.input_version,x.source_revision,w.lease_token,w.writer_epoch,w.lease_until`
 	l := Lease{Connection: c, Owner: owner}
-	err := db.QueryRowContext(ctx, q, c.OrganizationID, c.ProjectID, c.ID, c.SourceInstance, owner, ttl.Microseconds()).Scan(&l.ID, &l.TicketID, &l.ExternalID, &l.InputVersion, &l.Revision, &l.Token, &l.Epoch, &l.Until)
+	err := db.QueryRowContext(ctx, q, c.OrganizationID, c.ProjectID, c.ID, c.SourceInstance, owner, ttl.Microseconds(), id).Scan(&l.ID, &l.TicketID, &l.ExternalID, &l.InputVersion, &l.Revision, &l.Token, &l.Epoch, &l.Until)
 	if err != nil {
 		return Lease{}, err
 	}

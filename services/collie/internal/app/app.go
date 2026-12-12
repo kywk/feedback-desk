@@ -3,11 +3,13 @@ package app
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
 	"time"
 
+	"collie/internal/agents"
 	"collie/internal/config"
 )
 
@@ -47,7 +49,7 @@ func (g gate) probes() http.Handler {
 	return mux
 }
 
-func (g gate) worker(ctx context.Context, log *slog.Logger) {
+func (g gate) worker(ctx context.Context, log *slog.Logger, bindings []agents.Recovery) {
 	ticker := time.NewTicker(5 * time.Second)
 	defer ticker.Stop()
 	previous := "unknown"
@@ -56,12 +58,20 @@ func (g gate) worker(ctx context.Context, log *slog.Logger) {
 		if reason != previous {
 			if reason != "" {
 				log.Warn("worker blocked", "reason", reason)
-			} else {
+			} else if len(bindings) == 0 {
 				log.Info("worker idle")
+			} else {
+				log.Info("worker recovering")
 			}
 			previous = reason
 		}
-		// C1 has no source bindings. Future claims must recheck the gate before each batch.
+		if reason == "" {
+			for _, binding := range bindings {
+				if err := binding.ReplayPending(ctx); err != nil && ctx.Err() == nil {
+					log.Warn("agent recovery deferred")
+				}
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -70,7 +80,12 @@ func (g gate) worker(ctx context.Context, log *slog.Logger) {
 	}
 }
 
-func Run(ctx context.Context, cfg config.Config, db *sql.DB, check SchemaCheck, log *slog.Logger) error {
+func Run(ctx context.Context, cfg config.Config, db *sql.DB, check SchemaCheck, log *slog.Logger, bindings ...agents.Recovery) error {
+	for _, binding := range bindings {
+		if cfg.Mode == config.Serve || !binding.Valid(db) {
+			return errors.New("invalid worker recovery binding")
+		}
+	}
 	ln, err := net.Listen("tcp", cfg.Addr)
 	if err != nil {
 		return err
@@ -80,10 +95,10 @@ func Run(ctx context.Context, cfg config.Config, db *sql.DB, check SchemaCheck, 
 	g := gate{db, check}
 	srv := &http.Server{Handler: g.probes(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 30 * time.Second,
 		BaseContext: func(net.Listener) context.Context { return ctx }}
-	log.Info("starting", "mode", cfg.Mode, "sources", "disabled", "schema_check_configured", check != nil)
+	log.Info("starting", "mode", cfg.Mode, "sources", "disabled", "recovery_bindings", len(bindings), "schema_check_configured", check != nil)
 	if cfg.Mode == config.Worker || cfg.Mode == config.All {
 		done := make(chan struct{})
-		go func() { defer close(done); g.worker(ctx, log) }()
+		go func() { defer close(done); g.worker(ctx, log, bindings) }()
 		defer func() { cancel(); <-done }()
 	}
 	result := make(chan error, 1)

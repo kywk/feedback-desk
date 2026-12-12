@@ -155,6 +155,7 @@ func (r *Runtime) Start(ctx context.Context, l queue.Lease, role string, actors 
 		return corgi.Ref{}, err
 	}
 	x, err := r.work(ctx, l.ID, role)
+	var prepared corgi.Publication
 	if errors.Is(err, sql.ErrNoRows) {
 		x = record{Job: Job{WorkID: l.ID, Actors: actors, Original: corgi.Request{Ref: corgi.Ref{Binding: b}, Input: input, Key: key(r.OrganizationID, r.ProjectID, l.ID, role)}}, progress: progress{Pending: true}}
 		if _, err = r.check(ctx, x, input, nil); err != nil {
@@ -164,6 +165,7 @@ func (r *Runtime) Start(ctx context.Context, l queue.Lease, role string, actors 
 		if err != nil {
 			return corgi.Ref{}, err
 		}
+		prepared = x.Original.Binding.Publication
 		job, _ := json.Marshal(x.Job)
 		state, _ := json.Marshal(x.progress)
 		err = queue.Guard(ctx, r.DB, l, func(tx *sql.Tx) error {
@@ -185,14 +187,14 @@ func (r *Runtime) Start(ctx context.Context, l queue.Lease, role string, actors 
 	if x.Actors != actors || !sameInput(x.Original.Input, input) {
 		return corgi.Ref{}, ErrConflict
 	}
-	return r.send(ctx, &x, &l)
+	return r.send(ctx, &x, &l, prepared == x.Original.Binding.Publication)
 }
 func sameInput(a, b json.RawMessage) bool {
 	left, _ := json.Marshal(a)
 	right, _ := json.Marshal(b)
 	return bytes.Equal(left, right)
 }
-func (r *Runtime) send(ctx context.Context, x *record, l *queue.Lease) (corgi.Ref, error) {
+func (r *Runtime) send(ctx context.Context, x *record, l *queue.Lease, prepared bool) (corgi.Ref, error) {
 	if x.Conflict {
 		return corgi.Ref{}, ErrConflict
 	}
@@ -208,6 +210,13 @@ func (r *Runtime) send(ctx context.Context, x *record, l *queue.Lease) (corgi.Re
 	if time.Now().Before(x.RetryAt) {
 		return corgi.Ref{}, ErrPending
 	}
+	req := x.request()
+	// Creation has no publication revision on the wire. Before replaying a
+	// persisted create, recheck its pinned target. Resume uses the task ID.
+	var publicationErr error
+	if !prepared && req.TaskID == "" {
+		_, publicationErr = r.Client.Prepare(ctx, req.Binding, req.Input, req.Key)
+	}
 	// Authorization can outlast the lease. Never hold a DB lock across HTTP.
 	if err := queue.Guard(ctx, r.DB, *l, nil); err != nil {
 		if errors.Is(err, queue.ErrFenced) {
@@ -215,20 +224,13 @@ func (r *Runtime) send(ctx context.Context, x *record, l *queue.Lease) (corgi.Re
 		}
 		return corgi.Ref{}, err
 	}
-	ref, err := r.Client.Send(ctx, x.request())
+	// A stale worker must not fence the current worker after a slow lookup.
+	if publicationErr != nil {
+		return corgi.Ref{}, r.sendFailure(ctx, x, publicationErr)
+	}
+	ref, err := r.Client.Send(ctx, req)
 	if err != nil {
-		var e *corgi.HTTPError
-		if errors.As(err, &e) && e.Status == 409 {
-			x.Conflict = true
-		}
-		if delay := corgi.RetryDelay(err, x.Retries); delay > 0 {
-			x.RetryAt = time.Now().Add(delay)
-			x.Retries++
-		}
-		if saveErr := r.save(ctx, x); saveErr != nil {
-			return corgi.Ref{}, saveErr
-		}
-		return corgi.Ref{}, err
+		return corgi.Ref{}, r.sendFailure(ctx, x, err)
 	}
 	x.taskID = ref.TaskID
 	x.Pending = false
@@ -247,6 +249,20 @@ func (r *Runtime) send(ctx context.Context, x *record, l *queue.Lease) (corgi.Re
 		return corgi.Ref{}, err
 	}
 	return ref, nil
+}
+
+func (r *Runtime) sendFailure(ctx context.Context, x *record, err error) error {
+	if delay := corgi.RetryDelay(err, x.Retries); delay > 0 {
+		x.RetryAt = time.Now().Add(delay)
+		x.Retries++
+	} else if ctx.Err() == nil {
+		// Permanent failures require reconciliation, never unattended replay.
+		x.Conflict = true
+	}
+	if saveErr := r.save(ctx, x); saveErr != nil {
+		return saveErr
+	}
+	return err
 }
 
 // Resume uses a stable supplement ID supplied by the caller, never a new
@@ -274,7 +290,7 @@ func (r *Runtime) Resume(ctx context.Context, l queue.Lease, role, id string, in
 			if !sameInput(v.Input, input) || x.request().Key != k {
 				return corgi.Ref{}, ErrConflict
 			}
-			return r.send(ctx, &x, &l)
+			return r.send(ctx, &x, &l, false)
 		}
 	}
 	if x.Pending || x.reclaimed {
@@ -301,5 +317,5 @@ func (r *Runtime) Resume(ctx context.Context, l queue.Lease, role, id string, in
 	if err = r.save(ctx, &x); err != nil {
 		return corgi.Ref{}, err
 	}
-	return r.send(ctx, &x, &l)
+	return r.send(ctx, &x, &l, false)
 }

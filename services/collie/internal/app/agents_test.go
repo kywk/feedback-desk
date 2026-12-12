@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -21,8 +22,10 @@ import (
 	"collie/internal/adapters"
 	"collie/internal/agents"
 	"collie/internal/app"
+	"collie/internal/config"
 	"collie/internal/corgi"
 	"collie/internal/evidence"
+	"collie/internal/platform"
 	"collie/internal/queue"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
@@ -53,7 +56,7 @@ func TestAgentLifecycle(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	for _, mode := range []string{corgi.HostReference, corgi.GatewayVerified, "cancel", "lease"} {
+	for _, mode := range []string{corgi.HostReference, corgi.GatewayVerified, "cancel", "lease", "drift"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			must := func(err error) {
@@ -91,7 +94,7 @@ func TestAgentLifecycle(t *testing.T) {
 			must(json.Unmarshal(raw, &roles))
 			in, out := roles["pm"].Input, string(roles["pm"].Output)
 			delivery := mode
-			if mode == "cancel" || mode == "lease" {
+			if mode == "cancel" || mode == "lease" || mode == "drift" {
 				delivery = corgi.HostReference
 			}
 			pub := corgi.Publication{Revision: 7, Target: corgi.Target{Type: "agent", ID: "published"}}
@@ -130,7 +133,11 @@ func TestAgentLifecycle(t *testing.T) {
 				enc := json.NewEncoder(w)
 				switch req.Method + " " + req.URL.Path {
 				case "GET /v1/targets":
-					enc.Encode(map[string]any{"publication_revision": 7, "targets": []corgi.Target{pub.Target}})
+					revision := 7
+					if mode == "drift" && posts > 0 {
+						revision++
+					}
+					enc.Encode(map[string]any{"publication_revision": revision, "targets": []corgi.Target{pub.Target}})
 				case "POST /v1/tasks":
 					body, _ := io.ReadAll(req.Body)
 					if original == nil && mode != "lease" {
@@ -249,8 +256,35 @@ func TestAgentLifecycle(t *testing.T) {
 					must(admin.QueryRowContext(ctx, `SELECT coalesce(convert_from(progress,'UTF8')::jsonb #>> '{Resumes,-1,Key}',operation_key)
                         FROM agent_tasks WHERE organization_id=$1`, org).Scan(&savedKey))
 					l = next
-					_, err = r.RecoverWithLease(ctx, l, "pm")
-					must(err)
+					if op == "start" {
+						_, err = r.RecoverWithLease(ctx, l, "pm")
+						must(err)
+					} else {
+						binding := agents.Recovery{Runtime: r, Source: c, Owner: "restart"}
+						must(binding.ReplayPending(ctx))
+						checkPosts(i) // the replacement still owns its lease
+						expire()
+						cfg := config.Config{Mode: config.Worker, Addr: "127.0.0.1:0"}
+						run, stop := context.WithTimeout(ctx, 4*time.Second)
+						defer stop()
+						done := make(chan error, 1)
+						go func() { done <- app.Run(run, cfg, db, platform.CheckSchema, slog.Default(), binding) }()
+						for {
+							var recovered bool
+							must(admin.QueryRowContext(ctx, `SELECT convert_from(progress,'UTF8')::jsonb #>> '{Attempt,attempt_id}'='b'
+ FROM agent_tasks WHERE organization_id=$1`, org).Scan(&recovered))
+							if recovered {
+								break
+							}
+							select {
+							case err := <-done:
+								t.Fatalf("worker exited before resume: %v", err)
+							case <-time.After(20 * time.Millisecond):
+							}
+						}
+						stop()
+						must(<-done)
+					}
 					mu.Lock()
 					gotKey := sentKey
 					mu.Unlock()
@@ -272,6 +306,22 @@ func TestAgentLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := runtime()
+			if mode == "drift" {
+				pollCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+				defer cancel()
+				if _, err := r.PollWithLease(pollCtx, l, "pm"); !errors.Is(err, corgi.ErrScope) {
+					t.Fatal(err)
+				}
+				if _, err := r.RecoverWithLease(ctx, l, "pm"); !errors.Is(err, agents.ErrConflict) {
+					t.Fatal(err)
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if posts != 1 {
+					t.Fatal("replayed after publication changed")
+				}
+				return
+			}
 			work, err := r.Outstanding(ctx)
 			must(err)
 			if len(work) != 1 || work[0].WorkID != l.ID || work[0].Role != "pm" {

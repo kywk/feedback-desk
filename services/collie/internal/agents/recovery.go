@@ -103,7 +103,7 @@ func (r *Runtime) recover(ctx context.Context, workID, role string, l *queue.Lea
 		}
 		return t, e
 	}
-	if _, err = r.send(ctx, &x, l); err != nil {
+	if _, err = r.send(ctx, &x, l, false); err != nil {
 		// Lease turnover alone must not cancel the replacement worker's task.
 		if errors.Is(err, errLeaseLost) {
 			return corgi.Task{}, err

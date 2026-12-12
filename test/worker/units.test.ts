@@ -4,7 +4,6 @@ import { describe, expect, it } from 'vitest';
 import worker from '../../src/worker/index';
 import { formatAbsolute, formatRelative, parseUtcOffset } from '../../src/shared/time';
 import { describedStatusOptions, statusFromInput, statusLabel, statusLabelsFor } from '../../src/shared/status';
-import { mergeNote } from '../../src/worker/lib/reports';
 import { detectImageType, sanitizeFilename } from '../../src/worker/lib/uploads';
 import { workerEnv } from './helpers';
 
@@ -57,13 +56,6 @@ describe('small rules', () => {
         expect(statusFromInput('等', null)).toBeNull();
         expect(statusFromInput('doing', null)).toBeNull();
         expect(statusFromInput('constructor', labels)).toBeNull();
-    });
-
-    it('merges adjustment notes like the Laravel action', () => {
-        expect(mergeNote('舊', '新', false)).toBe('新');
-        expect(mergeNote('舊', '新', true)).toBe('舊\n\n新');
-        expect(mergeNote(null, '  ', true)).toBeNull();
-        expect(mergeNote('舊', '', true)).toBe('舊');
     });
 
     it('detects images by magic bytes and cleans file names', () => {

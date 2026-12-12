@@ -13,7 +13,7 @@ import {
     type ConversationSortable,
 } from '../../src/shared/conversation';
 import type { Report } from '../../src/worker/lib/models';
-import { Browser, reload, seedAdjustment, seedAttachment, seedDeveloper, seedProject, seedReport, type SeededProject } from './helpers';
+import { Browser, reload, seedAttachment, seedDeveloper, seedProject, seedReport, type SeededProject } from './helpers';
 
 const JSON_HEADERS = { accept: 'application/json', 'x-requested-with': 'XMLHttpRequest' };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -30,7 +30,6 @@ interface ListItem {
     latest_label: string | null;
     created_at: string;
     unread: number;
-    adjustment_updated: boolean;
     has_update: boolean;
     messages_count: number;
     thread_url: string;
@@ -108,24 +107,24 @@ describe('chat panel list', () => {
         expect(fromTeam.id).toBeGreaterThan(0);
     });
 
-    it('client list hides team-created and deleted reports and counts team replies and adjustment changes', async () => {
+    it('client list hides team-created and deleted reports and counts team replies', async () => {
         const seeded = await seedProject();
         const base = Date.now() - 600_000;
         const { developer } = await seedDeveloper();
         const { report: replied } = await seedReport(seeded.project, { title: '開發者回了', at: base });
-        const { report: adjusted } = await seedReport(seeded.project, { title: '調整重點有更新', at: base + 1000 });
+        const { report: another } = await seedReport(seeded.project, { title: '另一張回覆', at: base + 1000 });
         const { report: deleted } = await seedReport(seeded.project, { title: '已刪除的單', at: base + 2000 });
         await seedReport(seeded.project, { title: '開發者自己的單', creator: 'developer', developerId: developer.id, at: base + 3000 });
         await insertMessage(replied, 'owner', at(base, 10), '看過了');
         await insertMessage(replied, 'agent', at(base, 20), 'AI 回覆');
-        await env.DB.prepare('UPDATE reports SET adjustment_updated_at = ? WHERE id = ?').bind(at(base, 30), adjusted.id).run();
+        await insertMessage(another, 'owner', at(base, 5));
         await env.DB.prepare('UPDATE reports SET client_deleted_at = ? WHERE id = ?').bind(at(base, 40), deleted.id).run();
 
         const client = await new Browser().asClient(seeded);
         const data = await list(client, seeded);
-        expect(data.items.map((item) => item.title)).toEqual(['開發者回了', '調整重點有更新']);
+        expect(data.items.map((item) => item.title)).toEqual(['開發者回了', '另一張回覆']);
         expect(data.items[0]).toMatchObject({ unread: 2, preview: 'AI 回覆', preview_is_mine: false, number: 3 });
-        expect(data.items[1]).toMatchObject({ unread: 1, adjustment_updated: true, has_update: true, number: 2 });
+        expect(data.items[1]).toMatchObject({ unread: 1, has_update: true, number: 2 });
         expect(data.unread_total).toBe(3);
         expect(JSON.stringify(data)).not.toContain('開發者自己的單');
     });
@@ -162,7 +161,6 @@ describe('chat panel caching', () => {
         const changes: Array<[string, () => Promise<unknown>]> = [
             // 網頁上只有客戶能改狀態（按「完成」）。
             ['status', () => client.post(`/p/${slug}/reports/${report.public_id}/status`, { status: 'completed' })],
-            ['adjustment', () => seedAdjustment(report, '改好了', new Date(Date.now() + 5).toISOString())],
             ['client delete', () => client.post(`/p/${slug}/reports/${report.public_id}/client-delete`)],
             ['restore', () => owner.post(`/p/${slug}/reports/${report.public_id}/restore`)],
             ['new report', () => seedReport(seeded.project)],
@@ -255,14 +253,13 @@ describe('chat panel conversation', () => {
         expect((await reload('reports', report)).owner_last_read_at).toBeNull();
     });
 
-    it('places each side and shows the adjustment, opened and marked for the client when it changed', async () => {
+    it('places each message on the correct side for both viewers', async () => {
         const seeded = await seedProject();
         const { report } = await seedReport(seeded.project);
         const client = await new Browser().asClient(seeded);
         const owner = await new Browser().asOwner(seeded);
         expect((await client.post(`/p/${seeded.project.slug}/reports/${report.public_id}/messages`, { body: '按鈕跑掉了' })).status).toBe(302);
         await tick();
-        await seedAdjustment(report, '已調整按鈕位置');
         const messageId = await insertMessage(report, 'owner', new Date(Date.now() + 10).toISOString(), '附圖給你看');
         const attachmentId = await seedAttachment(report, { messageId, name: 'fixed.png' });
 
@@ -271,9 +268,7 @@ describe('chat panel conversation', () => {
         expect(html).toMatch(/data-author="owner" data-side="mine"/);
         expect(html).toContain('data-lightbox-trigger');
         expect(html).toContain(`/p/${seeded.project.slug}/reports/${report.public_id}/attachments/${attachmentId}`);
-        // The old adjustment shows read-only as 過去的處理說明, collapsed; the 「有更新」 tag is gone.
-        expect(html).toContain('已調整按鈕位置');
-        expect(html).toContain('過去的處理說明');
+        expect(html).not.toContain('過去的處理說明');
         expect(html).not.toContain('有更新');
 
         const clientFirst = await client.get(`/p/${seeded.project.slug}/conversations/${report.public_id}`, JSON_HEADERS);
@@ -281,7 +276,6 @@ describe('chat panel conversation', () => {
         expect(html).toMatch(/data-author="reporter" data-side="mine"/);
         expect(html).toMatch(/data-author="owner" data-side="theirs"/);
         expect(html).not.toContain('有更新');
-        expect(html).toMatch(/<details(?![^>]*\sopen)[^>]*data-chat-adjustment/);
     });
 
     it('takes replies as JSON, with images uploaded one PUT each', async () => {
@@ -490,16 +484,15 @@ describe('portal default order', () => {
         const seeded = await seedProject();
         const base = Date.now() - 600_000;
         const { report: replied } = await seedReport(seeded.project, { title: '甲有新回覆', at: base });
-        const { report: adjusted } = await seedReport(seeded.project, { title: '乙調整更新', at: base + 1000 });
+        const { report: another } = await seedReport(seeded.project, { title: '乙有回覆', at: base + 1000 });
         await seedReport(seeded.project, { title: '丙沒留言', at: base + 2000 });
         await insertMessage(replied, 'owner', at(base, 10));
-        await env.DB.prepare('UPDATE reports SET adjustment_updated_at = ? WHERE id = ?').bind(at(base, 20), adjusted.id).run();
+        await insertMessage(another, 'owner', at(base, 5));
         const client = await new Browser().asClient(seeded);
         const html = await (await client.get(`/p/${seeded.project.slug}?tab=all`)).text();
-        // Both unread: 乙 has no messages, so it sorts by its creation time, older than 甲's reply.
-        const positions = ['甲有新回覆', '乙調整更新', '丙沒留言'].map((title) => html.indexOf(`>${title}</a>`));
+        const positions = ['甲有新回覆', '乙有回覆', '丙沒留言'].map((title) => html.indexOf(`>${title}</a>`));
         expect([...positions].sort((a, b) => a - b)).toEqual(positions);
-        expect((await list(client, seeded)).items.map((item) => item.title)).toEqual(['甲有新回覆', '乙調整更新', '丙沒留言']);
+        expect((await list(client, seeded)).items.map((item) => item.title)).toEqual(['甲有新回覆', '乙有回覆', '丙沒留言']);
     });
 });
 

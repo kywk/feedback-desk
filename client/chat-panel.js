@@ -297,7 +297,6 @@ if (root) {
             const openItem = state.items.find((item) => item.id === openId);
             if (openItem && openItem.unread > 0) {
                 openItem.unread = 0;
-                openItem.adjustment_updated = false;
                 openItem.has_update = false;
                 recountBadge();
             } else {
@@ -418,7 +417,7 @@ if (root) {
                     time.textContent = freshTimes[index]?.textContent ?? time.textContent;
                 });
             } else {
-                // 刷新時保留使用者展開的相簿與過去的處理說明。
+                // 刷新時保留使用者展開的相簿。
                 replaceKeepingOpen(thread, () => {
                     thread.innerHTML = data.html;
                 });
@@ -440,7 +439,6 @@ if (root) {
             renderList();
         } else if (item) {
             item.unread = 0;
-            item.adjustment_updated = false;
             item.has_update = false;
             recountBadge();
             renderList();
@@ -672,9 +670,8 @@ if (root) {
 
             return;
         }
-        if (item.unread > 0 || item.adjustment_updated || item.has_update) {
+        if (item.unread > 0 || item.has_update) {
             item.unread = 0;
-            item.adjustment_updated = false;
             item.has_update = false;
             recountBadge();
             if (isOpen()) {

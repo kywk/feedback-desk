@@ -13,11 +13,10 @@ import { claimStatements } from './uploads';
 export const MAX_TITLE = 160;
 export const MAX_DESCRIPTION = 10_000;
 export const MAX_MESSAGE = 10_000;
-export const MAX_ADJUSTMENT_NOTE = 20_000;
 export const MAX_REPORTER_NAME = 50;
 
-/** Kinds of entries in report_events (migration 0006). */
-export type EventKind = 'created' | 'message' | 'draft' | 'message_edit' | 'adjustment' | 'status' | 'claim' | 'release' | 'takeover' | 'handoff';
+/** Kinds of entries in report_events. */
+export type EventKind = 'created' | 'message' | 'draft' | 'message_edit' | 'status' | 'claim' | 'release' | 'takeover' | 'handoff';
 
 /** One activity-log row; `report` is the id, or the public_id of a report inserted in the same batch. */
 export function eventStatement(db: D1Database, report: { id: number } | { publicId: string }, kind: EventKind, author: Author, at: string, detail: string | null = null): D1PreparedStatement {
@@ -69,7 +68,6 @@ async function createReportStatements(db: D1Database, projectId: number, data: N
             ),
         ...claimStatements(db, data.uploads, {
             reportPublicId: publicId,
-            kind: 'feedback',
             nowIso: at,
             author: { developerId: creator.creator_developer_id, clientAccountId: creator.creator_client_account_id ?? null },
         }),
@@ -100,35 +98,33 @@ export async function updateReport(
 ): Promise<void> {
     const db = env.DB;
     const at = nowIso(now);
-    const removed = await removableAttachments(db, report.id, data.removeAttachmentIds, 'feedback');
+    const removed = await removableAttachments(db, report.id, data.removeAttachmentIds);
     await db.batch([
         db.prepare('UPDATE reports SET title = ?, description = ?, category = ?, latest_activity_at = ?, updated_at = ? WHERE id = ?').bind(data.title, data.description, data.category === undefined ? report.category : data.category, at, at, report.id),
         ...removed.map((attachment) => db.prepare('DELETE FROM attachments WHERE id = ?').bind(attachment.id)),
-        ...claimStatements(db, data.uploads, { reportPublicId: report.public_id, kind: 'feedback', nowIso: at, author: data.author }),
+        ...claimStatements(db, data.uploads, { reportPublicId: report.public_id, nowIso: at, author: data.author }),
     ]);
     await deleteObjects(env, removed);
 }
 
 /** Attachments of the report that may be removed through a given form. */
-async function removableAttachments(db: D1Database, reportId: number, ids: number[], kind: 'feedback' | 'adjustment'): Promise<Attachment[]> {
+async function removableAttachments(db: D1Database, reportId: number, ids: number[]): Promise<Attachment[]> {
     const unique = [...new Set(ids)].filter((id) => Number.isInteger(id));
     if (unique.length === 0) {
         return [];
     }
-    const messageCondition = kind === 'feedback' ? 'AND message_id IS NULL' : '';
     const { results } = await db
-        .prepare(`SELECT * FROM attachments WHERE report_id = ? AND kind = ? ${messageCondition} AND id IN (${placeholders(unique.length)})`)
-        .bind(reportId, kind, ...unique)
+        .prepare(`SELECT * FROM attachments WHERE report_id = ? AND message_id IS NULL AND id IN (${placeholders(unique.length)})`)
+        .bind(reportId, ...unique)
         .all<Attachment>();
     return results;
 }
 
-export async function countRemovable(db: D1Database, reportId: number, ids: number[], kind: 'feedback' | 'adjustment'): Promise<{ valid: boolean; remaining: number }> {
-    const removable = await removableAttachments(db, reportId, ids, kind);
-    const messageCondition = kind === 'feedback' ? 'AND message_id IS NULL' : '';
+export async function countRemovable(db: D1Database, reportId: number, ids: number[]): Promise<{ valid: boolean; remaining: number }> {
+    const removable = await removableAttachments(db, reportId, ids);
     const total = await db
-        .prepare(`SELECT COUNT(*) AS total FROM attachments WHERE report_id = ? AND kind = ? ${messageCondition}`)
-        .bind(reportId, kind)
+        .prepare(`SELECT COUNT(*) AS total FROM attachments WHERE report_id = ? AND message_id IS NULL`)
+        .bind(reportId)
         .first<{ total: number }>();
     const uniqueRequested = new Set(ids).size;
     return { valid: removable.length === uniqueRequested, remaining: (total?.total ?? 0) - removable.length };
@@ -270,7 +266,7 @@ export function addMessageStatements(db: D1Database, report: Report, data: NewMe
             db.prepare(
                 `INSERT INTO messages (report_id, author_type, author_name, author_client_account_id, author_developer_id, author_agent, body, is_completion_request, created_at, updated_at) VALUES (${reportId}, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
             ).bind(...targetIds, data.author_type, data.author_name, data.author?.clientAccountId ?? null, data.author?.developerId ?? null, data.author?.agent ?? null, data.body, data.isCompletionRequest ? 1 : 0, at, at),
-            ...claimStatements(db, data.uploads, { reportPublicId: report.public_id, kind: 'feedback', messageId: target, nowIso: at, author: data.author }),
+            ...claimStatements(db, data.uploads, { reportPublicId: report.public_id, messageId: target, nowIso: at, author: data.author }),
             ...storedFileStatements(db, report.id, target, data.storedFiles ?? [], at, data.author),
             db.prepare('UPDATE reports SET latest_activity_at = ?, updated_at = ? WHERE id = ?').bind(at, at, report.id),
             ...(data.author ? [eventStatement(db, report, 'message', data.author, at)] : []),
@@ -327,7 +323,7 @@ export async function editMessage(
     await db.batch([
         db.prepare('UPDATE messages SET body = ?, updated_at = ? WHERE id = ?').bind(data.body, at, message.id),
         ...removed.map((attachment) => db.prepare('DELETE FROM attachments WHERE id = ?').bind(attachment.id)),
-        ...claimStatements(db, data.uploads, { reportPublicId: report.public_id, kind: 'feedback', messageId: message.id, nowIso: at, author: data.author }),
+        ...claimStatements(db, data.uploads, { reportPublicId: report.public_id, messageId: message.id, nowIso: at, author: data.author }),
         db.prepare('UPDATE reports SET updated_at = ? WHERE id = ?').bind(at, report.id),
     ]);
     await deleteObjects(env, removed);
@@ -340,52 +336,6 @@ export async function withdrawMessage(db: D1Database, report: Report, message: M
         db.prepare('UPDATE messages SET deleted_at = ?, updated_at = ? WHERE id = ?').bind(at, at, message.id),
         db.prepare('UPDATE reports SET updated_at = ? WHERE id = ?').bind(at, report.id),
     ]);
-}
-
-/** Overwrites or appends; blank text is stored as null so the client side shows no empty block. */
-export function mergeNote(current: string | null, note: string | null, append: boolean): string | null {
-    const next = (note ?? '').trim();
-    const existing = (current ?? '').trim();
-    let merged: string;
-    if (!append || existing === '') {
-        merged = next;
-    } else if (next === '') {
-        merged = existing;
-    } else {
-        merged = `${existing}\n\n${next}`;
-    }
-    return merged === '' ? null : merged;
-}
-
-/**
- * Writes the adjustment note and images. Leaves the status alone. When `note` is undefined the text
- * is kept as it is.
- */
-export async function updateAdjustment(
-    env: Env,
-    report: Report,
-    data: { note?: string | null; append?: boolean; uploads: Upload[]; removeAttachmentIds: number[]; author?: Author },
-    now = Date.now(),
-): Promise<void> {
-    const db = env.DB;
-    const at = nowIso(now);
-    const removed = await removableAttachments(db, report.id, data.removeAttachmentIds, 'adjustment');
-    const note = data.note !== undefined ? mergeNote(report.adjustment_note, data.note, data.append ?? false) : report.adjustment_note;
-    // Only a real change shows the client "有新回覆"; saving the same text again does not.
-    const changed = note !== report.adjustment_note || removed.length > 0 || data.uploads.length > 0;
-    const changedAt = changed ? at : report.adjustment_updated_at;
-    const statements: D1PreparedStatement[] = [
-        data.note !== undefined
-            ? db.prepare('UPDATE reports SET adjustment_note = ?, adjustment_updated_at = ?, latest_activity_at = ?, updated_at = ? WHERE id = ?').bind(note, changedAt, at, at, report.id)
-            : db.prepare('UPDATE reports SET adjustment_updated_at = ?, latest_activity_at = ?, updated_at = ? WHERE id = ?').bind(changedAt, at, at, report.id),
-    ];
-    statements.push(...removed.map((attachment) => db.prepare('DELETE FROM attachments WHERE id = ?').bind(attachment.id)));
-    statements.push(...claimStatements(db, data.uploads, { reportPublicId: report.public_id, kind: 'adjustment', nowIso: at, author: data.author }));
-    if (data.author && changed) {
-        statements.push(eventStatement(db, report, 'adjustment', data.author, at));
-    }
-    await db.batch(statements);
-    await deleteObjects(env, removed);
 }
 
 /** 清單頁籤：等工程師（new）、等客戶（needs_input）、已完成、全部。頁籤文字＝狀態名稱。 */
@@ -463,18 +413,12 @@ export function clientUnreadRepliesSql(table: string, viewer: ClientViewer = nul
         AND (${readAt} IS NULL OR rm.created_at > ${readAt}))`;
 }
 
-/** SQL: 1 when the adjustment note or images changed after the client viewer last opened the report. */
-export function adjustmentNewForClientSql(table: string, viewer: ClientViewer = null, precomputed = false): string {
-    const readAt = readAtFor(table, viewer, precomputed);
-    return `(CASE WHEN ${table}.adjustment_updated_at IS NOT NULL AND (${readAt} IS NULL OR ${table}.adjustment_updated_at > ${readAt}) THEN 1 ELSE 0 END)`;
-}
-
 /**
  * SQL for the unread count on the chat buttons and in the chat panel: client messages for the team
- * (shared by the whole team); team messages for the client viewer, plus 1 when the adjustment changed.
+ * (shared by the whole team); team messages for the client viewer.
  */
 export function viewerUnreadSql(table: string, isOwner: boolean, viewer: ClientViewer = null, precomputed = false): string {
-    return isOwner ? unreadMessagesSql(table) : `(${clientUnreadRepliesSql(table, viewer, precomputed)} + ${adjustmentNewForClientSql(table, viewer, precomputed)})`;
+    return isOwner ? unreadMessagesSql(table) : clientUnreadRepliesSql(table, viewer, precomputed);
 }
 
 /** When the client viewer last opened the report (null: never), for checks outside SQL. */

@@ -22,7 +22,7 @@ async function message(target: Report, author: 'reporter' | 'owner' | 'agent', a
     await env.DB.prepare('INSERT INTO messages (report_id, author_type, author_name, body, created_at, updated_at) VALUES (?, ?, NULL, ?, ?, ?)').bind(target.id, author, '留言', at, at).run();
 }
 
-/** A: 等工程師；B: 等客戶但客戶後來又留言；C: 等客戶、團隊最後回覆；D: 等客戶、調整重點比客戶留言新；E: 已完成。頁籤只看狀態，不看最後發言者。 */
+/** A: 等工程師；B: 等客戶但客戶後來又留言；C: 等客戶、團隊最後回覆；D: 等客戶、只有客戶留言；E: 已完成。頁籤只看狀態，不看最後發言者。 */
 async function fixture() {
     const seeded = await seedProject();
     const a = await report(seeded, '甲等工程師', 'new');
@@ -32,9 +32,8 @@ async function fixture() {
     const c = await report(seeded, '丙團隊已回', 'needs_input');
     await message(c, 'reporter', minutesAgo(30));
     await message(c, 'agent', minutesAgo(10));
-    const d = await report(seeded, '丁調整重點較新', 'needs_input');
+    const d = await report(seeded, '丁客戶留言', 'needs_input');
     await message(d, 'reporter', minutesAgo(30));
-    await env.DB.prepare('UPDATE reports SET adjustment_updated_at = ? WHERE id = ?').bind(minutesAgo(5), d.id).run();
     const e = await report(seeded, '戊已完成', 'completed');
     return { seeded, a, b, c, d, e };
 }
@@ -66,7 +65,7 @@ describe('清單頁籤與等誰標示', () => {
         const { seeded, a, b, c, d, e } = await fixture();
         const client = await new Browser().asClient(seeded);
         const html = await (await client.get(`/p/${seeded.project.slug}`)).text();
-        expect(rowsOf(html, [a, b, c, d, e]).sort()).toEqual(['丁調整重點較新', '丙團隊已回', '乙客戶追問'].sort());
+        expect(rowsOf(html, [a, b, c, d, e]).sort()).toEqual(['丁客戶留言', '丙團隊已回', '乙客戶追問'].sort());
         expect(html).toMatch(/aria-current="page" data-portal-tab="client"/);
     });
 
@@ -116,9 +115,9 @@ describe('清單頁籤與等誰標示', () => {
         const html = await (await owner.get(`/p/${seeded.project.slug}?tab=client`)).text();
         expect(html).toMatch(/href="[^"]*view=board[^"]*tab=client"[^>]*data-view-mode="board"/);
         expect(html).toContain('<input type="hidden" name="tab" value="client"/>');
-        expect(rowsOf(html, [a, b, c, d, e]).sort()).toEqual(['丁調整重點較新', '丙團隊已回', '乙客戶追問'].sort());
+        expect(rowsOf(html, [a, b, c, d, e]).sort()).toEqual(['丁客戶留言', '丙團隊已回', '乙客戶追問'].sort());
         const board = await (await owner.get(`/p/${seeded.project.slug}?view=board&tab=client`)).text();
-        expect(rowsOf(board, [a, b, c, d, e]).sort()).toEqual(['丁調整重點較新', '丙團隊已回', '乙客戶追問'].sort());
+        expect(rowsOf(board, [a, b, c, d, e]).sort()).toEqual(['丁客戶留言', '丙團隊已回', '乙客戶追問'].sort());
         expect(board).toMatch(/href="[^"]*view=list[^"]*tab=client"[^>]*data-view-mode="list"/);
         expect(tabLink(board, 'developer')).toContain('view=board');
     });

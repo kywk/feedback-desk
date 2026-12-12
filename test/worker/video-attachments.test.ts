@@ -7,7 +7,7 @@ import { api, BASE, Browser, PNG_BYTES, seedDeveloper, seedProject, seedReport, 
 /**
  * 留言與待審留言可以附 mp4 影片：對應 Laravel 版 FeedbackVideoAttachmentTest。
  * 影片（mp4、mov、webm）每支 100 MB、圖片每張 10 MB；留言串與待審留言用 <video> 直接播放；附件網址支援 Range（206）。
- * 開單、補上傳、公開回報也收影片；調整重點與公開回報者在單頁留言仍只收圖片。
+ * 開單、補上傳、公開回報也收影片；公開回報者在單頁留言仍只收圖片。
  */
 function mp4Bytes(size = 4096, brand = 'isom'): Uint8Array {
     const bytes = new Uint8Array(size);
@@ -177,11 +177,9 @@ describe('留言附 mp4 影片', () => {
         expect(await attachmentsOf(report)).toHaveLength(0);
     });
 
-    it('new reports, report edits and public reporting take video too; adjustments and public replies stay images only', async () => {
-        const { seeded, report, token } = await setup();
-        expect((await apiUpload(token, seeded, report, MP4, 'a.mp4', 'adjustment')).status).toBe(415);
+    it('new reports, report edits and public reporting take video too; public replies stay images only', async () => {
+        const { seeded } = await setup();
         const owner = await new Browser().asOwner(seeded);
-        expect((await owner.upload(seeded.project.slug, `purpose=adjustment&report=${report.public_id}`, MP4, 'a.mp4')).status).toBe(415);
         for (const [bytes, name, mime] of [[MP4, 'a.mp4', 'video/mp4'], [mp4Bytes(64, 'qt  '), 'a.mov', 'video/quicktime'], [WEBM, 'a.webm', 'video/webm']] as const) {
             const uploaded = await owner.upload(seeded.project.slug, 'purpose=report', bytes, name);
             expect(uploaded.status).toBe(201);
@@ -283,4 +281,3 @@ describe('附件縮圖支援影片', () => {
         expect(pages.album).toContain('title="播放影片"');
     });
 });
-

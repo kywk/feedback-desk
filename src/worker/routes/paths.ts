@@ -30,7 +30,6 @@ export const paths = {
     reportMessages: (slug: string, publicId: string) => `/p/${enc(slug)}/reports/${enc(publicId)}/messages`,
     messageUpdate: (slug: string, publicId: string, messageId: number) => `/p/${enc(slug)}/reports/${enc(publicId)}/messages/${messageId}/update`,
     messageWithdraw: (slug: string, publicId: string, messageId: number) => `/p/${enc(slug)}/reports/${enc(publicId)}/messages/${messageId}/withdraw`,
-    reportAdjustment: (slug: string, publicId: string) => `/p/${enc(slug)}/reports/${enc(publicId)}/adjustment`,
     reportRequestCompletion: (slug: string, publicId: string) => `/p/${enc(slug)}/reports/${enc(publicId)}/request-completion`,
     reportClaim: (slug: string, publicId: string) => `/p/${enc(slug)}/reports/${enc(publicId)}/claim`,
     reportHandoff: (slug: string, publicId: string) => `/p/${enc(slug)}/reports/${enc(publicId)}/handoff`,

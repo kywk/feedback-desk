@@ -10,9 +10,9 @@ export interface Project {
     login_prefill_username: string | null;
     login_prefill_password: string | null;
     public_reporting_enabled: number;
-    /** 開單分類，JSON 陣列（migration 0009）；NULL 表示這個專案不分類。 */
+    /** 開單分類，JSON 陣列；NULL 表示這個專案不分類。 */
     report_categories: string | null;
-    /** Move on every change shown in the chat panel list of each side (database triggers, migration 0004). */
+    /** Move on every change shown in the chat panel list of each side (database triggers). */
     chat_version_owner: number;
     chat_version_client: number;
     created_at: string;
@@ -58,28 +58,25 @@ export interface Report {
     creator_developer_id: number | null;
     /** The client account that created it; null for the client entry link and public reports. */
     creator_client_account_id: number | null;
-    /** AI tool that created it (migration 0006). */
+    /** AI tool that created it. */
     creator_agent: string | null;
-    /** Team account working on it now, with the AI tool and start time (migration 0006). */
+    /** Team account working on it now, with the AI tool and start time. */
     claimed_by_developer_id: number | null;
     claimed_agent: string | null;
     claimed_at: string | null;
     title: string;
     description: string;
-    adjustment_note: string | null;
     page_url: string | null;
     status: ReportStatus;
     completed_at: string | null;
     client_deleted_at: string | null;
-    /** 1: 團隊開的單分享給客戶（客戶看得到、算進客戶編號）；客戶自己開的單不看這個欄位（migration 0011）。 */
+    /** 1: 團隊開的單分享給客戶（客戶看得到、算進客戶編號）；客戶自己開的單不看這個欄位。 */
     shared_with_client: number;
     latest_activity_at: string;
     /** Last time the team opened the report; client messages after it are unread. */
     owner_last_read_at: string | null;
     /** Last time the client (or public reporter) opened the report. */
     client_last_read_at: string | null;
-    /** Last real change of the adjustment note or its images. */
-    adjustment_updated_at: string | null;
     created_at: string;
     updated_at: string;
 }
@@ -92,14 +89,14 @@ export interface Message {
     author_name: string | null;
     author_client_account_id: number | null;
     author_developer_id: number | null;
-    /** AI tool that wrote it through MCP or the CLI (migration 0006); null for people on the web. */
+    /** AI tool that wrote it through MCP or the CLI; null for people on the web. */
     author_agent: string | null;
     body: string;
-    /** 1: 開發團隊發的「請客戶確認完成」留言，客戶在上面按「通過」才結案（migration 0014）。 */
+    /** 1: 開發團隊發的「請客戶確認完成」留言，客戶在上面按「通過」才結案。 */
     is_completion_request: number;
     created_at: string;
     updated_at: string;
-    /** 收回的留言（migration 0015）：有值就當它不存在；一般查詢都已排除。 */
+    /** 收回的留言：有值就當它不存在；一般查詢都已排除。 */
     deleted_at?: string | null;
 }
 
@@ -107,7 +104,7 @@ export interface Attachment {
     id: number;
     report_id: number;
     message_id: number | null;
-    kind: 'feedback' | 'adjustment';
+    kind: 'feedback';
     object_key: string;
     original_name: string;
     mime_type: string;
@@ -129,7 +126,7 @@ export interface Upload {
     created_at: string;
 }
 
-export type UploadPurpose = 'report' | 'message' | 'adjustment' | 'public';
+export type UploadPurpose = 'report' | 'message' | 'public';
 
 export function isPublicReport(report: Pick<Report, 'creator_type'>): boolean {
     return report.creator_type === 'public';

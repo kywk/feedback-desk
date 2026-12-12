@@ -1,7 +1,7 @@
 import type { FC } from 'hono/jsx';
 
 /**
- * Display-only formatting for report descriptions and adjustment notes; stored text stays plain.
+ * Display-only formatting for report descriptions; stored text stays plain.
  * "1." / "1、" / "1)" lines become a numbered list, "※" lines a hint, short "Label：" prefixes bold.
  * Line breaks are kept. All text goes through JSX children, so it is always escaped.
  */

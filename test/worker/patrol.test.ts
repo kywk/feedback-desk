@@ -89,7 +89,8 @@ describe('scheduled patrol API', () => {
 
         const { report: answered } = await seedReport(project, { title: '已回覆' });
         await addMessage(answered, 'reporter', hourAgo);
-        await env.DB.prepare("UPDATE reports SET status = 'needs_input', owner_last_read_at = ?, adjustment_updated_at = ? WHERE id = ?").bind(now, now, answered.id).run();
+        await addMessage(answered, 'owner', now);
+        await env.DB.prepare("UPDATE reports SET status = 'needs_input', owner_last_read_at = ? WHERE id = ?").bind(now, answered.id).run();
 
         const { report: unanswered } = await seedReport(project, { title: '沒回覆' });
         await addMessage(unanswered, 'owner', hourAgo);
@@ -121,11 +122,10 @@ describe('scheduled patrol API', () => {
     it('leaves out completed reports whose newer client message is only a thank-you', async () => {
         const { seeded, plain } = await setup();
         const project = seeded.project;
-        const dayAgo = new Date(Date.now() - 86_400_000).toISOString();
         const twoHoursAgo = new Date(Date.now() - 7_200_000).toISOString();
         const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
         const complete = async (report: Report, status = 'completed') =>
-            env.DB.prepare('UPDATE reports SET status = ?, adjustment_updated_at = ? WHERE id = ?').bind(status, dayAgo, report.id).run();
+            env.DB.prepare('UPDATE reports SET status = ? WHERE id = ?').bind(status, report.id).run();
 
         const { report: thanked } = await seedReport(project, { title: '道謝' });
         await addMessage(thanked, 'reporter', hourAgo, '好的，謝謝！');
@@ -154,7 +154,7 @@ describe('scheduled patrol API', () => {
         expect(data.total).toBe(4);
     });
 
-    it('reads a report, leaves a message, writes the adjustment note and sets needs_input, logging only summaries', async () => {
+    it('reads a report, leaves a message and sets needs_input, logging only summaries', async () => {
         const { seeded, plain, tokenId } = await setup();
         const slug = seeded.project.slug;
         const { report } = await seedReport(seeded.project, { title: '要處理' });
@@ -167,12 +167,9 @@ describe('scheduled patrol API', () => {
         const message = await env.DB.prepare('SELECT author_type, author_agent, body FROM messages WHERE report_id = ?').bind(report.id).first<{ author_type: string; author_agent: string; body: string }>();
         expect(message).toMatchObject({ author_type: 'owner', author_agent: 'Claude Code', body: '已處理，請確認' });
 
-        expect((await patrol('PUT', `/projects/${slug}/reports/${report.public_id}/adjustment`, plain, { note: '改了按鈕' })).status).toBe(200);
-        expect((await patrol('PUT', `/projects/${slug}/reports/${report.public_id}/adjustment`, plain, { note: '補充', append: true })).status).toBe(200);
-        expect((await patrol('PUT', `/projects/${slug}/reports/${report.public_id}/adjustment`, plain, { note: '' })).status).toBe(422);
-        const stored = await env.DB.prepare('SELECT adjustment_note, status FROM reports WHERE id = ?').bind(report.id).first<{ adjustment_note: string; status: string }>();
-        expect(stored?.adjustment_note).toContain('改了按鈕');
-        expect(stored?.adjustment_note).toContain('補充');
+        expect((await patrol('PUT', `/projects/${slug}/reports/${report.public_id}/adjustment`, plain, { note: '改了按鈕' })).status).toBe(404);
+        expect((await patrol('POST', `/projects/${slug}/reports/${report.public_id}/messages`, plain, { body: 'x', adjustment_note: 'x' })).status).toBe(422);
+        expect(await env.DB.prepare('SELECT COUNT(*) FROM messages WHERE report_id = ?').bind(report.id).first('COUNT(*)')).toBe(1);
 
         const status = await patrol('POST', `/projects/${slug}/reports/${report.public_id}/needs-input`, plain);
         expect(status.status).toBe(200);
@@ -183,16 +180,13 @@ describe('scheduled patrol API', () => {
         const { results } = await env.DB.prepare('SELECT action, succeeded, detail FROM patrol_logs WHERE patrol_token_id = ? ORDER BY id').bind(tokenId).all<{ action: string; succeeded: number; detail: string }>();
         expect(results.map((r) => [r.action, r.succeeded])).toEqual([
             ['message', 1],
-            ['adjustment', 1],
-            ['adjustment', 1],
-            ['adjustment', 0],
             ['needs_input', 1],
             ['message', 0],
         ]);
         expect(JSON.parse(results[0].detail)).toEqual({ body_length: 7 });
         // The message already moved the new report to needs_input (留言自動切狀態); the endpoint still works.
-        expect(JSON.parse(results[4].detail)).toEqual({ previous: 'needs_input' });
-        expect(JSON.parse(results[5].detail).error).toBe('report_not_found');
+        expect(JSON.parse(results[1].detail)).toEqual({ previous: 'needs_input' });
+        expect(JSON.parse(results[2].detail).error).toBe('report_not_found');
         expect(results.map((r) => r.detail).join('')).not.toContain('改了按鈕');
     });
 

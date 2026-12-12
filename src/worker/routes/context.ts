@@ -46,11 +46,26 @@ export function abort(status: HttpError['status'], message = '', headers: Record
     throw new HttpError(status, message, headers);
 }
 
+export function checkFields(keys: Iterable<string>): void {
+    for (const key of keys) {
+        if (/(^|\[)adjustment(?:_|\[|\]|$)/.test(key)) abort(422, '含有不支援的欄位。');
+    }
+}
+
+export async function body<T = Record<string, unknown>>(c: Context): Promise<T> {
+    const parsed: unknown = await c.req.json().catch(() => null);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {} as T;
+    checkFields(Object.keys(parsed));
+    if ('purpose' in parsed && parsed.purpose === 'adjustment') abort(422, '不支援的上傳用途。');
+    return parsed as T;
+}
+
 /** Reads an application/x-www-form-urlencoded (or multipart, text fields only) body. */
 export async function readForm(c: AppContext): Promise<URLSearchParams> {
     const type = c.req.header('content-type') ?? '';
     if (type.includes('multipart/form-data')) {
         const data = await c.req.raw.formData();
+        checkFields(data.keys());
         const params = new URLSearchParams();
         for (const [key, value] of data.entries()) {
             if (typeof value === 'string') {
@@ -60,7 +75,9 @@ export async function readForm(c: AppContext): Promise<URLSearchParams> {
         return params;
     }
     // Decode the bytes ourselves: Request.text() on a form body logs a warning in workerd.
-    return new URLSearchParams(new TextDecoder().decode(await c.req.arrayBuffer()));
+    const params = new URLSearchParams(new TextDecoder().decode(await c.req.arrayBuffer()));
+    checkFields(params.keys());
+    return params;
 }
 
 /** Laravel TrimStrings: form values are trimmed. */

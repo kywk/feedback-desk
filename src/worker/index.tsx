@@ -5,7 +5,7 @@ import { pruneExpired } from './lib/rate-limit';
 import { pruneStaleUploads } from './lib/uploads';
 import { normalizeAgent } from './lib/agents';
 import { api, tokenOwner } from './routes/api';
-import { HttpError, viewContext, type AppEnv } from './routes/context';
+import { checkFields, HttpError, viewContext, type AppEnv } from './routes/context';
 import { device } from './routes/device';
 import { patrol } from './routes/patrol';
 import { files } from './routes/files';
@@ -41,6 +41,7 @@ app.use('*', async (c, next) => {
     c.set('access', new Access(c.env, c.req.raw, c.get('now')));
 
     const method = c.req.method;
+    if (method !== 'GET' && method !== 'HEAD') checkFields(new URL(c.req.url).searchParams.keys());
     if (method !== 'GET' && method !== 'HEAD' && !isApiPath(c.req.path)) {
         // Cookies are SameSite=Lax; this also refuses cross-site form posts from browsers that send Origin.
         const requestOrigin = new URL(c.req.url).origin;

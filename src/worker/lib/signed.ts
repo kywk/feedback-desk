@@ -20,7 +20,7 @@ export async function verifyAttachmentSignature(env: Env, attachmentId: number, 
 export interface UploadGrant {
     projectSlug: string;
     reportPublicId: string;
-    purpose: 'adjustment' | 'message';
+    purpose: 'message';
     /** Account the URL was issued to: d<team account id> or c<client account id>. */
     actor: string;
     expires: number;
@@ -50,7 +50,7 @@ export async function signedUploadUrl(env: Env, origin: string, grant: Omit<Uplo
 
 export async function readUploadGrant(env: Env, params: URLSearchParams, nowMs: number): Promise<UploadGrant | null> {
     const purpose = params.get('k');
-    if (purpose !== 'adjustment' && purpose !== 'message') {
+    if (params.has('purpose') || params.getAll('k').length !== 1 || purpose !== 'message') {
         return null;
     }
     const grant: UploadGrant = {

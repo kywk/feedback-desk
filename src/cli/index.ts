@@ -1,5 +1,5 @@
 import { MESSAGE_HINT } from '../shared/attachment-rules';
-import { adjust, claim, create, draft, handoff, message, messageEdit, messageWithdraw, release, report, reports, requestCompletion, status } from './commands/reports';
+import { claim, create, draft, handoff, message, messageEdit, messageWithdraw, release, report, reports, requestCompletion, status } from './commands/reports';
 import { client, developer, project, publicReporting } from './commands/admin';
 import { login, logout, mcp, patrolToken, token } from './commands/auth';
 import { accountCommand, bootstrap, deploy, init } from './commands/deploy';
@@ -30,7 +30,7 @@ export const HELP = `airedale ${VERSION}：在 Cloudflare Workers 免費方案�
   token create [--expires 天數] [--agent 名稱]|list|revoke <id>
                                    管理 API token
   patrol-token issue [--developer 帳號] [--name 用途]|list|revoke --id 編號
-                                   排程專用 token（/api/patrol）：只能讀單、留言、寫待審留言、寫調整重點、改成等客戶（needs_input），
+                                   排程專用 token（/api/patrol）：只能讀單、留言、寫待審留言、改成等客戶（needs_input），
                                    不能改成已完成或刪除；只存雜湊、可撤銷、限制速率
 
 專案與帳號
@@ -58,8 +58,6 @@ export const HELP = `airedale ${VERSION}：在 Cloudflare Workers 免費方案�
                                    附件預設下載到 ~/.cache/airedale（權限 700）
   create <project> --title 標題 --description 說明 [--category 分類] [--attach 圖檔]... [--for-client [--notice 通知文字]]
                                    開新單（團隊與客戶帳號都可以）
-  adjust <project> <public_id> [--note 文字] [--append] [--image 檔案]... [--by-id] [--force]
-                                   【已停用，改用 message 留言】照常寫入但會附警告；網頁上只當成「過去的處理說明」唯讀顯示
   request-completion <project> <public_id> [--text 文字] [--force]
                                    請客戶確認完成：只發一則附「通過」按鈕的確認留言，單維持等客戶，不會直接結案；
                                    沒給 --text 就用預設文字（不讀標準輸入）；已完成的單會被拒絕
@@ -83,7 +81,7 @@ export const HELP = `airedale ${VERSION}：在 Cloudflare Workers 免費方案�
   release <project> <public_id|編號> [--force]
   handoff <project> <public_id|編號> --note 做到哪、下一步 [--release]
                                    寫交接紀錄；下一個人用 report 會先看到
-  （adjust、status 遇到別人認領中的單會停下，確定要接手才加 --force）
+  （status 遇到別人認領中的單會停下，確定要接手才加 --force）
 
 共用選項：--url https://站台（也可用 FEEDBACK_DESK_URL）、--json、--help
 環境變數：FEEDBACK_DESK_TOKEN 直接指定 token（CI、agent 用），只會送到 FEEDBACK_DESK_URL 指定的站。
@@ -107,7 +105,6 @@ const COMMANDS: Record<string, Command> = {
     developer,
     reports,
     report,
-    adjust,
     'request-completion': requestCompletion,
     status,
     message,

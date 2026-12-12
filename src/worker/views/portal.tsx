@@ -6,7 +6,7 @@ import type { PortalTab } from '../lib/reports';
 import { paths } from '../routes/paths';
 import { deleteReportText } from '../../shared/confirm';
 import { AttachmentMedia, ConfirmDialog, cx, ErrorList, Layout, Pagination, type ViewContext } from './components';
-import { CategoryAutosave, DetailActions, DetailSide, editCategoryOptions, PastNotes, RequestCompletionDialog } from './report';
+import { CategoryAutosave, DetailActions, DetailSide, editCategoryOptions, RequestCompletionDialog } from './report';
 import { UNREAD_FILTER_CLASS, UNREAD_SUMMARY_TONES } from './chat-classes';
 import { HONEYPOT_FIELD } from './pages';
 import { RichText } from './rich-text';
@@ -21,10 +21,6 @@ export interface PortalRow {
     report: Report;
     number: number;
     creatorLabel: string;
-    /**
-     * Unread items for the viewer side: client messages for the team; team messages plus 1 for a
-     * changed adjustment for the client. The number of the small red dot beside the title.
-     */
     unread: number;
     /** 清單的附件欄與看板卡片的縮圖：這張單所有附件（原始＋留言，收回的不算、不含草稿）最新的排最前，最多 LIST_THUMB_LIMIT 張（lib/album.ts）。 */
     thumbs: RowThumb[];
@@ -32,11 +28,9 @@ export interface PortalRow {
     thumbTotal: number;
 }
 
-/** 詳情視窗要的資料：清單列再加上舊的調整重點附件（清單本身不載入）。 */
 export interface DialogRow extends PortalRow {
     /** 這張單自己的附件（不含留言的附件）；編輯視窗的「移除附件」用。 */
     attachments: Attachment[];
-    adjustmentAttachments: Attachment[];
 }
 
 export interface PortalFormState {
@@ -380,7 +374,7 @@ export const PortalPage: FC<PortalProps> = (props) => {
 type RowProps = { v: ViewContext; row: DialogRow; slug: string; isOwner: boolean; backPath: string; attachmentUrl: (report: Report, attachment: Attachment) => string };
 
 /**
- * 單張詳情（Jira 版面）：電腦版從右側滑出、手機版整頁。左邊：標題、說明、附件、過去的處理說明（舊調整重點，唯讀）、
+ * 單張詳情（Jira 版面）：電腦版從右側滑出、手機版整頁。左邊：標題、說明、附件、
  * 活動（相簿＋時間軸）、待審留言（只有團隊）、可拖曳附件的輸入框；右邊窄欄：狀態、完成鈕、建立者、時間，隨對話端點的 side_html 更新。
  * 手機時右窄欄排在標題下方、說明上方。留言、草稿、相簿與單頁、右下角面板是同一套（見 report.tsx）。
  */
@@ -420,7 +414,6 @@ export const ReportDialogs: FC<RowProps & { categories: string[]; form?: PortalF
                             <div data-report-description><RichText text={report.description} compact /></div>
                             {/* 附件（相簿）：說明下方、活動時間軸上方，隨對話端點的 album_html 載入（client/report-dialog-thread.js）。 */}
                             <div class="album-region" data-dialog-album></div>
-                            <PastNotes report={report} adjustmentAttachments={row.adjustmentAttachments} attachmentUrl={(attachment) => attachmentUrl(report, attachment)} />
                             {/* The thread comes from the same JSON the chat panel uses (server-escaped HTML); loading it marks the report read. */}
                             <section
                                 class="grid grid-cols-[minmax(0,1fr)] gap-3 border-t border-slate-100 pt-4"

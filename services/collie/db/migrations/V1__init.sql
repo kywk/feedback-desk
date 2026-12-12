@@ -1,3 +1,33 @@
+CREATE TABLE public.organizations (
+    id text PRIMARY KEY CHECK (btrim(id) <> ''),
+    name text NOT NULL CHECK (btrim(name) <> '')
+);
+
+CREATE TABLE public.projects (
+    organization_id text NOT NULL REFERENCES public.organizations (id),
+    id text NOT NULL CHECK (btrim(id) <> ''),
+    name text NOT NULL CHECK (btrim(name) <> ''),
+    PRIMARY KEY (organization_id, id),
+    UNIQUE (organization_id, name)
+);
+
+CREATE TABLE public.project_members (
+    organization_id text NOT NULL,
+    project_id text NOT NULL,
+    source_instance text NOT NULL CHECK (btrim(source_instance) <> ''),
+    account_id text NOT NULL CHECK (btrim(account_id) <> ''),
+    can_read boolean NOT NULL DEFAULT false,
+    can_review boolean NOT NULL DEFAULT false,
+    can_manage boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (organization_id, project_id, source_instance, account_id),
+    FOREIGN KEY (organization_id, project_id)
+        REFERENCES public.projects (organization_id, id)
+);
+
+GRANT SELECT ON public.organizations, public.projects, public.project_members TO collie_app;
+GRANT SELECT (installed_rank, version, type, script, checksum, success)
+    ON public.flyway_schema_history TO collie_app;
+
 -- Provisioned by the operator. A disabled writer cannot be enabled by the app.
 CREATE TABLE public.source_connections (
     organization_id text NOT NULL,
@@ -179,3 +209,60 @@ GRANT UPDATE (state, available_at, lease_owner, lease_token, lease_until)
     ON public.work_items TO collie_app;
 GRANT UPDATE (state, external_result_id, updated_at) ON public.operation_receipts TO collie_app;
 GRANT UPDATE (confirmed_by, valid_from, valid_until) ON public.case_links TO collie_app;
+
+-- Host callbacks only. Release remains a live Gateway decision.
+CREATE TABLE public.evidence_receipts (
+    organization_id text NOT NULL,
+    project_id text NOT NULL,
+    workspace_id text NOT NULL,
+    gateway_project_id text NOT NULL,
+    user_id text NOT NULL,
+    key_lineage text NOT NULL,
+    task_id text NOT NULL,
+    attempt_id text NOT NULL,
+    lease_version bigint NOT NULL CHECK (lease_version > 0),
+    expires_at timestamptz NOT NULL,
+    ticket_ref text NOT NULL,
+    input_revision text NOT NULL,
+    agent_role text NOT NULL CHECK (agent_role IN ('pm','rd','reviewer','qa')),
+    visibility text NOT NULL DEFAULT 'internal' CHECK (visibility = 'internal'),
+    result_ref text UNIQUE NOT NULL CHECK (result_ref ~ '^collie/[a-z2-7]{32}$'),
+    output_sha256 text NOT NULL CHECK (output_sha256 ~ '^[0-9a-f]{64}$'),
+    byte_count bigint NOT NULL CHECK (byte_count >= 0),
+    received_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (organization_id, project_id, workspace_id, gateway_project_id,
+                 user_id, key_lineage, task_id, attempt_id),
+    FOREIGN KEY (organization_id, project_id) REFERENCES public.projects (organization_id, id),
+    CHECK (received_at < expires_at)
+);
+
+GRANT SELECT, INSERT ON public.evidence_receipts TO collie_app;
+
+-- Only sanitized inputs, no credentials or result bodies. The first request
+-- remains immutable even after a resume. Generation fences concurrent workers.
+CREATE TABLE public.agent_tasks (
+    organization_id text NOT NULL,
+    project_id text NOT NULL,
+    work_id text NOT NULL,
+    ticket_id text NOT NULL,
+    agent_role text NOT NULL CHECK (agent_role IN ('pm','rd','reviewer','qa')),
+    operation_key text NOT NULL UNIQUE,
+    identity_digest text NOT NULL,
+    original bytea NOT NULL,
+    task_id text,
+    progress bytea NOT NULL,
+    generation bigint NOT NULL DEFAULT 1,
+    reclaimed boolean NOT NULL DEFAULT false,
+    PRIMARY KEY (organization_id,project_id,work_id,agent_role),
+    UNIQUE (organization_id,project_id,task_id),
+    FOREIGN KEY (organization_id,project_id,work_id)
+        REFERENCES public.work_items (organization_id,project_id,id),
+    FOREIGN KEY (organization_id,project_id,ticket_id)
+        REFERENCES public.tickets (organization_id,project_id,id)
+);
+
+CREATE UNIQUE INDEX agent_unreclaimed ON public.agent_tasks
+    (organization_id,project_id,ticket_id,agent_role) WHERE NOT reclaimed;
+
+GRANT SELECT, INSERT ON public.agent_tasks TO collie_app;
+GRANT UPDATE (task_id,progress,generation,reclaimed) ON public.agent_tasks TO collie_app;

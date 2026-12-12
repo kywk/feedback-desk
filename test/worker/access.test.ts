@@ -225,7 +225,7 @@ describe('isolation', () => {
         expect((await browser.get(`/p/${seeded.project.slug}/reports/${other.public_id}`)).status).toBe(302);
         expect((await browser.get(`/p/${seeded.project.slug}?tab=all`)).status).toBe(302);
         expect((await browser.post(`/p/${seeded.project.slug}/reports/${report.public_id}/status`, { status: 'completed' })).status).toBe(302);
-        expect((await browser.post(`/p/${seeded.project.slug}/reports/${report.public_id}/adjustment`, { adjustment_note: 'x' })).status).toBe(302);
+        expect((await browser.post(`/p/${seeded.project.slug}/reports/${report.public_id}/adjustment`, { adjustment_note: 'x' })).status).toBe(404);
     });
 
     it('unknown slugs give 404', async () => {

@@ -166,7 +166,7 @@ export async function token(rt: Runtime, argv: string[]): Promise<number> {
 
 /**
  * `patrol-token issue|list|revoke`: tokens for the scheduled patrol API (/api/patrol), which can
- * only read reports, leave messages, write adjustment notes and set needs_input.
+ * only read reports, leave messages and set needs_input.
  */
 export async function patrolToken(rt: Runtime, argv: string[]): Promise<number> {
     const [action, ...rest] = argv;
@@ -183,7 +183,7 @@ export async function patrolToken(rt: Runtime, argv: string[]): Promise<number> 
         }
         rt.out(`已建立排程 token #${created.id}（${escapeInline(created.developer)}，${escapeInline(created.name)}）。明文只顯示這一次：`);
         rt.out(created.token);
-        rt.out('排程 API 網址前綴：/api/patrol（只能讀單、留言、寫調整重點、改成等客戶 needs_input）。');
+        rt.out('排程 API 網址前綴：/api/patrol（只能讀單、留言、改成等客戶 needs_input）。');
         return 0;
     }
     if (action === 'list') {

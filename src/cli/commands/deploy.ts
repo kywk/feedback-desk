@@ -3,6 +3,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { bool, parse, requirePositional, str, type Parsed } from '../args';
 import { selfSetPasswordProblems, SELF_SET_PASSWORD_ITERATIONS } from '../../shared/password';
+import { checkRemoteD1 } from '../d1';
 import { checkWranglerConfig, deployDir, readState, readWranglerConfig, refreshArtifacts, wranglerTemplate, writeState } from '../deploy-dir';
 import { CLI_COMMAND, CliError, type Runtime } from '../runtime';
 import { d1Query, deployedUrls, ensureWranglerLogin, sqlString, wrangler } from '../wrangler';
@@ -83,7 +84,7 @@ export async function init(rt: Runtime, argv: string[]): Promise<number> {
 }
 
 export async function deploy(rt: Runtime, argv: string[]): Promise<number> {
-    const args = parse(argv, { dir: { type: 'string' }, 'skip-migrations': { type: 'boolean' }, 'new-secret': { type: 'boolean' } });
+    const args = parse(argv, { dir: { type: 'string' }, 'new-secret': { type: 'boolean' } });
     const dir = deployDir(rt, str(args, 'dir'));
     const config = readWranglerConfig(dir);
     const problems = checkWranglerConfig(config);
@@ -100,6 +101,7 @@ export async function deploy(rt: Runtime, argv: string[]): Promise<number> {
         );
     }
 
+    await checkRemoteD1(rt, dir, config, true);
     const deployArgs = ['deploy'];
     let secretsDir: string | null = null;
     const cleanup = () => {
@@ -122,25 +124,6 @@ export async function deploy(rt: Runtime, argv: string[]): Promise<number> {
         process.once('SIGTERM', onInterrupt);
         rt.out(secret === 'no-worker' ? '第一次部署：會一併設定 APP_SECRET（Cloudflare 上的加密變數，用來加密登入 cookie 與簽署下載網址）。' : '依 --new-secret 產生新的 APP_SECRET。');
     }
-    const migrate = async () => {
-        rt.out('套用資料庫 migrations…');
-        const applied = await wrangler(rt, ['d1', 'migrations', 'apply', 'DB', '--remote'], { cwd: dir, stream: true });
-        if (applied.code !== 0) {
-            throw new CliError('D1 migrations 套用失敗，訊息見上方。修正後可再執行一次 deploy。');
-        }
-    };
-    // An existing site gets the new database structure first: the old Worker keeps working on it
-    // (new tables and columns only), while new code on the old structure would fail every request.
-    // A first deploy creates the database during `wrangler deploy`, so migrations come after it.
-    const migrateFirst = secret !== 'no-worker' && !bool(args, 'skip-migrations');
-    if (migrateFirst) {
-        try {
-            await migrate();
-        } catch (error) {
-            cleanup();
-            throw error;
-        }
-    }
     let result;
     try {
         result = await wrangler(rt, deployArgs, { cwd: dir, stream: true });
@@ -153,9 +136,6 @@ export async function deploy(rt: Runtime, argv: string[]): Promise<number> {
         throw new CliError('wrangler deploy 失敗，訊息見上方。');
     }
     const urls = deployedUrls(`${result.stdout}\n${result.stderr}`);
-    if (!migrateFirst && !bool(args, 'skip-migrations')) {
-        await migrate();
-    }
     const preferred = config.routes?.find((route) => route.custom_domain && route.pattern)?.pattern;
     const url = preferred ? `https://${preferred}` : urls[0];
     writeState(dir, { ...readState(dir), url, worker: config.name, deployed_at: new Date(rt.now()).toISOString() });
@@ -219,9 +199,10 @@ export async function bootstrap(rt: Runtime, argv: string[]): Promise<number> {
         throw new CliError('--reset 是忘記密碼時用的，一律產生新密碼；登入後可在網頁「我的帳號」改成自己的密碼。');
     }
     const dir = deployDir(rt, str(args, 'dir'));
-    readWranglerConfig(dir);
+    const config = readWranglerConfig(dir);
     const chosen = reset ? null : await chosenPassword(rt, args, username);
     await ensureWranglerLogin(rt, dir);
+    await checkRemoteD1(rt, dir, config);
     if (reset) {
         return recoverAccount(rt, dir, username, undefined, 'developer');
     }
@@ -323,7 +304,8 @@ export async function accountCommand(rt: Runtime, argv: string[]): Promise<numbe
     const args = parse(rest, { dir: { type: 'string' }, project: { type: 'string' } });
     const username = requirePositional(args, 0, '<帳號>').trim();
     const dir = deployDir(rt, str(args, 'dir'));
-    readWranglerConfig(dir);
+    const config = readWranglerConfig(dir);
     await ensureWranglerLogin(rt, dir);
+    await checkRemoteD1(rt, dir, config);
     return recoverAccount(rt, dir, username, str(args, 'project'));
 }

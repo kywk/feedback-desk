@@ -1,7 +1,7 @@
 #!/bin/sh
 # docker-entrypoint.sh — Airedale 自行託管啟動流程：
-#   1. APP_SECRET：沒給就產生一組存進資料卷（重啟沿用；換了會登出所有人）。
-#   2. 本地 D1 跑 migrations（非互動環境自動跳過確認）。
+#   1. 驗證本地 D1，只在空庫安裝。
+#   2. APP_SECRET：沒給就產生一組存進資料卷（重啟沿用；換了會登出所有人）。
 #   3. BOOTSTRAP_ADMIN 有設且 developers 還是空的 → 建第一個團隊帳號。
 #   4. FEEDBACK_* 環境變數逐一轉成 Worker vars（蓋掉程式預設值）。
 #   5. 啟動 wrangler dev，聽 0.0.0.0:$PORT。
@@ -10,8 +10,10 @@ set -eu
 DATA_DIR="${DATA_DIR:-/app/.wrangler}"
 PORT="${PORT:-8787}"
 mkdir -p "$DATA_DIR"
+PERSIST="$DATA_DIR/state"
+node dist/d1-local.js "$PERSIST"
 
-# 1. APP_SECRET（cookie 加密與簽署下載網址；至少 32 字元，換了全部重登入）.
+# 2. APP_SECRET（cookie 加密與簽署下載網址；至少 32 字元，換了全部重登入）.
 if [ -z "${APP_SECRET:-}" ]; then
   if [ -f "$DATA_DIR/app-secret" ]; then
     APP_SECRET="$(cat "$DATA_DIR/app-secret")"
@@ -23,12 +25,9 @@ if [ -z "${APP_SECRET:-}" ]; then
   fi
 fi
 
-# 2. 資料庫結構更新（資料保留；docker exec 下來備份見 README）.
-npx wrangler d1 migrations apply DB --local -c wrangler.dev.jsonc
-
 # 3. 第一個團隊帳號（只在空庫跑一次；之後改密碼走網頁「我的帳號」）.
 if [ -n "${BOOTSTRAP_ADMIN:-}" ]; then
-  COUNT="$(npx wrangler d1 execute DB --local -c wrangler.dev.jsonc --json --command 'SELECT COUNT(*) AS c FROM developers' | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s)[0].results[0].c))")"
+  COUNT="$(npx wrangler d1 execute DB --local -c wrangler.dev.jsonc --persist-to "$PERSIST" --json --command 'SELECT COUNT(*) AS c FROM developers' | node -e "let s='';process.stdin.on('data',d=>s+=d).on('end',()=>console.log(JSON.parse(s)[0].results[0].c))")"
   if [ "$COUNT" = "0" ]; then
     BOOTSTRAP_NAME="${BOOTSTRAP_NAME:-$BOOTSTRAP_ADMIN}"
     if [ -z "${BOOTSTRAP_PASSWORD:-}" ]; then
@@ -46,7 +45,7 @@ if [ -n "${BOOTSTRAP_ADMIN:-}" ]; then
         ;;
     esac
     SAFE_NAME="$(printf '%s' "$BOOTSTRAP_NAME" | sed "s/'/''/g")"
-    npx wrangler d1 execute DB --local -c wrangler.dev.jsonc --command "INSERT INTO developers (name, username, password_hash, created_at, updated_at) VALUES ('$SAFE_NAME', '$BOOTSTRAP_ADMIN', '$HASH', '$NOW', '$NOW')"
+    npx wrangler d1 execute DB --local -c wrangler.dev.jsonc --persist-to "$PERSIST" --command "INSERT INTO developers (name, username, password_hash, created_at, updated_at) VALUES ('$SAFE_NAME', '$BOOTSTRAP_ADMIN', '$HASH', '$NOW', '$NOW')"
     echo "[entrypoint] 已建立第一個團隊帳號：$BOOTSTRAP_ADMIN（$SAFE_NAME）"
     if [ "${GENERATED:-}" = "1" ]; then
       echo "[entrypoint] 密碼只顯示這一次，請立刻存入密碼管理器：$BOOTSTRAP_PASSWORD"
@@ -71,4 +70,4 @@ for name in $(env | cut -d= -f1 | grep '^FEEDBACK_' | grep -v '^FEEDBACK_TURNSTI
 done
 
 # 5. 啟動（前景；log 即容器 log）.
-exec npx wrangler dev -c wrangler.dev.jsonc "$@"
+exec npx wrangler dev -c wrangler.dev.jsonc --persist-to "$PERSIST" "$@"

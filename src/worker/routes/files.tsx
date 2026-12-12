@@ -27,7 +27,7 @@ files.put('/files/upload', async (c) => {
         const account = await findClientAccount(c.env.DB, id);
         const report = account ? await c.env.DB.prepare('SELECT creator_type, shared_with_client, client_deleted_at FROM reports WHERE id = ?').bind(target.reportId).first<{ creator_type: 'client' | 'developer' | 'owner_shared' | 'public'; shared_with_client: number; client_deleted_at: string | null }>() : null;
         allowed =
-            account !== null && !account.disabled_at && account.project_id === target.projectId && grant.purpose === 'message' && report !== null && isVisibleToClient(report) && report.client_deleted_at === null;
+            account !== null && !account.disabled_at && account.project_id === target.projectId && report !== null && isVisibleToClient(report) && report.client_deleted_at === null;
     }
     if (!target || !allowed) {
         return c.json({ error: 'not_found', message: '找不到回饋單。' }, 404);
@@ -41,7 +41,7 @@ files.put('/files/upload', async (c) => {
             reportId: target.reportId,
             purpose: grant.purpose,
             maxBytes: MAX_IMAGE_BYTES,
-            allowVideo: grant.purpose === 'message',
+            allowVideo: true,
             nowIso: nowIso(c.get('now')),
         });
         return c.json({ id: upload.id, name: upload.original_name, size: upload.size, mime_type: upload.mime_type }, 201);

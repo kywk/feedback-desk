@@ -5,14 +5,14 @@ import { sha256Hex } from '../lib/crypto';
 import { findActivePatrolToken, type PatrolToken } from '../lib/patrol';
 import { attempt, clientIp } from '../lib/rate-limit';
 import * as team from '../lib/team';
-import { origin, type AppContext, type AppEnv } from './context';
+import { body, origin, type AppContext, type AppEnv } from './context';
 import { paths } from './paths';
 
 /**
  * REST API for the scheduled patrol (a cloud routine): `Authorization: Bearer fdp_...` from
  * `airedale patrol-token issue`. It acts as the token's team account and can only list
  * projects, list reports that need attention, read a report, leave a message, write a draft message
- * (待審留言, team-only until a person sends it), ask the client to confirm completion (a confirmation message with a 通過 button), write the adjustment note (deprecated, still accepted with a warning) and set needs_input. It cannot complete or delete reports. Writes are logged in patrol_logs.
+ * (待審留言, team-only until a person sends it), ask the client to confirm completion (a confirmation message with a 通過 button) and set needs_input. It cannot complete or delete reports. Writes are logged in patrol_logs.
  */
 type PatrolEnv = AppEnv & { Variables: AppEnv['Variables'] & { patrolToken: PatrolToken } };
 type PatrolContext = Context<PatrolEnv>;
@@ -79,15 +79,6 @@ function ctx(c: PatrolContext): team.TeamContext {
     return { env: c.env, origin: origin(c as unknown as AppContext), developer: c.get('apiDeveloper'), now: c.get('now'), agent: AGENT };
 }
 
-async function body(c: PatrolContext): Promise<Record<string, unknown>> {
-    try {
-        const parsed = (await c.req.json()) as unknown;
-        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-    } catch {
-        return {};
-    }
-}
-
 patrol.get('/projects', async (c) => {
     const { results } = await c.env.DB.prepare('SELECT slug, name FROM projects ORDER BY id').all<{ slug: string; name: string }>();
     return c.json({ projects: results.map((project) => ({ slug: project.slug, name: project.name, url: `${origin(c as unknown as AppContext)}${paths.portal(project.slug)}` })) });
@@ -95,7 +86,7 @@ patrol.get('/projects', async (c) => {
 
 /**
  * Reports that need attention: status new, client messages the team has not read on the web, or a
- * client message newer than both the last adjustment note and the last team message. Each comes
+ * client message newer than the last team message. Each comes
  * with the full report (messages, signed attachment links). Completed reports are skipped unless the
  * client's newer message contains a question marker; a reopened report is no longer completed.
  */
@@ -103,7 +94,7 @@ patrol.get('/projects/:slug/attention', async (c) => {
     const team_ = ctx(c);
     const project = await team.projectOrFail(c.env, c.req.param('slug'));
     const { results } = await c.env.DB.prepare(
-        `SELECT r.id, r.public_id, r.status, r.adjustment_updated_at, r.owner_last_read_at,
+        `SELECT r.id, r.public_id, r.status, r.owner_last_read_at,
             (SELECT COUNT(*) FROM messages m WHERE m.deleted_at IS NULL AND m.report_id = r.id AND m.author_type = 'reporter'
                 AND (r.owner_last_read_at IS NULL OR m.created_at > r.owner_last_read_at)) AS unread_messages_count,
             (SELECT MAX(m.created_at) FROM messages m WHERE m.deleted_at IS NULL AND m.report_id = r.id AND m.author_type = 'reporter') AS latest_reporter_message_at,
@@ -112,14 +103,14 @@ patrol.get('/projects/:slug/attention', async (c) => {
         ORDER BY r.created_at DESC, r.id DESC`,
     )
         .bind(project.id)
-        .all<{ id: number; public_id: string; status: string; adjustment_updated_at: string | null; unread_messages_count: number; latest_reporter_message_at: string | null; latest_team_message_at: string | null }>();
+        .all<{ id: number; public_id: string; status: string; unread_messages_count: number; latest_reporter_message_at: string | null; latest_team_message_at: string | null }>();
 
     const flagged: Array<{ publicId: string; reasons: string[] }> = [];
     for (const row of results) {
         const reasons: string[] = [];
         if (row.status === 'new') reasons.push('status_new');
         if (row.unread_messages_count > 0) reasons.push('unread_messages');
-        const handledAt = Math.max(row.adjustment_updated_at ? Date.parse(row.adjustment_updated_at) : 0, row.latest_team_message_at ? Date.parse(row.latest_team_message_at) : 0);
+        const handledAt = row.latest_team_message_at ? Date.parse(row.latest_team_message_at) : 0;
         if (row.latest_reporter_message_at && Date.parse(row.latest_reporter_message_at) > handledAt) reasons.push('reporter_message_after_last_reply');
         if (reasons.length > 0 && row.status === 'completed' && !(await hasNewQuestion(c.env.DB, row.id, handledAt))) continue;
         if (reasons.length > 0) flagged.push({ publicId: row.public_id, reasons });
@@ -186,9 +177,10 @@ patrol.put('/projects/:slug/reports/:ref/messages/:id', async (c) => {
 });
 
 /** 收回團隊留言（巡檢身分）：客戶端完全看不到痕跡。 */
-patrol.delete('/projects/:slug/reports/:ref/messages/:id', async (c) =>
-    logged(c, 'withdraw_message', { message_id: c.req.param('id') }, () => team.withdrawTeamMessage(ctx(c), c.req.param('slug'), c.req.param('ref'), c.req.param('id'))),
-);
+patrol.delete('/projects/:slug/reports/:ref/messages/:id', async (c) => {
+    await body(c);
+    return logged(c, 'withdraw_message', { message_id: c.req.param('id') }, () => team.withdrawTeamMessage(ctx(c), c.req.param('slug'), c.req.param('ref'), c.req.param('id')));
+});
 
 /**
  * 待審留言（草稿）：客戶端看不到，團隊在單頁審過按「送出」才發出。body 必填；replace_message_id
@@ -220,20 +212,7 @@ patrol.post('/projects/:slug/reports/:ref/request-completion', async (c) => {
     return logged(c, 'request_completion', { body_length: charLength(text ?? '') }, () => team.requestCompletionFor(ctx(c), c.req.param('slug'), c.req.param('ref'), { body: text }), 201);
 });
 
-/** 已停用（改用留言）：照常寫入，回應附 warning。 */
-patrol.put('/projects/:slug/reports/:ref/adjustment', async (c) => {
-    const input = await body(c);
-    const note = typeof input.note === 'string' ? input.note : '';
-    const append = input.append === true;
-    return logged(c, 'adjustment', { note_length: charLength(note), append }, async () => {
-        if (note.trim() === '') {
-            throw new team.ServiceError('note_required', '請提供調整重點（note）。', 422);
-        }
-        return team.writeAdjustment(ctx(c), c.req.param('slug'), c.req.param('ref'), { note, append });
-    });
+patrol.post('/projects/:slug/reports/:ref/needs-input', async (c) => {
+    await body(c);
+    return logged(c, 'needs_input', {}, () => team.setReportStatus(ctx(c), c.req.param('slug'), c.req.param('ref'), 'needs_input'));
 });
-
-/** Only needs_input: completing a report is left to a person on the web. */
-patrol.post('/projects/:slug/reports/:ref/needs-input', async (c) =>
-    logged(c, 'needs_input', {}, () => team.setReportStatus(ctx(c), c.req.param('slug'), c.req.param('ref'), 'needs_input')),
-);

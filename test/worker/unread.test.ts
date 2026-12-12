@@ -1,8 +1,7 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { ADJUSTMENT_DEPRECATED } from '../../src/shared/completion';
 import type { Report } from '../../src/worker/lib/models';
-import { api, Browser, mcpCall, reload, rpcResult, seedAttachment, seedDeveloper, seedProject, seedReport, seedToken, type SeededProject } from './helpers';
+import { api, Browser, mcpCall, reload, rpcResult, seedDeveloper, seedProject, seedReport, seedToken, type SeededProject } from './helpers';
 
 /** Lets the clock move on, so times written by consecutive requests differ (comparisons are strict). */
 const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
@@ -175,43 +174,6 @@ describe('new replies on the client side', () => {
         expect(badgeOf(html, report)).toBeNull();
     });
 
-    it('treats a real adjustment change as a new reply, not saving the same text again', async () => {
-        const seeded = await seedProject();
-        const { report } = await seedReport(seeded.project);
-        const client = await new Browser().asClient(seeded);
-        const owner = await new Browser().asOwner(seeded);
-        await tick();
-        // The web can no longer write the adjustment (410); the API (CLI / MCP) still can, with a warning.
-        expect((await owner.post(`/p/${seeded.project.slug}/reports/${report.public_id}/adjustment`, { adjustment_note: '已改好按鈕顏色' })).status).toBe(410);
-        const { developer: writer } = await seedDeveloper();
-        const writerToken = await seedToken(writer);
-        const written = await api('POST', `/projects/${seeded.project.slug}/reports/${report.public_id}/adjustment`, writerToken, { note: '已改好按鈕顏色' });
-        expect(written.status).toBe(200);
-        expect(((await written.json()) as { warning: string }).warning).toBe(ADJUSTMENT_DEPRECATED);
-        const adjusted = await reload('reports', report);
-        expect(adjusted.adjustment_updated_at).not.toBeNull();
-        // An adjustment change counts as one unread item, even without messages.
-        expect(badgeOf(await portal(client, seeded), report)).toBe('1');
-
-        await tick();
-        await client.get(`/p/${seeded.project.slug}/reports/${report.public_id}`);
-        expect(badgeOf(await portal(client, seeded), report)).toBeNull();
-
-        await tick();
-        await api('POST', `/projects/${seeded.project.slug}/reports/${report.public_id}/adjustment`, writerToken, { note: '已改好按鈕顏色' });
-        expect((await reload('reports', report)).adjustment_updated_at).toBe(adjusted.adjustment_updated_at);
-        expect(badgeOf(await portal(client, seeded), report)).toBeNull();
-
-        // Through the API (CLI / MCP) too.
-        const { developer } = await seedDeveloper();
-        const token = await seedToken(developer);
-        await tick();
-        const response = await api('POST', `/projects/${seeded.project.slug}/reports/${report.public_id}/adjustment`, token, { note: '補充：也調整了字級', append: true });
-        expect(response.status).toBe(200);
-        expect((await reload('reports', report)).adjustment_updated_at).not.toBe(adjusted.adjustment_updated_at);
-        expect(badgeOf(await portal(client, seeded), report)).toBe('1');
-    });
-
     it('never shows team-side unread data to the client', async () => {
         const seeded = await seedProject();
         const client = await new Browser().asClient(seeded);
@@ -277,7 +239,6 @@ describe('read state when reports are created', () => {
         expect(fromPublic.client_last_read_at).toBe(fromPublic.created_at);
         expect(fromTeam.owner_last_read_at).toBe(fromTeam.created_at);
         expect(fromTeam.client_last_read_at).toBe(fromTeam.created_at);
-        expect(fromClient.adjustment_updated_at).toBeNull();
     });
 });
 
@@ -316,86 +277,6 @@ describe('API, CLI and MCP', () => {
         expect(listed.reports[0].unread_messages_count).toBe(1);
         await rpcResult(await mcpCall(token, 'tools/call', { name: 'get_report', arguments: { project: seeded.project.slug, report: unread.public_id } }, 2));
         expect((await reload('reports', unread)).owner_last_read_at).toBeNull();
-    });
-});
-
-describe('migration 0003 back-fill', () => {
-    type Migration = { name: string; queries: string[] };
-
-    async function runBackfill(): Promise<void> {
-        const migrations = (env as unknown as { TEST_MIGRATIONS: Migration[] }).TEST_MIGRATIONS;
-        const migration = migrations.find((item) => item.name.startsWith('0003'));
-        expect(migration).toBeDefined();
-        const updates = (migration as Migration).queries.filter((query) => /^\s*(--[^\n]*\n\s*)*UPDATE\b/i.test(query));
-        expect(updates.length).toBe(2);
-        for (const query of updates) {
-            await env.DB.prepare(query).run();
-        }
-    }
-
-    async function legacyReport(seeded: SeededProject, latestActivityAt: string): Promise<Report> {
-        const { report } = await seedReport(seeded.project);
-        await env.DB.prepare('UPDATE reports SET owner_last_read_at = NULL, client_last_read_at = NULL, adjustment_updated_at = NULL, latest_activity_at = ? WHERE id = ?')
-            .bind(latestActivityAt, report.id)
-            .run();
-        return report;
-    }
-
-    it('leaves a trailing client message unread and everything else read', async () => {
-        const seeded = await seedProject();
-        const t = (minutes: number) => new Date(Date.parse('2026-10-01T00:00:00.000Z') + minutes * 60_000).toISOString();
-
-        // Teacher wrote last, after the team's reply, and nothing happened since: unread.
-        const lastWord = await legacyReport(seeded, t(10));
-        await insertMessage(lastWord, 'reporter', t(1));
-        await insertMessage(lastWord, 'owner', t(5));
-        await insertMessage(lastWord, 'reporter', t(10));
-
-        // Same, but the status changed afterwards: read.
-        const statusLater = await legacyReport(seeded, t(20));
-        await insertMessage(statusLater, 'owner', t(5));
-        await insertMessage(statusLater, 'reporter', t(10));
-
-        // The team wrote last: read.
-        const teamLast = await legacyReport(seeded, t(10));
-        await insertMessage(teamLast, 'reporter', t(5));
-        await insertMessage(teamLast, 'owner', t(10));
-
-        // Only client messages and no team action at all: everything unread.
-        const noTeam = await legacyReport(seeded, t(10));
-        await insertMessage(noTeam, 'reporter', t(3));
-        await insertMessage(noTeam, 'reporter', t(10));
-
-        // An adjustment image after the client message counts as the team's last action.
-        const imageLater = await legacyReport(seeded, t(10));
-        await insertMessage(imageLater, 'reporter', t(10));
-        const imageId = await seedAttachment(imageLater, { kind: 'adjustment' });
-        await env.DB.prepare('UPDATE attachments SET created_at = ? WHERE id = ?').bind(t(12), imageId).run();
-
-        // No messages: read.
-        const silent = await legacyReport(seeded, t(10));
-
-        await runBackfill();
-
-        const after = async (report: Report) => reload('reports', report);
-        expect((await after(lastWord)).owner_last_read_at).toBe(t(5));
-        expect((await after(noTeam)).owner_last_read_at).toBeNull();
-        for (const report of [statusLater, teamLast, imageLater, silent]) {
-            const row = await after(report);
-            expect(row.owner_last_read_at).not.toBeNull();
-            expect(Date.parse(row.owner_last_read_at as string)).toBeGreaterThan(Date.parse(t(20)));
-        }
-        for (const report of [lastWord, statusLater, teamLast, noTeam, imageLater, silent]) {
-            const row = await after(report);
-            expect(row.client_last_read_at).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-            expect(row.adjustment_updated_at).toBeNull();
-        }
-
-        const owner = await new Browser().asOwner(seeded);
-        const html = await portal(owner, seeded);
-        expect(badgeOf(html, lastWord)).toBe('1');
-        expect(badgeOf(html, noTeam)).toBe('2');
-        expect(html).toContain('有 <span data-unread-report-count="true">2</span> 張單有未讀留言');
     });
 });
 

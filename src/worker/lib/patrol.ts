@@ -7,7 +7,7 @@ import { ServiceError } from './team';
 
 /**
  * Scheduled patrol tokens: a cloud routine acting as one team account that may only read reports,
- * leave messages, write the adjustment note and set needs_input. Only the SHA-256 hash is stored;
+ * leave messages and set needs_input. Only the SHA-256 hash is stored;
  * revoking keeps the row (and its log) with revoked_at set.
  */
 export const PATROL_PREFIX = 'fdp_';

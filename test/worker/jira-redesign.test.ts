@@ -1,6 +1,6 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { ADJUSTMENT_DEPRECATED, defaultCompletionBody } from '../../src/shared/completion';
+import { defaultCompletionBody } from '../../src/shared/completion';
 import { COMPLETED_BY_CLIENT_ONLY } from '../../src/shared/work-rule';
 import { buildTimeline, latestCompletionRequestId } from '../../src/shared/timeline';
 import type { Report } from '../../src/worker/lib/models';
@@ -8,7 +8,7 @@ import { api, Browser, mcpCall, PNG_BYTES, rpcResult, seedAttachment, seedDevelo
 
 /**
  * Jira 式改版（對應 Laravel 版 FeedbackJiraRedesignTest）：權限行為。
- * 客戶拿不到草稿、「通過」只有客戶能按、團隊不能直接結案、調整重點網頁寫入回 410。
+ * 客戶拿不到草稿、「通過」只有客戶能按、團隊不能直接結案、拒絕已移除的輸入。
  */
 const JSON_HEADERS = { accept: 'application/json', 'x-requested-with': 'XMLHttpRequest' };
 const DRAFT_TEXT = '草稿內文：只有團隊能看見';
@@ -92,8 +92,6 @@ describe('相簿', () => {
         const m1 = await insert('reporter', earlier, '前面的留言');
         const second = await seedAttachment(report, { messageId: m2, name: '後面.png' });
         const first = await seedAttachment(report, { messageId: m1, name: '前面.png' });
-        // An adjustment image is not an album item.
-        await seedAttachment(report, { kind: 'adjustment', name: '舊調整圖.png' });
 
         for (const browser of [owner, client]) {
             const data = await thread(browser, seeded, report);
@@ -109,7 +107,6 @@ describe('相簿', () => {
             const order = [original, first, second].map((id) => album.indexOf(`${base}/${id}"`));
             expect(order.every((position) => position > 0)).toBe(true);
             expect([...order].sort((a, b) => a - b)).toEqual(order);
-            expect(album).not.toContain('舊調整圖');
             // Source and time are shown, thumbnails are the original file loaded lazily (no generated thumbnail URL).
             expect(album.match(/data-album-source[^>]*>([^<]*)</g)?.map((tag) => tag.replace(/.*>([^<]*)<$/, '$1'))).toEqual(['原始附件', '客戶 的留言', '開發團隊 的留言']);
             expect(album).toContain('loading="lazy"');
@@ -313,32 +310,27 @@ describe('團隊不能直接結案', () => {
     });
 });
 
-describe('調整重點停用', () => {
-    it('answers 410 on the web after the permission check; the API and MCP still write but warn that it is deprecated', async () => {
+describe('移除調整重點', () => {
+    it('rejects removed routes, tools and mixed message fields without changing the report', async () => {
         const { seeded, report, owner, client } = await setup();
         const slug = seeded.project.slug;
-        expect((await client.post(url(seeded, report, '/adjustment'), { adjustment_note: 'x' })).status).toBe(403);
-        const gone = await owner.post(url(seeded, report, '/adjustment'), { adjustment_note: '網頁寫入' }, JSON_HEADERS);
-        expect(gone.status).toBe(410);
-        expect(await gone.json()).toMatchObject({ error: 'adjustment_disabled' });
-        expect((await env.DB.prepare('SELECT adjustment_note FROM reports WHERE id = ?').bind(report.id).first<{ adjustment_note: string | null }>())?.adjustment_note).toBeNull();
-
+        for (const browser of [owner, client]) {
+            expect((await browser.post(url(seeded, report, '/adjustment'), { adjustment_note: 'x' })).status).toBe(404);
+            expect((await browser.post(url(seeded, report, '/messages'), { body: 'x', adjustment_note: 'x' }, JSON_HEADERS)).status).toBe(422);
+        }
         const { developer } = await seedDeveloper();
         const token = await seedToken(developer);
         const written = await api('POST', `/projects/${slug}/reports/${report.public_id}/adjustment`, token, { note: 'API 寫入' });
-        expect(written.status).toBe(200);
-        expect(await written.json()).toMatchObject({ note: 'replaced', warning: ADJUSTMENT_DEPRECATED });
-        const viaMcp = await rpcResult<{ content: Array<{ text: string }> }>(await mcpCall(token, 'tools/call', { name: 'write_adjustment', arguments: { project: slug, report: report.public_id, note: 'MCP 寫入' } }));
-        expect(JSON.parse(viaMcp.content[0].text)).toMatchObject({ warning: ADJUSTMENT_DEPRECATED });
-        const tools = await rpcResult<{ tools: Array<{ name: string; description: string }> }>(await mcpCall(token, 'tools/list'));
-        expect(tools.tools.find((entry) => entry.name === 'write_adjustment')?.description).toContain('已停用');
-        // Old content shows read-only as 過去的處理說明, collapsed, only when there is some.
-        const html = (await thread(client, seeded, report)).html;
-        expect(html).toContain('過去的處理說明');
-        expect(html).toContain('MCP 寫入');
-        const dialogs = await (await client.get(url(seeded, report, '/dialogs'))).text();
-        expect(dialogs).toContain('過去的處理說明');
-        expect(dialogs).not.toContain('編輯調整重點');
+        expect(written.status).toBe(404);
+        const args = { project: slug, report: report.public_id, body: 'x', adjustment_note: 'x' };
+        const removed = await mcpCall(token, 'tools/call', { name: 'write_adjustment', arguments: { project: slug, report: report.public_id, note: 'x' } });
+        await expect(rpcResult(removed)).rejects.toThrow('Tool write_adjustment not found');
+        const mixed = await rpcResult<{ isError: boolean }>(await mcpCall(token, 'tools/call', { name: 'add_message', arguments: args }));
+        expect(mixed.isError).toBe(true);
+        expect(await env.DB.prepare('SELECT * FROM reports WHERE id = ?').bind(report.id).first()).toEqual(report);
+        for (const table of ['messages', 'report_events', 'attachments']) {
+            expect(await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE report_id = ?`).bind(report.id).first('n')).toBe(0);
+        }
     });
 
     it('a status change caused by a team message no longer mentions the adjustment', async () => {

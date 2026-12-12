@@ -80,7 +80,7 @@ export interface WranglerConfig {
     main?: string;
     compatibility_flags?: string[];
     assets?: { directory?: string };
-    d1_databases?: Array<{ binding?: string; database_name?: string; database_id?: string; migrations_dir?: string }>;
+    d1_databases?: Array<{ binding?: string; database_name?: string; database_id?: string; remote?: boolean; migrations_dir?: string; migrations_table?: string; migrations_pattern?: string }>;
     r2_buckets?: Array<{ binding?: string; bucket_name?: string }>;
     routes?: Array<{ pattern?: string; custom_domain?: boolean }>;
     workers_dev?: boolean;
@@ -127,7 +127,7 @@ export function wranglerTemplate(options: TemplateOptions): string {
         ? `\n    // 每天清一次沒用到的暫存上傳檔與過期的限流紀錄（免費方案每個帳號可有 5 個 Cron Trigger）。\n    "triggers": { "crons": ["17 3 * * *"] },`
         : `\n    // 沒有 Cron Trigger 時，暫存上傳檔會在之後的上傳請求中順便清除。\n    // "triggers": { "crons": ["17 3 * * *"] },`;
     return `// Airedale 的 Cloudflare Workers 設定（由 ${CLI_COMMAND} init 產生）。
-// D1 與 R2 不寫 ID：第一次 deploy 時 wrangler 會依名稱自動建立。
+// 首次部署先依名稱建立或驗證 D1，再由 Wrangler 發布 Worker 並綁定 R2。
 {
     "name": ${JSON.stringify(options.name)},
     "main": "${ARTIFACT_DIR}/worker/index.js",

@@ -9,7 +9,6 @@ import { attempt, clear, clientIp, hit, tooManyAttempts, type Limit } from '../l
 import {
     statusChangeNotice,
     addMessage,
-    adjustmentNewForClientSql,
     parseStoredFiles,
     PORTAL_TABS,
     waitingSideSql,
@@ -65,7 +64,7 @@ import { PortalPage, ReportDialogs, editCategoryOptions, type DialogRow, type Po
 import { Album, ConversationFragment, DetailSide, DraftsSection, messageAuthorLabel, ReportPage, Thread } from '../views/report';
 import { albumItems, listThumbsForReports } from '../lib/album';
 import { attachmentThumbsHtml } from '../views/rows';
-import { ADJUSTMENT_WEB_DISABLED, completionSentNotice } from '../../shared/completion';
+import { completionSentNotice } from '../../shared/completion';
 import { requestCompletion } from '../lib/completion';
 import { isSafeLocalPath } from '../lib/access';
 import { abort, backUrl, currentPathWithQuery, field, origin, readForm, viewContext, wantsJson, type AppContext, type AppEnv } from './context';
@@ -847,11 +846,13 @@ web.post('/p/:slug/reports', async (c) => {
 web.put('/p/:slug/uploads', async (c) => {
     const project = await projectOr404(c);
     const access = c.get('access');
-    const purpose = c.req.query('purpose') ?? '';
+    const purposes = c.req.queries('purpose');
+    if (purposes?.length !== 1) abort(404);
+    const purpose = purposes[0];
     const reportPublicId = c.req.query('report') ?? '';
     let maxBytes = MAX_IMAGE_BYTES;
     let reportId: number | null = null;
-    // 開單、補上傳、留言（含團隊與客戶）、公開回報都收影片；只有調整重點與公開回報者在單頁留言只收圖片。
+    // 開單、補上傳、留言（含團隊與客戶）、公開回報都收影片；只有公開回報者在單頁留言只收圖片。
     let allowVideo = false;
     const ip = clientIp(c.req.raw);
     const publicLimits = (): Limit[] => {
@@ -868,11 +869,6 @@ web.put('/p/:slug/uploads', async (c) => {
             abort(403);
         }
         allowVideo = true;
-    } else if (purpose === 'adjustment') {
-        if (!(await access.isOwner(project))) {
-            abort(403);
-        }
-        reportId = (await reportByPublicIdOr404(c, project, reportPublicId)).id;
     } else if (purpose === 'message') {
         const report = await reportByPublicIdOr404(c, project, reportPublicId);
         if (!(await access.canView(project, report)) || !(await access.reportVisible(project, report))) {
@@ -1043,8 +1039,7 @@ async function renderReport(
             isOwner={isOwner}
             drafts={thread.drafts}
             bell={canManage ? await bellFor(c, project) : null}
-            attachments={thread.attachments.filter((attachment) => attachment.kind === 'feedback' && attachment.message_id === null)}
-            adjustmentAttachments={thread.attachments.filter((attachment) => attachment.kind === 'adjustment')}
+            attachments={thread.attachments.filter((attachment) => attachment.message_id === null)}
             messages={thread.messages}
             messageAttachments={thread.messageAttachments}
             album={thread.album}
@@ -1184,7 +1179,6 @@ web.get('/p/:slug/conversations', async (c) => {
                     ${latestMessageSql('numbered')} AS latest_message_at,
                     ${viewerUnreadSql('numbered', isOwner, viewer, true)} AS unread_count,
                     ${messagesCountSql('numbered')} AS messages_count,
-                    ${isOwner ? '0' : adjustmentNewForClientSql('numbered', viewer, true)} AS adjustment_updated,
                     creator_type, creator_developer_id, creator_agent, reporter_name, ${creatorClientNameSql('numbered')} AS creator_client_name,
                     (SELECT d.name FROM developers d WHERE d.id = numbered.creator_developer_id) AS creator_developer_name,
                     ${latest(`substr(lm2.body, 1, ${PREVIEW_SOURCE_CHARS})`)} AS latest_body,
@@ -1201,7 +1195,6 @@ web.get('/p/:slug/conversations', async (c) => {
             latest_message_at: string | null;
             unread_count: number;
             messages_count: number;
-            adjustment_updated: number;
             latest_body: string | null;
             latest_author: Message['author_type'] | null;
             /** Team side only. */
@@ -1211,7 +1204,6 @@ web.get('/p/:slug/conversations', async (c) => {
     let awaitingTotal = 0;
     let draftsTotal = 0;
     const items = results.map((row) => {
-        const adjustmentUpdated = row.adjustment_updated === 1;
         unreadTotal += row.unread_count;
         // 只看正式留言：待審留言（草稿）在另一張表，不算回覆。團隊端還有沒送出的草稿也算未回覆（面板會彈出提醒）。
         const drafts = isOwner ? row.drafts_count ?? 0 : 0;
@@ -1230,8 +1222,7 @@ web.get('/p/:slug/conversations', async (c) => {
             latest_label: row.latest_message_at !== null ? shortTime(row.latest_message_at, now, cfg.utcOffsetMinutes) : null,
             created_at: row.created_at,
             unread: row.unread_count,
-            adjustment_updated: adjustmentUpdated,
-            has_update: row.unread_count > 0 || adjustmentUpdated,
+            has_update: row.unread_count > 0,
             awaiting_reply: awaitingReply,
             // 待審留言數只給開發團隊；客戶端沒有這個欄位。
             ...(isOwner ? { drafts_count: drafts } : {}),
@@ -1290,7 +1281,7 @@ async function draftsVersion(db: D1Database, reportId: number): Promise<string> 
 }
 
 /**
- * One conversation for the chat panel: the adjustment and the messages as server-rendered (escaped)
+ * One conversation for the chat panel: the messages as server-rendered (escaped)
  * HTML. Opening it, and each refresh while it is open, marks it read for the viewer's side. An
  * unchanged report answers 304 without loading messages (that earlier answer already marked it read).
  */
@@ -1330,7 +1321,6 @@ web.get('/p/:slug/conversations/:publicId', async (c) => {
             report={report}
             messages={thread.messages}
             messageAttachments={thread.messageAttachments}
-            adjustmentAttachments={thread.attachments.filter((attachment) => attachment.kind === 'adjustment')}
             canApprove={thread.canApprove}
             latestRequestId={thread.latestRequestId}
             viewerAccountId={thread.viewerAccountId}
@@ -1412,8 +1402,7 @@ async function dialogRow(c: AppContext, project: Project, report: Report, isOwne
         report,
         number,
         creatorLabel: label,
-        attachments: attachments.results.filter((attachment) => attachment.kind === 'feedback'),
-        adjustmentAttachments: attachments.results.filter((attachment) => attachment.kind === 'adjustment'),
+        attachments: attachments.results,
         unread: counts.unread,
         thumbs: [],
         thumbTotal: 0,
@@ -1531,7 +1520,7 @@ web.post('/p/:slug/reports/:publicId/update', async (c) => {
         if (remove.some((id) => !Number.isInteger(id))) {
             errors.push('要刪除的截圖 必須是整數。');
         } else {
-            const removable = await countRemovable(c.env.DB, report.id, remove, 'feedback');
+            const removable = await countRemovable(c.env.DB, report.id, remove);
             if (!removable.valid) {
                 errors.push('選擇的 要刪除的截圖 無效。');
             } else if (removable.remaining + ids.length > MAX_SCREENSHOTS) {
@@ -1558,6 +1547,7 @@ web.post('/p/:slug/reports/:publicId/delete', async (c) => {
         return deny(c, project);
     }
     const report = await reportOr404(c, project);
+    await readForm(c);
     await deleteReport(c.env, report);
     access.setFlash({ success: `已刪除「${report.title}」。` });
     return c.redirect(paths.portal(project.slug), 302);
@@ -1573,6 +1563,7 @@ web.post('/p/:slug/reports/:publicId/client-delete', async (c) => {
     if (!(await access.reportVisible(project, report)) || report.client_deleted_at !== null) {
         abort(404);
     }
+    await readForm(c);
     await setClientDeleted(c.env, report, true, c.get('now'));
     access.setFlash({ success: `已刪除「${report.title}」。` });
     return c.redirect(paths.portal(project.slug), 302);
@@ -1873,11 +1864,11 @@ web.post('/p/:slug/reports/:publicId/messages/:messageId/update', async (c) => {
 web.post('/p/:slug/reports/:publicId/messages/:messageId/withdraw', async (c) => {
     await throttle(c, 'messages', 30);
     const { project, report, message } = await ownMessageOr404(c);
+    const form = await readForm(c);
     await withdrawMessage(c.env.DB, report, message, c.get('now'));
     if (wantsJson(c)) {
         return c.json({ message: '留言已收回。' });
     }
-    const form = await readForm(c);
     return c.redirect(backUrl(c, form, paths.report(project.slug, report.public_id)), 302);
 });
 
@@ -1961,6 +1952,7 @@ web.post('/p/:slug/reports/:publicId/drafts/:draftId/update', async (c) => {
 web.post('/p/:slug/reports/:publicId/drafts/:draftId/discard', async (c) => {
     await throttle(c, 'drafts', 30);
     const { project, report, draft } = await draftOr404(c);
+    await readForm(c);
     await discardDraft(c.env, draft);
     if (wantsJson(c)) {
         return c.json({ message: '已捨棄待審留言。' });
@@ -2041,18 +2033,4 @@ web.post('/p/:slug/reports/:publicId/handoff', async (c) => {
         throw error;
     }
     return c.redirect(backUrl(c, form, paths.report(project.slug, report.public_id)), 302);
-});
-
-/**
- * 調整重點已停用：網頁不能再寫入，一律回 410（權限檢查照舊：非開發團隊照舊被擋）。舊內容照舊在詳情裡唯讀顯示（過去的處理說明）。
- * 巡檢 API、CLI、MCP 的寫入入口暫時保留（照常寫入並附警告），見 shared/completion.ts 的 ADJUSTMENT_DEPRECATED。
- */
-web.post('/p/:slug/reports/:publicId/adjustment', async (c) => {
-    await throttle(c, 'adjustment', 30);
-    const project = await projectOr404(c);
-    await reportOr404(c, project);
-    if (!(await c.get('access').isOwner(project))) {
-        return deny(c, project);
-    }
-    return c.json({ message: ADJUSTMENT_WEB_DISABLED, error: 'adjustment_disabled' }, 410);
 });

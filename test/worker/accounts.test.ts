@@ -1,7 +1,7 @@
 import { applyD1Migrations } from 'cloudflare:test';
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { hashPassword, hmac, seal, verifyPassword } from '../../src/worker/lib/crypto';
+import { hashPassword, hmac, seal } from '../../src/worker/lib/crypto';
 import type { ClientAccount, Developer } from '../../src/worker/lib/models';
 import { selfSetPasswordProblems } from '../../src/shared/password';
 import { api, Browser, seedClientAccount, seedDeveloper, seedProject, seedReport, seedToken, unique, type SeededProject } from './helpers';
@@ -44,83 +44,24 @@ async function developerRow(id: number): Promise<Developer> {
     return (await env.DB.prepare('SELECT * FROM developers WHERE id = ?').bind(id).first<Developer>()) as Developer;
 }
 
-describe('upgrade from one shared client login (migration 0005)', () => {
-    it('copies the login into a client account, keeps its password, and assigns old client data to it', async () => {
-        const db = env.UPGRADE_DB;
-        const migrations = env.TEST_MIGRATIONS;
-        await applyD1Migrations(db, migrations.filter((migration) => migration.name < '0005'));
-        const at = '2026-10-01T00:00:00.000Z';
-        const hash = await hashPassword('old-shared-client-password');
-        await db
-            .prepare(
-                `INSERT INTO projects (id, name, slug, client_display_name, owner_token_hash, client_username, client_password_hash, created_at, updated_at)
-                 VALUES (1, '舊專案', 'old', '陳老師', 'x', 'teacher', ?, ?, ?), (2, '沒帳號', 'linkonly', NULL, 'y', NULL, NULL, ?, ?)`,
-            )
-            .bind(hash, at, at, at, at)
-            .run();
-        await db.batch([
-            db.prepare(
-                `INSERT INTO reports (id, project_id, public_id, reporter_token_hash, creator_type, title, description, latest_activity_at, client_last_read_at, created_at, updated_at)
-                 VALUES (1, 1, 'r1', 'h', 'client', '客戶單', 'd', ?, ?, ?, ?), (2, 1, 'r2', 'h', 'owner_shared', '團隊單', 'd', ?, NULL, ?, ?), (3, 2, 'r3', 'h', 'client', '連結單', 'd', ?, ?, ?, ?)`,
-            ).bind(at, at, at, at, at, at, at, at, at, at, at),
-            db.prepare(
-                `INSERT INTO messages (id, report_id, author_type, author_name, body, created_at, updated_at) VALUES (1, 1, 'reporter', '客戶', '客戶留言', ?, ?), (2, 1, 'owner', '王', '團隊留言', ?, ?)`,
-            ).bind(at, at, at, at),
-            db.prepare(
-                `INSERT INTO attachments (id, report_id, message_id, kind, object_key, original_name, mime_type, size, created_at)
-                 VALUES (1, 1, NULL, 'feedback', 'k1', 'a.png', 'image/png', 1, ?), (2, 1, 1, 'feedback', 'k2', 'b.png', 'image/png', 1, ?), (3, 1, NULL, 'adjustment', 'k3', 'c.png', 'image/png', 1, ?)`,
-            ).bind(at, at, at),
-        ]);
-
-        await db.batch([
-            db.prepare("INSERT INTO developers (id, name, username, password_hash, created_at, updated_at) VALUES (1, '王', 'wang', 'x', ?, ?)").bind(at, at),
-            db.prepare(
-                "INSERT INTO api_tokens (id, developer_id, name, token_hash, created_at) VALUES (5, 1, 'Codex MCP', 'h1', ?), (6, 1, 'Claude Code MCP', 'h2', ?), (7, 1, 'feedback-desk CLI（pc）', 'h3', ?)",
-            ).bind(at, at, at),
-        ]);
-
-        await applyD1Migrations(db, migrations);
-
-        // Existing tokens keep their ids and hashes; mcp install tokens learn which AI tool they are for.
-        expect((await db.prepare('SELECT id, developer_id, client_account_id, token_hash, agent FROM api_tokens ORDER BY id').all()).results).toEqual([
-            { id: 5, developer_id: 1, client_account_id: null, token_hash: 'h1', agent: 'Codex' },
-            { id: 6, developer_id: 1, client_account_id: null, token_hash: 'h2', agent: 'Claude Code' },
-            { id: 7, developer_id: 1, client_account_id: null, token_hash: 'h3', agent: null },
-        ]);
-
-        const accounts = (await db.prepare('SELECT * FROM client_accounts').all<ClientAccount>()).results;
-        expect(accounts).toHaveLength(1);
-        expect(accounts[0]).toMatchObject({ project_id: 1, username: 'teacher', name: '陳老師', password_set_by_self: 0, disabled_at: null });
-        expect(await verifyPassword('old-shared-client-password', accounts[0].password_hash)).toBe(true);
-        const id = accounts[0].id;
-        const reports = (await db.prepare('SELECT id, creator_client_account_id FROM reports ORDER BY id').all<{ id: number; creator_client_account_id: number | null }>()).results;
-        expect(reports).toEqual([
-            { id: 1, creator_client_account_id: id },
-            { id: 2, creator_client_account_id: null },
-            { id: 3, creator_client_account_id: null },
-        ]);
-        const messages = (await db.prepare('SELECT id, author_client_account_id FROM messages ORDER BY id').all()).results;
-        expect(messages).toEqual([
-            { id: 1, author_client_account_id: id },
-            { id: 2, author_client_account_id: null },
-        ]);
-        const attachments = (await db.prepare('SELECT id, uploader_client_account_id FROM attachments ORDER BY id').all()).results;
-        expect(attachments).toEqual([
-            { id: 1, uploader_client_account_id: id },
-            { id: 2, uploader_client_account_id: id },
-            { id: 3, uploader_client_account_id: null },
-        ]);
-        expect((await db.prepare('SELECT client_account_id, report_id, last_read_at FROM client_reads').all()).results).toEqual([{ client_account_id: id, report_id: 1, last_read_at: at }]);
-        const project = await db.prepare('SELECT client_username, client_password_hash FROM projects WHERE id = 1').first();
-        expect(project).toEqual({ client_username: 'teacher', client_password_hash: null });
-        expect((await db.prepare('SELECT password_set_by_self FROM developers').all()).results).toEqual([{ password_set_by_self: 0 }]);
-    });
+it('installs only the final schema and preserves read state on repeated setup', async () => {
+    expect(env.TEST_MIGRATIONS.map(({ name }) => name)).toEqual(['0001_init.sql']);
+    const { project } = await seedProject();
+    const { report } = await seedReport(project);
+    expect(report).toMatchObject({ owner_last_read_at: null, client_last_read_at: report.created_at, report_revision: 1 });
+    expect(project).toMatchObject({ chat_version_owner: 0, chat_version_client: 0 });
+    expect(project).not.toHaveProperty('client_username');
+    expect(project).not.toHaveProperty('client_password_hash');
+    const at = new Date().toISOString();
+    await env.DB.prepare('UPDATE reports SET owner_last_read_at = ? WHERE id = ?').bind(at, report.id).run();
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+    expect(await env.DB.prepare('SELECT * FROM reports WHERE id = ?').bind(report.id).first()).toEqual({ ...report, owner_last_read_at: at });
+    expect((await env.DB.prepare('PRAGMA foreign_key_check').all()).results).toEqual([]);
 });
 
 describe('client password grants', () => {
     it('rejects a password grant without an account id even when the old fingerprint matches', async () => {
         const seeded = await seedProject({ clientUsername: unique('teacher'), clientPassword: 'client-password-1234567' });
-        await env.DB.prepare('UPDATE projects SET client_username = ? WHERE id = ?').bind(seeded.clientAccount!.username, seeded.project.id).run();
         const secret = env.APP_SECRET;
         const fingerprint = await hmac(secret, `${seeded.project.id}|client|password|${seeded.clientAccount!.password_hash}`);
         const cookie = await seal(secret, 'fd_auth', { p: { [seeded.project.id]: { c: { s: 'password', f: fingerprint, e: Math.floor(Date.now() / 1000) + 3600 } } }, r: [] });

@@ -20,7 +20,13 @@ YAML
 compose up -d --wait db
 compose run --rm --no-deps flyway
 compose exec -T db psql -X -v ON_ERROR_STOP=1 -U collie_migrator -d collie <<'SQL'
-SELECT version, success FROM flyway_schema_history ORDER BY installed_rank;
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM flyway_schema_history) <> 1 OR NOT EXISTS (
+    SELECT FROM flyway_schema_history WHERE installed_rank=1 AND version='1'
+      AND type='SQL' AND script='V1__init.sql' AND success
+  ) THEN RAISE EXCEPTION 'unexpected Flyway history'; END IF;
+END $$;
 INSERT INTO organizations VALUES ('qa','QA'),('other','Other');
 INSERT INTO projects VALUES ('qa','p','P'),('qa','q','Q'),('other','p','P');
 INSERT INTO project_members VALUES ('qa','p','a','reader',true,false,false);

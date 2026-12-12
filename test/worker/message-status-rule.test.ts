@@ -58,7 +58,7 @@ describe('留言自動切狀態', () => {
         expect([...(await statusEvents(completed)), ...(await statusEvents(fresh))]).toEqual([]);
     });
 
-    it('a team web message on a new report switches it to needs_input and reminds about the adjustment', async () => {
+    it('a team web message on a new report switches it to needs_input', async () => {
         const seeded = await seedProject();
         const report = await reportWith(seeded, 'new');
         const owner = await new Browser().asOwner(seeded);

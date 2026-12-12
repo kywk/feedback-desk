@@ -195,7 +195,7 @@ export async function findClaimableUploads(
 export function claimStatements(
     db: D1Database,
     uploads: Upload[],
-    target: { reportPublicId: string; kind: 'feedback' | 'adjustment'; messageId?: MessageTarget | null; nowIso: string; author?: Author },
+    target: { reportPublicId: string; messageId?: MessageTarget | null; nowIso: string; author?: Author },
 ): D1PreparedStatement[] {
     const statements: D1PreparedStatement[] = [];
     const message = messageTarget(target.messageId);
@@ -203,13 +203,12 @@ export function claimStatements(
         statements.push(
             db
                 .prepare(
-                    `INSERT INTO attachments (report_id, message_id, kind, object_key, original_name, mime_type, size, uploader_client_account_id, uploader_developer_id, created_at)
-                     VALUES ((SELECT id FROM reports WHERE public_id = ?), ${message.sql}, ?, ?, ?, ?, ?, ?, ?, ?)`,
+                    `INSERT INTO attachments (report_id, message_id, object_key, original_name, mime_type, size, uploader_client_account_id, uploader_developer_id, created_at)
+                     VALUES ((SELECT id FROM reports WHERE public_id = ?), ${message.sql}, ?, ?, ?, ?, ?, ?, ?)`,
                 )
                 .bind(
                     target.reportPublicId,
                     message.value,
-                    target.kind,
                     upload.object_key,
                     upload.original_name,
                     upload.mime_type,

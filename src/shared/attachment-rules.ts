@@ -1,7 +1,7 @@
 /**
  * 附件規則（Worker 上傳、命令列 --attach、網頁與對話面板的前端檢查共用）。
  * 圖片：jpg／png／webp，每張 10 MB；影片：mp4、mov（iPhone）、webm，每支 100 MB，一次最多 5 個檔。
- * 開單、補上傳、留言、待審留言、公開回報都收圖片與影片；調整重點與公開回報者在單頁留言仍只收圖片。
+ * 開單、補上傳、留言、待審留言、公開回報都收圖片與影片；公開回報者在單頁留言仍只收圖片。
  */
 export const IMAGE_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'] as const;
 export type ImageMime = (typeof IMAGE_MIME_TYPES)[number];
@@ -20,7 +20,7 @@ export const MAX_FILES = 5;
 
 /** 留言檔案欄位的 accept 屬性。 */
 export const MESSAGE_ACCEPT = 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm';
-/** 只收圖片的欄位（開單、調整重點、公開回報）。 */
+/** 只收圖片的欄位（公開回報者留言）。 */
 export const IMAGE_ACCEPT = IMAGE_MIME_TYPES.join(',');
 
 const MB = 1024 * 1024;

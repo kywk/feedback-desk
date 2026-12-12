@@ -13,7 +13,7 @@ import { PUBLIC_MAX_SCREENSHOTS, PUBLIC_MAX_IMAGE_BYTES, MAX_IMAGE_BYTES } from 
 import { paths } from '../routes/paths';
 import { THREAD_HEADING } from '../../shared/album-thumbs';
 import { discardDraftText, withdrawMessageText } from '../../shared/confirm';
-import { AttachmentCaption, AttachmentMedia, attachmentLinkTitle, CompleteButton, confirmAttrs, cx, Layout, StatusBadge, Time, type ViewContext } from './components';
+import { AttachmentCaption, AttachmentMedia, CompleteButton, confirmAttrs, cx, Layout, StatusBadge, Time, type ViewContext } from './components';
 import { IMAGE_ACCEPT, isVideoMime, MESSAGE_ACCEPT, MESSAGE_HINT, MESSAGE_UPLOAD_LABEL } from '../../shared/attachment-rules';
 import { RichText } from './rich-text';
 
@@ -41,35 +41,6 @@ export const CategoryAutosave: FC<{ slug: string; report: Report; categories: st
         </form>
     );
 };
-
-/** Read-only adjustment block shared by the client and the team. */
-export const AdjustmentBlock: FC<{
-    report: Report;
-    adjustmentAttachments: Attachment[];
-    attachmentUrl: (attachment: Attachment) => string;
-    compact?: boolean;
-    showHeading?: boolean;
-}> = ({ report, adjustmentAttachments, attachmentUrl, compact, showHeading = true }) => (
-    <div data-adjustment>
-        {showHeading ? <h2 class={`${compact ? 'text-sm' : 'text-base'} font-semibold text-slate-950`}>調整重點</h2> : null}
-        {showHeading ? <p class="mt-0.5 text-xs text-slate-400">留言重點整理，會隨時更新</p> : null}
-        {report.adjustment_note ? (
-            <div class="mt-2" data-adjustment-note><RichText text={report.adjustment_note} compact={compact} /></div>
-        ) : adjustmentAttachments.length === 0 ? (
-            <p class="mt-2 text-sm text-slate-400">尚未填寫。</p>
-        ) : null}
-
-        {adjustmentAttachments.length > 0 ? (
-            <div class={`mt-3 ${compact ? 'flex flex-wrap gap-2' : 'grid grid-cols-2 gap-3 sm:grid-cols-3'}`}>
-                {adjustmentAttachments.map((attachment) => (
-                    <a href={attachmentUrl(attachment)} target="_blank" rel="noreferrer" class={`${compact ? 'block size-20' : 'group relative'} overflow-hidden rounded-lg border border-slate-200 bg-slate-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-600`} data-lightbox-trigger data-lightbox-alt={attachment.original_name} data-adjustment-image title={attachmentLinkTitle(attachment.mime_type)}>
-                        <AttachmentMedia src={attachmentUrl(attachment)} name={attachment.original_name} mime={attachment.mime_type} class={`${compact ? 'size-full' : 'aspect-video w-full'} object-cover`} />
-                    </a>
-                ))}
-            </div>
-        ) : null}
-    </div>
-);
 
 export interface ActivityProps {
     v: ViewContext;
@@ -260,35 +231,7 @@ export const MessageEditForm: FC<{ slug: string; publicId: string; message: Mess
     </form>
 );
 
-/**
- * 過去的處理說明：舊「調整重點」，網頁已不能編輯，有內容才顯示，唯讀、預設收合。
- * panel：右下角面板用（data-chat-adjustment，詳情視窗載入時會拿掉這份，因為視窗自己已經顯示）。
- */
-export const PastNotes: FC<{ report: Report; adjustmentAttachments: Attachment[]; attachmentUrl: (attachment: Attachment) => string; panel?: boolean }> = ({ report, adjustmentAttachments, attachmentUrl, panel }) => {
-    const hasAdjustment = (report.adjustment_note ?? '') !== '' || adjustmentAttachments.length > 0;
-    if (!hasAdjustment) {
-        return null;
-    }
-    return (
-        <details class={cx('rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm', panel ? 'mb-4' : null)} data-past-notes data-chat-adjustment={panel ? '' : undefined} data-keep-open={panel ? 'past-notes' : `past-notes-${report.public_id}`}>
-            <summary class="cursor-pointer font-semibold text-slate-700">過去的處理說明</summary>
-            <div class="mt-2">
-                <AdjustmentBlock report={report} adjustmentAttachments={adjustmentAttachments} attachmentUrl={attachmentUrl} compact showHeading={false} />
-            </div>
-        </details>
-    );
-};
-
-/** What the chat panel shows for one report: the past notes (collapsed, only when there are any), the album and the timeline. */
-export const ConversationFragment: FC<ActivityProps & { adjustmentAttachments: Attachment[] }> = (props) => {
-    const { report, adjustmentAttachments } = props;
-    return (
-        <>
-            <PastNotes report={report} adjustmentAttachments={adjustmentAttachments} attachmentUrl={props.attachmentUrl} panel />
-            <Thread {...props} compact />
-        </>
-    );
-};
+export const ConversationFragment: FC<ActivityProps> = (props) => <Thread {...props} compact />;
 
 export interface ReportPageProps extends Omit<ActivityProps, 'viewerIsOwner' | 'slug'> {
     /** 相簿（客戶端不含待審留言的附件）。 */
@@ -299,7 +242,6 @@ export interface ReportPageProps extends Omit<ActivityProps, 'viewerIsOwner' | '
     canManage: boolean;
     isOwner: boolean;
     attachments: Attachment[];
-    adjustmentAttachments: Attachment[];
     success?: string;
     privateReportUrl?: string;
     messageErrors?: string[];
@@ -420,7 +362,6 @@ export interface WorkState {
 const EVENT_LABELS: Record<string, string> = {
     created: '開單',
     message: '留言',
-    adjustment: '寫調整重點',
     status: '改狀態',
     claim: '認領',
     release: '釋放認領',
@@ -669,10 +610,6 @@ export const ReportPage: FC<ReportPageProps> = (props) => {
                         </div>
 
                         <div class="mt-5" data-report-description><RichText text={report.description} /></div>
-
-                        <div class="mt-5 empty:hidden" id="adjustment">
-                            <PastNotes report={report} adjustmentAttachments={props.adjustmentAttachments} attachmentUrl={attachmentUrl} />
-                        </div>
                     </section>
 
                     {/* 附件（相簿）：說明下方、活動時間軸上方；沒有附件時整塊不顯示（album-region 沒有內容就隱藏），有新附件由 client/album.js 定時換新。 */}

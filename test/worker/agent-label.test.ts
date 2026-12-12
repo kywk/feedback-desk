@@ -37,7 +37,6 @@ describe('agent label on the developer side', () => {
         const created = await tool<{ public_id: string }>(token, 'create_report', { project: slug, title: '開發者開的單', description: '說明' });
         const claimed = await tool<{ claimed_by: string }>(token, 'claim_report', { project: slug, report: created.public_id });
         expect(claimed.claimed_by).toBe('王小明');
-        await tool(token, 'write_adjustment', { project: slug, report: created.public_id, note: '已調整' });
         await tool(token, 'add_message', { project: slug, report: created.public_id, body: '好了' });
         await tool(token, 'write_handoff', { project: slug, report: created.public_id, note: '交接內容', release: false });
 

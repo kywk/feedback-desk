@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import type { Report } from '../../src/worker/lib/models';
-import { AdjustmentBlock } from '../../src/worker/views/report';
 import { parseRichText, RichText } from '../../src/worker/views/rich-text';
 
 const render = (text: string) => String(<RichText text={text} />);
@@ -50,13 +48,5 @@ describe('RichText display formatting', () => {
         expect(html).not.toMatch(/<script>|<img|<a href|<b>/);
         expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
         expect(html).toContain('&lt;img src=x onerror=alert(1)&gt;');
-    });
-
-    it('is used by the shared adjustment block', () => {
-        const report = { adjustment_note: '1. 浮水印：已去除\n※ 淡陰影可能變淡' } as Report;
-        const html = String(<AdjustmentBlock report={report} adjustmentAttachments={[]} attachmentUrl={() => ''} />);
-        expect(html).toContain('data-adjustment-note');
-        expect(html).toContain('data-rich-text-label="true">浮水印：</strong>已去除');
-        expect(html).toContain('data-rich-text-note');
     });
 });

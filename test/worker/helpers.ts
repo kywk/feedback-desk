@@ -48,8 +48,8 @@ export async function seedProject(options: {
     const clientToken = options.client === false ? null : randomString(48);
     const at = new Date().toISOString();
     const project = await env.DB.prepare(
-        `INSERT INTO projects (name, slug, client_display_name, owner_token_hash, client_token_hash, client_username, client_password_hash, login_prefill_username, login_prefill_password, public_reporting_enabled, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+        `INSERT INTO projects (name, slug, client_display_name, owner_token_hash, client_token_hash, login_prefill_username, login_prefill_password, public_reporting_enabled, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING *`,
     )
         .bind(
             options.name ?? `專案 ${slug}`,
@@ -57,8 +57,6 @@ export async function seedProject(options: {
             options.clientName ?? null,
             await sha256Hex(ownerToken),
             clientToken ? await sha256Hex(clientToken) : null,
-            options.clientUsername ?? null,
-            null,
             options.prefill ? options.clientUsername ?? null : null,
             options.prefill ? options.clientPassword ?? null : null,
             options.publicReporting ? 1 : 0,
@@ -115,20 +113,15 @@ export async function seedReport(
     return { report, token: reporterToken };
 }
 
-export async function seedAttachment(report: Report, options: { kind?: 'feedback' | 'adjustment'; messageId?: number | null; name?: string } = {}): Promise<number> {
+export async function seedAttachment(report: Report, options: { messageId?: number | null; name?: string } = {}): Promise<number> {
     const key = `p/${report.project_id}/${crypto.randomUUID()}`;
     await env.FILES.put(key, PNG_BYTES, { httpMetadata: { contentType: 'image/png' } });
     const row = await env.DB.prepare(
-        'INSERT INTO attachments (report_id, message_id, kind, object_key, original_name, mime_type, size, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
+        'INSERT INTO attachments (report_id, message_id, object_key, original_name, mime_type, size, created_at) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id',
     )
-        .bind(report.id, options.messageId ?? null, options.kind ?? 'feedback', key, options.name ?? 'shot.png', 'image/png', PNG_BYTES.byteLength, new Date().toISOString())
+        .bind(report.id, options.messageId ?? null, key, options.name ?? 'shot.png', 'image/png', PNG_BYTES.byteLength, new Date().toISOString())
         .first<{ id: number }>();
     return row?.id ?? 0;
-}
-
-/** Writes the (deprecated) adjustment note directly: the web page can no longer write it, but old notes still show as 過去的處理說明 and count as news for the client. */
-export async function seedAdjustment(report: Report, note: string, at = new Date().toISOString()): Promise<void> {
-    await env.DB.prepare('UPDATE reports SET adjustment_note = ?, adjustment_updated_at = ?, latest_activity_at = ?, updated_at = ? WHERE id = ?').bind(note, at, at, at, report.id).run();
 }
 
 export async function reload<T extends { id: number }>(table: 'reports' | 'projects', row: T): Promise<T> {

@@ -108,7 +108,7 @@ export async function listOwnReports(ctx: ClientContext, slug: string, inputs: s
             source: 'project_member',
             title: report.title,
             messages_count: report.messages_count,
-            /** For a client account: team replies (and adjustment updates) this account has not seen. */
+            /** For a client account: team replies this account has not seen. */
             unread_messages_count: report.unread_count,
             attachments_count: report.attachments_count,
             deleted_by_client: false,
@@ -153,9 +153,7 @@ export async function getOwnReport(ctx: ClientContext, slug: string, identifier:
         last_read_at: readAt,
         url: `${ctx.origin}${paths.report(project.slug, report.public_id)}`,
         description: report.description,
-        attachments: await attachmentData(ctx, attachments.filter((a) => a.message_id === null && a.kind === 'feedback')),
-        adjustment_note: report.adjustment_note,
-        adjustment_attachments: await attachmentData(ctx, attachments.filter((a) => a.kind === 'adjustment')),
+        attachments: await attachmentData(ctx, attachments.filter((a) => a.message_id === null)),
         messages: await Promise.all(
             messages.map(async (message) => ({
                 author_type: message.author_type,

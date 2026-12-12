@@ -1,9 +1,8 @@
 import { env } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
-import { ADJUSTMENT_WEB_DISABLED } from '../../src/shared/completion';
 import { pruneStaleUploads } from '../../src/worker/lib/uploads';
 import { boardColumnHtml, listHtml } from '../../src/worker/views/rows-client';
-import { Browser, JPEG_BYTES, PNG_BYTES, seedAdjustment, seedAttachment, seedProject, seedReport, WEBP_BYTES, workerEnv } from './helpers';
+import { Browser, JPEG_BYTES, PNG_BYTES, seedAttachment, seedProject, seedReport, WEBP_BYTES, workerEnv } from './helpers';
 
 const GIF = new Uint8Array([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 0x01, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00]);
 
@@ -52,11 +51,11 @@ describe('uploads', () => {
         const guest = new Browser();
         expect((await guest.upload(seeded.project.slug, 'purpose=report')).status).toBe(403);
         const client = await new Browser().asClient(seeded);
-        expect((await client.upload(seeded.project.slug, `purpose=adjustment&report=${report.public_id}`)).status).toBe(403);
+        expect((await client.upload(seeded.project.slug, `purpose=adjustment&report=${report.public_id}`)).status).toBe(404);
         expect((await client.upload(seeded.project.slug, `purpose=message&report=${report.public_id}`)).status).toBe(201);
         expect((await client.upload(seeded.project.slug, 'purpose=public')).status).toBe(404);
         const owner = await new Browser().asOwner(seeded);
-        expect((await owner.upload(seeded.project.slug, `purpose=adjustment&report=${report.public_id}`)).status).toBe(201);
+        expect((await owner.upload(seeded.project.slug, `purpose=adjustment&report=${report.public_id}`)).status).toBe(404);
     });
 
     it('creates several reports at once with their own screenshots', async () => {
@@ -268,41 +267,6 @@ describe('reports', () => {
         const second = await (await owner.get(`/p/${seeded.project.slug}?tab=all&page=2`)).text();
         expect(second.match(/data-report-row=/g)?.length).toBe(2);
         expect(second).not.toContain('portal-rows-data');
-    });
-
-    it('the web can no longer write the adjustment (410, permission check unchanged); old notes show read-only as 過去的處理說明', async () => {
-        const seeded = await seedProject();
-        const { report } = await seedReport(seeded.project);
-        const client = await new Browser().asClient(seeded);
-        const before = await (await client.get(`/p/${seeded.project.slug}/reports/${report.public_id}`)).text();
-        expect(before).not.toContain('過去的處理說明');
-        // Permission checks stay as they were: a client is still refused (403), only the team reaches the 410.
-        expect((await client.post(`/p/${seeded.project.slug}/reports/${report.public_id}/adjustment`, { adjustment_note: 'x' })).status).toBe(403);
-        expect((await client.upload(seeded.project.slug, `purpose=adjustment&report=${report.public_id}`)).status).toBe(403);
-        expect((await new Browser().post(`/p/${seeded.project.slug}/reports/${report.public_id}/adjustment`, { adjustment_note: 'x' })).status).toBe(302);
-
-        const owner = await new Browser().asOwner(seeded);
-        const save = await owner.post(`/p/${seeded.project.slug}/reports/${report.public_id}/adjustment`, { adjustment_note: '已調整按鈕位置' });
-        expect(save.status).toBe(410);
-        expect(await save.json()).toEqual({ message: ADJUSTMENT_WEB_DISABLED, error: 'adjustment_disabled' });
-        expect((await owner.post(`/p/${seeded.project.slug}/reports/${report.public_id}/adjustment`, { adjustment_note: 'y' }, { accept: 'application/json' })).status).toBe(410);
-        const row = await env.DB.prepare('SELECT adjustment_note, status FROM reports WHERE id = ?').bind(report.id).first();
-        expect(row).toEqual({ adjustment_note: null, status: 'new' });
-
-        // An old note (written before, or through the API) still shows to both sides, read-only.
-        const imageId = await seedAttachment(report, { kind: 'adjustment', name: 'after.png' });
-        await seedAdjustment(report, '已調整按鈕位置');
-        for (const browser of [client, owner]) {
-            const after = await (await browser.get(`/p/${seeded.project.slug}/reports/${report.public_id}`)).text();
-            expect(after).toContain('過去的處理說明');
-            expect(after).toContain('已調整按鈕位置');
-            expect(after).toContain('data-adjustment-image');
-            expect(after).not.toContain('data-adjustment-editor');
-            expect(after).not.toContain('編輯調整重點');
-        }
-        // An adjustment upload cannot be used as an ordinary screenshot.
-        const misuse = await client.post(`/p/${seeded.project.slug}/reports/${report.public_id}/update`, { title: 't', description: 'd', 'remove_attachments[]': String(imageId) });
-        expect(misuse.status).toBe(422);
     });
 
     it('messages carry the author and their images', async () => {

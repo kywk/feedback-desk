@@ -155,14 +155,13 @@ describe('guest client entry', () => {
         expect((await reportsOf(seeded.project.id))[0].category).toBe('舊分類');
     });
 
-    it('shows the old adjustment note read-only after the description, and the creator in the side column, in the detail dialog and page', async () => {
+    it('shows the description and the creator in the side column, in the detail dialog and page', async () => {
         const { seeded, slug, browser } = await guestSetup();
         const { report } = await seedReport(seeded.project);
-        await env.DB.prepare('UPDATE reports SET description = ?, adjustment_note = ? WHERE id = ?').bind('說明內文XYZ', '調整內文ABC', report.id).run();
+        await env.DB.prepare('UPDATE reports SET description = ? WHERE id = ?').bind('說明內文XYZ', report.id).run();
         const visitor = browser();
         for (const html of [await (await visitor.get(`/p/${slug}/reports/${report.public_id}/dialogs`)).text(), await (await visitor.get(`/p/${slug}/reports/${report.public_id}`)).text()]) {
-            expect(html).toContain('過去的處理說明');
-            expect(html.indexOf('調整內文ABC')).toBeGreaterThan(html.indexOf('說明內文XYZ'));
+            expect(html).toContain('說明內文XYZ');
             expect(html).toContain('data-report-creator="true"');
             expect(html).not.toContain('編輯調整重點');
         }

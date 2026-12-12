@@ -1,5 +1,5 @@
 /**
- * 「請客戶確認完成」與「調整重點停用」的共用文字：網頁、CLI、MCP、巡檢 API 都引用這裡，不各寫一份。
+ * 「請客戶確認完成」的共用文字：網頁、CLI、MCP、巡檢 API 都引用這裡，不各寫一份。
  * 開發團隊不能直接把單結案，只能發一則確認留言（附「通過」按鈕），客戶按了才變已完成。
  */
 import type { StatusLabels } from './status';
@@ -19,12 +19,6 @@ export function completionSentNotice(statusLabels: StatusLabels, clientLabel: st
 
 /** 給 CLI、MCP、API 說明文字用。 */
 export const COMPLETION_RULE_TEXT = '做完且驗過畫面後用「請客戶確認完成」（request_completion）：只會發一則附「通過」按鈕的確認留言，單維持等客戶，由客戶按「通過」才變成已完成；不可以直接改成已完成。';
-
-/** 網頁上寫調整重點的回應（410）。 */
-export const ADJUSTMENT_WEB_DISABLED = '調整重點已停用，網頁不能再編輯；請改用留言說明改了什麼。';
-
-/** 已停用的調整重點：巡檢 API、CLI、MCP 的舊入口照常寫入，但回應附這則警告。 */
-export const ADJUSTMENT_DEPRECATED = '調整重點已停用，請改用留言說明改了什麼；這次仍照常寫入，但網頁上只會當成「過去的處理說明」唯讀顯示。';
 
 /** 留言造成單改成等客戶時，給人看的提醒（網頁、指令、MCP、巡檢 API 共用；名稱照站台設定）。 */
 export function statusChangeNotice(statusLabels: StatusLabels): string {

@@ -13,8 +13,8 @@ const thumbOf = (attachment: Attachment) => ({ url: `/p/demo/reports/0199c3a1-00
 function row(overrides: Partial<Report>, unread = 0, attachments: Attachment[] = [], extraTotal = 0): PortalRow {
     const report: Report = {
         id: 1, project_id: 1, public_id: '0199c3a1-0000-4000-8000-000000000001', reporter_token_hash: '', reporter_name: null, category: null, creator_type: 'client', creator_developer_id: null, creator_client_account_id: null, creator_agent: null, claimed_by_developer_id: null, claimed_agent: null, claimed_at: null,
-        title: '標題 <b>"引號" & \'單引號\'</b>', description: 'd', adjustment_note: null, page_url: null, status: 'needs_input', completed_at: null, client_deleted_at: null, shared_with_client: 0,
-        latest_activity_at: '2026-10-14T02:30:00.000Z', owner_last_read_at: null, client_last_read_at: null, adjustment_updated_at: null,
+        title: '標題 <b>"引號" & \'單引號\'</b>', description: 'd', page_url: null, status: 'needs_input', completed_at: null, client_deleted_at: null, shared_with_client: 0,
+        latest_activity_at: '2026-10-14T02:30:00.000Z', owner_last_read_at: null, client_last_read_at: null,
         created_at: '2026-10-13T02:30:00.000Z', updated_at: '', ...overrides,
     };
     return { report, number: 7, creatorLabel: '王老師 & <客戶>', unread, thumbs: attachments.map(thumbOf), thumbTotal: attachments.length + extraTotal };
@@ -59,7 +59,7 @@ describe('Jira-style list rows and board cards', () => {
 
     it('keeps the old columns except the three removed (title tags, per-row chat button, adjustment column)', () => {
         const catCtx = { ...ctx, showCategory: true, categories: ['版面 & 字型'] };
-        const html = listRowHtml(catCtx, row({ adjustment_note: '舊的調整重點', category: '版面 & 字型' }, 3, [png, mp4]));
+        const html = listRowHtml(catCtx, row({ category: '版面 & 字型' }, 3, [png, mp4]));
         for (const gone of ['data-report-flags', 'data-chat-open', 'data-unread-flag', '待審留言', 'data-draft-badge', 'data-adjustment', '調整重點']) {
             expect(html, gone).not.toContain(gone);
         }

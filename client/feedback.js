@@ -329,7 +329,6 @@ if (activity) {
                 const html = await response.text();
                 // 正在編輯留言時先不換掉內容（免得打到一半的字被洗掉）；etag 不更新，編輯完下一輪再換。
                 if (!isEditingMessage(activity)) {
-                    // 使用者展開的過去的處理說明換新後維持展開。
                     replaceKeepingOpen(activity, () => {
                         activity.innerHTML = html;
                     });

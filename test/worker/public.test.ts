@@ -78,7 +78,7 @@ describe('home page public reporting', () => {
         expect(await (await fresh.get('/')).text()).toContain('我的單');
     });
 
-    it('reporters cannot change status, edit, delete, write adjustments or gain client access', async () => {
+    it('reporters cannot change status, edit, delete or gain client access', async () => {
         const { seeded, slug, browser } = await publicSetup();
         const visitor = browser();
         await submit(visitor);
@@ -88,10 +88,9 @@ describe('home page public reporting', () => {
         expect((await visitor.post(`${base}/update`, { title: 'x', description: 'y' })).status).toBe(302);
         expect((await visitor.post(`${base}/client-delete`)).status).toBe(302);
         expect((await visitor.post(`${base}/delete`)).status).toBe(302);
-        expect((await visitor.post(`${base}/adjustment`, { adjustment_note: 'x' })).status).toBe(302);
         expect((await visitor.get(`/p/${slug}`)).status).toBe(302);
-        const after = await env.DB.prepare('SELECT status, title, client_deleted_at, adjustment_note FROM reports WHERE id = ?').bind(report.id).first();
-        expect(after).toEqual({ status: 'new', title: '首頁按鈕太小', client_deleted_at: null, adjustment_note: null });
+        const after = await env.DB.prepare('SELECT status, title, client_deleted_at FROM reports WHERE id = ?').bind(report.id).first();
+        expect(after).toEqual({ status: 'new', title: '首頁按鈕太小', client_deleted_at: null });
     });
 
     it('existing clients never see public reports', async () => {

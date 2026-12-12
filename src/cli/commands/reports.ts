@@ -3,7 +3,6 @@ import { basename, join } from 'node:path';
 import { describedStatusOptions, STATUS_LABEL_COMPLETED, statusFromInput } from '../../shared/status';
 import { ATTACHMENT_TYPE_ERROR, DETECT_HEAD_BYTES, detectAttachmentType, imageTooLarge, isVideoMime, MAX_FILES, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, TOO_MANY_ATTACHMENTS, VIDEO_TOO_LARGE } from '../../shared/attachment-rules';
 import { COMPLETED_BY_CLIENT_ONLY } from '../../shared/work-rule';
-import { ADJUSTMENT_DEPRECATED } from '../../shared/completion';
 import { encodePath } from '../api';
 import { bool, list, parse, requirePositional, str } from '../args';
 import { escapeInline, escapeTerminal, table, twoColumn } from '../output';
@@ -62,8 +61,6 @@ interface ReportDetail {
     url: string;
     description: string;
     attachments: AttachmentInfo[];
-    adjustment_note: string | null;
-    adjustment_attachments: AttachmentInfo[];
     messages: Array<{ id?: number; author_type: string; author: string; created_at: string; body: string; attachments: AttachmentInfo[] }>;
     /** Team side only. */
     claim?: { by: string; since: string; yours: boolean } | null;
@@ -173,7 +170,7 @@ function makePrivateDir(base: string, parts: string[]): string {
 }
 
 async function downloadAll(rt: Runtime, api: ReturnType<typeof apiFor>, detail: ReportDetail, dir: string): Promise<void> {
-    const all = [...detail.attachments, ...detail.adjustment_attachments, ...detail.messages.flatMap((message) => message.attachments)];
+    const all = [...detail.attachments, ...detail.messages.flatMap((message) => message.attachments)];
     for (const attachment of all) {
         const path = join(dir, `${attachment.id}-${safeName(attachment.original_name)}`);
         writeFileSync(path, await api.download(attachment.url), { mode: 0o600 });
@@ -222,10 +219,6 @@ export async function report(rt: Runtime, argv: string[]): Promise<number> {
     rt.out(e(detail.description));
     printAttachments(rt, '附件', detail.attachments);
     rt.out('');
-    rt.out('## 調整重點');
-    rt.out(detail.adjustment_note ? e(detail.adjustment_note) : '（尚未填寫）');
-    printAttachments(rt, '調整附圖', detail.adjustment_attachments);
-    rt.out('');
     rt.out(`## 留言（${detail.messages.length}）`);
     for (const message of detail.messages) {
         rt.out(`- ${escapeInline(message.author)}　${time(rt, message.created_at)}${message.id === undefined ? '' : `　（留言 id ${message.id}）`}`);
@@ -244,11 +237,10 @@ function printAttachments(rt: Runtime, label: string, attachments: AttachmentInf
 }
 
 /**
- * Reads and checks local files before anything is sent. `allowVideo`（開單、message、draft 的 --attach）另收影片
- * （mp4、mov、webm），每支 100 MB；圖片每張 10 MB。調整重點只收圖片。
+ * Reads and checks local files before anything is sent. --attach 支援圖片與影片
+ * （mp4、mov、webm），每支 100 MB；圖片每張 10 MB。
  */
-export function readImages(paths: string[], options: { allowVideo?: boolean } = {}): Array<{ path: string; name: string; bytes: Uint8Array; mime: string }> {
-    const allowVideo = options.allowVideo === true;
+export function readImages(paths: string[]): Array<{ path: string; name: string; bytes: Uint8Array; mime: string }> {
     return paths.map((path) => {
         let size: number;
         try {
@@ -256,73 +248,24 @@ export function readImages(paths: string[], options: { allowVideo?: boolean } = 
             if (!stat.isFile()) throw new Error('not a file');
             size = stat.size;
         } catch {
-            throw new CliError(`找不到或無法讀取${allowVideo ? '圖片／影片' : '圖片'}：${path}`);
+            throw new CliError(`找不到或無法讀取圖片／影片：${path}`);
         }
-        if (size > (allowVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) {
-            throw new CliError(allowVideo ? `${VIDEO_TOO_LARGE.replace(/。$/, '')}：${path}` : `圖片超過 10 MB：${path}`);
+        if (size > MAX_VIDEO_BYTES) {
+            throw new CliError(`${VIDEO_TOO_LARGE.replace(/。$/, '')}：${path}`);
         }
         const bytes = new Uint8Array(readFileSync(path));
-        const mime = detectAttachmentType(bytes.subarray(0, DETECT_HEAD_BYTES), allowVideo);
+        const mime = detectAttachmentType(bytes.subarray(0, DETECT_HEAD_BYTES), true);
         if (!mime && String.fromCharCode(...bytes.slice(0, 5)) === '%PDF-') {
             throw new CliError(`不收 PDF，請先轉成 jpg／png／webp 圖片再附：${path}`);
         }
         if (!mime) {
-            throw new CliError(allowVideo ? `${ATTACHMENT_TYPE_ERROR.replace(/。$/, '')}：${path}` : `只接受 jpg／png／webp 圖片：${path}`);
+            throw new CliError(`${ATTACHMENT_TYPE_ERROR.replace(/。$/, '')}：${path}`);
         }
         if (!isVideoMime(mime) && size > MAX_IMAGE_BYTES) {
             throw new CliError(`${imageTooLarge(MAX_IMAGE_BYTES).replace(/。$/, '')}：${path}`);
         }
         return { path, name: basename(path), bytes, mime };
     });
-}
-
-export async function adjust(rt: Runtime, argv: string[]): Promise<number> {
-    const args = parse(argv, { 'by-id': { type: 'boolean' }, note: { type: 'string' }, append: { type: 'boolean' }, image: { type: 'string', multiple: true }, force: { type: 'boolean' } });
-    const slug = requirePositional(args, 0, '<project>');
-    const ref = requirePositional(args, 1, '<report public_id>');
-    const byId = bool(args, 'by-id');
-    if (/^\d+$/.test(ref) && !byId) {
-        throw new CliError('純數字不能直接指定回饋單：請改用 public_id（或加 --by-id 指定資料庫 id）。');
-    }
-    const note = str(args, 'note');
-    const append = bool(args, 'append');
-    const imagePaths = list(args, 'image').filter((path) => path !== '');
-    if (note === undefined && imagePaths.length === 0) {
-        throw new CliError('請至少提供 --note 或 --image。');
-    }
-    if (append && note === undefined) {
-        throw new CliError('--append 需要搭配 --note。');
-    }
-    if (imagePaths.length > 5) {
-        throw new CliError('一次最多附 5 張圖片。');
-    }
-    const images = readImages(imagePaths);
-    const api = apiFor(rt, str(args, 'url'));
-    const by = byId ? '?by=id' : '?by=public_id';
-    const base = `/projects/${encodePath(slug)}/reports/${encodePath(ref)}`;
-    const uploadIds: string[] = [];
-    for (const image of images) {
-        const uploaded = await api.upload(`${base}/uploads${by}&purpose=adjustment`, image.bytes, image.name, image.mime);
-        uploadIds.push(uploaded.id);
-    }
-    const result = await api.post<{ public_id: string; title: string; note: string; images_added: number; images_total: number; url: string; warning?: string }>(`${base}/adjustment${by}`, {
-        ...(note !== undefined ? { note } : {}),
-        append,
-        upload_ids: uploadIds,
-        ...(bool(args, 'force') ? { force: true } : {}),
-    });
-    if (bool(args, 'json')) {
-        rt.out(JSON.stringify(result, null, 2));
-        return 0;
-    }
-    rt.out(`已更新調整重點（已停用，請改用留言）：${escapeInline(result.title)}`);
-    if (note !== undefined) rt.out(twoColumn('文字', append ? '已追加' : '已覆寫'));
-    rt.out(twoColumn('新增圖片', String(result.images_added)));
-    rt.out(twoColumn('目前圖片總數', String(result.images_total)));
-    // 調整重點已停用：照常寫入，但提醒改用留言。
-    rt.out(escapeInline(result.warning ?? ADJUSTMENT_DEPRECATED));
-    rt.out(result.url);
-    return 0;
 }
 
 /**
@@ -391,7 +334,7 @@ export async function message(rt: Runtime, argv: string[]): Promise<number> {
     if (paths.length > MAX_IMAGES) {
         throw new CliError(TOO_MANY_ATTACHMENTS);
     }
-    const images = readImages(paths, { allowVideo: true });
+    const images = readImages(paths);
     const api = apiFor(rt, str(args, 'url'));
     const base = `/projects/${encodePath(slug)}/reports/${encodePath(ref)}`;
     const uploadIds: string[] = [];
@@ -404,7 +347,7 @@ export async function message(rt: Runtime, argv: string[]): Promise<number> {
         return 0;
     }
     rt.out(`已留言：${escapeInline(result.title)}（署名 ${escapeInline(result.author)}，附圖 ${result.images_added} 張）`);
-    // 等工程師（new）的單留言後伺服器自動改成等客戶（needs_input），提醒更新調整重點。
+    // 等工程師（new）的單留言後伺服器自動改成等客戶（needs_input）。
     if (result.notice) rt.out(escapeInline(result.notice));
     return 0;
 }
@@ -423,7 +366,7 @@ export async function messageEdit(rt: Runtime, argv: string[]): Promise<number> 
     if (paths.length > MAX_IMAGES) {
         throw new CliError(TOO_MANY_ATTACHMENTS);
     }
-    const images = readImages(paths, { allowVideo: true });
+    const images = readImages(paths);
     const api = apiFor(rt, str(args, 'url'));
     const base = `/projects/${encodePath(slug)}/reports/${encodePath(ref)}`;
     const uploadIds: string[] = [];
@@ -484,7 +427,7 @@ export async function draft(rt: Runtime, argv: string[]): Promise<number> {
         throw new CliError(TOO_MANY_ATTACHMENTS);
     }
     // 先全部檢查過再上傳：任何一個不合格，草稿就不建立。
-    const images = readImages(paths, { allowVideo: true });
+    const images = readImages(paths);
     const api = apiFor(rt, str(args, 'url'));
     const base = `/projects/${encodePath(slug)}/reports/${encodePath(ref)}`;
     const uploadIds: string[] = [];
@@ -580,7 +523,7 @@ export async function create(rt: Runtime, argv: string[]): Promise<number> {
         throw new CliError(`一張單最多附 ${MAX_IMAGES} 張圖。`);
     }
     // 先全部檢查過再上傳：任何一張不合格，整張單都不建立。
-    const images = readImages(paths, { allowVideo: true });
+    const images = readImages(paths);
     const api = apiFor(rt, str(args, 'url'));
     const uploadIds: string[] = [];
     for (const image of images) {

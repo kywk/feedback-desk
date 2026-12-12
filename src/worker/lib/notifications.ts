@@ -108,7 +108,7 @@ export async function teamNotifications(db: D1Database, projectIds: number[]): P
 
 /**
  * Client bell for one project: team (and AI) messages on reports the client can see that this
- * viewer has not read. Adjustment-note updates are not messages and are not listed here.
+ * viewer has not read.
  */
 export async function clientNotifications(db: D1Database, projectId: number, viewer: ClientViewer): Promise<Notifications> {
     const readAt = clientReadAtSql('r', viewer);

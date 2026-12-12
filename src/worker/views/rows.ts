@@ -5,7 +5,7 @@
  * Workers, above the free plan's 10 ms. The markup here is byte-for-byte the same as the JSX
  * reference components in rows-reference.tsx (a test compares the two).
  *
- * Jira 式：標題右邊是未讀小圓點數字（取代留言按鈕與「N 則未讀」標籤），標題旁沒有標籤、每列沒有留言按鈕、沒有調整重點欄；
+ * Jira 式：標題右邊是未讀小圓點數字（取代留言按鈕與「N 則未讀」標籤），標題旁沒有標籤、每列沒有留言按鈕；
  * 其餘欄位照改版前：編號、標題、狀態、分類、附件、建立者、建立日期、最後更新、操作（編輯、刪除；客戶端另有完成）。
  * 整列、整張卡片都能點開詳情（client/row-link.js）；編號與標題是藍色連結。
  */

@@ -29,6 +29,31 @@ async function deviceLogin(username: string, password: string): Promise<{ access
 }
 
 describe('client accounts on the CLI and MCP', () => {
+    it('rejects invalid upload purposes and mixed messages for both account types before writing', async () => {
+        const { project } = await seedProject();
+        const { report } = await seedReport(project);
+        const { account } = await seedClientAccount(project);
+        const { developer } = await seedDeveloper();
+        const path = `/projects/${project.slug}/reports/${report.public_id}`;
+        const before = await env.FILES.list();
+        for (const holder of [{ developerId: developer.id }, { clientAccountId: account.id }]) {
+            const token = await agentToken(holder, null);
+            for (const purpose of [undefined, 'adjustment', 'other']) {
+                const query = purpose ? `?purpose=${purpose}` : '';
+                const response = await exports.default.fetch(new Request(`${BASE}/api/v1${path}/uploads${query}`, {
+                    method: 'PUT', headers: { authorization: `Bearer ${token}`, 'content-length': String(PNG_BYTES.byteLength) }, body: PNG_BYTES,
+                }));
+                expect(response.status).toBe(422);
+                expect((await api('POST', path + '/upload-url', token, { purpose })).status).toBe(422);
+            }
+            expect((await api('POST', path + '/messages', token, { body: 'x', adjustment_note: 'x' })).status).toBe(422);
+            expect(await (await api('GET', path, token)).text()).not.toContain('adjustment');
+        }
+        expect((await env.FILES.list()).objects).toEqual(before.objects);
+        expect(await env.DB.prepare('SELECT * FROM uploads WHERE report_id = ?').bind(report.id).first()).toBeNull();
+        expect(await env.DB.prepare('SELECT * FROM reports WHERE id = ?').bind(report.id).first()).toEqual(report);
+    });
+
     it('logs a client in with the device flow and keeps it to its own project', async () => {
         const seeded = await seedProject();
         const other = await seedProject();
@@ -63,7 +88,6 @@ describe('client accounts on the CLI and MCP', () => {
         // Team-only operations are refused with a plain reason.
         for (const [method, path, body] of [
             ['POST', `/projects/${seeded.project.slug}/reports/${visible.public_id}/status`, { status: 'completed' }],
-            ['POST', `/projects/${seeded.project.slug}/reports/${visible.public_id}/adjustment`, { note: 'x' }],
             ['POST', `/projects/${seeded.project.slug}/reports/${visible.public_id}/claim`, {}],
             ['GET', '/developers', undefined],
             ['GET', `/projects/${seeded.project.slug}/clients`, undefined],
@@ -94,7 +118,7 @@ describe('client accounts on the CLI and MCP', () => {
         expect(detail.claim).toBeUndefined();
 
         // A signed upload URL for a client only works on its own project's reports.
-        const signed = await json<{ url: string }>(await api('POST', `/projects/${seeded.project.slug}/reports/${created.public_id}/upload-url`, token, { purpose: 'adjustment' }));
+        const signed = await json<{ url: string }>(await api('POST', `/projects/${seeded.project.slug}/reports/${created.public_id}/upload-url`, token, { purpose: 'message' }));
         expect(signed.url).toContain('k=message');
         const tampered = signed.url.replace(`r=${created.public_id}`, `r=${elsewhere.public_id}`);
         expect((await exports.default.fetch(new Request(tampered, { method: 'PUT', body: PNG_BYTES, headers: { 'x-filename': 'a.png' } }))).status).toBe(403);
@@ -147,7 +171,6 @@ describe('several people and AI tools on one report', () => {
         expect(blocked.isError).toBe(true);
         expect(blocked.data.error).toBe('claimed_by_other');
         expect(blocked.data.message).toContain('王小明');
-        expect((await tool(beaCodex, 'write_adjustment', { project: slug, report: report.public_id, note: '偷改' })).data).toMatchObject({ error: 'claimed_by_other' });
 
         const read = await tool<{ claim: { by: string; yours: boolean }; handoff_notes: Array<{ author: string; note: string }> }>(beaCodex, 'get_report', { project: slug, report: report.public_id });
         expect(read.data.claim).toMatchObject({ by: '王小明', yours: false });
@@ -155,7 +178,6 @@ describe('several people and AI tools on one report', () => {
 
         const taken = await tool<{ took_over_from: string }>(beaCodex, 'claim_report', { project: slug, report: report.public_id, force: true });
         expect(taken.data.took_over_from).toContain('王小明');
-        expect((await tool(beaCodex, 'write_adjustment', { project: slug, report: report.public_id, note: '按鈕已移到上方。' })).isError).toBe(false);
         expect((await tool(beaCodex, 'set_status', { project: slug, report: report.public_id, status: 'needs_input' })).isError).toBe(false);
         expect((await tool(beaCodex, 'add_message', { project: slug, report: report.public_id, body: '改好了，請確認。' })).isError).toBe(false);
         expect((await tool(alexClaude, 'release_report', { project: slug, report: report.public_id })).data).toMatchObject({ error: 'claimed_by_other' });
@@ -166,7 +188,6 @@ describe('several people and AI tools on one report', () => {
             { kind: 'claim', agent: 'Claude Code', actor_name: '王小明' },
             { kind: 'handoff', agent: 'Claude Code', actor_name: '王小明' },
             { kind: 'takeover', agent: 'Codex', actor_name: '陳美華' },
-            { kind: 'adjustment', agent: 'Codex', actor_name: '陳美華' },
             { kind: 'status', agent: 'Codex', actor_name: '陳美華' },
             { kind: 'message', agent: 'Codex', actor_name: '陳美華' },
             { kind: 'release', agent: 'Codex', actor_name: '陳美華' },

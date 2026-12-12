@@ -1,4 +1,4 @@
-import { ADJUSTMENT_DEPRECATED, completionSentNotice } from '../../shared/completion';
+import { completionSentNotice } from '../../shared/completion';
 import { COMPLETED_BY_CLIENT_ONLY } from '../../shared/work-rule';
 import { requestCompletion } from './completion';
 import { TOO_MANY_ATTACHMENTS } from '../../shared/attachment-rules';
@@ -39,15 +39,12 @@ import {
     editMessage,
     findMessage,
     withdrawMessage,
-    MAX_ADJUSTMENT_NOTE,
     MAX_DESCRIPTION,
     MAX_MESSAGE,
     MAX_TITLE,
-    mergeNote,
     messageAuthorName,
     sequenceNumber,
     unreadMessagesSql,
-    updateAdjustment,
 } from './reports';
 import { signedAttachmentUrl } from './signed';
 import type { Author } from './access';
@@ -116,7 +113,7 @@ export async function resolveReport(env: Env, project: Project, identifier: stri
             : null;
     } else if (mode === 'public_id') {
         if (/^\d+$/.test(trimmed)) {
-            throw new ServiceError('number_not_allowed', '純數字不能直接指定回饋單：請改用 public_id（或加 --by-id 指定資料庫 id）。', 422);
+            throw new ServiceError('number_not_allowed', '純數字不能直接指定回饋單：請改用 public_id。', 422);
         }
         report = await env.DB.prepare('SELECT * FROM reports WHERE project_id = ? AND public_id = ?').bind(project.id, trimmed).first<Report>();
     } else {
@@ -268,9 +265,7 @@ export async function getReport(ctx: TeamContext, slug: string, identifier: stri
         page_url: report.page_url,
         url: absolute(ctx, paths.report(project.slug, report.public_id)),
         description: report.description,
-        attachments: await attachmentData(ctx, attachments.filter((a) => a.message_id === null && a.kind === 'feedback')),
-        adjustment_note: report.adjustment_note,
-        adjustment_attachments: await attachmentData(ctx, attachments.filter((a) => a.kind === 'adjustment')),
+        attachments: await attachmentData(ctx, attachments.filter((a) => a.message_id === null)),
         messages: await Promise.all(
             messages.map(async (message) => ({
                 id: message.id,
@@ -570,56 +565,6 @@ export function validateNewReport(input: { title?: string; description?: string;
         throw new ServiceError('too_many_images', '一張單最多附 5 張圖。', 422);
     }
     return { title, description, uploadIds };
-}
-
-export async function writeAdjustment(
-    ctx: TeamContext,
-    slug: string,
-    identifier: string,
-    input: { note?: string | null; append?: boolean; upload_ids?: string[]; by_id?: boolean; force?: boolean },
-) {
-    const project = await projectOrFail(ctx.env, slug);
-    const report = await resolveReport(ctx.env, project, identifier, input.by_id ? 'id' : 'public_id');
-    const uploadIds = input.upload_ids ?? [];
-    const hasNote = input.note !== undefined && input.note !== null;
-    if (!hasNote && uploadIds.length === 0) {
-        throw new ServiceError('nothing_to_write', '請至少提供 --note 或 --image。', 422);
-    }
-    if (input.append && !hasNote) {
-        throw new ServiceError('append_needs_note', '--append 需要搭配 --note。', 422);
-    }
-    if (uploadIds.length > 5) {
-        throw new ServiceError('too_many_images', '一次最多附 5 張調整圖片。', 422);
-    }
-    if (hasNote) {
-        const merged = mergeNote(report.adjustment_note, input.note as string, input.append ?? false);
-        if (charLength(merged ?? '') > MAX_ADJUSTMENT_NOTE) {
-            throw new ServiceError('note_too_long', `調整重點超過 ${MAX_ADJUSTMENT_NOTE} 字上限。`, 422);
-        }
-    }
-    const uploads = await findClaimableUploads(ctx.env.DB, uploadIds, { projectId: project.id, purpose: 'adjustment', reportId: report.id });
-    if (uploads === null) {
-        throw new ServiceError('invalid_upload', '圖片上傳已失效或不屬於這張單，請重新上傳。', 422);
-    }
-    const takenOver = await guardClaim(ctx, report, input.force === true);
-    await updateAdjustment(
-        ctx.env,
-        report,
-        { note: hasNote ? (input.note as string) : undefined, append: input.append ?? false, uploads, removeAttachmentIds: [], author: teamAuthor(ctx) },
-        ctx.now,
-    );
-    const count = await ctx.env.DB.prepare("SELECT COUNT(*) AS total FROM attachments WHERE report_id = ? AND kind = 'adjustment'").bind(report.id).first<{ total: number }>();
-    return {
-        public_id: report.public_id,
-        title: report.title,
-        note: hasNote ? (input.append ? 'appended' : 'replaced') : 'unchanged',
-        images_added: uploads.length,
-        images_total: count?.total ?? 0,
-        url: `${absolute(ctx, paths.report(project.slug, report.public_id))}#adjustment`,
-        took_over_from: takenOver,
-        // 調整重點已停用：照常寫入，但提醒改用留言。
-        warning: ADJUSTMENT_DEPRECATED,
-    };
 }
 
 /**

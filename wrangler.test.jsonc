@@ -4,9 +4,8 @@
     "main": "src/worker/index.tsx",
     "compatibility_date": "2026-10-01",
     "compatibility_flags": ["nodejs_compat"],
-    "d1_databases": [{ "binding": "DB", "database_name": "airedale-test-db", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" },
-        // Empty database for upgrade tests: older migrations, then old-style rows, then the new migration.
-        { "binding": "UPGRADE_DB", "database_name": "airedale-upgrade-db", "database_id": "00000000-0000-0000-0000-000000000001" }
+    "d1_databases": [
+        { "binding": "DB", "database_name": "airedale-test-db", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }
     ],
     "r2_buckets": [{ "binding": "FILES", "bucket_name": "airedale-test-files" }],
     "vars": {

@@ -11,7 +11,7 @@ import { attempt, clientIp } from '../lib/rate-limit';
 import { signedUploadUrl } from '../lib/signed';
 import * as team from '../lib/team';
 import { MAX_IMAGE_BYTES, storeImageStream, UploadError } from '../lib/uploads';
-import { origin, type AppContext, type AppEnv } from './context';
+import { body, origin, type AppContext, type AppEnv } from './context';
 import { ipPrefix } from './device';
 import { paths } from './paths';
 import { APP_VERSION } from '../version';
@@ -100,14 +100,6 @@ function ctx(c: AppContext): team.TeamContext {
 function clientCtx(c: AppContext): ClientContext {
     const client = c.get('apiClient');
     return { env: c.env, origin: origin(c), account: client.account, project: client.project, now: c.get('now'), agent: c.get('apiAgent') };
-}
-
-async function body<T>(c: AppContext): Promise<T> {
-    try {
-        return (await c.req.json()) as T;
-    } catch {
-        return {} as T;
-    }
 }
 
 api.onError((error, c) => {
@@ -311,10 +303,6 @@ api.post('/projects/:slug/reports/:ref/status', async (c) => {
     const input = await body<{ status?: string; force?: boolean }>(c);
     return c.json(await team.setReportStatus(ctx(c), c.req.param('slug'), c.req.param('ref'), typeof input.status === 'string' ? input.status : '', { force: input.force === true }));
 });
-api.post('/projects/:slug/reports/:ref/adjustment', async (c) => {
-    const input = await body<{ note?: string | null; append?: boolean; upload_ids?: string[]; force?: boolean }>(c);
-    return c.json(await team.writeAdjustment(ctx(c), c.req.param('slug'), c.req.param('ref'), { ...input, force: input.force === true, by_id: c.req.query('by') === 'id' }));
-});
 /**
  * 請客戶確認完成（團隊帳號限定）：只發一則附「通過」按鈕的確認留言，單維持等客戶；不能直接結案。
  * body 省略就用預設文字；已完成回 422 already_completed。
@@ -349,7 +337,10 @@ api.put('/projects/:slug/reports/:ref/messages/:id', async (c) => {
     const input = await body<{ body?: string; upload_ids?: string[]; remove_attachment_ids?: unknown }>(c);
     return c.json(await team.editTeamMessage(ctx(c), c.req.param('slug'), c.req.param('ref'), c.req.param('id'), { body: String(input.body ?? ''), upload_ids: input.upload_ids, remove_attachment_ids: input.remove_attachment_ids }));
 });
-api.delete('/projects/:slug/reports/:ref/messages/:id', async (c) => c.json(await team.withdrawTeamMessage(ctx(c), c.req.param('slug'), c.req.param('ref'), c.req.param('id'))));
+api.delete('/projects/:slug/reports/:ref/messages/:id', async (c) => {
+    await body(c);
+    return c.json(await team.withdrawTeamMessage(ctx(c), c.req.param('slug'), c.req.param('ref'), c.req.param('id')));
+});
 
 /** 待審留言（草稿）：團隊帳號限定；客戶 token 一律 403。 */
 api.post('/projects/:slug/reports/:ref/drafts', async (c) => {
@@ -358,9 +349,9 @@ api.post('/projects/:slug/reports/:ref/drafts', async (c) => {
     return c.json(await team.createReportDraft(team_, c.req.param('slug'), c.req.param('ref'), input), 201);
 });
 
-async function storeUpload(c: AppContext, target: { projectId: number; reportId: number | null; purpose: 'report' | 'message' | 'adjustment' }): Promise<Response> {
+async function storeUpload(c: AppContext, target: { projectId: number; reportId: number | null; purpose: 'report' | 'message' }): Promise<Response> {
     try {
-        const upload = await storeImageStream(c.env, c.req.raw, { ...target, maxBytes: MAX_IMAGE_BYTES, allowVideo: target.purpose !== 'adjustment', nowIso: nowIso(c.get('now')) });
+        const upload = await storeImageStream(c.env, c.req.raw, { ...target, maxBytes: MAX_IMAGE_BYTES, allowVideo: true, nowIso: nowIso(c.get('now')) });
         return c.json({ id: upload.id, name: upload.original_name, size: upload.size, mime_type: upload.mime_type }, 201);
     } catch (error) {
         if (error instanceof UploadError) {
@@ -372,27 +363,30 @@ async function storeUpload(c: AppContext, target: { projectId: number; reportId:
 
 /** An image for a new report (one per request, streamed into R2); its id goes into POST /reports. */
 api.put('/projects/:slug/uploads', async (c) => {
+    if (c.req.queries('purpose')) return c.json({ error: 'invalid_purpose' }, 422);
     const project = isClient(c) ? await clients.ownProject(clientCtx(c), c.req.param('slug')) : (ctx(c), await team.projectOrFail(c.env, c.req.param('slug')));
     return storeUpload(c, { projectId: project.id, reportId: null, purpose: 'report' });
 });
 
 /** One image per request, streamed straight into R2 (same rules as the web upload). Clients: messages only. */
 api.put('/projects/:slug/reports/:ref/uploads', async (c) => {
+    const purposes = c.req.queries('purpose');
+    if (purposes?.length !== 1 || purposes[0] !== 'message') return c.json({ error: 'invalid_purpose' }, 422);
     if (isClient(c)) {
         const client = clientCtx(c);
         const project = await clients.ownProject(client, c.req.param('slug'));
         const report = await clients.resolveOwnReport(client, project, c.req.param('ref'));
         return storeUpload(c, { projectId: project.id, reportId: report.id, purpose: 'message' });
     }
-    const purpose = c.req.query('purpose') === 'message' ? 'message' : 'adjustment';
     ctx(c);
     const project = await team.projectOrFail(c.env, c.req.param('slug'));
     const report = await team.resolveReport(c.env, project, c.req.param('ref'), c.req.query('by') === 'id' ? 'id' : 'auto');
-    return storeUpload(c, { projectId: project.id, reportId: report.id, purpose });
+    return storeUpload(c, { projectId: project.id, reportId: report.id, purpose: 'message' });
 });
 
 api.post('/projects/:slug/reports/:ref/upload-url', async (c) => {
     const input = await body<{ purpose?: string }>(c);
+    if (input?.purpose !== 'message' || c.req.queries('purpose')) return c.json({ error: 'invalid_purpose' }, 422);
     if (isClient(c)) {
         const client = clientCtx(c);
         const project = await clients.ownProject(client, c.req.param('slug'));
@@ -402,8 +396,7 @@ api.post('/projects/:slug/reports/:ref/upload-url', async (c) => {
     const team_ = ctx(c);
     const project = await team.projectOrFail(c.env, c.req.param('slug'));
     const report = await team.resolveReport(c.env, project, c.req.param('ref'));
-    const purpose = input.purpose === 'message' ? 'message' : 'adjustment';
-    return c.json(await signedUploadUrl(c.env, origin(c), { projectSlug: project.slug, reportPublicId: report.public_id, purpose, actor: `d${team_.developer.id}` }, c.get('now')));
+    return c.json(await signedUploadUrl(c.env, origin(c), { projectSlug: project.slug, reportPublicId: report.public_id, purpose: 'message', actor: `d${team_.developer.id}` }, c.get('now')));
 });
 
 api.get('/developers', async (c) => c.json(await team.listTeam(ctx(c))));

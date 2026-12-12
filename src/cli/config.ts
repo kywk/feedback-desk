@@ -2,11 +2,51 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { CliError, type Runtime } from './runtime';
 
-export interface SiteCredentials {
+interface Account {
+    id: number;
+    username: string;
+    name: string;
+}
+
+type Identity =
+    | { account_type: 'developer'; developer: Account }
+    | { account_type: 'client'; client: Account; project: string };
+
+export type SiteCredentials = Identity & {
     token: string;
     token_id: number;
-    developer: { id: number; username: string; name: string };
     saved_at: string;
+};
+
+function nonempty(value: unknown): value is string {
+    return typeof value === 'string' && value.trim() !== '';
+}
+
+function validAccount(value: unknown): value is Account {
+    if (!value || typeof value !== 'object') return false;
+    const account = value as Partial<Account>;
+    return typeof account.id === 'number' && Number.isSafeInteger(account.id) && account.id > 0
+        && nonempty(account.username) && nonempty(account.name);
+}
+
+function parseIdentity(value: unknown): (Identity & { token_id: number }) | null {
+    const data = value as Record<string, unknown> | null;
+    const token_id = data?.token_id;
+    if (data && typeof token_id === 'number' && Number.isSafeInteger(token_id) && token_id > 0) {
+        if (data.account_type === 'developer' && validAccount(data.developer) && !('client' in data)) {
+            return { account_type: 'developer', developer: data.developer, token_id };
+        }
+        if (data.account_type === 'client' && validAccount(data.client) && !('developer' in data) && nonempty(data.project)) {
+            return { account_type: 'client', client: data.client, project: data.project, token_id };
+        }
+    }
+    return null;
+}
+
+export function loginIdentity(value: unknown) {
+    const identity = parseIdentity(value);
+    if (!identity) throw new CliError('登入資料缺少有效的帳號或 token 編號，請重新執行 login。');
+    return identity;
 }
 
 export interface UserConfig {
@@ -16,7 +56,6 @@ export interface UserConfig {
     mcp?: Record<string, { claude?: number; codex?: number }>;
 }
 
-/** Uses the Airedale directory for new installs and reuses an existing Feedback Desk directory. */
 export function configDir(rt: Runtime): string {
     if (rt.env.FEEDBACK_DESK_CONFIG_DIR) {
         return rt.env.FEEDBACK_DESK_CONFIG_DIR;
@@ -24,9 +63,7 @@ export function configDir(rt: Runtime): string {
     const root = rt.platform === 'win32' && rt.env.APPDATA
         ? rt.env.APPDATA
         : rt.env.XDG_CONFIG_HOME || join(rt.home, '.config');
-    const current = join(root, 'airedale');
-    const legacy = join(root, 'feedback-desk');
-    return !existsSync(current) && existsSync(legacy) ? legacy : current;
+    return join(root, 'airedale');
 }
 
 export function configPath(rt: Runtime): string {
@@ -116,7 +153,6 @@ export function resolveSite(rt: Runtime, explicitUrl: string | undefined, stateU
         throw new CliError('不知道要連哪個站：請加 --url https://你的站，或先執行 login。');
     }
     const url = normalizeSiteUrl(raw);
-    const credentials = config.sites[url] ?? null;
     if (source === 'state' && config.default_site && url !== config.default_site) {
         rt.err(`警告：這個資料夾的 .feedback-desk/state.json 指向 ${url}，和目前預設登入的 ${config.default_site} 不同。這次不帶 token；確定要操作這個站請加 --url ${url}。`);
         return { url, token: null, credentials: null };
@@ -125,5 +161,7 @@ export function resolveSite(rt: Runtime, explicitUrl: string | undefined, stateU
     if (rt.env.FEEDBACK_DESK_TOKEN && !envToken) {
         rt.err('提醒：FEEDBACK_DESK_TOKEN 只會送到 FEEDBACK_DESK_URL 指定的站；這次沒有使用它。');
     }
+    const saved = config.sites[url];
+    const credentials = saved && parseIdentity(saved) && nonempty(saved.token) && nonempty(saved.saved_at) ? saved : null;
     return { url, token: envToken ?? credentials?.token ?? null, credentials };
 }

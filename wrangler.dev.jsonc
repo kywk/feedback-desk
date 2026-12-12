@@ -6,9 +6,8 @@
     "compatibility_date": "2026-10-01",
     "compatibility_flags": ["nodejs_compat"],
     "assets": { "directory": "dist/public", "binding": "ASSETS" },
-    // Keep storage identifiers so an existing local or Docker volume still opens the same data.
-    "d1_databases": [{ "binding": "DB", "database_name": "feedback-desk-dev-db", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
-    "r2_buckets": [{ "binding": "FILES", "bucket_name": "feedback-desk-dev-files" }],
+    "d1_databases": [{ "binding": "DB", "database_name": "airedale-dev-db", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "migrations" }],
+    "r2_buckets": [{ "binding": "FILES", "bucket_name": "airedale-dev-files" }],
     "vars": {
         // Development only. Deployed sites get a random APP_SECRET from `airedale deploy`.
         "APP_SECRET": "local-development-only-secret-do-not-deploy-0123456789"

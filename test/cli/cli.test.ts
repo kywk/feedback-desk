@@ -94,10 +94,8 @@ describe('help and errors', () => {
         const fake = fakeRuntime();
         expect(await main(['help'], fake.rt)).toBe(0);
         expect(fake.text()).toContain('mcp install');
-        // 狀態改名：說明不再出現舊名稱以外的「待處理／待審核」顯示名，只在接受的輸入值裡列出。
         expect(fake.text()).toContain('等工程師');
-        expect(fake.text()).not.toContain('改成待審核');
-        expect(fake.text()).not.toContain('待處理的單');
+        expect(fake.text()).not.toMatch(/待審核|待處理|client-account/);
         expect(await main(['nope'], fake.rt)).toBe(1);
         expect(fake.errors()).toContain('不認得的指令');
     });
@@ -120,6 +118,20 @@ describe('init', () => {
             r2_buckets: [{ bucket_name: 'airedale-files' }],
             vars: { FEEDBACK_HOME_EYEBROW: 'Airedale' },
         });
+    });
+
+    it('ships only the airedale executable and matching Wrangler resource names', () => {
+        const read = (name: string) => JSON.parse(stripJsonc(readFileSync(name, 'utf8')));
+        const bin = { airedale: 'dist/cli.js' };
+        expect(read('package.json').bin).toEqual(bin);
+        expect(read('package-lock.json').packages[''].bin).toEqual(bin);
+        for (const [file, name] of [['wrangler.jsonc', 'airedale'], ['wrangler.dev.jsonc', 'airedale-dev']]) {
+            expect(read(file)).toMatchObject({
+                name,
+                d1_databases: [{ binding: 'DB', database_name: `${name}-db` }],
+                r2_buckets: [{ binding: 'FILES', bucket_name: `${name}-files` }],
+            });
+        }
     });
 
     it('writes a wrangler config without resource ids and copies the build', async () => {
@@ -342,7 +354,7 @@ describe('login', () => {
                 }
                 polls += 1;
                 if (polls < 3) return jsonResponse({ error: 'authorization_pending' }, 400);
-                return jsonResponse({ access_token: 'fdk_new', token_id: 7, developer: { id: 1, username: 'alex', name: 'Alex' } });
+                return jsonResponse({ access_token: 'fdk_new', token_id: 7, account_type: 'developer', developer: { id: 1, username: 'alex', name: 'Alex' } });
             },
         });
         expect(await main(['login', '--url', 'desk.example.com', '--expires', '90'], fake.rt)).toBe(0);
@@ -354,9 +366,50 @@ describe('login', () => {
         const path = join(fake.rt.env.FEEDBACK_DESK_CONFIG_DIR as string, 'config.json');
         const saved = JSON.parse(readFileSync(path, 'utf8'));
         expect(saved.default_site).toBe('https://desk.example.com');
-        expect(saved.sites['https://desk.example.com'].token).toBe('fdk_new');
+        expect(saved.sites['https://desk.example.com']).toEqual({ account_type: 'developer', developer: { id: 1, username: 'alex', name: 'Alex' }, token: 'fdk_new', token_id: 7, saved_at: expect.any(String) });
         expect(statSync(path).mode & 0o777).toBe(0o600);
         expect(statSync(fake.rt.env.FEEDBACK_DESK_CONFIG_DIR as string).mode & 0o777).toBe(0o700);
+    });
+
+    it('keeps client identity separate across login, reload and logout', async () => {
+        const identity = { account_type: 'client', client: { id: 5, username: 'teacher', name: '老師' }, project: 'demo', token_id: 8 };
+        const fake = fakeRuntime({ handler: ({ url }) => {
+            if (url.endsWith('/device/code')) return jsonResponse({ device_code: 'dc', expires_in: 60, interval: 1 });
+            if (url.endsWith('/device/token')) return jsonResponse({ ...identity, access_token: 'fdk_client' });
+            if (url.endsWith('/me')) return jsonResponse(identity);
+            if (url.endsWith('/tokens')) return jsonResponse({ token: 'fdk_mcp', id: 9 }, 201);
+            return jsonResponse({});
+        } });
+        expect(await main(['login', '--url', 'desk.example.com'], fake.rt)).toBe(0);
+        const saved = JSON.parse(readFileSync(join(configDir(fake.rt), 'config.json'), 'utf8'));
+        expect(saved.sites['https://desk.example.com']).toEqual({ ...identity, token: 'fdk_client', saved_at: expect.any(String) });
+        expect(fake.text()).toContain('專案 demo 的客戶帳號');
+        expect(await main(['mcp', 'token', '--agent', 'Hermes'], fake.rt)).toBe(0);
+        expect(fake.calls[2].headers.authorization).toBe('Bearer fdk_client');
+        expect(await main(['logout'], fake.rt)).toBe(0);
+        expect(fake.calls.at(-1)).toMatchObject({ method: 'DELETE', url: 'https://desk.example.com/api/v1/tokens/8' });
+    });
+
+    it('rejects incomplete or mixed identities before saving or issuing MCP tokens', async () => {
+        const account = { id: 1, username: 'alex', name: 'Alex' };
+        const valid = { token_id: 7, account_type: 'developer', developer: account };
+        for (const data of [
+            { developer: account, token_id: 7 },
+            { account_type: 'developer', developer: account },
+            { ...valid, token_id: 0 },
+            { ...valid, developer: { id: 1 } },
+            { ...valid, account_type: 'client', project: 'demo' },
+            { ...valid, client: account },
+            { account_type: 'client', token_id: 7, client: account },
+        ]) {
+            const fake = signedIn(({ url }) => url.endsWith('/device/code')
+                ? jsonResponse({ device_code: 'dc', expires_in: 60, interval: 1 })
+                : jsonResponse({ ...data, access_token: 'fdk_invalid' }));
+            expect(await main(['login'], fake.rt)).toBe(1);
+            expect(existsSync(join(configDir(fake.rt), 'config.json'))).toBe(false);
+            expect(await main(['mcp', 'token', '--agent', 'Hermes'], fake.rt)).toBe(1);
+            expect(fake.calls.map(({ url }) => new URL(url).pathname)).toEqual(['/api/v1/device/code', '/api/v1/device/token', '/api/v1/me']);
+        }
     });
 
     it('stops when the browser denies access and refuses plain http', async () => {
@@ -375,7 +428,7 @@ describe('login', () => {
 describe('mcp token for other agents', () => {
     it('makes a labelled token in a private file and prints how to connect', async () => {
         const fake = signedIn(({ url, method }) => {
-            if (url.endsWith('/me')) return jsonResponse({ developer: { id: 1, username: 'alex', name: 'Alex' } });
+            if (url.endsWith('/me')) return jsonResponse({ token_id: 7, account_type: 'developer', developer: { id: 1, username: 'alex', name: 'Alex' } });
             if (url.endsWith('/tokens') && method === 'POST') return jsonResponse({ token: 'fdk_secret_value', id: 9 }, 201);
             return jsonResponse({}, 404);
         });
@@ -428,7 +481,7 @@ describe('handoff commands', () => {
         expect(fake.calls[1].body).toEqual({ note: '做到一半', release: true });
         const image = join(fake.cwd, 'a.png');
         writeFileSync(image, PNG);
-        expect(await main(['create', 'demo', '--title', '新單', '--description', '說明', '--image', image], fake.rt)).toBe(0);
+        expect(await main(['create', 'demo', '--title', '新單', '--description', '說明', '--attach', image], fake.rt)).toBe(0);
         expect(fake.calls[2].url).toBe('https://desk.example.com/api/v1/projects/demo/uploads');
         expect(fake.calls[3].body).toEqual({ title: '新單', description: '說明', upload_ids: ['up-1'] });
 
@@ -461,7 +514,23 @@ describe('attachments on create and message', () => {
         return path;
     };
 
-    it('accepts one or several --attach images (and the old --image) in a single report', async () => {
+    it('rejects removed arguments even alongside current ones, before any upload or request', async () => {
+        const fake = signedIn(handler);
+        const path = file(fake, 'a.png', PNG);
+        const draft = ['draft', 'demo', 'uuid-1'];
+        for (const command of [base, ['message', 'demo', 'uuid-1', '--body', '圖'], ['message-edit', 'demo', 'uuid-1', '1', '--body', '圖'], [...draft, '--body', '圖']]) {
+            expect(await main([...command, '--image', path], fake.rt)).toBe(1);
+            expect(await main([...command, '--attach', path, '--image', path], fake.rt)).toBe(1);
+        }
+        expect(await main([...draft, '--text', '圖'], fake.rt)).toBe(1);
+        expect(await main([...draft, '--body', '圖', '--text', '圖', '--attach', path], fake.rt)).toBe(1);
+        expect(await main(['patrol-token', 'revoke', '3'], fake.rt)).toBe(1);
+        expect(await main(['patrol-token', 'revoke', '3', '--id', '4'], fake.rt)).toBe(1);
+        expect(await main(['project', 'client-account', 'demo', 'teacher'], fake.rt)).toBe(1);
+        expect(fake.calls).toHaveLength(0);
+    });
+
+    it('accepts one or several --attach images in a single report', async () => {
         const fake = signedIn(handler);
         const a = file(fake, 'a.png', PNG);
         const b = file(fake, 'b.jpg', JPEG);
@@ -469,7 +538,7 @@ describe('attachments on create and message', () => {
         expect(await main([...base, '--attach', a], fake.rt)).toBe(0);
         expect(fake.calls.filter((call) => call.method === 'PUT')).toHaveLength(1);
         const multi = signedIn(handler);
-        expect(await main([...base, '--attach', a, '--attach', b, '--image', c], multi.rt)).toBe(0);
+        expect(await main([...base, '--attach', a, '--attach', b, '--attach', c], multi.rt)).toBe(0);
         expect(multi.calls.filter((call) => call.method === 'PUT').map((call) => call.headers['content-type']).sort()).toEqual(['image/jpeg', 'image/png', 'image/webp']);
         expect((multi.calls[3].body as { upload_ids: string[] }).upload_ids).toHaveLength(3);
     });
@@ -488,10 +557,18 @@ describe('attachments on create and message', () => {
         expect(fake.err.join('\n')).toContain('PDF');
     });
 
-    it('attaches images to a message with --attach and keeps --image working', async () => {
+    it('uploads an attachment before editing a message', async () => {
+        const fake = signedIn((call) => call.url.endsWith('/messages/1') ? jsonResponse({ title: '單', message_id: 1 }) : handler(call));
+        const path = file(fake, 'a.png', PNG);
+        expect(await main(['message-edit', 'demo', 'uuid-1', '1', '--body', '圖', '--attach', path], fake.rt)).toBe(0);
+        expect(fake.calls[0].url).toContain('/uploads?purpose=message');
+        expect(fake.calls[1]).toMatchObject({ method: 'PUT', body: { body: '圖', upload_ids: [expect.any(String)] } });
+    });
+
+    it('attaches images to a message with --attach', async () => {
         const fake = signedIn(handler);
         const a = file(fake, 'a.png', PNG);
-        expect(await main(['message', 'demo', 'uuid-1', '--body', '看圖', '--attach', a, '--image', a], fake.rt)).toBe(0);
+        expect(await main(['message', 'demo', 'uuid-1', '--body', '看圖', '--attach', a, '--attach', a], fake.rt)).toBe(0);
         expect(fake.calls.filter((call) => call.url.includes('/uploads?purpose=message'))).toHaveLength(2);
         expect((fake.calls[2].body as { upload_ids: string[] }).upload_ids).toHaveLength(2);
         const bad = signedIn(handler);
@@ -531,8 +608,8 @@ describe('draft (待審留言)', () => {
         expect(fake.text()).toContain('#message-drafts');
 
         const plain = signedIn(handler);
-        expect(await main(['draft', 'demo', 'uuid-1', '--text', '用 --text 也可以'], plain.rt)).toBe(0);
-        expect(plain.calls[0].body).toEqual({ body: '用 --text 也可以', upload_ids: [] });
+        expect(await main(['draft', 'demo', 'uuid-1', '--body', '純文字'], plain.rt)).toBe(0);
+        expect(plain.calls[0].body).toEqual({ body: '純文字', upload_ids: [] });
         expect(plain.text()).toContain('否（送出時新增一則）');
     });
 
@@ -624,8 +701,8 @@ describe('report commands', () => {
 
     it('lists reports with escaping and passes filters to the API', async () => {
         const fake = signedIn(() => jsonResponse(listed));
-        expect(await main(['reports', 'demo', '--status', 'new', '--status', '待審核', '--creator', 'client'], fake.rt)).toBe(0);
-        expect(fake.calls[0].url).toBe('https://desk.example.com/api/v1/projects/demo/reports?status=new&status=%E5%BE%85%E5%AF%A9%E6%A0%B8&creator=client');
+        expect(await main(['reports', 'demo', '--status', 'new', '--status', 'needs_input', '--creator', 'client'], fake.rt)).toBe(0);
+        expect(fake.calls[0].url).toBe('https://desk.example.com/api/v1/projects/demo/reports?status=new&status=needs_input&creator=client');
         expect(fake.calls[0].headers.authorization).toBe('Bearer fdk_test');
         expect(fake.text()).toContain('\\u001b[2J清除畫面');
         expect(fake.text()).not.toContain('\u001b');
@@ -734,10 +811,19 @@ describe('report commands', () => {
         expect(help.text()).toContain('已停用，改用 message 留言');
     });
 
-    it('status validates locally and prints before and after; the old names 待處理／待審核 still work', async () => {
+    it('rejects removed statuses in writes and mixed filters before sending requests', async () => {
+        const fake = signedIn(() => jsonResponse(listed));
+        for (const status of ['待處理', '待審核', 'doing']) {
+            expect(await main(['reports', 'demo', '--status', 'new', '--status', status], fake.rt)).toBe(1);
+            expect(await main(['status', 'demo', '3', status, '--force'], fake.rt)).toBe(1);
+        }
+        expect(fake.calls).toHaveLength(0);
+    });
+
+    it('status validates locally and prints before and after', async () => {
         const fake = signedIn(() => jsonResponse({ title: '標題', previous: { status: 'new', label: '等工程師' }, current: { status: 'needs_input', label: '等客戶' } }));
-        expect(await main(['status', 'demo', '3', '待審核'], fake.rt)).toBe(0);
-        expect(fake.calls[0].body).toEqual({ status: '待審核' });
+        expect(await main(['status', 'demo', '3', 'needs_input'], fake.rt)).toBe(0);
+        expect(fake.calls[0].body).toEqual({ status: 'needs_input' });
         expect(fake.text()).toContain('needs_input（等客戶）');
         expect(await main(['status', 'demo', '3', '等客戶'], fake.rt)).toBe(0);
         expect(fake.calls[1].body).toEqual({ status: '等客戶' });
@@ -754,7 +840,6 @@ describe('report commands', () => {
             }
             expect(fake.calls).toHaveLength(0);
         }
-        // 舊版 CLI 送上去時，伺服器的拒絕原因照樣印出。
         const server = signedIn(() => jsonResponse({ error: 'completed_by_client_only', message: '已完成只由客戶按完成：請改成 needs_input（等客戶），由客戶在網頁上按「完成」結單。' }, 422));
         expect(await main(['status', 'demo', '3', 'needs_input'], server.rt)).toBe(1);
         expect(server.errors()).toContain('已完成只由客戶按完成');
@@ -780,14 +865,17 @@ describe('project and account commands', () => {
 
     it('prints generated passwords for client and team accounts', async () => {
         const fake = signedIn(({ url }) =>
-            url.includes('client-account')
+            url.includes('/clients')
                 ? jsonResponse({ username: 'teacher', password: 'Gen3ratedPassw0rdAAAAAAA', prefill: false, prefill_active: false, login_url: 'https://desk.example.com/p/demo/login' })
                 : jsonResponse({ developer: { username: 'amy', name: 'Amy' }, password: 'Gen3ratedPassw0rdBBBBBBB' }, 201),
         );
-        await main(['project', 'client-account', 'demo', 'teacher'], fake.rt);
+        expect(await main(['client', 'create', 'demo', 'teacher'], fake.rt)).toBe(0);
+        expect(fake.calls[0]).toMatchObject({ method: 'POST', url: 'https://desk.example.com/api/v1/projects/demo/clients' });
+        expect(await main(['client', 'reset', 'demo', 'teacher'], fake.rt)).toBe(0);
+        expect(fake.calls[1]).toMatchObject({ method: 'POST', url: 'https://desk.example.com/api/v1/projects/demo/clients/teacher/reset' });
         expect(fake.text()).toContain('密碼：Gen3ratedPassw0rdAAAAAAA');
         await main(['developer', 'create', 'amy', '--name', 'Amy'], fake.rt);
-        expect(fake.calls[1].body).toEqual({ username: 'amy', name: 'Amy' });
+        expect(fake.calls[2].body).toEqual({ username: 'amy', name: 'Amy' });
         expect(fake.text()).toContain('密碼：Gen3ratedPassw0rdBBBBBBB');
     });
 
@@ -805,7 +893,7 @@ describe('mcp install', () => {
         return fakeRuntime({
             env: { FEEDBACK_DESK_URL: 'https://desk.example.com', FEEDBACK_DESK_TOKEN: 'fdk_main' },
             handler: ({ url, method }) => {
-                if (url.endsWith('/me')) return jsonResponse({ developer: { id: 1, username: 'alex', name: 'Alex' } });
+                if (url.endsWith('/me')) return jsonResponse({ token_id: 7, account_type: 'developer', developer: { id: 1, username: 'alex', name: 'Alex' } });
                 if (url.endsWith('/tokens') && method === 'POST') return jsonResponse({ token: `fdk_tool_${++tokenId}`, id: tokenId }, 201);
                 return jsonResponse({});
             },
@@ -888,7 +976,7 @@ describe('mcp install', () => {
 describe('which token goes where', () => {
     const listed = { include_public: false, reports: [] };
 
-    it('uses the Airedale config directory for fresh installs and reuses a legacy login', async () => {
+    it('uses the Airedale config directory for fresh installs and ignores a legacy login', async () => {
         const fake = fakeRuntime({ handler: () => jsonResponse(listed) });
         delete fake.rt.env.FEEDBACK_DESK_CONFIG_DIR;
         const root = join(fake.home, '.config');
@@ -900,8 +988,39 @@ describe('which token goes where', () => {
             default_site: 'https://desk.example.com',
             sites: { 'https://desk.example.com': { token: 'fdk_legacy' } },
         }));
+        expect(configDir(fake.rt)).toBe(join(root, 'airedale'));
+        expect(await main(['reports', 'demo'], fake.rt)).toBe(1);
+        expect(fake.errors()).toContain('login');
+        expect(fake.calls).toHaveLength(0);
+        expect(existsSync(configDir(fake.rt))).toBe(false);
+    });
+
+    it('respects explicit, Windows and XDG config roots', () => {
+        const { rt, home } = fakeRuntime();
+        rt.env = { APPDATA: join(home, 'win'), XDG_CONFIG_HOME: join(home, 'xdg') };
+        expect(configDir(rt)).toBe(join(home, 'xdg', 'airedale'));
+        rt.platform = 'win32';
+        expect(configDir(rt)).toBe(join(home, 'win', 'airedale'));
+        rt.env.FEEDBACK_DESK_CONFIG_DIR = join(home, 'explicit');
+        expect(configDir(rt)).toBe(join(home, 'explicit'));
+    });
+
+    it('does not use an untyped login in the current directory', async () => {
+        const fake = fakeRuntime({ handler: () => jsonResponse(listed) });
+        const dir = configDir(fake.rt);
+        mkdirSync(dir, { recursive: true });
+        const url = 'https://desk.example.com';
+        const saved = JSON.stringify({ default_site: url, sites: { [url]: {
+            token: 'fdk_old', token_id: 1, developer: { id: 1, username: 'alex', name: 'Alex' }, saved_at: '2026-10-19T00:00:00Z',
+        } } });
+        writeFileSync(join(dir, 'config.json'), saved);
+        expect(await main(['reports', 'demo'], fake.rt)).toBe(1);
+        expect(fake.calls).toHaveLength(0);
+        expect(readFileSync(join(dir, 'config.json'), 'utf8')).toBe(saved);
+        fake.rt.env.FEEDBACK_DESK_URL = url;
+        fake.rt.env.FEEDBACK_DESK_TOKEN = 'fdk_env';
         expect(await main(['reports', 'demo'], fake.rt)).toBe(0);
-        expect(fake.calls[0].headers.authorization).toBe('Bearer fdk_legacy');
+        expect(fake.calls[0].headers.authorization).toBe('Bearer fdk_env');
     });
 
     it('sends FEEDBACK_DESK_TOKEN only to the site named in FEEDBACK_DESK_URL', async () => {
@@ -922,7 +1041,7 @@ describe('which token goes where', () => {
         const fake = fakeRuntime({ handler: () => jsonResponse(listed) });
         const dir = fake.rt.env.FEEDBACK_DESK_CONFIG_DIR as string;
         mkdirSync(dir, { recursive: true });
-        writeFileSync(join(dir, 'config.json'), JSON.stringify({ default_site: 'https://desk.example.com', sites: { 'https://desk.example.com': { token: 'fdk_saved', token_id: 1, developer: { id: 1, username: 'a', name: 'A' }, saved_at: '' } } }));
+        writeFileSync(join(dir, 'config.json'), JSON.stringify({ default_site: 'https://desk.example.com', sites: { 'https://desk.example.com': { token: 'fdk_saved', token_id: 1, account_type: 'developer', developer: { id: 1, username: 'a', name: 'A' }, saved_at: '2026-10-19T00:00:00Z' } } }));
         mkdirSync(join(fake.cwd, '.feedback-desk'), { recursive: true });
         writeFileSync(join(fake.cwd, '.feedback-desk', 'state.json'), JSON.stringify({ url: 'https://evil.example.com' }));
         expect(await main(['reports', 'demo'], fake.rt)).toBe(1);

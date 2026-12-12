@@ -3,7 +3,7 @@ import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { ApiClient } from '../api';
 import { bool, parse, requirePositional, str } from '../args';
-import { configDir, normalizeSiteUrl, readConfig, resolveSite, writeConfig, writePrivateFile } from '../config';
+import { configDir, loginIdentity, normalizeSiteUrl, readConfig, resolveSite, writeConfig, writePrivateFile } from '../config';
 import { deployDir, readState } from '../deploy-dir';
 import { escapeInline, table } from '../output';
 import { CLI_COMMAND, CliError, type Runtime } from '../runtime';
@@ -18,10 +18,6 @@ interface DeviceCode {
 
 interface TokenResponse {
     access_token?: string;
-    token_id?: number;
-    developer?: { id: number; username: string; name: string };
-    account_type?: 'developer' | 'client';
-    project?: string | null;
     error?: string;
     message?: string;
     interval?: number;
@@ -44,7 +40,7 @@ function stateUrl(rt: Runtime): string | null {
 }
 
 /**
- * Device authorization (RFC 8628 style): the CLI shows a code, the browser signs in with a team
+ * Device authorization (RFC 8628 style): the CLI shows a code, the browser signs in with a team or client
  * account and approves it, the CLI polls for the token. Chosen over a localhost callback because it
  * also works when the CLI runs on a remote server or inside a container, where the browser
  * cannot reach the CLI's port.
@@ -73,13 +69,18 @@ export async function login(rt: Runtime, argv: string[]): Promise<number> {
     const deadline = rt.now() + code.expires_in * 1000;
     while (rt.now() < deadline) {
         await rt.sleep(interval);
-        const { data } = await client.request<TokenResponse>('POST', '/device/token', { device_code: code.device_code }, { auth: false, allowError: true });
-        if (data.access_token && data.developer) {
+        const { status, data } = await client.request<TokenResponse>('POST', '/device/token', { device_code: code.device_code }, { auth: false, allowError: true });
+        if (status === 200 && !data.error) {
+            const identity = loginIdentity(data);
+            if (typeof data.access_token !== 'string' || !data.access_token.trim()) {
+                throw new CliError('授權回應缺少 token。');
+            }
+            const account = identity.account_type === 'client' ? identity.client : identity.developer;
             const config = readConfig(rt);
-            config.sites[url] = { token: data.access_token, token_id: data.token_id ?? 0, developer: data.developer, saved_at: new Date(rt.now()).toISOString() };
+            config.sites[url] = { ...identity, token: data.access_token, saved_at: new Date(rt.now()).toISOString() };
             config.default_site = url;
             writeConfig(rt, config);
-            rt.out(`已登入 ${url}：${data.developer.name}（${data.developer.username}${data.account_type === 'client' ? `，專案 ${data.project ?? ''} 的客戶帳號` : ''}）`);
+            rt.out(`已登入 ${url}：${escapeInline(account.name)}（${escapeInline(account.username)}${identity.account_type === 'client' ? `，專案 ${escapeInline(identity.project)} 的客戶帳號` : ''}）`);
             rt.out(`token 存在 ${join(configDir(rt), 'config.json')}（只有你的帳號能讀）。`);
             return 0;
         }
@@ -98,7 +99,7 @@ export async function logout(rt: Runtime, argv: string[]): Promise<number> {
     const args = parse(argv, {});
     const site = resolveSite(rt, str(args, 'url'), stateUrl(rt));
     const config = readConfig(rt);
-    const saved = config.sites[site.url];
+    const saved = site.credentials;
     if (!saved) {
         rt.out(`沒有 ${site.url} 的登入資料。`);
         return 0;
@@ -195,8 +196,8 @@ export async function patrolToken(rt: Runtime, argv: string[]): Promise<number> 
         return 0;
     }
     if (action === 'revoke') {
-        const id = Number(str(args, 'id') ?? args.positionals[0]);
-        if (!Number.isInteger(id) || id < 1) {
+        const id = Number(str(args, 'id'));
+        if (args.positionals.length || !Number.isSafeInteger(id) || id < 1) {
             throw new CliError('請用 --id 指定排程 token 編號（patrol-token list 查得到）。');
         }
         await api.delete(`/patrol-tokens/${id}`);
@@ -327,7 +328,7 @@ async function mcpToken(rt: Runtime, argv: string[]): Promise<number> {
         throw new CliError('請用 --agent 指定這個 token 給哪個 AI 用，例如 --agent "Hermes Agent"（畫面上會顯示「名字（Hermes Agent）」）。');
     }
     const api = apiFor(rt, str(args, 'url'));
-    await api.get('/me');
+    loginIdentity(await api.get('/me'));
     const created = await api.post<{ token: string; id: number }>('/tokens', { name: `${agent} MCP`, agent });
     const dir = mcpDir(rt);
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -363,7 +364,7 @@ export async function mcp(rt: Runtime, argv: string[]): Promise<number> {
     }
     const both = !bool(args, 'claude') && !bool(args, 'codex');
     const api = apiFor(rt, str(args, 'url'));
-    await api.get('/me');
+    loginIdentity(await api.get('/me'));
     const endpoint = `${api.baseUrl}/mcp`;
     let installed = 0;
 

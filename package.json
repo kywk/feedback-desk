@@ -5,8 +5,7 @@
   "license": "MIT",
   "type": "module",
   "bin": {
-    "airedale": "dist/cli.js",
-    "feedback-desk": "dist/cli.js"
+    "airedale": "dist/cli.js"
   },
   "files": [
     "dist",

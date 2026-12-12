@@ -1,0 +1,61 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: collie
+      POSTGRES_USER: collie_migrator
+      POSTGRES_PASSWORD: ${COLLIE_MIGRATOR_PASSWORD:?required}
+      COLLIE_APP_PASSWORD: ${COLLIE_APP_PASSWORD:?required}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - type: bind
+        source: ../db/init
+        target: /docker-entrypoint-initdb.d
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "collie_migrator", "-d", "collie"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  flyway:
+    image: flyway/flyway:13.13.0
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db:5432/collie
+      FLYWAY_USER: collie_migrator
+      FLYWAY_PASSWORD: ${COLLIE_MIGRATOR_PASSWORD:?required}
+      FLYWAY_DEFAULT_SCHEMA: public
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+    volumes:
+      - type: bind
+        source: ../db/migrations
+        target: /flyway/sql
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ["migrate"]
+
+  collie:
+    build: ..
+    command: ["${COLLIE_MODE:-all}"]
+    depends_on:
+      flyway:
+        condition: service_completed_successfully
+    environment:
+      COLLIE_DATABASE_URL: postgres://collie_app@db:5432/collie?sslmode=disable
+      PGPASSWORD: ${COLLIE_APP_PASSWORD:?required}
+    ports:
+      - "127.0.0.1:${COLLIE_PORT:-0}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  pgdata:

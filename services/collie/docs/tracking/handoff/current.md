@@ -1,41 +1,31 @@
-# Collie PM 交接｜2026-12-12
+# Collie PM 交接｜2026-12-13
 
-**[G1～G4 清理](../../../../../docs/tracking/clean-baseline.md)已完成，接續 C3-05。** 在新的隔離資料庫使用單一 V1，依[驗收結果](../../../../../docs/tracking/devlog/G3.md)核對權限與版本。未取得受控節點實測前不放行 C4。以下早期 C 波次紀錄只供追溯。
+**下一張卡是 [C3-05](../tasks/C3.md)，目前待受控環境驗收。** C1、C2 已驗收，C3-01～04 已整合，[G0～G4](../../../../../docs/tracking/clean-baseline.md) 已合回 main。C4～C11 尚未派工。
 
-**C3-05 本機隔離重啟、租約到期與受信回呼已通過，待受控節點驗收。** C1、C2 已驗收，C3-01～04 已整合。C4～C11 尚未派工。
+[專案現況](../../../../../docs/tracking/handoff/current.md) · [下一位 PM 提示詞](next-pm.md) · [服務規範](../../../AGENTS.md) · [波次](../waves.md) · [派工指南](../../guides/dispatch.md)
 
-[下一位 PM 啟動提示詞](next-pm.md) · [服務規範](../../../AGENTS.md) · [波次與交付規則](../waves.md) · [派工指南](../../guides/dispatch.md)
+## 1. 核對版本與證據
 
-最新[本機補驗](../devlog/C3.md)基準為 `04e11c9631b8dd538ff5990509f5b91980f739e8`。前輪 PM 派工與復原已通過。本輪驗過常駐程序重啟、獨立 Runtime 跨程序恢復、租約自然到期與 host_reference 跨程序 HTTP 回呼。未綁來源時常駐服務只開探針，未驗自動領件復工。
-
-## 1. 核對接手版本
-
-在 Airedale 根目錄讀取 [AGENTS.md](../../../../../AGENTS.md) 與[根目錄交接](../../../../../docs/tracking/handoff/current.md)，再執行以下指令。
+從 Airedale 根目錄執行。若祖先檢查失敗，先查明版本差異，不重設工作區。
 
 ```sh
 git status --short --branch
 git rev-parse HEAD
-git log -5 --oneline
-git merge-base --is-ancestor c4e327153af2e4d2ba03482a316097cbb1e36798 HEAD
+git merge-base --is-ancestor 52c519f73ab5ffb2b0865d1c97c72c11c3626eec HEAD
 git worktree list
 ```
 
-- G0 盤點時為 main@43022bc，開工重新核對實際分支與整合 SHA。舊交接中的 feature/collie 不再是固定基準。
-- 用實際 HEAD 完整 SHA 派工。若已有新驗收紀錄，從第一項未完成工作接續。前輪 Herdr 子代理、臨時工作樹及已合併子分支已清理。
-- 保留工作區既有未追蹤檔案，不納入提交。
-
-| 里程碑 | 已有證據 | 接續注意事項 |
+| 基準 | 已有證據 | 接手限制 |
 | --- | --- | --- |
-| [C1](../devlog/C1.md) · 460959b | 真實容器、空庫、重啟、錯版停領、租戶隔離 | G3 整併為單一 Flyway V1 並同步 `internal/platform/schema.go` |
-| [C2](../devlog/C2.md) · 792bb2c | PostgreSQL 競領、中斷恢復、拒寫不殘留待送收據 | 來源為替身，正式入口預設只開探針 |
-| [C3](../devlog/C3.md) · 23bbc61 | 型別檢查、Worker 377、CLI 136、Go、契約、Flyway V1～V4 通過。另有 MinIO 實測 | Gateway 為替身，四角色實機覆蓋須分列 |
-| C3 租約複驗 · c4e3271 | 真實 PostgreSQL 搭配模擬 Gateway，四項生命週期測試通過 | 待送任務須持有效租約呼叫 RecoverWithLease 或 PollWithLease |
+| [G3](../../../../../docs/tracking/devlog/G3.md) · 1b97c2d | 單一 Flyway V1、結構與權限、同版重啟、錯版停領、佇列恢復 | 只用新建隔離庫。歷史日誌的 V1～V4 及舊卷不適用 |
+| [G4](../../../../../docs/tracking/devlog/G4.md) · 89094b2 | 完整應用回歸、Go 與契約通過，52c519f 記錄結案 | 受控實機案例獨立驗收 |
+| [C3 本機補驗](../devlog/C3.md) · 04e11c9 | 常駐程序重啟、Runtime 跨程序對帳、租約到期與受信回呼 | 使用合成輸出及計算子程序。尚缺實際模型停止、節點回收和綁定後自動復工證據 |
 
-C3-05 實機請使用包含 `5335763` 的版本。此版增加異人查詢任務與結果、取消後直接查詢結果共三次拒讀檢查。依[實測說明](../../../test/corgi/README.md)凍結發布和路由，區分已知 ID 與遺失 202 的對帳程序。
+派工填當次完整 SHA。先確認有無新證據，再依[實測說明](../../../test/corgi/README.md)凍結發布和路由，分開處理已知任務 ID 與遺失 202 的對帳。
 
 ## 2. C3-05 待補實機證據
 
-先核對受控環境的無人值守授權、四角色發布與真節點。補驗實際模型停止與節點回收收據，並在明確綁定來源與 Corgi 後查核常駐 Worker 自動復工。勿以計算子程序或獨立 Runtime 取代。若只驗本機，沿用日誌中的重跑工具，不沿用已回收的身分。以下為受控站驗收流程。
+先核對受控環境的無人值守授權、四角色發布與真節點。補驗實際模型停止與節點回收收據，並在明確綁定來源與 Corgi 後查核常駐 Worker 自動復工。勿以計算子程序或獨立 Runtime 取代。本機複驗請用[現行服務指南](../../../README.md)與新建的隔離身分。以下為受控站驗收流程。
 
 **主責**　`collie-c3-05-live`。先讀 [C3 任務卡](../tasks/C3.md)、[驗收日誌](../devlog/C3.md)、[實測說明](../../../test/corgi/README.md)及 [Corgi 契約](../../../contracts/corgi-integration.md)。可修改 `services/collie/test/corgi/` 與 `services/collie/docs/tracking/devlog/C3.md`。產品缺陷交原模組負責人修正。
 
@@ -60,7 +50,7 @@ COLLIE_C305_LIVE=1 go test -count=1 -v -timeout=7m -run '^TestLivePM$' ./test/co
 
 ## 3. 放行與後續派工
 
-- PM 核對證據後更新 [C3 卡](../tasks/C3.md)、[波次表](../waves.md)與本文件。G4 與 C3-05 通過才將實際已驗收整合 SHA 填入 [C4 卡](../tasks/C4.md)。先派 C4-01 來源後端，契約固定後平行派 C4-02 報案介面及 C4-03 對話整合，合併後派 C4-04 獨立 QA。
+- PM 核對證據後更新 [C3 卡](../tasks/C3.md)、[波次表](../waves.md)與本文件。G4 已通過。C3-05 通過後才將實際已驗收整合 SHA 填入 [C4 卡](../tasks/C4.md)。先派 C4-01 來源後端，契約固定後平行派 C4-02 報案介面及 C4-03 對話整合，合併後派 C4-04 獨立 QA。
 - 使用 `herdr-core`，確認本次 Airedale PM 父終端，勿沿用歷史 ID。以 `hc run --bg --parent` 和互動式 `codex --no-daemon` 啟動 GPT-6.3 Astra medium，確認 Herdr 側欄歸屬。用 `hc wait` 收件，讀取結果並核對 SHA 後自動關閉與移除本次子終端。
 - 平行任務各用 `~/workspace/worktrees/airedale/` 下的獨立工作樹。每張卡指定前置 SHA、允許檔案、驗收編號和交付條件。每次提交含合併提交先載入 `smart-commit` 並完成雙掃描。
 - 單項只驗受影響路徑。每波整合至當次指定分支，獨立 QA 在根目錄跑 `npm run typecheck`、`npm test`，在服務目錄跑 `go test ./...` 及該波情境。契約變更另跑 `node contracts/verify.cjs`。修正後只複驗受影響案例。

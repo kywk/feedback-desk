@@ -1,5 +1,7 @@
 # Airedale
 
+[專案現況與交接](docs/tracking/handoff/current.md) · [整合驗收](docs/tracking/devlog/G4.md) · [Collie 開發進度](services/collie/docs/tracking/waves.md)
+
 **開發期只支援全新安裝與同版重啟。** 新站請用獨立目錄、全新資源名稱與空庫。保留既有資料、憑證和資料卷，不匯入或就地升級。
 
 Airedale 在 DMZ 管理來源工單。可用網頁、CLI、API 與 MCP 依登入權限操作。內網 [Collie](services/collie/README.md) 尚未綁定來源，預設只開探針。自動工作由 Collie 編排，AI 只經 Corgi，Whippet 負責驗證。未接通時由團隊人工處理，不派工也不補派。下方工具設定與提示詞限獲准的互動操作，不會啟用背景接單。

@@ -8,9 +8,11 @@
 2. 從 [SPEC](../../SPEC.md) 找到對應行為，再讀所需契約。C1 只需架構、部署與隔離規則，無須設定外部工單帳號或 Corgi 密鑰。
 3. 在已備妥 Node.js、yaml、ajv 與 ajv-formats 的環境執行 `node contracts/verify.cjs`。檢查失敗時先分辨相依套件缺失、契約格式錯誤或範例不符。此命令不啟動產品。
 
-## 可貼給 Codex 或 Claude Code 的首項任務
+## 接續目前任務
 
-> 依 services/collie/AGENTS.md 與 docs/tracking/tasks/C1.md 執行 C1-01。核對派工單的 C0 整合版本與檔案範圍。完成 Go 模組、三種啟動模式及設定驗證，提供可重跑的單元測試。先固定設定欄位、資料庫就緒介面與退出行為，交給 C1-02、C1-03。禁止讀取 Airedale D1、直接呼叫模型或接入正式工單。分開列出已驗證結果與待整合項目。
+先核對[波次表](../tracking/waves.md)和[下一位 PM 提示詞](../tracking/handoff/next-pm.md)。若 C3-05 尚未驗收，可直接派發以下唯讀查核。
+
+> 依 services/collie/AGENTS.md 與 docs/tracking/tasks/C3.md 核對實際 HEAD、受測範圍及 test/corgi/README.md 的前置條件。確認隔離 Gateway、兩位身分、無人值守核准、發布與節點。只回報設定名稱、缺項、負責人與解除方式，不印出密鑰、不建立任務。具備條件後，另依目前交接安排受控測試。
 
 ## 收尾
 

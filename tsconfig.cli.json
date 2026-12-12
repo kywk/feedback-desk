@@ -11,5 +11,5 @@
         "isolatedModules": true,
         "noUnusedLocals": true
     },
-    "include": ["src/cli/**/*", "src/shared/**/*", "test/cli/**/*"]
+    "include": ["src/cli/**/*", "src/shared/**/*", "test/cli/**/*", "scripts/d1-local.ts"]
 }

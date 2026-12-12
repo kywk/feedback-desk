@@ -18,7 +18,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.cli.json",
     "test": "npm run build && vitest run --config vitest.config.ts && vitest run --config vitest.cli.config.ts",
     "test:worker": "vitest run --config vitest.config.ts",
     "test:cli": "vitest run --config vitest.cli.config.ts",
@@ -31,6 +31,7 @@
     "@modelcontextprotocol/server": "^2.3.1",
     "@tailwindcss/cli": "^4.3.3",
     "@types/node": "^22.20.5",
+    "@types/sql.js": "^1.16.1",
     "agents": "^0.28.1",
     "esbuild": "^0.28.2",
     "hono": "^4.13.13",

@@ -171,7 +171,7 @@ describe('init', () => {
 });
 
 describe('deploy and bootstrap', () => {
-    const current: Array<{ type: string; name: string; sql: string }> = [
+    const current: Array<{ type: string; name: string; sql: string | null }> = [
         { type: 'table', name: 'd1_migrations', sql: 'CREATE TABLE d1_migrations (...)' },
         { type: 'table', name: '_cf_METADATA', sql: 'CREATE TABLE _cf_METADATA (...)' },
     ];
@@ -180,7 +180,12 @@ describe('deploy and bootstrap', () => {
         const SQLite = await initSqlJs();
         const db = new SQLite.Database();
         db.run(initialSql('migrations'));
-        db.each(schemaQuery, (row) => current.push(row));
+        db.each(schemaQuery, ({ type, name, sql }) => {
+            if (typeof type !== 'string' || typeof name !== 'string' || (sql !== null && typeof sql !== 'string')) {
+                throw new Error('Unexpected SQLite catalog entry');
+            }
+            current.push({ type, name, sql });
+        }, () => {});
         db.close();
     });
 

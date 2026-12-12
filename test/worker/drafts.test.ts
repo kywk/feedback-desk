@@ -23,7 +23,7 @@ async function setup() {
     return { seeded, report, developer, password, token };
 }
 
-/** Same request as `feedback-desk draft` (the CLI calls this team API endpoint from inside an AI tool). */
+/** Same request as `airedale draft` (the CLI calls this team API endpoint from inside an AI tool). */
 async function createDraftAs(token: string, seeded: SeededProject, report: Report, body: Record<string, unknown>, agent = 'Claude Code'): Promise<Response> {
     const request = new Request(`${BASE}/api/v1/projects/${seeded.project.slug}/reports/${report.public_id}/drafts`, {
         method: 'POST',

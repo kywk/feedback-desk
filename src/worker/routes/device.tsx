@@ -57,11 +57,7 @@ device.get('/device', async (c) => {
     return c.html(<DevicePage v={viewContext(c)} developer={shown(holder)} state={holder ? 'enter' : 'login'} />);
 });
 
-/**
- * Team accounts first, then client accounts by login name. Older client logins copied from the
- * per-project login may share a name across projects; such a name cannot pick one and is refused
- * like a wrong password.
- */
+/** A device login has no project context. Refuse ambiguous account names. */
 async function deviceHolder(c: AppContext, username: string): Promise<{ holder: DeviceAccount | null; hash: string | null }> {
     const found = await findDeveloperByUsername(c.env.DB, username);
     if (found) {

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { applicationObjects, digest, fingerprint, initialSql, migration, schemaQuery } from './d1-schema.mjs';
+import { applicationObjects, digest, fingerprint, initialSql, migration, schemaQuery, type SchemaRow } from './d1-schema.mjs';
 import { ARTIFACT_DIR, packageRoot, type WranglerConfig } from './deploy-dir';
 import { CliError, type RunResult, type Runtime } from './runtime';
 import { wrangler } from './wrangler';
@@ -47,7 +47,7 @@ export async function checkD1(run: Run, flags: string[], installDir?: string, cr
 
     async function inspect(response: RunResult) {
         const schema = rows(response);
-        if (schema.some((row) => typeof row?.name !== 'string' || typeof row.type !== 'string')) {
+        if (!schema.every((row): row is Row & SchemaRow => typeof row?.name === 'string' && typeof row.type === 'string' && (row.sql === null || typeof row.sql === 'string'))) {
             throw new CliError('D1 結構查詢格式錯誤。');
         }
         const objects = applicationObjects(schema);
@@ -59,7 +59,7 @@ export async function checkD1(run: Run, flags: string[], installDir?: string, cr
         if (history.length !== 1 || history[0]?.id !== 1 || history[0].name !== migration || !history[0].applied_at) {
             throw new CliError('D1 安裝歷史不符，停止操作。');
         }
-        if (objects.some((row: Row) => typeof row.sql !== 'string') || fingerprint(objects) !== expected.schema) {
+        if (!objects.every((row): row is SchemaRow & { sql: string } => typeof row.sql === 'string') || fingerprint(objects) !== expected.schema) {
             throw new CliError('D1 結構指紋不符，停止操作。');
         }
         return 'current';

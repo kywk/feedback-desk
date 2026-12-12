@@ -322,12 +322,6 @@ func checkDenied(t *testing.T, f workflow.Flow, s *site) {
 	_, err = f.Write(ctx, l, access, workflow.Operation{Key: "closed", Visibility: adapters.Public, Comment: "ok"}, nil)
 	expect(t, err, adapters.ErrDenied)
 	verify(t, f.DB, "SELECT count(*) FROM operation_receipts WHERE state='succeeded'", "1")
-	var states string
-	check(t, f.DB.QueryRowContext(ctx, `SELECT coalesce(string_agg(operation_key||':'||state,',' ORDER BY operation_key),'')
- FROM operation_receipts WHERE operation_key<>'reply'`).Scan(&states))
-	t.Log("denied receipts", states)
-	if err := queue.Finish(ctx, f.DB, l); err != nil {
-		expect(t, err, queue.ErrFenced)
-		t.Log("C2-04: denied operations prevent Finish", err)
-	}
+	verify(t, f.DB, "SELECT count(*) FROM operation_receipts WHERE operation_key<>'reply'", "0")
+	check(t, queue.Finish(ctx, f.DB, l))
 }

@@ -52,21 +52,20 @@ type intent struct {
 	action, hash string
 }
 
-func (i intent) prepare(ctx context.Context, db *sql.DB) (string, adapters.Receipt, error) {
+func (i intent) existing(ctx context.Context, db *sql.DB) (string, adapters.Receipt, error) {
 	c := i.lease.Connection
 	var state string
 	var receipt adapters.Receipt
 	err := queue.Guard(ctx, db, i.lease, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `INSERT INTO public.operation_receipts
- (organization_id,project_id,operation_key,work_id,action,expected_revision,request_digest)
- VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, c.OrganizationID, c.ProjectID, i.target.OperationKey, i.lease.ID, i.action, i.lease.Revision, i.hash)
-		if err != nil {
-			return err
-		}
-		err = tx.QueryRowContext(ctx, `SELECT state,COALESCE(external_result_id,'') FROM public.operation_receipts
- WHERE organization_id=$1 AND project_id=$2 AND operation_key=$3 AND work_id=$4
- AND action=$5 AND expected_revision=$6 AND request_digest=$7`, c.OrganizationID, c.ProjectID, i.target.OperationKey, i.lease.ID, i.action, i.lease.Revision, i.hash).Scan(&state, &receipt.ExternalID)
+		var matches bool
+		err := tx.QueryRowContext(ctx, `SELECT state,COALESCE(external_result_id,''),
+ work_id=$4 AND action=$5 AND expected_revision=$6 AND request_digest=$7
+ FROM public.operation_receipts WHERE organization_id=$1 AND project_id=$2 AND operation_key=$3`,
+			c.OrganizationID, c.ProjectID, i.target.OperationKey, i.lease.ID, i.action, i.lease.Revision, i.hash).Scan(&state, &receipt.ExternalID, &matches)
 		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
+		if err == nil && !matches {
 			return ErrConflict
 		}
 		return err
@@ -77,13 +76,23 @@ func (i intent) prepare(ctx context.Context, db *sql.DB) (string, adapters.Recei
 func (i intent) move(ctx context.Context, db *sql.DB, from, to, id string) error {
 	c := i.lease.Connection
 	return queue.Guard(ctx, db, i.lease, func(tx *sql.Tx) error {
+		// Persist a new intent only after source checks. The same transaction
+		// claims it for sending or rolls back if another operation blocks it.
+		if from == "pending" {
+			_, err := tx.ExecContext(ctx, `INSERT INTO public.operation_receipts
+ (organization_id,project_id,operation_key,work_id,action,expected_revision,request_digest)
+ VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`, c.OrganizationID, c.ProjectID, i.target.OperationKey, i.lease.ID, i.action, i.lease.Revision, i.hash)
+			if err != nil {
+				return err
+			}
+		}
 		result, err := tx.ExecContext(ctx, `UPDATE public.operation_receipts SET state=$6,
  external_result_id=NULLIF($7,''),updated_at=clock_timestamp()
  WHERE organization_id=$1 AND project_id=$2 AND work_id=$3 AND operation_key=$4 AND state=$5
- AND request_digest=$8 AND ($5<>'pending' OR NOT EXISTS (
+ AND request_digest=$8 AND ($5<>'pending' OR (action=$9 AND expected_revision=$10 AND NOT EXISTS (
  SELECT FROM public.operation_receipts other WHERE other.organization_id=$1
  AND other.project_id=$2 AND other.work_id=$3 AND other.operation_key<>$4
- AND other.state IN ('manual','reconciling')))`, c.OrganizationID, c.ProjectID, i.lease.ID, i.target.OperationKey, from, to, id, i.hash)
+ AND other.state IN ('manual','reconciling'))))`, c.OrganizationID, c.ProjectID, i.lease.ID, i.target.OperationKey, from, to, id, i.hash, i.action, i.lease.Revision)
 		if err != nil {
 			return err
 		}
@@ -108,7 +117,7 @@ func (f Flow) Write(ctx context.Context, l queue.Lease, a adapters.WriteAccess, 
 		return zero, adapters.ErrDenied
 	}
 	i := intent{l, adapters.Target{Scope: l.Connection.Scope, ExternalID: l.ExternalID, ExpectedRevision: l.Revision, OperationKey: o.Key}, action, digest(o)}
-	state, r, err := i.prepare(ctx, f.DB)
+	state, r, err := i.existing(ctx, f.DB)
 	if err != nil {
 		return zero, err
 	}
@@ -117,7 +126,7 @@ func (f Flow) Write(ctx context.Context, l queue.Lease, a adapters.WriteAccess, 
 		return r, nil
 	case "reconciling", "manual":
 		return i.reconcile(ctx, f.DB, state, lookup)
-	case "pending":
+	case "", "pending": // New request or an older intent that never crossed the send barrier.
 	default:
 		return zero, adapters.ErrDenied
 	}

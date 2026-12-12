@@ -17,7 +17,7 @@ interface CompletionRequest {
     author: Author;
 }
 
-export function requestCompletionStatements(env: Env, report: Report, input: CompletionRequest, at: string) {
+function requestCompletionStatements(env: Env, report: Report, input: CompletionRequest, at: string) {
     const clientLabel = config(env).labels.client;
     if (report.status === 'completed') {
         throw new ServiceError('already_completed', `這張單已經完成，不用再請${clientLabel}確認。`, 422);

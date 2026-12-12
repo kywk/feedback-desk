@@ -6,3 +6,14 @@ CREATE TRIGGER messages_chat_version_update AFTER UPDATE ON messages
 BEGIN
     UPDATE projects SET chat_version_owner = chat_version_owner + 1, chat_version_client = chat_version_client + 1 WHERE id = (SELECT project_id FROM reports WHERE id = NEW.report_id);
 END;
+
+CREATE TRIGGER messages_revision_insert AFTER INSERT ON messages
+BEGIN
+    UPDATE reports SET report_revision = report_revision + 1 WHERE id = NEW.report_id;
+END;
+
+CREATE TRIGGER messages_revision_update AFTER UPDATE OF body, deleted_at ON messages
+WHEN NEW.body IS NOT OLD.body OR NEW.deleted_at IS NOT OLD.deleted_at
+BEGIN
+    UPDATE reports SET report_revision = report_revision + 1 WHERE id = NEW.report_id;
+END;

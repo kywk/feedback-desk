@@ -32,6 +32,8 @@ CREATE TABLE reports (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
     public_id TEXT NOT NULL UNIQUE,
     reporter_token_hash TEXT NOT NULL,
+    report_revision INTEGER NOT NULL DEFAULT 1,
+    manual_takeover INTEGER NOT NULL DEFAULT 0 CHECK (manual_takeover IN (0, 1)),
     reporter_name TEXT,
     creator_type TEXT NOT NULL DEFAULT 'client',
     creator_developer_id INTEGER REFERENCES developers(id) ON DELETE SET NULL,
@@ -122,3 +124,29 @@ CREATE TABLE rate_limits (
 );
 
 CREATE INDEX rate_limits_reset_idx ON rate_limits (reset_at);
+
+-- Hard deletion cascades to report_events. Keep only the source identity and
+-- final revision so the deletion remains observable without retaining content.
+CREATE TABLE report_deletions (
+    project_id INTEGER NOT NULL,
+    public_id TEXT PRIMARY KEY NOT NULL,
+    report_revision INTEGER NOT NULL,
+    deleted_at TEXT NOT NULL
+);
+
+CREATE TRIGGER reports_record_deletion AFTER DELETE ON reports
+BEGIN
+    INSERT INTO report_deletions (project_id, public_id, report_revision, deleted_at)
+    VALUES (OLD.project_id, OLD.public_id, OLD.report_revision + 1, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'));
+END;
+
+-- Attachments can change independently of the report or message text.
+CREATE TRIGGER attachments_revision_insert AFTER INSERT ON attachments
+BEGIN
+    UPDATE reports SET report_revision = report_revision + 1 WHERE id = NEW.report_id;
+END;
+
+CREATE TRIGGER attachments_revision_delete AFTER DELETE ON attachments
+BEGIN
+    UPDATE reports SET report_revision = report_revision + 1 WHERE id = OLD.report_id;
+END;

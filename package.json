@@ -22,7 +22,7 @@
     "test": "npm run build && vitest run --config vitest.config.ts && vitest run --config vitest.cli.config.ts",
     "test:worker": "vitest run --config vitest.config.ts",
     "test:cli": "vitest run --config vitest.cli.config.ts",
-    "dev": "npm run build && wrangler d1 migrations apply DB --local -c wrangler.dev.jsonc && wrangler dev -c wrangler.dev.jsonc",
+    "dev": "npm run build && node dist/d1-local.js && wrangler dev -c wrangler.dev.jsonc --persist-to .wrangler/state",
     "prepare": "node scripts/build.mjs"
   },
   "devDependencies": {
@@ -35,6 +35,7 @@
     "esbuild": "^0.28.2",
     "hono": "^4.13.13",
     "sortablejs": "^1.15.7",
+    "sql.js": "^1.17.0",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",
     "vitest": "4.1",

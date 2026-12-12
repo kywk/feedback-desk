@@ -2,9 +2,9 @@
 #
 # 建置：docker build -t airedale .
 #
-# 最小啟動（本機驗證，資料放具名卷）：
+# 首次啟動（請指定全新具名卷，同版重啟沿用）：
 #   docker run -d --name airedale -p 8787:8787 \
-#     -v airedale-data:/app/.wrangler \
+#     -v "${NEW_VOLUME:?請先指定全新卷名}:/app/.wrangler" \
 #     -e BOOTSTRAP_ADMIN=alex \
 #     airedale
 #   # 首次 log 會印出只顯示一次的密碼，存好後到 /owner/login 登入。
@@ -27,7 +27,11 @@ COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 
 # 再複製原始碼並建置（dist/public、dist/worker、dist/cli.js）
-COPY . .
+COPY client/ client/
+COPY src/ src/
+COPY scripts/ scripts/
+COPY migrations/ migrations/
+COPY wrangler.dev.jsonc docker-entrypoint.sh ./
 RUN npm run build \
   && chmod +x /app/docker-entrypoint.sh
 

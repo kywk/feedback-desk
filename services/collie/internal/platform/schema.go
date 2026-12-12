@@ -7,7 +7,7 @@ import (
 )
 
 // Append each versioned migration in installation order.
-var schemaVersions = []string{"1", "2", "3"}
+var schemaVersions = []string{"1", "2", "3", "4"}
 
 // CheckSchema accepts only the expected successful Flyway history and readable C1 tables.
 func CheckSchema(ctx context.Context, db *sql.DB) error {

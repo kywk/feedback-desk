@@ -209,6 +209,9 @@ func (c *Client) read(ctx context.Context, ref Ref, cancel bool) (Task, error) {
 	case "queued", "running", "waiting_input", "cancelling", "failed", "cancelled":
 		t.ResultRef = ""
 	case "succeeded":
+		if t.PendingReconciliation {
+			t.ResultRef = ""
+		}
 	default:
 		return Task{}, ErrInvalid
 	}

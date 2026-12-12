@@ -162,9 +162,10 @@ func (c *Client) callOnce(ctx context.Context, method, path string, body []byte,
 		return ErrInvalid
 	}
 	if _, verified := out.(*verifiedFields); verified {
-		if !strings.EqualFold(res.Header.Get("Cache-Control"), "no-store") {
+		if !strings.EqualFold(res.Header.Get("Cache-Control"), "no-store") || json.Unmarshal(data, out) != nil {
 			return ErrUnreleased
 		}
+		return nil
 	}
 	if json.Unmarshal(data, out) != nil {
 		return ErrInvalid

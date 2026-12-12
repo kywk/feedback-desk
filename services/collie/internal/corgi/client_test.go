@@ -221,11 +221,19 @@ func TestPoll(t *testing.T) {
 func TestResult(t *testing.T) {
 	expected := Attempt{ID: "a", LeaseVersion: 2}
 	host := server(t, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/v1/tasks/job" {
-			t.Error("host must not fetch verified output")
+		switch r.Method + " " + r.URL.Path {
+		case "POST /v1/tasks/job/cancel":
+			io.WriteString(w, task)
+		case "GET /v1/tasks/job":
+			io.WriteString(w, view)
+		default:
+			t.Error("unexpected endpoint")
 		}
-		io.WriteString(w, view)
 	})
+	cancelled, err := host.Cancel(t.Context(), ref)
+	if err != nil || cancelled.Status != "succeeded" || !cancelled.PendingReconciliation || cancelled.ResultRef != "" {
+		t.Fatal(cancelled, err)
+	}
 	got, err := host.Result(t.Context(), ref, expected)
 	if err != nil || got != (Result{Ref: "r"}) {
 		t.Fatal(got, err)
@@ -253,7 +261,7 @@ func TestResult(t *testing.T) {
 		status     int
 	}{
 		{"ok", output, 200}, {"digest", output, 200}, {"reference", output, 200}, {"cache", output, 200},
-		{"bytes", strings.Repeat("字", 11000), 200}, {"nul", "\x00", 200}, {"blocked", output, 409}, {"hidden", output, 404},
+		{"duplicate", output, 200}, {"bytes", strings.Repeat("字", 11000), 200}, {"nul", "\x00", 200}, {"blocked", output, 409}, {"hidden", output, 404},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := server(t, func(w http.ResponseWriter, r *http.Request) {
@@ -275,7 +283,15 @@ func TestResult(t *testing.T) {
 					w.Header().Set("Cache-Control", "no-store")
 				}
 				w.WriteHeader(tc.status)
-				json.NewEncoder(w).Encode(result)
+				body, err := json.Marshal(result)
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				if tc.name == "duplicate" {
+					body = append([]byte(`{"output":"different",`), body[1:]...)
+				}
+				w.Write(body)
 			})
 			got, err := c.Result(t.Context(), verified, expected)
 			if tc.name == "ok" {
@@ -297,6 +313,7 @@ func TestRateLimitRetry(t *testing.T) {
 		}
 		var calls int
 		code := 429
+		recoverOnFourth := true
 		c.http.Transport = transport(func(r *http.Request) (*http.Response, error) {
 			calls++
 			body, err := io.ReadAll(r.Body)
@@ -308,9 +325,9 @@ func TestRateLimitRetry(t *testing.T) {
 			}
 			status := code
 			header := make(http.Header)
-			if calls == 1 {
+			if recoverOnFourth && calls == 1 {
 				header.Set("Retry-After", "7")
-			} else if code == 429 && calls%4 == 0 {
+			} else if recoverOnFourth && code == 429 && calls == 4 {
 				status = 202
 			}
 			return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(`{"task_id":"job"}`))}, nil
@@ -347,11 +364,7 @@ func TestRateLimitRetry(t *testing.T) {
 			checkError(retry, t.Context(), code, 1, 0)
 		}
 		code = 429
-		calls = 0
-		retry.http.Transport = transport(func(*http.Request) (*http.Response, error) {
-			calls++
-			return &http.Response{StatusCode: 429, Body: http.NoBody}, nil
-		})
+		recoverOnFourth = false
 		checkError(retry, t.Context(), 429, 4, 7*time.Second)
 	})
 }

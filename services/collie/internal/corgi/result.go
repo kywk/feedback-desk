@@ -1,9 +1,10 @@
 package corgi
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
-
+	"encoding/json"
 	"fmt"
 	"regexp"
 	"strings"
@@ -17,6 +18,29 @@ const (
 var resultRef = regexp.MustCompile("^[A-Za-z0-9][A-Za-z0-9._:/-]{0,511}$")
 
 type verifiedFields map[string]*string
+
+// Reject duplicate fields before hashing. Ordinary map decoding keeps only the last value.
+func (f *verifiedFields) UnmarshalJSON(data []byte) error {
+	d := json.NewDecoder(bytes.NewReader(data))
+	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
+		return ErrUnreleased
+	}
+	fields := verifiedFields{}
+	for d.More() {
+		tok, err := d.Token()
+		key, ok := tok.(string)
+		var value *string
+		if err != nil || !ok || len(fields) == 3 || fields[key] != nil {
+			return ErrUnreleased
+		}
+		if d.Decode(&value) != nil || value == nil {
+			return ErrUnreleased
+		}
+		fields[key] = value
+	}
+	*f = fields
+	return nil
+}
 
 type Result struct {
 	Ref    string `json:"result_ref"`
@@ -44,7 +68,7 @@ func (c *Client) Result(ctx context.Context, ref Ref, expected Attempt) (Result,
 	if err := c.call(ctx, "GET", "/tasks/"+ref.TaskID+"/result", nil, 200, &fields); err != nil {
 		return Result{}, err
 	}
-	if len(fields) != 3 || fields["result_ref"] == nil || fields["output"] == nil || fields["output_sha256"] == nil {
+	if fields["result_ref"] == nil || fields["output"] == nil || fields["output_sha256"] == nil {
 		return Result{}, ErrUnreleased
 	}
 	r := Result{*fields["result_ref"], *fields["output"], *fields["output_sha256"]}

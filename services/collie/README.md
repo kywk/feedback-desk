@@ -2,7 +2,7 @@
 
 開發從[開工指南](docs/guides/kickoff.md)開始，依[實作計畫](docs/tracking/implementation-plan.md)分工，並用[環境準備清單](docs/research/readiness.md)確認各波所需證據。
 
-**目前為 C0 設計基準。** 先開啟[離線互動原型](docs/ux/index.html)體驗報案、補件、審查與驗收。原型使用範例資料，沒有連接工單、Git 或模型服務。
+**C1 已提供獨立服務與資料庫。** 先開啟[離線互動原型](docs/ux/index.html)體驗報案、補件、審查與驗收。原型使用範例資料，沒有連接工單、Git 或模型服務。
 
 | 工作 | 入口 |
 | --- | --- |
@@ -14,4 +14,35 @@
 | 規劃上線 | [部署](docs/deployment/topology.md) · [遷移與回復](docs/migration/cutover.md) · [驗收](docs/testing/acceptance.md) |
 | 接手開發 | [開發規則](AGENTS.md) · [交接](docs/tracking/handoff/current.md) · [Wave 計畫](docs/tracking/waves.md) · [派工指令](docs/guides/dispatch.md) |
 
-目前可驗證契約與原型。服務啟動、資料庫遷移及容器指令由 C1 實作後提供。
+## 本機啟動與檢查
+
+在 `services/collie` 使用 Docker Compose v2、OpenSSL 與 curl。先執行[隔離測試指南](deploy/README.md)第一段指令，產生專案名稱與兩組密碼、檢查設定並建置映像。以下步驟沿用同一個 shell，避免既有資料卷的密碼失效。
+
+建置只使用 Collie 目錄，採用 Go 1.25 Alpine 與 Alpine 3.23。Compose 等待 PostgreSQL 17 Alpine 就緒及 Flyway 13.13.0 完成 [V1 遷移](db/migrations/V1__project_membership.sql) 後才啟動服務。無須 Airedale、D1 或外部來源憑證。
+
+```sh
+export COLLIE_MODE=all
+docker compose up -d --wait --wait-timeout 120
+docker compose ps -a
+endpoint=$(docker compose port collie 8080)
+curl -fsS -i "http://$endpoint/healthz"
+curl -fsS -i "http://$endpoint/readyz"
+docker compose logs collie
+```
+
+三種模式都提供探針。`serve` 只啟動 HTTP 服務，`worker` 與 `all` 另執行背景檢查。C1 尚未啟用來源，背景檢查通過會記錄 `worker idle`。切換模式時修改 `COLLIE_MODE` 後重跑上方的啟動與檢查指令，重新取得本機連接埠。
+
+- `GET /healthz` 回傳 200 表示 HTTP 服務存活。
+- `GET /readyz` 與背景工作共用 `platform.CheckSchema`，核對成功的 Flyway 版本序列與應用帳號的資料表讀取權限。通過時回傳 200，檢查失敗時回傳 503 並阻擋背景工作。若遷移本身失敗，先查 `docker compose logs flyway`。
+- C1 的專案授權入口為 [auth.ReadProject](internal/auth/project.go)，呼叫端須傳入已驗證身分。探針不提供租戶資料，工作台與專案 HTTP API 尚未開放。
+
+## 停止與重啟
+
+```sh
+docker compose stop collie
+docker compose ps -a collie
+docker compose down
+docker compose up -d --wait --wait-timeout 120
+```
+
+收到 SIGTERM 後服務取消背景工作，HTTP 關閉最多等待 5 秒。正常停止顯示退出碼 0。`down` 保留資料卷，重新啟動後從取得 `endpoint` 那行開始重做檢查。使用完畢執行 `docker compose down`。

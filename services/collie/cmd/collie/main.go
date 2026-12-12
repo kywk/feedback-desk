@@ -10,6 +10,7 @@ import (
 
 	"collie/internal/app"
 	"collie/internal/config"
+	"collie/internal/platform"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
@@ -31,8 +32,7 @@ func run(args []string, getenv func(string) string, log *slog.Logger) int {
 	defer db.Close()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	// C1-05 injects the platform schema check. Never substitute a connectivity probe.
-	if err := app.Run(ctx, cfg, db, nil, log); err != nil {
+	if err := app.Run(ctx, cfg, db, platform.CheckSchema, log); err != nil {
 		log.Error("service failed", "mode", cfg.Mode)
 		return 1
 	}

@@ -53,7 +53,7 @@ func TestAgentLifecycle(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	for _, mode := range []string{corgi.HostReference, corgi.GatewayVerified, "cancel"} {
+	for _, mode := range []string{corgi.HostReference, corgi.GatewayVerified, "cancel", "lease"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			must := func(err error) {
@@ -91,7 +91,7 @@ func TestAgentLifecycle(t *testing.T) {
 			must(json.Unmarshal(raw, &roles))
 			in, out := roles["pm"].Input, string(roles["pm"].Output)
 			delivery := mode
-			if mode == "cancel" {
+			if mode == "cancel" || mode == "lease" {
 				delivery = corgi.HostReference
 			}
 			pub := corgi.Publication{Revision: 7, Target: corgi.Target{Type: "agent", ID: "published"}}
@@ -99,6 +99,8 @@ func TestAgentLifecycle(t *testing.T) {
 			task := corgi.Task{ID: "job", WorkspaceID: "w", ProjectID: "gp", UserID: "u", Status: "waiting_input", Attempt: corgi.Attempt{ID: "a", LeaseVersion: 1, ExpiresAt: time.Now().Add(time.Minute)}}
 			var mu sync.Mutex
 			var original []byte
+			var posts int
+			var sentKey string
 			var pending bool
 			update := func(status, ref string, p bool) {
 				mu.Lock()
@@ -113,18 +115,30 @@ func TestAgentLifecycle(t *testing.T) {
 				if req.Header.Get("X-Gateway-User-ID") != "u" {
 					t.Error("identity changed")
 				}
+				if req.Method == "POST" {
+					posts++
+					if mode == "lease" {
+						var body struct {
+							Key string `json:"idempotency_key"`
+						}
+						if json.NewDecoder(req.Body).Decode(&body) != nil || body.Key == "" {
+							t.Error("missing operation key")
+						}
+						sentKey = body.Key
+					}
+				}
 				enc := json.NewEncoder(w)
 				switch req.Method + " " + req.URL.Path {
 				case "GET /v1/targets":
 					enc.Encode(map[string]any{"publication_revision": 7, "targets": []corgi.Target{pub.Target}})
 				case "POST /v1/tasks":
 					body, _ := io.ReadAll(req.Body)
-					if original == nil {
+					if original == nil && mode != "lease" {
 						original = body
 						w.WriteHeader(503)
 						return
 					}
-					if !bytes.Equal(original, body) {
+					if original != nil && !bytes.Equal(original, body) {
 						t.Error("replay changed")
 					}
 					w.WriteHeader(202)
@@ -181,6 +195,79 @@ func TestAgentLifecycle(t *testing.T) {
 				return r
 			}
 			actors := agents.Actors{TriggeredBy: "author", ApprovedBy: "owner"}
+			if mode == "lease" {
+				r := runtime()
+				authorize := r.Authorize
+				expire := func() {
+					seed("UPDATE work_items SET lease_until=clock_timestamp()-interval '1 second' WHERE organization_id=$1")
+				}
+				checkPosts := func(want int) {
+					t.Helper()
+					mu.Lock()
+					defer mu.Unlock()
+					if posts != want {
+						t.Fatalf("got %d POSTs, want %d", posts, want)
+					}
+				}
+				for i, op := range []string{"start", "resume"} {
+					// Invalidate the lease during the final authorization, after persistence.
+					calls := 0
+					var next queue.Lease
+					r.Authorize = func(ctx context.Context, j agents.Job, input, output json.RawMessage) (agents.Limits, error) {
+						calls++
+						if calls == 2 {
+							expire()
+							if op == "resume" {
+								next, err = queue.Claim(ctx, db, c, "replacement", time.Minute)
+								must(err)
+							}
+						}
+						return authorize(ctx, j, input, output)
+					}
+					if op == "start" {
+						_, err = r.Start(ctx, l, "pm", actors, in)
+					} else {
+						_, err = r.Resume(ctx, l, "pm", "supplement", in)
+					}
+					checkPosts(i)
+					if !errors.Is(err, queue.ErrFenced) {
+						t.Fatalf("%s: %v", op, err)
+					}
+					if op == "start" {
+						next, err = queue.Claim(ctx, db, c, l.Owner, time.Minute)
+						must(err)
+					}
+					r = runtime()
+					if _, err = r.Recover(ctx, l.ID, "pm"); !errors.Is(err, queue.ErrFenced) {
+						t.Fatal(err)
+					}
+					if _, err = r.RecoverWithLease(ctx, l, "pm"); !errors.Is(err, queue.ErrFenced) {
+						t.Fatal("stale worker", err)
+					}
+					checkPosts(i)
+					var savedKey string
+					must(admin.QueryRowContext(ctx, `SELECT coalesce(convert_from(progress,'UTF8')::jsonb #>> '{Resumes,-1,Key}',operation_key)
+                        FROM agent_tasks WHERE organization_id=$1`, org).Scan(&savedKey))
+					l = next
+					_, err = r.RecoverWithLease(ctx, l, "pm")
+					must(err)
+					mu.Lock()
+					gotKey := sentKey
+					mu.Unlock()
+					if gotKey != savedKey {
+						t.Fatal("recovery changed operation key")
+					}
+					checkPosts(i + 1)
+				}
+				expire()
+				got, err := r.Recover(ctx, l.ID, "pm")
+				must(err)
+				if got.Status != "running" {
+					t.Fatal(got.Status)
+				}
+				checkPosts(2)
+				return
+			}
 			if _, err = runtime().Start(ctx, l, "pm", actors, in); corgi.RetryDelay(err, 0) == 0 {
 				t.Fatal(err)
 			}
@@ -206,7 +293,7 @@ func TestAgentLifecycle(t *testing.T) {
 			}
 			pollCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 			defer cancel()
-			got, err := r.Poll(pollCtx, l.ID, "pm")
+			got, err := r.PollWithLease(pollCtx, l, "pm")
 			must(err)
 			if got.Status != "waiting_input" {
 				t.Fatal(got.Status)

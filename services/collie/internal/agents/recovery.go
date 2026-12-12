@@ -17,7 +17,7 @@ func (r *Runtime) identity() string {
 }
 
 // Outstanding is a private worker restart inventory, including superseded
-// work that C2 no longer leases. Call Recover for each item.
+// work that C2 no longer leases. Use RecoverWithLease for pending sends.
 func (r *Runtime) Outstanding(ctx context.Context) ([]Work, error) {
 	rows, err := r.DB.QueryContext(ctx, `SELECT work_id,agent_role FROM public.agent_tasks
  WHERE organization_id=$1 AND project_id=$2 AND identity_digest=$3 AND NOT reclaimed
@@ -77,9 +77,21 @@ func terminal(t corgi.Task) bool {
 	return t.Status == "succeeded" || t.Status == "failed" || t.Status == "cancelled"
 }
 
-// Recover is one restart-safe reconciliation step. For the normal worker
-// path use Poll. Cancel and recovery remain available after a C2 version change.
+// Recover observes sent tasks and reconciles obsolete work without a lease.
+// Pending dispatch or resume requires RecoverWithLease.
 func (r *Runtime) Recover(ctx context.Context, workID, role string) (corgi.Task, error) {
+	return r.recover(ctx, workID, role, nil)
+}
+
+// RecoverWithLease may replay the persisted request with its original key.
+func (r *Runtime) RecoverWithLease(ctx context.Context, l queue.Lease, role string) (corgi.Task, error) {
+	if !r.owns(l) {
+		return corgi.Task{}, deny(ctx)
+	}
+	return r.recover(ctx, l.ID, role, &l)
+}
+
+func (r *Runtime) recover(ctx context.Context, workID, role string, l *queue.Lease) (corgi.Task, error) {
 	x, err := r.work(ctx, workID, role)
 	if err != nil {
 		return corgi.Task{}, err
@@ -91,7 +103,11 @@ func (r *Runtime) Recover(ctx context.Context, workID, role string) (corgi.Task,
 		}
 		return t, e
 	}
-	if _, err = r.send(ctx, &x); err != nil {
+	if _, err = r.send(ctx, &x, l); err != nil {
+		// Lease turnover alone must not cancel the replacement worker's task.
+		if errors.Is(err, errLeaseLost) {
+			return corgi.Task{}, err
+		}
 		if errors.Is(err, queue.ErrFenced) || errors.Is(err, ErrDenied) {
 			if _, stopErr := r.stop(ctx, &x); stopErr != nil {
 				return corgi.Task{}, stopErr
@@ -116,8 +132,20 @@ func (r *Runtime) Recover(ctx context.Context, workID, role string) (corgi.Task,
 }
 
 func (r *Runtime) Poll(ctx context.Context, workID, role string) (corgi.Task, error) {
+	return r.poll(ctx, workID, role, nil)
+}
+
+// PollWithLease allows pending requests to be retried during polling.
+func (r *Runtime) PollWithLease(ctx context.Context, l queue.Lease, role string) (corgi.Task, error) {
+	if !r.owns(l) {
+		return corgi.Task{}, deny(ctx)
+	}
+	return r.poll(ctx, l.ID, role, &l)
+}
+
+func (r *Runtime) poll(ctx context.Context, workID, role string, l *queue.Lease) (corgi.Task, error) {
 	for n := 0; ; n++ {
-		t, err := r.Recover(ctx, workID, role)
+		t, err := r.recover(ctx, workID, role, l)
 		delay := corgi.RetryDelay(err, n)
 		if errors.Is(err, ErrPending) || err == nil && (t.Status == "queued" || t.Status == "running") {
 			delay = time.Second << min(n, 5)

@@ -17,9 +17,10 @@ import (
 )
 
 var (
-	ErrDenied   = errors.New("agent operation denied")
-	ErrPending  = errors.New("agent reconciliation pending")
-	ErrConflict = errors.New("agent operation conflict")
+	errLeaseLost = fmt.Errorf("agent dispatch lease lost: %w", queue.ErrFenced)
+	ErrDenied    = errors.New("agent operation denied")
+	ErrPending   = errors.New("agent reconciliation pending")
+	ErrConflict  = errors.New("agent operation conflict")
 )
 
 type Target struct {
@@ -184,14 +185,14 @@ func (r *Runtime) Start(ctx context.Context, l queue.Lease, role string, actors 
 	if x.Actors != actors || !sameInput(x.Original.Input, input) {
 		return corgi.Ref{}, ErrConflict
 	}
-	return r.send(ctx, &x)
+	return r.send(ctx, &x, &l)
 }
 func sameInput(a, b json.RawMessage) bool {
 	left, _ := json.Marshal(a)
 	right, _ := json.Marshal(b)
 	return bytes.Equal(left, right)
 }
-func (r *Runtime) send(ctx context.Context, x *record) (corgi.Ref, error) {
+func (r *Runtime) send(ctx context.Context, x *record, l *queue.Lease) (corgi.Ref, error) {
 	if x.Conflict {
 		return corgi.Ref{}, ErrConflict
 	}
@@ -201,8 +202,18 @@ func (r *Runtime) send(ctx context.Context, x *record) (corgi.Ref, error) {
 	if !x.Pending {
 		return x.ref(), nil
 	}
+	if l == nil || !r.owns(*l) || l.ID != x.WorkID {
+		return corgi.Ref{}, errLeaseLost
+	}
 	if time.Now().Before(x.RetryAt) {
 		return corgi.Ref{}, ErrPending
+	}
+	// Authorization can outlast the lease. Never hold a DB lock across HTTP.
+	if err := queue.Guard(ctx, r.DB, *l, nil); err != nil {
+		if errors.Is(err, queue.ErrFenced) {
+			return corgi.Ref{}, errLeaseLost
+		}
+		return corgi.Ref{}, err
 	}
 	ref, err := r.Client.Send(ctx, x.request())
 	if err != nil {
@@ -263,7 +274,7 @@ func (r *Runtime) Resume(ctx context.Context, l queue.Lease, role, id string, in
 			if !sameInput(v.Input, input) || x.request().Key != k {
 				return corgi.Ref{}, ErrConflict
 			}
-			return r.send(ctx, &x)
+			return r.send(ctx, &x, &l)
 		}
 	}
 	if x.Pending || x.reclaimed {
@@ -290,5 +301,5 @@ func (r *Runtime) Resume(ctx context.Context, l queue.Lease, role, id string, in
 	if err = r.save(ctx, &x); err != nil {
 		return corgi.Ref{}, err
 	}
-	return r.send(ctx, &x)
+	return r.send(ctx, &x, &l)
 }

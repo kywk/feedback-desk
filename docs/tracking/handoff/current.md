@@ -1,5 +1,7 @@
 # PM 交接
 
+**Collie 新計畫** 已完成六輪需求確認。請從 [Collie 交接](../../../services/collie/docs/tracking/handoff/current.md)接續 C0～C11。下列紀錄為既有 W1～W4 驗收基準。
+
 **W4 部署後重測已完成，W1–W4 均已驗收。** Airedale 整合提交為 `fe7c283`，Whippet 為 `d3032f7`，均在各自本機 main。真實 GitLab MR !6／!8 部署至隔離站後，由瀏覽器重測並回寫工單；混版與晚到結果均未誤結案。最終 Worker 377/377、CLI 134/134，W1–W3 回歸通過。現行計畫到 W4 為止。[實際指令、MR、Run 與回歸證據](../devlog/w4.md) · [重跑方式](../../../test/w4/README.md)
 
 W1 已在 `327dc18` 完成整波驗收並整合至本機 `main`。W1-03 `c051f9a` 接上內網 Worker，W1-04 `aa2e523`、`55ddef9` 補齊實際程序重啟、自然租約到期、退避與人工接手的證據。[W1 驗證紀錄](../devlog/w1.md)

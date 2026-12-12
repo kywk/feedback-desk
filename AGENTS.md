@@ -1,5 +1,7 @@
 # 回饋系統專案規則
 
+Collie 新架構接手先讀 [C0 交接](services/collie/docs/tracking/handoff/current.md)與[服務規範](services/collie/AGENTS.md)。以下 OpenCode 說明僅適用於既有路徑。已切換至 Collie 的專案統一走 Corgi，禁止並行啟用舊輪詢。
+
 ## AI 自動接單與 Whippet 整合開發
 
 接手開發先讀 [目前交接](docs/tracking/handoff/current.md)。需求與路由規則見 [功能規格](docs/requirements/automation.md)，分批派工見 [Wave 計畫](docs/tracking/waves.md)。以下開發分工適用於建置系統；既有 OpenCode PM／RD 設定描述執行時的工單角色。

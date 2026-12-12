@@ -1,0 +1,17 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "title":"來源工單異動通知",
+  "type":"object","additionalProperties":false,
+  "required":["schema_version","event_id","type","external_id","source_revision","occurred_at"],
+  "properties":{
+    "schema_version":{"const":"1.0"},
+    "event_id":{"type":"string","minLength":1,"maxLength":256},
+    "type":{"enum":["ticket.created","ticket.updated","ticket.reopened","ticket.closed","ticket.deleted","comment.created","comment.updated","comment.deleted","analysis.requested"]},
+    "external_id":{"type":"string","minLength":1},
+    "source_revision":{"type":"string","minLength":1},
+    "occurred_at":{"type":"string","format":"date-time"},
+    "comment_id":{"type":"string","minLength":1}
+  },
+  "if":{"properties":{"type":{"type":"string","pattern":"^comment[.]"}}},
+  "then":{"required":["comment_id"]}
+}

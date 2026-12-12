@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>增員服務 · 回饋與審查</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f2f5f5;color:#183337;font:16px/1.65 "PingFang TC","Microsoft JhengHei",sans-serif}
+header,nav,.line,footer{display:flex;align-items:center;flex-wrap:wrap;gap:10px}
+header{padding:14px max(5%,calc(50% - 520px));background:#103439;color:white}
+header b{font-size:21px;letter-spacing:.5px}header b:before{content:"◩";color:#86e3c6;margin-right:9px}
+small,footer{color:#50676b;font-size:14px}header small{color:#c1d7d6;margin-right:auto}
+main,nav,footer{width:min(1040px,90%);margin:auto}nav{margin:24px auto 16px}
+button,select,input,textarea{font:inherit;color:inherit;background:white;border:1px solid #b7c9ca;padding:0 14px;border-radius:8px;height:44px;max-width:100%}
+button,select,summary{cursor:pointer;white-space:nowrap}button:hover,select:hover{border-color:#007268;background:#ecfaf6;color:#005a52}
+:focus-visible{outline:3px solid #ce7600;outline-offset:3px}
+.primary,[aria-pressed=true]{background:#006c60;color:white;border-color:#006c60}
+header button,header select{color:#153d40}input,textarea{width:100%;margin:6px 0 12px}textarea{height:116px;padding:10px 14px;resize:vertical}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:20px;align-items:start}
+article,aside,dialog{background:white;border:1px solid #d6dfdf;border-radius:14px;padding:26px;min-width:0;overflow-wrap:anywhere}
+aside{border-top:4px solid #007267}h1,h2,h3,p{margin:0 0 14px}h1{font-size:clamp(22px,3vw,30px);line-height:1.4}h2{font-size:19px}h3{font-size:16px}
+hr{border:0;border-top:1px solid #dbe5e5;margin:20px 0}details{margin:14px 0}summary{color:#006c60}
+mark{background:#fff0cd;color:#745000;border-radius:5px;padding:4px 8px;font-size:14px}
+.note{background:#edf7f5;padding:16px;border-left:3px solid #14806f;margin:14px 0}
+footer{margin:22px auto 100px}dialog{width:min(480px,94%);color:inherit}dialog::backdrop{background:#09212a99}
+#panel{position:fixed;right:5%;bottom:20px;box-shadow:0 4px 16px #10343930}
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}.board section{background:#eef4f4;padding:15px;border-radius:10px}
+@media(max-width:860px){.grid,.board{grid-template-columns:1fr}article,aside,dialog{padding:18px}button,select{padding:0 11px}nav,.line{gap:7px}header small{font-size:13px}}
+</style>
+<header><b id="brand">Airedale</b><small>增員服務　／　離線示範</small>
+<select id="role" aria-label="切換示範身分"><option>報案人</option><option>團隊成員</option><option>內網審查人</option></select><button id="reset">重設</button></header>
+<nav aria-label="主要功能"></nav>
+<main></main>
+<footer>範例資料僅保留在這個分頁。切換身分可查看同一張單的不同階段。</footer>
+<button class="primary" id="panel">我的回報</button>
+<dialog><div id="content"></div><hr><button id="closeDialog">關閉</button></dialog>
+<script>
+const $=s=>document.querySelector(s), esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')
+const title='手機送出申請後，畫面一直轉圈', original='我用手機填完資料，按送出後一直轉圈，重新整理才看到申請成功。'
+let page='快速報案',owner='未指派',mode='AI 處理中',decision='待審查',answer='',result='',topic='內部討論',count=184,issues=[],notes=[],history=['09:10　收到問題','09:23　已比對兩次送出紀錄','09:42　方案第 3 版待審查']
+const btn=(label,action=label,primary=false)=>'<button data-action="'+action+'" '+(primary?'class="primary"':'')+'>'+label+'</button>'
+const row=(...items)=>'<div class="line">'+items.join('')+'</div>',note=text=>'<div class="note">'+text+'</div>'
+const detail=(label,text)=>'<details><summary>'+label+'</summary>'+text+'</details>'
+const modal=text=>{$('#content').innerHTML=text;$('dialog').showModal()}
+function render(p=page){
+ page=p
+ const role=$('#role').selectedIndex,team=role===1,inside=role===2
+ $('#panel').hidden=!!role
+ $('#brand').textContent=inside?'Collie':'Airedale'
+ const menu=inside?['方案審查','處理紀錄']:team?['清單','看板','詳情']:['快速報案','對話報案','清單','補件','驗收']
+ $('nav').innerHTML=menu.map(x=>btn(x).replace('data-action','aria-pressed="'+(x===p)+'" data-action')).join('')
+ const id='<small>增員流程　／　#184</small><h1>'+title+'</h1>'
+ const progress=result||answer||'需要補充資訊'
+ const recent='<h2>我的回報</h2>'+issues.map((x,i)=>'<p>#'+(185+i)+'　'+x+'<br><small>已收到問題 · 正在分析</small></p>').join('')+'<p><small>#184　手機版</small><br>'+title+'</p><mark>'+progress+'</mark><hr>'+btn('查看進度','補件')
+ const link=btn('進入 Collie 工作台','內網',true)
+ let main='',side=recent
+ if(['快速報案','對話報案'].includes(p)){
+ const chat=p==='對話報案'
+ main='<h1>'+p+'</h1>'+(chat?note('AI 助理　你在哪一頁遇到問題？當時做了什麼，最後看到什麼？'):'<p>先說遇到的狀況，送出後再由 AI 整理。請勿填入個資或密碼。</p>')+
+ '<label>問題描述<textarea id="story">'+original+'</textarea></label>'+row(btn(chat?'回覆助理':'請 AI 整理','整理'),btn('預覽截圖','截圖'))+
+ '<div id="preview"></div>'+detail('隨報案附上的環境資訊','<small>/apply/confirm · 測試區 v2.8.4<br>Safari 18 · iOS 18 · 12/12 09:10<br>Request ID　demo-184<br>網址參數已移除，未附上主控台紀錄。</small>')+
+ row(btn('送出並繼續報案','送出',true),'<small id="sent" role="status"></small>')
+ }else if(['清單','看板'].includes(p)){
+ main='<h1>'+(team?'團隊待辦':'我的回報')+'</h1>'
+ const items=['<h3>等待確認</h3>'+title+'<p>'+btn('開啟 #184',team?'詳情':'補件')+'</p>','<h3>分析中</h3>'+(issues.join('<br>')||'目前沒有案件'),'<h3>已完成</h3>#179　更新聯絡地址']
+ main+=p==='看板'?'<div class="board">'+items.map(x=>'<section>'+x+'</section>').join('')+'</div>':items.join('<hr>')
+ side=team?'<h2>團隊入口</h2>'+link:btn('快速報案')
+ }else if(p==='補件'){
+ main=id+'<mark>'+progress+'</mark>'+detail('展開處理進度','我們已收到問題，正在確認送出後畫面未更新的原因。')+'<hr><h2>留言</h2>'+note('AI 助理 · 第 1 輪，共 2 輪<br>按下送出前，有從確認頁返回修改資料嗎？')+
+ (answer?'<p>'+answer+'</p>':row(...['有返回','沒有','不知道','無法重現'].map(x=>btn(x,'答'+x)))+'<textarea aria-label="補充說明" placeholder="可自由補充"></textarea>'+row(btn('送出補充','補充',true),btn('請人工協助')) )
+ side='<h2>原始回報</h2>'+original+'<hr>'+btn('查看附件','燈箱')
+ }else if(p==='驗收'){
+ main=id+'<mark>'+(result||'請確認修復結果')+'</mark><hr><h2>送出後會直接顯示申請結果</h2><p>請回到測試區，返回修改一項資料，再送出一次。確認畫面顯示「申請成功」，且只有一筆申請。</p>'+
+ (result?note(result):row(btn('問題已解決','已解決',true),btn('仍有問題')))
+ side='<h2>驗證紀錄</h2>測試區 · v2.8.5<br>12/12 16:20 已更新'+note('手機與桌機重測皆通過')+detail('歷次修復','v2.8.4　仍會停留在送出畫面')
+ }else if(team){
+ main=id+note(owner+'　·　'+mode)+'<h2>處理里程碑</h2>已收到問題 → 正在分析 → 等待工程師確認<hr>'+link
+ side='<h2>團隊操作</h2><p>指派、暫停與接手請至內網完成身分驗證。</p>'+btn('查看附件','燈箱')
+ }else{
+ const active=mode==='AI 處理中'
+ main=id+'<mark>'+decision+'</mark>　方案第 3 版 · R2 一般<hr><h2>返回修改時，清除上次送出的等待狀態</h2><p>重現 2 次。伺服器已受理，但手機版返回確認頁後仍沿用舊狀態。僅調整增員前端，不變更後端資料。</p>'+
+ detail('檢視證據與必要測試','recruitment-web · 4bc72ee<br>Confirm.vue　重設等待狀態<br>新增返回修改、重複點擊測試。交付前須通過獨立審查。')+
+ (active&&decision==='待審查'?row(btn('核准第 3 版','核准',true),btn('退回修改')):'')+
+ '<hr>'+row(...['對外留言','內部討論','AI 協作','處理紀錄'].map(x=>btn(x,x,x===topic)))+
+ note({'處理紀錄':history.join('<br>'),'內部討論':'僅限團隊 · 請先確認手機版重現步驟。'+notes.join('')+'<textarea aria-label="工程資訊"></textarea>'+btn('補充工程資訊'),'AI 協作':'僅限團隊 · 可請 AI 比對版本或擬稿。<br>'+btn('產生回覆草稿'),'對外留言':'報案人 · '+original}[topic])
+ side='<h2>負責人</h2><select aria-label="負責人" id="owner">'+['未指派','陳怡君','林志明'].map(x=>'<option '+(x===owner?'selected':'')+'>'+x+'</option>').join('')+'</select><hr><h2>'+mode+'</h2>'+row(active?btn('暫停 AI'):btn('交回 AI'),mode==='人工處理中'?'':btn('人工接手'),active?btn('重新分析'):'')+'<hr><h2>修復授權</h2>核准後修復<br><small>限本版方案，可建立 MR。合併與部署另行審查。</small>'
+ }
+ $('main').innerHTML='<div class="grid"><article>'+main+'</article><aside>'+side+'</aside></div>'
+}
+$('#role').onchange=()=>render(['快速報案','清單','方案審查'][$('#role').selectedIndex])
+$('#reset').onclick=()=>location.reload()
+$('#panel').onclick=()=>modal('<h2>我的回報</h2>#184　'+title+'<hr>'+row(btn('補件'),btn('驗收')))
+$('#closeDialog').onclick=()=>$('dialog').close()
+document.onchange=e=>{if(e.target.id==='owner'){owner=e.target.value;history.push('指派 · '+owner);render()}}
+document.onclick=e=>{
+ const a=e.target.dataset.action
+ if(!a)return
+ $('dialog').close()
+ const input=$('textarea'),text=input?esc(input.value.trim()):''
+ if(['整理','送出','補充','補充工程資訊'].includes(a)&&!text){input.required=true;input.value='';input.reportValidity();return}
+ if(a==='整理'){$('#preview').innerHTML=note('AI 整理 · 示範<br>'+title+'<br>填寫 → 送出 → 持續等待<br>預期直接顯示成功。請確認是否曾返回修改。<br>原文保留在上方。');return}
+ if(a==='送出'){issues.push(text);render();$('#story').value='';$('#sent').textContent='#'+(++count)+' 已收到問題';$('#story').focus();return}
+ if(a==='截圖'||a==='燈箱')return modal('<h2>申請確認頁.png</h2><article>增員服務<hr>申請資料已填妥'+note('◌　送出中…')+'</article>'+(a==='截圖'?btn('確認附上','附上'):''))
+ if(a==='附上'){document.querySelector('[data-action="截圖"]').textContent='已附上截圖';return}
+ if(a.startsWith('答')){input.value=a.slice(1);input.focus();return}
+ if(a==='補充')answer='已補充「'+text+'」，正在分析'
+ else if(a==='請人工協助')answer='已要求人工協助，等待工程師確認'
+ else if(a==='已解決')result='已完成'
+ else if(a==='仍有問題')result='原單已保留，正在比對前後差異'
+ else if(a==='內網'){$('#role').selectedIndex=2;return render('方案審查')}
+ else if(a==='核准')return modal('<h2>核准第 3 版？</h2><p>授權修改指定程式、執行測試及建立 MR。未授權合併或部署。</p>'+btn('確認核准','確認核准',true))
+ else if(a==='人工接手')return modal('<h2>改由人工接手？</h2><p>取消進行中的 AI 工作，停止自動寫入。保留分支及 MR。</p>'+btn('確認接手','確認接手',true))
+ else if(a==='確認核准')decision='第 3 版已核准'
+ else if(a==='確認接手'){mode='人工處理中';decision='授權待重評'}
+ else if(a==='暫停 AI')mode='AI 已暫停'
+ else if(a==='交回 AI'||a==='重新分析'||a==='退回修改'){mode='AI 處理中';decision='重新分析中'}
+ else if(a==='補充工程資訊'){notes.push('<br>'+text);decision='授權待重評'}
+ else if(a==='產生回覆草稿')return modal('<h2>待審草稿 · 尚未公開</h2>我們已重現這個狀況，正確認返回修改後的送出流程。')
+ else if(['內部討論','對外留言','AI 協作','處理紀錄'].includes(a)){topic=a;return render()}
+ else return render(a)
+ history.push(a);render()
+}
+$('#role').selectedIndex=0
+render()
+</script></html>

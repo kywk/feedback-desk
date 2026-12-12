@@ -1,0 +1,196 @@
+openapi: 3.1.0
+info:
+  title: Collie 內網工單核心 API
+  version: 1.0.0-design
+  description: C0 設計基線，尚未部署。依憑證解析組織與身分，所有操作重驗專案權限。來源端及 Corgi 各自提供獨立 API。
+servers:
+  - url: /v1
+security:
+  - user: []
+paths:
+  /connections/{connectionId}/events:
+    post:
+      operationId: ingestTicketEvent
+      summary: 已驗證的轉接器提交標準事件，先持久化再派工
+      security:
+        - adapter: []
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema: {type: string, minLength: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: './events/ticket-event.schema.json'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        default: {$ref: '#/components/responses/Error'}
+  /projects/{projectId}/tickets:
+    parameters:
+      - {$ref: '#/components/parameters/Project'}
+    get:
+      operationId: listTickets
+      summary: 查詢有權讀取的工單，游標綁定身分與專案
+      parameters:
+        - name: cursor
+          in: query
+          schema: {type: string}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 25}
+      responses:
+        '200':
+          description: 沒有下一頁時省略 next_cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/Ticket'}}
+                  next_cursor: {type: string}
+        default: {$ref: '#/components/responses/Error'}
+  /projects/{projectId}/tickets/{ticketId}:
+    parameters:
+      - {$ref: '#/components/parameters/Project'}
+      - {$ref: '#/components/parameters/Ticket'}
+    get:
+      operationId: getTicket
+      summary: 讀取處理進度及版本，僅對可審查人員回傳方案識別
+      responses:
+        '200':
+          description: 已依來源與專案權限裁切
+          headers:
+            ETag:
+              required: true
+              description: 帶雙引號的強驗證標記，涵蓋輸入、處理、政策及方案版本
+              schema: {type: string}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Ticket'}
+        default: {$ref: '#/components/responses/Error'}
+  /projects/{projectId}/tickets/{ticketId}/actions:
+    parameters:
+      - {$ref: '#/components/parameters/Project'}
+      - {$ref: '#/components/parameters/Ticket'}
+    post:
+      operationId: requestAction
+      summary: 登記操作並逐次重驗操作者身分、來源狀態、風險與權限
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema: {type: string, minLength: 1, maxLength: 128}
+        - name: If-Match
+          in: header
+          required: true
+          description: 最近取得的強 ETag，不接受萬用字元
+          schema: {type: string, pattern: '^"[^"]+"$'}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Action'}
+      responses:
+        '202': {$ref: '#/components/responses/Accepted'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '412': {description: 已過期，重新取得工單後確認操作}
+        default: {$ref: '#/components/responses/Error'}
+  /projects/{projectId}/stream:
+    parameters:
+      - {$ref: '#/components/parameters/Project'}
+    get:
+      operationId: watchProject
+      summary: 以帶憑證的串流讀取工單變更通知，斷線後重查快照
+      parameters:
+        - name: Last-Event-ID
+          in: header
+          schema: {type: string}
+      responses:
+        '200':
+          description: 僅推送獲授權的 ticket_id 與版本，權限失效中止串流
+          content:
+            text/event-stream:
+              schema: {type: string}
+              example: |
+                id: 42
+                event: ticket.changed
+                data: {"ticket_id":"tk_12","version":9}
+
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    user: {type: http, scheme: bearer, description: Collie 工作台身分}
+    adapter: {type: http, scheme: bearer, description: 限定來源連線的機器身分，與使用者憑證不可互換}
+  parameters:
+    Project:
+      name: projectId
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+    Ticket:
+      name: ticketId
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+  schemas:
+    Ticket:
+      type: object
+      additionalProperties: false
+      required: [ticket_id, connection_id, external_id, source_revision, version, phase, control, next_step]
+      properties:
+        ticket_id: {type: string}
+        connection_id: {type: string}
+        external_id: {type: string}
+        source_revision: {type: string}
+        version: {type: integer, minimum: 1}
+        phase: {enum: [received, analyzing, waiting_input, waiting_approval, repairing, reviewing, waiting_deployment, verifying, waiting_acceptance, completed]}
+        control: {enum: [active, paused, blocked, manual_takeover, cancelled, reconciling]}
+        next_step: {type: string}
+        assignee_id: {type: [string, 'null']}
+        proposal_digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+    Action:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: {enum: [analyze, pause, takeover, return_to_ai, retry, request_changes]}
+            reason: {type: string, maxLength: 1000}
+        - type: object
+          additionalProperties: false
+          required: [action, assignee_id]
+          properties:
+            action: {const: assign}
+            assignee_id: {type: [string, 'null'], minLength: 1, description: 指定已授權的成員或以 null 解除指派，不改變處理模式}
+        - type: object
+          additionalProperties: false
+          required: [action, proposal_digest]
+          properties:
+            action: {const: approve}
+            proposal_digest: {type: string, pattern: '^[0-9a-f]{64}$'}
+  responses:
+    Accepted:
+      description: 已持久受理，重送回原收據，尚未保證外部執行成功
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [receipt_id]
+            properties:
+              receipt_id: {type: string}
+    Conflict:
+      description: 操作鍵內容衝突或狀態不允許，須先核對原操作
+    Error:
+      description: 400 格式錯誤、401 未驗證、403 無權操作、404 不存在或跨界、429 限流、503 暫時無法受理
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [code, trace_id]
+            properties:
+              code: {type: string}
+              trace_id: {type: string}

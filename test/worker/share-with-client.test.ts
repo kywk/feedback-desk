@@ -106,8 +106,9 @@ describe('team report shared with the client (--for-client)', () => {
         const shared = await json<{ public_id: string }>(await api('POST', `/projects/${slug}/reports`, token, { title: '分享', description: 'd', for_client: true }));
         const hidden = await json<{ public_id: string }>(await api('POST', `/projects/${slug}/reports`, token, { title: '內部', description: 'd' }));
         const clientToken = await clientApiToken(seeded);
-        const put = (id: string) => exports.default.fetch(new Request(`${BASE}/api/v1/projects/${slug}/reports/${id}/uploads`, { method: 'PUT', headers: { authorization: `Bearer ${clientToken}`, 'content-length': String(PNG_BYTES.byteLength), 'x-filename': 'r.png' }, body: PNG_BYTES }));
-        expect((await put(shared.public_id)).status).toBe(201);
-        expect((await put(hidden.public_id)).status).toBe(404);
+        const put = (id: string, query: string) => exports.default.fetch(new Request(`${BASE}/api/v1/projects/${slug}/reports/${id}/uploads${query}`, { method: 'PUT', headers: { authorization: `Bearer ${clientToken}`, 'content-length': String(PNG_BYTES.byteLength), 'x-filename': 'r.png' }, body: PNG_BYTES }));
+        expect((await put(shared.public_id, '')).status).toBe(422);
+        expect((await put(shared.public_id, '?purpose=message')).status).toBe(201);
+        expect((await put(hidden.public_id, '?purpose=message')).status).toBe(404);
     });
 });

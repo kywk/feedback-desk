@@ -31,7 +31,7 @@ COPY client/ client/
 COPY src/ src/
 COPY scripts/ scripts/
 COPY migrations/ migrations/
-COPY wrangler.dev.jsonc docker-entrypoint.sh ./
+COPY tsconfig.json wrangler.dev.jsonc docker-entrypoint.sh ./
 RUN npm run build \
   && chmod +x /app/docker-entrypoint.sh
 

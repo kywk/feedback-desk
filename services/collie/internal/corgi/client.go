@@ -34,10 +34,19 @@ type Scope struct {
 }
 
 type Client struct {
-	base  string
-	scope Scope
-	key   string
-	http  http.Client
+	base             string
+	scope            Scope
+	key              string
+	http             http.Client
+	rateLimitRetries int
+}
+
+// WithRateLimitRetry returns a copy for live acceptance checks. Each call
+// retries HTTP 429 up to three times within the caller's context.
+func (c *Client) WithRateLimitRetry() *Client {
+	clone := *c
+	clone.rateLimitRetries = 3
+	return &clone
 }
 
 func (*Client) String() string   { return "corgi.Client" }
@@ -57,10 +66,15 @@ func New(base string, scope Scope, key string) (*Client, error) {
 			return nil, ErrInvalid
 		}
 	}
-	return &Client{strings.TrimRight(base, "/") + "/v1", scope, key, http.Client{
-		Timeout:       15 * time.Second,
-		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}, nil
+	return &Client{
+		base:  strings.TrimRight(base, "/") + "/v1",
+		scope: scope,
+		key:   key,
+		http: http.Client{
+			Timeout:       15 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}, nil
 }
 
 type HTTPError struct {
@@ -90,6 +104,21 @@ func backoff(n int) time.Duration { return time.Second << min(max(n, 0), 5) }
 const maxBody = 1 << 20
 
 func (c *Client) call(ctx context.Context, method, path string, body []byte, status int, out any) error {
+	for n := 0; ; n++ {
+		err := c.callOnce(ctx, method, path, body, status, out)
+		e, ok := err.(*HTTPError)
+		if !ok || e.Status != http.StatusTooManyRequests || n >= c.rateLimitRetries {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(RetryDelay(err, n)):
+		}
+	}
+}
+
+func (c *Client) callOnce(ctx context.Context, method, path string, body []byte, status int, out any) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}

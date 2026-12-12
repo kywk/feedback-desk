@@ -16,8 +16,22 @@
 COLLIE_C305_LIVE=1 go test -count=1 -v -timeout=7m -run '^TestLivePM$' ./test/corgi
 ```
 
-1. 以合成工單 tk_12、版本 42 送件。新 client 以原鍵重送須回同一 task。重新查回成功狀態、attempt、租約與釋出參照，再核對 no-store、摘要及 PM 輸出。另一身分查同一 task 必須收到 Gateway 404。
-2. 另一張進入 running 後取消，查回相同 attempt 與租約、cancelled 且無待對帳，結果不可用。另向節點核對停止與外部收據，未證實回收不得重派。
-3. 紀錄只保留發布版本、租約版本、狀態及 task、attempt、result_ref 的 SHA-256 前 16 碼。用受限端的原始 ID 重算比對。若中斷，先用原身分及相同請求鍵 `c305:<RUN>:pm`、`c305:<RUN>:cancel` 對帳。查回仍在執行的測試任務須取消並確認回收。已取消的任務重跑不會再進入 running，完整新一輪需另用 RUN。
+## 發布凍結與驗收
+
+從首次 Prepare 前到兩張任務完成對帳，凍結專案發布版本、PM 目標與路由。Prepare 只核對當下的發布清單，建立請求不帶 publication_revision，無法鎖住查詢到送件間的變更。若發現異動，停止新送件並對帳。
+
+1. E01／E15 使用合成工單 tk_12、版本 42。新 client 以原請求重送須回同一 task。查回成功狀態、attempt、租約與釋出參照，再核對 no-store、摘要及 PM 輸出。
+2. E16 用已確認可見相同發布版本的另一身分，直接 GET 第一張的 `/v1/tasks/{id}` 與 `/v1/tasks/{id}/result`。
+3. E14 第二張送出前才重新 Prepare，核對原發布版本與目標。進入 running 後取消，查回相同 attempt 與租約、cancelled 且無待對帳。Client.Result 查回 task 後在本機回傳 ErrUnreleased，未呼叫結果端點。另以原身分直接 GET 第二張的 `/v1/tasks/{id}/result`。
+
+三次拒讀探針都須收到 HTTP 404 且 JSON 的 `error.code` 為 `not_found`。禁止跟隨重新導向。探針遇 429 依 Retry-After 秒數與退避時間取較長者，原身分、原路徑最多重試兩次，受本輪逾時限制。
+
+## 中斷與對帳
+
+驗收紀錄只保留發布版本、租約版本、狀態及 task、attempt、result_ref 的 SHA-256 前 16 碼。原始 ID 僅在受限端查核。中斷時分別確認兩張任務是否已送出，勿直接重跑整輪。
+
+- 已知 task ID 時，以原身分及同譜系金鑰直接 GET 原 task，核對範圍、派工快照、attempt 與租約。即使目標已下架也先按 ID 查回，不經 Prepare 或重新送件。
+- 遺失 202 且未知 ID 時，依受限紀錄確認原送件、身分、範圍、金鑰譜系與發布狀態。路由仍有效且版本未變時，只能用原目標、相同 JSON 與該單原鍵（`c305:<RUN>:pm` 或 `c305:<RUN>:cancel`）重送查回。若路由已下架、版本異動、發生衝突或無法確認，停止重送，請 Gateway 管理者依原範圍與操作鍵查核受限收據，找回 ID 後按前項對帳。不得換鍵、改目標或自行恢復發布。
+- 仍在執行的測試任務須取消，另向節點核對原 attempt、租約的停止與回收及外部收據。未證實回收不得重派。已取消的任務不會再進入 running，完成對帳後才可用新 RUN 開始下一輪。
 
 host_reference 需另接受信回呼與私存收據。來源接單、服務中斷、節點回收及其他角色實機驗證另列，見[驗收紀錄](../../docs/tracking/devlog/C3.md)。

@@ -288,3 +288,70 @@ func TestResult(t *testing.T) {
 		})
 	}
 }
+
+func TestRateLimitRetry(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c, err := New("https://gateway.invalid", scope, "synthetic-only")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var calls int
+		code := 429
+		c.http.Transport = transport(func(r *http.Request) (*http.Response, error) {
+			calls++
+			body, err := io.ReadAll(r.Body)
+			r.Body.Close()
+			if err != nil || r.Method != "POST" || r.URL.String() != "https://gateway.invalid/v1/tasks/job/resume" ||
+				r.Header.Get("Authorization") != "Bearer synthetic-only" || r.Header.Get("X-Gateway-User-ID") != scope.UserID ||
+				string(body) != `{"input":`+input+`,"idempotency_key":"more"}` {
+				t.Fatal("unexpected resume request")
+			}
+			status := code
+			header := make(http.Header)
+			if calls == 1 {
+				header.Set("Retry-After", "7")
+			} else if code == 429 && calls%4 == 0 {
+				status = 202
+			}
+			return &http.Response{StatusCode: status, Header: header, Body: io.NopCloser(strings.NewReader(`{"task_id":"job"}`))}, nil
+		})
+		retry := c.WithRateLimitRetry()
+		req := Request{ref, []byte(input), "more"}
+		checkError := func(client *Client, ctx context.Context, want int, count int, elapsed time.Duration) {
+			t.Helper()
+			calls = 0
+			start := time.Now()
+			_, err := client.Send(ctx, req)
+			var e *HTTPError
+			if !errors.As(err, &e) || e.Status != want || calls != count || time.Since(start) != elapsed {
+				t.Fatalf("err=%v calls=%d elapsed=%v", err, calls, time.Since(start))
+			}
+		}
+		checkError(c, t.Context(), 429, 1, 0)
+		for range 2 {
+			calls = 0
+			start := time.Now()
+			got, err := retry.Send(t.Context(), req)
+			if err != nil || got != ref || calls != 4 || time.Since(start) != 13*time.Second {
+				t.Fatalf("err=%v calls=%d elapsed=%v", err, calls, time.Since(start))
+			}
+		}
+		calls = 0
+		ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+		defer cancel()
+		start := time.Now()
+		if _, err := retry.Send(ctx, req); !errors.Is(err, context.DeadlineExceeded) || calls != 1 || time.Since(start) != time.Second {
+			t.Fatalf("err=%v calls=%d elapsed=%v", err, calls, time.Since(start))
+		}
+		for _, code = range []int{409, 503} {
+			checkError(retry, t.Context(), code, 1, 0)
+		}
+		code = 429
+		calls = 0
+		retry.http.Transport = transport(func(*http.Request) (*http.Response, error) {
+			calls++
+			return &http.Response{StatusCode: 429, Body: http.NoBody}, nil
+		})
+		checkError(retry, t.Context(), 429, 4, 7*time.Second)
+	})
+}

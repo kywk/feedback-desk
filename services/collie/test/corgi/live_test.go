@@ -49,8 +49,10 @@ func TestLivePM(t *testing.T) {
 	base, key, run := env("URL"), env("PROJECT_KEY"), env("RUN")
 	client, err := corgi.New(base, scope, key)
 	check(err)
+	client = client.WithRateLimitRetry()
 	peer, err := corgi.New(base, other, key)
 	check(err)
+	peer = peer.WithRateLimitRetry()
 	ctx, cancel := context.WithTimeout(t.Context(), 6*time.Minute)
 	defer cancel()
 	b := corgi.Binding{
@@ -60,8 +62,6 @@ func TestLivePM(t *testing.T) {
 	input := []byte(`{"schema_version":"1.0","role":"pm","ticket_ref":"tk_12","input_revision":"42","summary":"儲存後仍在載入","evidence_refs":[]}`)
 	check(agents.ValidateInput(b, input))
 	req, err := client.Prepare(ctx, b, input, "c305:"+run+":pm")
-	check(err)
-	stop, err := client.Prepare(ctx, b, input, "c305:"+run+":cancel")
 	check(err)
 	// Confirm the second identity can see the publication before testing isolation.
 	peerBinding := b
@@ -74,6 +74,7 @@ func TestLivePM(t *testing.T) {
 	t.Logf("publication=%d task=%s", revision, fingerprint(ref.TaskID))
 	replay, err := corgi.New(base, scope, key)
 	check(err)
+	replay = replay.WithRateLimitRetry()
 	again, err := replay.Send(ctx, req)
 	check(err)
 	if again != ref {
@@ -90,13 +91,13 @@ func TestLivePM(t *testing.T) {
 		t.Fatal("invalid PM output")
 	}
 	t.Logf("replay=same attempt=%s lease=%d result=%s", fingerprint(task.Attempt.ID), task.Attempt.LeaseVersion, fingerprint(result.Ref))
-	_, err = peer.Get(ctx, corgi.Ref{Binding: peerBinding, TaskID: ref.TaskID})
-	var denied *corgi.HTTPError
-	if !errors.As(err, &denied) || denied.Status != 404 {
-		t.Fatal("expected Gateway 404 for second identity")
-	}
-	t.Log("cross-user GET=404")
+	check(probeDenied(ctx, base, other, key, ref.TaskID, false, nil))
+	t.Log("cross-user task GET=404 not_found")
+	check(probeDenied(ctx, base, other, key, ref.TaskID, true, nil))
+	t.Log("cross-user result GET=404 not_found")
 
+	stop, err := client.Prepare(ctx, b, input, "c305:"+run+":cancel")
+	check(err)
 	second, err := client.Send(ctx, stop)
 	check(err)
 	if second == ref {
@@ -131,5 +132,7 @@ func TestLivePM(t *testing.T) {
 	if _, err := replay.Result(ctx, second, active.Attempt); !errors.Is(err, corgi.ErrUnreleased) {
 		t.Fatal("expected unreleased cancelled result")
 	}
-	t.Log("cancelled pending_reconciliation=false result=unreleased")
+	t.Log("cancelled pending_reconciliation=false client.Result=unreleased (local check)")
+	check(probeDenied(ctx, base, scope, key, second.TaskID, true, nil))
+	t.Log("cancelled result GET=404 not_found")
 }

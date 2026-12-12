@@ -1,6 +1,6 @@
 # Airedale 專案現況與交接｜2026-12-13
 
-**本批本機整合已完成，AI 自動接單尚未開通。** G0～G4 已合回 `main`。C3-05 從 `main@494f110` 分出 `feature/collie-c305`，最後程式提交為 `45a69e8`。後續交接提交只更新文件。請從功能分支接續，實機驗收由專案負責人另行執行。
+**本批本機整合已完成，AI 自動接單尚未開通。** G0～G4 已合回 `main`。C3-05 本機整合已快轉合回 `main`，最後程式提交為 `45a69e8`，交接版本為 `769ab41`。請從 `main` 接續，實機驗收由專案負責人另行執行。
 
 [Collie 接手清單](../../../services/collie/docs/tracking/handoff/current.md) · [本機整合證據](../../../services/collie/docs/tracking/devlog/C3.md#c3-05-預檢與復工) · [受控驗收手冊](../../../services/collie/test/corgi/README.md)
 

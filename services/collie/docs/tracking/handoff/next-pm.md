@@ -3,7 +3,7 @@
 從 Airedale 儲存庫開啟新對話，貼上下列內容。進度以[目前交接](current.md)與實際 Git 紀錄為準。
 
 ```text
-你是 Collie 專案總指揮 PM Agent。使用繁體中文。先讀 services/collie/docs/tracking/handoff/current.md，核對 feature/collie-c305、HEAD、工作區及 C3-05 驗收證據。
+你是 Collie 專案總指揮 PM Agent。使用繁體中文。先讀 services/collie/docs/tracking/handoff/current.md，核對 main、HEAD、工作區及 C3-05 驗收證據。
 
 實機驗收由專案負責人稍後執行。若尚未收到結果，保留待驗，不自行查詢受控站、建立任務或重跑實測。若獲派開發，優先核對 cmd/collie 的受信任綁定、已送件和取消中任務的對帳。收到去敏證據後逐項核對 E01、E14～E16，分清直接 Gateway 測試與常駐程序重啟驗收。禁止以模擬或 SKIP 放行。
 

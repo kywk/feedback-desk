@@ -56,7 +56,7 @@ func TestAgentLifecycle(t *testing.T) {
 	if dsn == "" {
 		t.Skip("requires disposable PostgreSQL")
 	}
-	for _, mode := range []string{corgi.HostReference, corgi.GatewayVerified, "cancel", "lease", "drift"} {
+	for _, mode := range []string{corgi.HostReference, corgi.GatewayVerified, "cancel", "lease", "drift", "cancel_lookup"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
 			must := func(err error) {
@@ -94,7 +94,7 @@ func TestAgentLifecycle(t *testing.T) {
 			must(json.Unmarshal(raw, &roles))
 			in, out := roles["pm"].Input, string(roles["pm"].Output)
 			delivery := mode
-			if mode == "cancel" || mode == "lease" || mode == "drift" {
+			if mode != corgi.GatewayVerified {
 				delivery = corgi.HostReference
 			}
 			pub := corgi.Publication{Revision: 7, Target: corgi.Target{Type: "agent", ID: "published"}}
@@ -105,6 +105,7 @@ func TestAgentLifecycle(t *testing.T) {
 			var posts int
 			var sentKey string
 			var pending bool
+			var cancelLookup func()
 			update := func(status, ref string, p bool) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -133,6 +134,10 @@ func TestAgentLifecycle(t *testing.T) {
 				enc := json.NewEncoder(w)
 				switch req.Method + " " + req.URL.Path {
 				case "GET /v1/targets":
+					if cancelLookup != nil {
+						cancelLookup()
+						cancelLookup = nil
+					}
 					revision := 7
 					if mode == "drift" && posts > 0 {
 						revision++
@@ -306,10 +311,22 @@ func TestAgentLifecycle(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := runtime()
-			if mode == "drift" {
+			if mode == "drift" || mode == "cancel_lookup" {
+				want := corgi.ErrScope
+				if mode == "cancel_lookup" {
+					want = agents.ErrConflict
+					mu.Lock()
+					cancelLookup = func() {
+						// No ACK yet. Cancel must persist the stop even without an ID.
+						if _, e := r.Cancel(ctx, l.ID, "pm"); !errors.Is(e, agents.ErrConflict) {
+							t.Errorf("cancel during lookup: %v", e)
+						}
+					}
+					mu.Unlock()
+				}
 				pollCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 				defer cancel()
-				if _, err := r.PollWithLease(pollCtx, l, "pm"); !errors.Is(err, corgi.ErrScope) {
+				if _, err := r.PollWithLease(pollCtx, l, "pm"); !errors.Is(err, want) {
 					t.Fatal(err)
 				}
 				if _, err := r.RecoverWithLease(ctx, l, "pm"); !errors.Is(err, agents.ErrConflict) {
@@ -318,7 +335,7 @@ func TestAgentLifecycle(t *testing.T) {
 				mu.Lock()
 				defer mu.Unlock()
 				if posts != 1 {
-					t.Fatal("replayed after publication changed")
+					t.Fatal("replayed after publication change or cancellation")
 				}
 				return
 			}

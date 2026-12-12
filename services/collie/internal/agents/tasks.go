@@ -217,8 +217,17 @@ func (r *Runtime) send(ctx context.Context, x *record, l *queue.Lease, prepared 
 	if !prepared && req.TaskID == "" {
 		_, publicationErr = r.Client.Prepare(ctx, req.Binding, req.Input, req.Key)
 	}
-	// Authorization can outlast the lease. Never hold a DB lock across HTTP.
-	if err := queue.Guard(ctx, r.DB, *l, nil); err != nil {
+	// A cancellation during authorization or publication lookup increments
+	// generation without revoking the work lease. Check both fences together.
+	if err := queue.Guard(ctx, r.DB, *l, func(tx *sql.Tx) error {
+		var one int
+		err := tx.QueryRowContext(ctx, `SELECT 1 FROM public.agent_tasks
+ WHERE operation_key=$1 AND generation=$2 AND NOT reclaimed FOR SHARE`, x.Original.Key, x.generation).Scan(&one)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrPending
+		}
+		return err
+	}); err != nil {
 		if errors.Is(err, queue.ErrFenced) {
 			return corgi.Ref{}, errLeaseLost
 		}

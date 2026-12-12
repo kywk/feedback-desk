@@ -18,7 +18,7 @@
 
 在 `services/collie` 使用 Docker Compose v2、OpenSSL 與 curl。先執行[隔離測試指南](deploy/README.md)第一段指令，產生專案名稱與兩組密碼、檢查設定並建置映像。以下步驟沿用同一個 shell，避免既有資料卷的密碼失效。
 
-建置只使用 Collie 目錄，採用 Go 1.25 Alpine 與 Alpine 3.23。Compose 等待 PostgreSQL 17 Alpine 就緒及 Flyway 13.13.0 完成 [V1 遷移](db/migrations/V1__project_membership.sql) 後才啟動服務。無須 Airedale、D1 或外部來源憑證。
+建置只使用 Collie 目錄，採用 Go 1.25 Alpine 與 Alpine 3.23。Compose 等待 PostgreSQL 17 Alpine 就緒及 Flyway 13.13.0 完成[版本化遷移](db/migrations/) 後才啟動服務。無須 Airedale、D1 或外部來源憑證。
 
 ```sh
 export COLLIE_MODE=all
@@ -46,3 +46,7 @@ docker compose up -d --wait --wait-timeout 120
 ```
 
 收到 SIGTERM 後服務取消背景工作，HTTP 關閉最多等待 5 秒。正常停止顯示退出碼 0。`down` 保留資料卷，重新啟動後從取得 `endpoint` 那行開始重做檢查。使用完畢執行 `docker compose down`。
+
+## 工單事件與佇列
+
+在服務目錄執行 `bash test/intake/run.sh`，以隔離 PostgreSQL、Flyway 與模擬來源驗證事件重送、游標補讀、雙 Worker 競領、中斷恢復及拒寫。查詢步驟見 [C2 驗收紀錄](docs/tracking/devlog/C2.md)。`app.Events` 需要呼叫端提供經驗證的來源綁定，預設服務仍只開放探針。

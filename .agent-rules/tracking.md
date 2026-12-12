@@ -1,5 +1,7 @@
 # 任務派工與交接
 
-[主規範](../AGENTS.md)
+[主規範](../AGENTS.md) · [G 任務卡](../docs/tracking/tasks/clean-baseline.md) · [Collie 波次](../services/collie/docs/tracking/waves.md)
 
-PM 依 [G 批次](../docs/tracking/clean-baseline.md)與 [C 波次](../services/collie/docs/tracking/waves.md) 分批派工。每次派工註明任務 ID、repo、允許修改的檔案、前置 commit 與驗收案例。平行 agent 使用獨立 worktree；共享契約由一人負責，先固定契約再整合。開發用 gpt-6.2-sol / xhigh / fast，測試用 gpt-6.1-terra / high / fast。工具未提供 fast 參數時，記錄實際模式與差異。任務通過必要單測即 commit，只提交該任務的變更。PM 在 docs/tracking/handoff 記錄下一個可派任務與阻塞事項。
+- PM 以本次指定的整合分支與完整 SHA 為準，核對前置卡及驗收證據。歷史交接不能作為啟動指令。G4 與 C3-05 都通過才放行 C4。
+- 每卡列出任務 ID、儲存庫、允許路徑、唯一寫入者、前置契約、驗收案例與交付格式。平行工作使用 `~/workspace/worktrees/airedale/` 下的獨立工作樹，先固定共用契約。依當次派工指定工具與模式，記錄實際差異。
+- 開發者只做本卡必要驗證。依授權提交，回報完整 SHA、實際命令、去敏結果及未驗風險。範圍外相依交 PM 協調。PM 負責整合、兩端 tracking、驗收紀錄與下一卡交接。

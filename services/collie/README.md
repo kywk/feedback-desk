@@ -2,7 +2,9 @@
 
 開發從[開工指南](docs/guides/kickoff.md)開始，依[實作計畫](docs/tracking/implementation-plan.md)分工，並用[環境準備清單](docs/research/readiness.md)確認各波所需證據。
 
-**C1、C2 已驗收，C3 待 Corgi 實機驗收。** 先開啟[離線互動原型](docs/ux/index.html)體驗報案、補件、審查與驗收。原型使用範例資料，沒有連接工單、Git 或模型服務。
+**預設只提供探針，C3-05 仍待受控實機驗收。** G4 與 C3-05 均通過才進入 C4。來源尚未綁定時在 Airedale 人工處理，不承諾補派。
+
+先開啟[離線互動原型](docs/ux/index.html)體驗報案、補件、審查與驗收。原型使用範例資料，沒有連接工單、Git 或模型服務。
 
 | 工作 | 入口 |
 | --- | --- |
@@ -11,32 +13,51 @@
 | 實作服務 | [架構](docs/architecture/overview.md) · [資料關聯](docs/architecture/data.md) · [流程](docs/workflows/lifecycle.md) |
 | 核對操作與權限 | [服務邊界與收據](contracts/service-boundaries.md) · [整合測試情境](docs/testing/scenarios.md) |
 | 串接外部服務 | [核心 API](contracts/openapi-v1.yaml) · [Ticket Adapter](contracts/ticket-adapter.md) · [Corgi](contracts/corgi-integration.md) |
-| 規劃上線 | [部署](docs/deployment/topology.md) · [全新安裝與恢復](docs/deployment/clean-install.md) · [驗收](docs/testing/acceptance.md) |
+| 規劃上線 | [部署](docs/deployment/topology.md) · [C9 恢復演練計畫](docs/deployment/clean-install.md) · [驗收](docs/testing/acceptance.md) |
 | 接手開發 | [開發規則](AGENTS.md) · [交接](docs/tracking/handoff/current.md) · [Wave 計畫](docs/tracking/waves.md) · [派工指令](docs/guides/dispatch.md) |
 
 ## 本機啟動與檢查
 
-在 `services/collie` 使用 Docker Compose v2、OpenSSL 與 curl。先執行[隔離測試指南](deploy/README.md)第一段指令，產生專案名稱與兩組密碼、檢查設定並建置映像。以下步驟沿用同一個 shell，避免既有資料卷的密碼失效。
-
-建置只使用 Collie 目錄，採用 Go 1.25 Alpine 與 Alpine 3.23。Compose 等待 PostgreSQL 17 Alpine 就緒及 Flyway 13.13.0 完成[版本化遷移](db/migrations/) 後才啟動服務。無須 Airedale、D1 或外部來源憑證。
+在 `services/collie` 使用 Docker Compose v2、OpenSSL 與 curl。以下指令都從服務目錄執行。首次建立獨立專案與空白 pgdata 卷，兩組密碼分別供遷移與應用使用。安全保存專案名稱、密碼和映像版本。同版重啟請沿用原設定，不要重跑亂數產生步驟。
 
 ```sh
+export COMPOSE_PROJECT_NAME="collie-$(openssl rand -hex 8)"
+export COMPOSE_FILE=deploy/compose.yaml
+export COLLIE_MIGRATOR_PASSWORD="$(openssl rand -hex 24)"
+export COLLIE_APP_PASSWORD="$(openssl rand -hex 24)"
 export COLLIE_MODE=all
+docker compose config --quiet
+docker compose build collie
+```
+
+只用 `config --quiet`，完整設定會展開密碼。預設綁定本機隨機埠，可在啟動前用 `COLLIE_PORT` 指定未使用的埠。
+
+建置只使用 Collie 目錄，採用 Go 1.25 Alpine 與 Alpine 3.23。Compose 等待 PostgreSQL 17 Alpine 就緒及 Flyway 13.13.0 以 `collie_migrator` 執行 `migrate` 和 `validate` 成功後才啟動服務。無須 Airedale、D1 或外部來源憑證。
+
+```sh
 docker compose up -d --wait --wait-timeout 120
 docker compose ps -a
 endpoint=$(docker compose port collie 8080)
 curl -fsS -i "http://$endpoint/healthz"
 curl -fsS -i "http://$endpoint/readyz"
-docker compose logs collie
+docker compose logs flyway collie
+docker compose run --rm --no-deps flyway validate
+docker compose exec -T db psql -X -U collie_migrator -d collie -c 'SELECT installed_rank, version, type, script, checksum, success FROM public.flyway_schema_history ORDER BY installed_rank;'
 ```
+
+首次初始化由 [db/init](db/init/) 建立應用角色，唯一版本檔為 [V1__init.sql](db/migrations/V1__init.sql)。預期歷史只有一列，順位與版本都是 1、類型 SQL、檔名與校驗碼符合本版且成功。空庫由 Flyway 安裝，單獨啟動應用不會建表。
 
 三種模式都提供探針。`serve` 只啟動 HTTP 服務，`worker` 與 `all` 另執行背景檢查。預設未綁定來源，背景檢查通過會記錄 `worker idle`。切換模式時修改 `COLLIE_MODE` 後重跑上方的啟動與檢查指令，重新取得本機連接埠。
 
 - `GET /healthz` 回傳 200 表示 HTTP 服務存活。
-- `GET /readyz` 與背景工作共用 `platform.CheckSchema`，核對成功的 Flyway 版本序列與應用帳號的資料表讀取權限。通過時回傳 200，檢查失敗時回傳 503 並阻擋背景工作。若遷移本身失敗，先查 `docker compose logs flyway`。
+- `GET /readyz` 與背景工作共用 `platform.CheckSchema`，核對唯一歷史與校驗碼、PostgreSQL 17 欄位、限制、索引指紋及 `collie_app` 有效權限。通過時回傳 200，檢查失敗時回傳 503 並阻擋背景工作。若遷移本身失敗，先查 `docker compose logs flyway`。
 - C1 的專案授權入口為 [auth.ReadProject](internal/auth/project.go)，呼叫端須傳入已驗證身分。探針不提供租戶資料，工作台與專案 HTTP API 尚未開放。
 
-## 停止與重啟
+## 啟動失敗與同版恢復
+
+1. 先看 `docker compose ps -a` 與 `docker compose logs flyway collie`。非空無歷史、版本或校驗異常可能在 Flyway 階段就中止，這時沒有可用的應用探針。若程序存活但結構或權限異常，應見就緒檢查失敗且背景工作停領。
+2. 核對專案、卷、程式版本與角色。保留去敏錯誤與原卷，禁止補寫歷史、強制校正校驗碼、清庫或掛入其他版本資料卷。修正連線或權限設定後，僅在確認同版時重啟。結構不符則另建隔離空庫驗證。
+3. 正常停止並重啟同一測試專案時，沿用首次建立的環境變數與映像。
 
 ```sh
 docker compose stop collie
@@ -45,7 +66,19 @@ docker compose down
 docker compose up -d --wait --wait-timeout 120
 ```
 
-收到 SIGTERM 後服務取消背景工作，HTTP 關閉最多等待 5 秒。正常停止顯示退出碼 0。`down` 保留資料卷，重新啟動後從取得 `endpoint` 那行開始重做檢查。使用完畢執行 `docker compose down`。
+收到 SIGTERM 後服務取消背景工作，HTTP 關閉最多等待 5 秒。正常停止顯示退出碼 0。`down` 保留資料卷，重新啟動後從取得 `endpoint` 那行開始重做檢查。再查歷史仍為同一列，核對合成工單、租約與收據沒有遺失或重複。未決操作先用原身分、操作鍵和內容摘要對帳，結果不明時保留待查，禁止換鍵重送。使用完畢執行 `docker compose down`，保留卷。
+
+## 開發與隔離檢查
+
+在服務目錄使用 Go 1.25 與 Node.js。按任務挑選檢查，先確認環境沒有指向既有資料庫或受控站的測試設定。
+
+```sh
+go test ./internal/platform ./internal/app
+node contracts/verify.cjs
+bash test/schema/run.sh
+```
+
+結構測試會自行建立並回收專屬 Compose 專案與卷，驗證同版重啟、錯版拒絕與權限。變更初始 SQL 時，只從新的隔離安裝重新核對 [CheckSchema](internal/platform/schema.go) 的 Flyway 校驗碼與目錄指紋，並重建映像。整合時執行 `go test ./...`，跳過的外部案例另列待驗。
 
 ## 工單事件與佇列
 

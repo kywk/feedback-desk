@@ -1,6 +1,8 @@
 # Airedale
 
-> 開發中。現行目標與已實作能力請對照[清理計畫](docs/tracking/clean-baseline.md)。下方涉及舊指令、同卷升級及舊派工的描述僅供 G1 盤點，不可依此啟動或升級。
+**開發期只支援全新安裝與同版重啟。** 新站請用獨立目錄、全新資源名稱與空庫。保留既有資料、憑證和資料卷，不匯入或就地升級。
+
+Airedale 在 DMZ 管理來源工單。可用網頁、CLI、API 與 MCP 依登入權限操作。內網 [Collie](services/collie/README.md) 尚未綁定來源，預設只開探針。自動工作由 Collie 編排，AI 只經 Corgi，Whippet 負責驗證。未接通時由團隊人工處理，不派工也不補派。下方工具設定與提示詞限獲准的互動操作，不會啟用背景接單。
 
 **Airedale：開源的輕量專案溝通、任務追蹤系統，也讓 AI 互相交接。客戶開單，團隊與 AI Agent 處理到結案，多個 AI 可以認領、交接。**
 
@@ -17,23 +19,22 @@ Airedale is an issue-reporting desk for talking with clients and teammates about
 ## 這個工具有哪些功能？
 
 - 多專案：每個專案的單與截圖分開，各自有客戶入口與開發團隊入口。
-- 開單：客戶一次可以新增多個問題，每題最多 5 張截圖。
-- 清單（Jira 式）：頂部頁籤直接對應狀態「等工程師」「等客戶」（團隊預設前者、客戶預設後者），旁邊有「已完成」「全部」小連結；列表只留五欄：編號、標題、狀態、建立者、最後更新，標題右邊是未讀小圓點數字（純指示，不能點）。編號與標題是藍色連結，整列、整張看板卡片都能點開詳情。搜尋、依分類與建立者篩選、欄位排序，列表與看板兩種檢視（看板依狀態分欄，不能拖拉）。
-- 單張詳情：電腦版從右側滑出、手機整頁。左邊是標題、說明、附件、過去的處理說明（舊調整重點，唯讀、有內容才顯示）、活動（相簿＋留言與狀態變更的時間軸）、待審留言（只有團隊）與可拖曳附件的輸入框；右邊窄欄是狀態、建立者、時間與「完成」，手機時排在標題下方、說明上方。單頁、詳情視窗、右下角面板共用同一套留言、草稿與相簿。
-- 相簿：集中顯示這張單所有附件（客戶開單的附件在前，再依留言時間），標示來自哪則留言與時間，縮圖直接用原檔（lazy 載入，不另外產生縮圖檔），點圖放大、點影片在燈箱播放；預設收合、標題顯示張數。待審留言的附件只有團隊拿得到：客戶端的頁面與 JSON 完全不含，草稿檔網址對客戶回 403。
-- 活動時間軸：留言與狀態變更依時間排在一起，狀態變更是置中的一行；團隊端顯示是誰改的，客戶端只顯示改成什麼狀態。
+- 開單：客戶一次可以新增多個問題，每題最多 5 個附件。
+- 清單（Jira 式）：頂部頁籤直接對應狀態「等工程師」「等客戶」（團隊預設前者、客戶預設後者），旁邊有「已完成」「全部」小連結；列表顯示編號、標題、分類、附件、狀態、建立者、建立日期、最後更新與操作，標題右邊是未讀小圓點數字（純指示，不能點）。編號與標題是藍色連結，整列、整張看板卡片都能點開詳情。搜尋、依分類與建立者篩選、欄位排序，列表與看板兩種檢視（看板依狀態分欄，不能拖拉）。
+- 單張詳情：電腦版從右側滑出、手機整頁。左邊是標題、說明、相簿、留言、待審留言（只有團隊）與可拖曳附件的輸入框；右邊窄欄是狀態、建立者、時間與「完成」，手機時排在標題下方、說明上方。單頁、詳情視窗、右下角面板共用同一套留言、草稿與相簿。
+- 相簿：集中顯示這張單所有附件（客戶開單的附件在前，再依留言時間），標示來自哪則留言與時間，縮圖直接用原檔（lazy 載入，不另外產生縮圖檔），點圖放大、點影片在燈箱播放；詳情預設展開一排，可按「顯示全部」，對話面板從標題列開相簿。待審留言的附件只有團隊拿得到：客戶端的頁面與 JSON 完全不含，草稿檔網址對客戶回 403。
+- 在留言旁按「⋯」可編輯或收回。團隊成員能管理團隊留言，客戶只能管理自己的留言。編輯和收回都不改狀態與「最後更新」。收回後附件網址回 404。
 - 頁首通知鈴鐺：團隊看到客戶的新留言（另列待審留言），客戶看到團隊在她單上的新留言；點了開該單並標為已讀。
-- 待審留言（草稿）：AI 或排程先寫好留言，客戶完全看不到；團隊在單頁按「送出」才發出（也能編輯、捨棄，或指定改寫某則團隊留言）。右下角對話面板打開有草稿的單時，草稿會帶進輸入框（虛線框標「待審留言（還沒發出）」，改寫原留言的另標「修改原留言」），可以先改文字再按「送出草稿」；右下角面板清單標「有草稿」，有草稿的單算未回覆，面板自動彈出時直接打開第一張。預設排序是有未讀留言的單最前，再來是有留言的單（依最新留言時間），沒有留言的單依建立時間。
-- 三種狀態，名稱直接寫出在等誰：等工程師（new）、等客戶（needs_input，開發團隊回覆或改好；「客戶」跟著 `FEEDBACK_LABEL_CLIENT`，例如設成業主就顯示「等業主」）、已完成（completed，客戶確認）。資料庫的值不變；命令列、MCP 也接受改名前的「待處理」「待審核」。網頁上沒有改狀態的下拉或拖拉，狀態只靠留言自動切換，客戶確認沒問題在單的詳情（或單頁右側）按「完成」，或在確認留言上按「通過」；命令列、MCP 與 API 可以改成等工程師或等客戶，但不能改成已完成。
+- 待審留言（草稿）：團隊透過 CLI 或巡檢 API 先寫好留言，客戶完全看不到；團隊在單頁按「送出」才發出（也能編輯、捨棄，或指定改寫某則團隊留言）。右下角對話面板打開有草稿的單時，草稿會帶進輸入框（虛線框標「待審留言（還沒發出）」，改寫原留言的另標「修改原留言」），可以先改文字再按「送出草稿」；右下角面板清單標「有草稿」，有草稿的單算未回覆，面板自動彈出時直接打開第一張。預設排序是有未讀留言的單最前，再來是有留言的單（依最新留言時間），沒有留言的單依建立時間。
+- 三種狀態，名稱直接寫出在等誰：等工程師（new）、等客戶（needs_input，開發團隊回覆或改好；「客戶」跟著 `FEEDBACK_LABEL_CLIENT`，例如設成業主就顯示「等業主」）、已完成（completed，客戶確認）。篩選時建議用狀態代碼，中文名稱須符合本站設定。網頁上沒有改狀態的下拉或拖拉，狀態只靠留言自動切換，客戶確認沒問題在單的詳情（或單頁右側）按「完成」，或在確認留言上按「通過」；命令列、MCP 與 API 可以改成等工程師或等客戶，但不能改成已完成。
 - 留言自動切狀態：等客戶的單客戶留言後改回等工程師；團隊在等工程師的單留言後改成等客戶，並提醒「狀態已改為「等客戶」。」。已完成的單不因留言改狀態；開單時附的通知留言不套用。
-- 留言串：雙方都能留言附圖，也能附 mp4 影片（教操作的錄影，每支 50 MB；圖片每張 10 MB，一次最多 5 個檔），影片在留言串與待審留言裡直接播放，附件網址支援 Range 可拖拉進度；開單、調整重點、公開回報仍只收圖片。以聊天樣式顯示。
+- 一般開單、留言與草稿每次最多 5 個附件。JPG、PNG、WebP 每張 10 MB，MP4、MOV、WebM 每支 100 MB。影片可直接播放，支援 Range 拖拉進度。公開回報限制見第 10 步。
 - 請客戶確認完成：開發團隊（網頁、命令列 `request-completion`、MCP `request_completion`、巡檢 API）按「完成」只會發一則可改字的確認留言（預設文字：「這張已經處理好了，客戶確認沒問題請按『通過』；還有問題直接在這裡留言」，客戶稱呼跟著 `FEEDBACK_LABEL_CLIENT`），單維持等客戶；留言上只有客戶端、單還沒完成時，最新一則確認留言會有「通過」按鈕，客戶按了才變已完成（走原本客戶專用的完成端點）。已完成的單再請確認會回 422 `already_completed`。團隊不能直接把單結案，這個保護不變。送出後整頁重載並自動重開同一張詳情。
-- 調整重點已停用：網頁上不能再寫入（回 410）；巡檢 API、命令列 `adjust`、MCP `write_adjustment` 暫時保留，照常寫入但回應附 `warning`（改用留言說明改了什麼）。舊內容在詳情與單頁唯讀顯示為「過去的處理說明」。
-- 未讀提示：清單與看板標題右邊以紅色小圓點數字顯示未讀數（開發團隊看客戶的新留言；客戶看開發團隊的新回覆，舊調整重點更新也算一則），開發團隊可只看有未讀留言的單。
+- 未讀提示：清單與看板標題右邊以紅色小圓點數字顯示未讀數（開發團隊看客戶的新留言；客戶看開發團隊的新回覆），開發團隊可只看有未讀留言的單。
 - 留言對話面板：登入後右下角的對話按鈕可集中查看每張單的留言、搜尋、直接回覆並附圖，開啟即標為已讀；手機上全螢幕顯示。
-- 開發團隊自己建的單，客戶看不到；客戶刪除的單只是隱藏，開發團隊看得到也能還原。
+- 開發團隊自己建的單預設不分享，客戶看不到；客戶刪除的單只是隱藏，開發團隊看得到也能還原。
 - 每人一個帳號：同一個專案可以開多個客戶帳號，單、留言、附件都記錄是誰寫的，清單、單頁與對話面板顯示建立者名字，未讀也是每個人各自計算。每個人（團隊與客戶）都能在「我的帳號」改自己的顯示名稱與密碼。
-- 多人、多個 AI 接手：開單、留言、調整重點、改狀態都記錄帳號與 AI 工具，客戶帳號用 AI 做的事畫面顯示「王小明（Codex）」，開發者端只顯示名字。一張單可以「認領」，讓其他人知道誰在處理；做到一半可以寫「交接紀錄」，下一個人或 AI 讀單時會先看到。
+- 多人、多個 AI 接手：開單、留言、改狀態都記錄帳號與 AI 工具，客戶帳號用 AI 做的事畫面顯示「王小明（Codex）」，開發者端只顯示名字。一張單可以「認領」，讓其他人知道誰在處理；做到一半可以寫「交接紀錄」，下一個人或 AI 讀單時會先看到。
 - 首頁公開回報（選用）：不認識的人不用登入就能對指定專案回報，拿到私密網址追蹤。
 - AI 處理：Claude Code、Codex 或任何支援 MCP 的 AI agent（不支援 MCP 的用命令列）讀單、留言、上傳圖片、請客戶確認完成、改狀態。
 
@@ -41,7 +42,7 @@ Airedale is an issue-reporting desk for talking with clients and teammates about
 | --- | --- | --- |
 | 客戶（client） | 新增、編輯、刪除這個專案客戶端的單，留言，確認完成（按「完成」或確認留言上的「通過」）。同專案的客戶彼此看得到對方開的單與留言；看不到開發團隊建立的單、交接紀錄與其他專案。 | 專屬連結 `/p/{slug}/access?token=...`，或自己的客戶帳號（`/p/{slug}/login`）；客戶帳號也能用命令列與 MCP（看單、開單附圖、留言） |
 | 開發團隊（owner） | 看所有專案全部的單，回覆（狀態自動切換）、請客戶確認完成、認領、寫交接紀錄、還原被刪除的單，也能自己開單、管理帳號。 | 專屬連結 `/owner/{slug}/access?token=...`，或團隊個人帳號（`/owner/{slug}/login`，每個專案都能登入；在任一專案登入一次就能直接切換到所有專案，專屬連結只限該專案；客戶帳號只能進自己的專案） |
-| 公開回報者 | 只能看自己送出的那張單和留言，看得到調整重點與團隊回覆。 | 送出後顯示的私密網址；同一個瀏覽器也會記住 |
+| 公開回報者 | 只能看自己送出的那張單和留言，看得到團隊回覆。 | 送出後顯示的私密網址；同一個瀏覽器也會記住 |
 
 ## 如何安裝與使用
 
@@ -49,7 +50,7 @@ Airedale is an issue-reporting desk for talking with clients and teammates about
 
 每個人部署到自己的 Cloudflare 帳號，就有自己的網址與自己的資料，彼此不相通。
 
-### 請 AI 幫我安裝部署
+### 請 AI 幫我安裝部署（選用，限獲准的 Corgi 環境）
 
 任何能執行終端機指令的 AI agent（Claude Code、Codex、OpenClaw、Hermes Agent、Grok Build 等）都可以：在一個空資料夾開啟它，貼上以下提示詞，由 AI 帶你從零走完第 1～8 步。需要你本人操作的地方，AI 會停下來告訴你要做什麼。
 
@@ -67,12 +68,12 @@ Airedale is an issue-reporting desk for talking with clients and teammates about
   6. login 時瀏覽器會開授權頁：請我用剛才的帳號登入、自己輸入終端機上的授權碼、確認申請時間後按「授權」。login 指令會等待最多 10 分鐘；如果你執行指令有時間上限（常見是 2 分鐘），請改成背景執行，或請我自己在終端機執行 login，不要因為逾時就重跑而產生新的授權碼。
   7. 專案的客戶入口與開發團隊入口連結只顯示一次，提醒我存進密碼管理器。
   8. 連接 AI 工具後，提醒我重開那個 AI 工具；Claude Code 第一次開啟資料夾時要同意信任，再用 /mcp（Codex 用 codex mcp list）確認 airedale 已連線。其他 agent 照 README「其他 AI Agent 怎麼接」設定，token 用環境變數交給它，不要把 token 寫進對話或專案檔案。
-- 每個指令失敗時，把錯誤訊息原文給我看，對照 README 說明可能原因與下一步，不要自己猜著改設定或刪資源。
-- 不要建立、刪除或修改 Cloudflare 上其他不相關的資源；不要執行 deploy --new-secret，除非我明確同意。
+- 每個指令失敗時，提供去敏後的錯誤訊息，對照 README 說明可能原因與下一步，不要自己猜著改設定或刪資源。
+- 使用新站專屬名稱，先確認 Worker、D1、R2 目標。驗庫失敗保留現場，不得覆蓋既有資源或自行更換 APP_SECRET。
 
 步驟：
 1. 確認 node -v 為 22 以上，依第 1 節從 Airedale 原始碼安裝 CLI。
-2. 在目前資料夾執行 airedale init --name <問我想要的名稱，只能小寫英文、數字、連字號>。
+2. 在另一個新建的空目錄執行 airedale init --name my-airedale，先問我新站名稱並替換範例值。
 3. 執行 airedale deploy，記下部署完成的網址。
 4. 第一個團隊帳號（見上面第 5 點）。
 5. airedale login。
@@ -87,28 +88,23 @@ Airedale is an issue-reporting desk for talking with clients and teammates about
 - Cloudflare 帳號，免費方案即可。到 [dash.cloudflare.com](https://dash.cloudflare.com/sign-up) 註冊。
 - 第一次使用 R2（存截圖的地方）要先啟用：在 Cloudflare 主控台進入「R2」頁面，照畫面完成啟用流程。[Cloudflare 文件](https://developers.cloudflare.com/r2/get-started/)寫明使用 R2 前要先加上 R2 訂閱；R2 在免費額度內不收費。
 
-在 Airedale 原始碼根目錄執行以下指令，產出的壓縮檔名稱包含套件版本。
+在乾淨的 Airedale 原始碼根目錄執行。以下將 CLI 裝進獨立目錄，後續步驟沿用同一個 shell。
 
 ```bash
-npm ci
-npm pack
-npm install --global ./airedale-0.1.0.tgz
-airedale --help
+npm ci --prefer-offline --no-audit --no-fund
+cli_dir=$(mktemp -d "$HOME/airedale-cli.XXXXXXXX")
+npm pack --pack-destination "$cli_dir"
+npm install --global --prefix "$cli_dir" "$cli_dir"/airedale-*.tgz
+export PATH="$cli_dir/bin:$PATH"
+airedale --version
 ```
 
-現有 GitHub 儲存庫位於 [kywk/feedback-desk](https://github.com/kywk/feedback-desk)。新站在另一個目錄建立部署設定。既有站從原目錄升級。
-
-### 從 Feedback Desk 升級
-
-- **Cloudflare**。安裝新版 CLI 後，在原部署資料夾執行 `airedale deploy`，沿用原有的 Worker 名稱、D1、R2、網域和 `.feedback-desk/state.json`。首頁若曾明確設成舊品牌，把 `FEEDBACK_HOME_EYEBROW` 改為 `Airedale`。
-- **Docker**。重建 `airedale` 映像，沿用原容器的環境變數和掛載到 `/app/.wrangler` 的既有資料卷，例如 `feedback-desk-data`。先停止舊容器，再用新映像及原資料卷啟動。
-- **CLI 與 MCP**。新版預設使用 `~/.config/airedale`。若只有舊的 `~/.config/feedback-desk`，會直接沿用原登入。舊指令 `feedback-desk` 仍可使用。需要新 MCP 連線名稱時，在原部署執行 `airedale mcp install`，確認 `airedale` 可連線後，移除指向同一站的舊 MCP 設定。
-- **自動化**。沿用既有 `FEEDBACK_*`／`FEEDBACK_DESK_*` 環境變數、API 和 MCP 工具名稱。OpenCode 的專案連線名稱改為 `airedale`，PM／RD 提示詞使用 `airedale_*`。
+用 `echo "$cli_dir/bin"` 查出安裝位置，將這個路徑加入常用 shell 的 PATH。需要隔離登入時，先用 `export FEEDBACK_DESK_CONFIG_DIR="$cli_dir/config"` 指定專用目錄，重開終端機時沿用同一路徑。初次部署前可用 `airedale --help` 核對指令。CLI 預設透過 npx 執行 Wrangler 4，也可用 `FEEDBACK_DESK_WRANGLER` 指定執行檔。
 
 ### 2. 產生設定檔
 
 ```bash
-mkdir my-airedale && cd my-airedale
+mkdir "$HOME/my-airedale" && cd "$HOME/my-airedale" &&
 airedale init --name my-airedale
 ```
 
@@ -121,8 +117,8 @@ airedale init --name my-airedale
 下一步：airedale deploy
 ```
 
-- `--name` 只能用小寫英文、數字與連字號，會成為網址的一部分，也是 Cloudflare 上資源的名稱。
-- 這個資料夾之後部署、更新、建立第一個帳號都要在裡面執行，請保留。
+- `--name` 只能用小寫英文、數字與連字號，長度 2～54 字，首尾不可用連字號。請替換成未使用的名稱，會成為網址的一部分，也是 Cloudflare 上資源的名稱。
+- 保留部署目錄的 `wrangler.jsonc` 與 `.feedback-desk/state.json`（站台網址等部署狀態）。`init` 和 `deploy` 會刷新該目錄下的 Worker、靜態檔與 SQL 副本。部署、首次建帳與帳號救援也能用 `--dir` 指定部署目錄。
 
 ### 3. 部署到 Cloudflare
 
@@ -131,9 +127,9 @@ airedale deploy
 ```
 
 - 這台電腦第一次部署時，會開瀏覽器請你登入 Cloudflare 並允許 wrangler（Cloudflare 的部署工具），只需要做一次。沒有瀏覽器的主機請在有瀏覽器的電腦上部署。
-- 資料庫（D1）與截圖儲存桶（R2）依設定檔的名稱自動建立，不用到主控台手動建。
+- 確認唯一的 `DB` 綁定、預設歷史表、`FILES` 桶與 `ASSETS` 靜態資源。未指定 database_id 且 Wrangler 明確回報指定名稱不存在時，CLI 才建立 D1。驗庫通過後才發布 Worker，由 Wrangler 佈建 R2。
 - 完成時會看到 `部署完成：https://my-airedale.<你的子網域>.workers.dev`。帳號第一次用 Workers 時，wrangler 可能會先請你設定 workers.dev 子網域，照提示輸入即可。
-- 部署失敗時，訊息會印在上方；修正後再執行一次 `deploy` 即可，已建立的資料庫與儲存桶會沿用。
+- 發布後用實際網址執行 `curl -fsS https://你的站/api/v1/health`，應取得 `ok: true` 與版本。這只確認 HTTP 回應，另以登入、專案清單和合成工單驗證資料與附件。
 
 沒有自己的網域時，直接用上面的 workers.dev 網址。有網域時，網域要先加進同一個 Cloudflare 帳號，再用以下任一種方式綁定：
 
@@ -141,6 +137,16 @@ airedale deploy
 - 已經部署：打開 `wrangler.jsonc`，把 `"routes"` 那一行的註解拿掉並改成你的網域，再執行一次 `deploy`。
 
 綁定後兩個網址都能用；之後的指令會用自訂網域。
+
+#### D1 安裝與拒絕條件
+
+| 目標狀態 | 操作與結果 |
+| --- | --- |
+| 無應用物件、無安裝歷史 | `airedale deploy`、`npm run dev` 或 Docker 入口才會套用唯一的 `migrations/0001_init.sql`，再驗一次。遠端 `bootstrap`、`account recover` 遇空庫會拒絕，須先部署。 |
+| 同版已安裝 | `d1_migrations` 只有一筆 id 1、檔名相符且有套用時間。核對 `dist/d1.json` 的 SQL 摘要與正規化應用結構指紋後沿用資料，不重套 SQL。 |
+| 查詢失敗、非空無歷史、額外或不完整歷史、同名異版、缺物件或指紋不符 | 停止發布、啟動或帳號寫入。保留錯誤、版本與目標識別，查核帳號、權限、綁定及建置來源。不可改歷史、補表、重設密鑰或清庫。 |
+
+若發布中斷，先確認 Worker、D1、R2 與密鑰狀態。目標正確且同版結構完整才在原部署目錄重跑 `airedale deploy`。若無法確認，保留原站，換全新隔離資源重驗。
 
 ### 4. 建立第一個團隊帳號
 
@@ -189,11 +195,11 @@ airedale login
 <img src="docs/screenshots/cli-device-code.jpg" alt="授權命令列工具的頁面：輸入終端機上的授權碼" width="600">
 
 - 授權碼不會放在網址裡，所以別人傳來的連結沒辦法替你填好。**如果你沒有在自己的終端機執行 login，不要在這個頁面授權**：授權後對方可以用你的身分做你在網站上能做的事（團隊帳號是所有專案；客戶帳號是自己專案的看單、開單、留言）。
-- 客戶帳號也能 login，之後用命令列或 MCP 看單、開單附圖、留言；改狀態、寫調整重點、管理帳號只有團隊帳號能做。
+- 客戶帳號也能 login，之後用命令列或 MCP 看單、開單附圖、留言；改狀態、管理帳號只有團隊帳號能做。
 - 授權碼 10 分鐘後過期，過期就重新執行 `login`。
-- 出現 `連不到 https://…：fetch failed`，但瀏覽器打得開網站：多半是網路連線較慢或 IPv6 不通（WSL 常見），請先更新到最新版再試（新版已放寬連線等待時間）；仍不行時可以加環境變數 `NODE_OPTIONS=--network-family-autoselection-attempt-timeout=2500`（Node 22 實測有效）。
+- 出現 `連不到 https://…：fetch failed`，但瀏覽器打得開網站：多半是網路連線較慢或 IPv6 不通（WSL 常見），確認網路後可以加環境變數 `NODE_OPTIONS=--network-family-autoselection-attempt-timeout=2500`（Node 22 實測有效）。
 - 這個做法在遠端主機、容器裡也能用：瀏覽器可以在另一台電腦上開。
-- 取得的 token 存在 `~/.config/airedale/config.json`，只有你的系統帳號能讀。預設不會到期；要自動到期可加 `--expires 90`（天）。
+- 未覆寫時，取得的 token 存在 `~/.config/airedale/config.json`，只有你的系統帳號能讀。預設不會到期；要自動到期可加 `--expires 90`（天）。 Windows 使用 `%APPDATA%/airedale`，其他環境可用 `XDG_CONFIG_HOME` 指定上層目錄。`FEEDBACK_DESK_CONFIG_DIR` 可直接指定個人設定目錄。只讀本站登入，沒有有效憑證就重新登入。
 
 ### 6. 建立專案、客戶入口與團隊帳號
 
@@ -222,7 +228,7 @@ airedale client create website ben --name "張大文"
 - 密碼由系統產生、只顯示一次，請私下交給本人；本人登入後可以在「我的帳號」改顯示名稱與密碼。登入帳號（`mei`）不能改。
 - 帳號名稱在整個站不可重複（團隊帳號與所有專案的客戶帳號共用，不分大小寫）。
 - 同一專案的客戶彼此看得到對方開的單與留言，清單與單頁顯示建立者名字；未讀各自計算。客戶帳號只能進自己的專案。
-- 舊版的 `project client-account` 仍可用（帳號已存在就重設密碼，否則新增），建議改用 `client create`／`client reset`。
+- 新增與重設分開。重複新增會失敗。重設既有帳號的系統密碼用 `airedale client reset website mei`，帳號不存在時不會建立。
 
 團隊夥伴各自建立帳號，密碼一樣由系統產生、只顯示一次，請交給本人存入密碼管理器：
 
@@ -271,7 +277,7 @@ Codex：已寫入 /home/you/.codex/config.toml 的 [mcp_servers.airedale]（toke
    ```
 
    會印出 MCP 網址（`https://你的站/mcp`）與 token 檔位置。token 檔只有你的系統帳號能讀；`--agent` 的名稱會顯示在畫面上，例如「王小明（Hermes Agent）」。
-2. 用環境變數把 token 交給 agent（不要直接寫進設定檔）：`export FEEDBACK_DESK_MCP_TOKEN="$(cat <token 檔>)"`。
+2. 用環境變數把 token 交給 agent（先把 token_file 設為上一步的實際檔案路徑）：`export FEEDBACK_DESK_MCP_TOKEN="$(cat "$token_file")"`。
 3. 在 agent 的 MCP 設定加入 `airedale`：網址是上面的 MCP 網址，標頭是 `Authorization: Bearer <token>`。以下寫法取自各家官方文件，這個專案**沒有實際用這三個 agent 測過**：
    - **OpenClaw**（[MCP transports 文件](https://docs.openclaw.ai/cli/mcp/transports)）：在設定的 `mcp.servers` 加入
      `"airedale": { "url": "https://你的站/mcp", "transport": "streamable-http", "headers": { "Authorization": "Bearer ${FEEDBACK_DESK_MCP_TOKEN}" } }`。
@@ -287,7 +293,7 @@ Codex：已寫入 /home/you/.codex/config.toml 的 [mcp_servers.airedale]（toke
 
 ### 9. 讓 AI 處理回報單
 
-在要修改的程式碼目錄開你用的 AI agent（Claude Code、Codex 或其他能讀寫程式碼的 agent），貼上以下提示詞（把 `website` 換成你的專案 slug）：
+僅在獲准的 Corgi 環境使用以下提示詞。未接通時由團隊按相同步驟人工操作。把 `website` 換成專案 slug，`{public_id}` 換成讀單取得的識別碼。
 
 ```text
 請處理專案 website 的等工程師回報單。用 airedale MCP 工具操作回報系統；沒有 MCP 時改用 airedale 指令。
@@ -307,9 +313,9 @@ Codex：已寫入 /home/you/.codex/config.toml 的 [mcp_servers.airedale]（toke
 4. 在程式碼修改。說明看不懂或需要客戶補資料時，不要猜，寫交接紀錄說明卡在哪、釋放認領，最後回報給我。
 5. 修改完成後實際操作頁面驗收，並截圖存成 png 或 jpg。
 6. 寫一則給客戶看的留言並附上截圖，講做了什麼、客戶該去哪裡確認，不要出現程式碼或檔名
-   （指令：airedale message website {public_id} --body "..." --attach 截圖路徑）。調整重點已停用，不要再用 adjust。
-7. 把狀態改成等客戶（needs_input），確實修好且驗過畫面時再請客戶確認完成，然後釋放認領
-   （指令：airedale status website {public_id} needs_input，再 request-completion website {public_id}，最後 release website {public_id}）。
+   （指令：airedale message website {public_id} --body "..." --attach 截圖路徑）。
+7. 團隊留言後確認狀態已轉等客戶，驗收通過才請客戶確認完成，然後釋放認領
+   （指令：airedale request-completion website {public_id}，最後執行 airedale release website {public_id}）。
    不要改成已完成（會被擋下），由客戶在網頁上按「完成」或確認留言上的「通過」結案。
 8. 如果中途要停下（額度用完、要換人或換 AI），寫交接紀錄：做到哪、改了哪些檔案或分支、下一步、注意事項，並釋放認領
    （MCP：write_handoff 加 release=true；指令：airedale handoff website {public_id} --note "..." --release）。
@@ -318,9 +324,10 @@ Codex：已寫入 /home/you/.codex/config.toml 的 [mcp_servers.airedale]（toke
 最後列出每張單的處理結果，以及跳過的單與原因。
 ```
 
-- 團隊帳號的 MCP 工具：`list_reports`、`get_report`、`create_report`、`request_image_upload`、`write_adjustment`（已停用，照常寫入但回應附警告）、`set_status`、`add_message`、`request_completion`（請客戶確認完成）、`claim_report`、`release_report`、`write_handoff`，以及管理客戶帳號的 `list_clients`、`create_client`、`set_client_disabled`、`delete_client`。客戶帳號只有 `list_reports`、`get_report`、`create_report`、`add_message`。
+- 團隊帳號的 MCP 工具：`list_reports`、`get_report`、`create_report`、`request_image_upload`、`edit_message`、`withdraw_message`、`set_status`、`add_message`、`request_completion`（請客戶確認完成）、`claim_report`、`release_report`、`write_handoff`，以及管理客戶帳號的 `list_clients`、`create_client`、`set_client_disabled`、`delete_client`。客戶帳號只有 `list_reports`、`get_report`、`create_report`、`add_message`。
 - 外部使用者寫的內容（標題、說明、留言、附件檔名、公開回報者稱呼）放在回傳結果的 `untrusted_content` 欄位，工具說明也提醒 agent 只把它當需求描述。
-- 認領不是鎖：別人認領中的單仍然看得到。用 MCP 或命令列改狀態、請客戶確認完成時會先停下並說明是誰在處理，確定要接手才加 force（`--force`），系統會記錄「接手」。網頁上不擋，單頁右側會提示誰在處理，並可按「接手」。交接紀錄、認領與最近動態只有團隊看得到。
+- 團隊 MCP 以 `request_image_upload` 指定 `purpose=message`，依回傳網址上傳，再把 `upload_ids` 交給同一張單的留言工具。REST 開單上傳用 `PUT /api/v1/projects/{slug}/uploads`，不帶用途參數。留言用 `PUT /api/v1/projects/{slug}/reports/{ref}/uploads?purpose=message`，簽發網址則用同單 `POST /api/v1/projects/{slug}/reports/{ref}/upload-url` 搭配 `{"purpose":"message"}`。
+- 認領不是鎖：別人認領中的單仍然看得到。用 MCP 或命令列改狀態、請客戶確認完成時會先停下並說明是誰在處理，確定要接手才加 force（`--force`），系統會記錄「接手」。網頁上不擋，單頁右側會提示誰在處理，並可按「接手」。交接紀錄、認領與最近動態只有團隊看得到。認領、強制轉交、釋放與交接只管理分工，不會切換自動處理權。
 - 列單預設不含首頁公開回報（不認識的人寫的單）。要讓 AI 處理公開回報，請先自己看過內容，再指定那張單給它。
 - 結案只由客戶在網頁上按「完成」或確認留言上的「通過」：開發團隊（含 AI、命令列、MCP、團隊 API）改成 completed 一律擋下，回錯誤碼 `completed_by_client_only`；改成 new、needs_input 照常可以（客戶結單後要重開也用這個）。要請客戶確認就用 `request-completion`（MCP `request_completion`、`POST /api/v1/projects/{slug}/reports/{public_id}/request-completion`）：只發一則附「通過」按鈕的確認留言，單維持等客戶；`body` 沒給就用預設文字，已完成的單回 `already_completed`。
 - 工作規則寫在 MCP 的 server instructions 與 `set_status` 工具說明裡，不論用哪個 AI 工具都會看到：「使用者只給回饋看板網址並說『修』，就代表授權直接處理：逐張修好、自己檢查確認 OK 後，把狀態改成等客戶（needs_input）。不能改成已完成（completed）：已完成只由客戶在網頁上按「完成」或確認留言上的「通過」，改了會被拒絕。確實修好且驗過畫面時，用「請客戶確認完成」（request_completion）發一則確認留言（單仍維持等客戶）。驗證沒過或需要人決定的單，不要改狀態，寫交接紀錄或留言說明原因。」
@@ -336,7 +343,7 @@ airedale public-reporting public-desk on
 
 再到部署的資料夾，把 `wrangler.jsonc` 的 `"FEEDBACK_HOME_PUBLIC_PROJECT": ""` 改成 `"public-desk"`，執行 `airedale deploy`。兩個設定都成立，首頁才會出現回報表單。
 
-- 表單欄位：標題、說明（必填），截圖（最多 3 張、每張 5 MB，jpg／png／webp），怎麼稱呼你（選填）。不收 email，也不寄任何通知。
+- 表單欄位：標題、說明（必填），附件（最多 3 個，圖片每張 5 MB，影片每支 100 MB），怎麼稱呼你（選填）。公開回報者在單頁留言限附圖片。不收 email，也不寄任何通知。
 - 送出後回報者拿到這張單的私密網址，只顯示這一次；同一個瀏覽器會記住最多 15 張、180 天，回首頁會列出「你送出的單」。
 - 公開回報者只看得到自己那張單；團隊成員在公開單上一律顯示為團隊稱呼。原本的客戶看不到公開回報的單。
 - 專案已經有客戶入口或客戶帳號時，`public-reporting ... on` 會拒絕，避免公開回報混進客戶的專案；確定要混用時加 `--force`。
@@ -358,16 +365,15 @@ airedale public-reporting public-desk on
 | 任何人忘記自己設定的密碼 | 部署者在部署的資料夾執行 `account recover <帳號>`（客戶帳號名稱重複時加 `--project slug`） |
 | 查看、撤銷 token | `token list` 查 id，`token revoke <id>` 撤銷 |
 | 這台電腦登出命令列 | `logout`（撤銷並刪除本機 token） |
-| 更新到最新版 | 在部署的資料夾執行 `deploy`：已上線的站會先更新資料庫結構、再換新程式，資料保留。更新前可先備份：`npx wrangler d1 export DB --remote --output backup.sql` |
-| 從舊版升級（曾設 `FEEDBACK_REPORT_CATEGORIES`） | 開單分類改成每個專案各自設定，舊的整站設定不再讀取，升級後要補回，否則開單不顯示分類：`project categories all "程式使用問題,經典排版,其他"`，或到「我的帳號」→「專案設定」逐一設定。已分類的單不受影響。 |
+| 同版重新部署 | 確認資源與版本後在部署目錄執行 `deploy`。保留原 APP_SECRET。若需備份，另行保護 D1、R2 附件與部署設定，D1 匯出不包含附件。 |
 
-指令前面都要加 `airedale`。
+上表的 Airedale 子命令前都要加 `airedale`。經授權可在部署目錄用 `npx wrangler d1 export DB --remote --output backup.sql` 匯出到未使用的受保護路徑，不要加入版控。
 
 網頁上的「登出」清除這個瀏覽器在所有專案的登入，其他裝置上的登入不受影響。要讓所有裝置都登出：本人到「我的帳號」改密碼；或由團隊用 `project client-link` 換連結、`client reset`／`client disable`、`developer reset`／`developer disable`（本人自己設定的密碼不能被重設，改用停用）。
 
 ## 免費方案夠用嗎？有哪些限制？
 
-這個工具只用 Cloudflare 免費方案的額度。Workers 與 D1 超過免費額度時會停止服務，不會自動收費；R2 超過免費額度會依用量計費。
+下列數字與量測供容量估算，實際額度和收費請以部署帳號與連結中的方案為準。
 
 | 項目 | 免費額度（官方文件） | 超過時 |
 | --- | --- | --- |
@@ -438,49 +444,70 @@ airedale public-reporting public-desk on
 - 改密碼分兩步（先確認目前密碼、再設新密碼），每個請求最多只算一次密碼雜湊。
 - 實際部署到 Cloudflare 後用 `wrangler tail` 量到的每個請求 CPU 時間（**實測**，2026-10-20，專案只有 1 張單、5 則留言左右；同一種請求量了 2～11 次）：健康檢查 0～1 ms（新啟動的第一次 12 ms）、登入 5～10 ms（含一次密碼雜湊）、面板清單輪詢 2～22 ms、開清單頁 6～23 ms、開單張問題頁 9～33 ms、確認目前密碼 12～18 ms。有些請求超過 10 ms，但這幾次全部回應正常（outcome 為 ok）。官方文件寫每個 isolate 對偶爾超過有一些彈性、持續超過會被終止（「Each isolate has some built-in flexibility to allow for cases where your Worker infrequently runs over the configured limit.」，[Workers limits](https://developers.cloudflare.com/workers/platform/limits/)），沒有給確切規則，所以單很多、留言很多時不保證不會遇到；目前最吃 CPU 的是單張問題頁。遇到時重新整理頁面即可。
 - 同一批請求在伺服器端的總耗時（wallTime，包含 Worker 到資料庫的網路往返）約 0.2～0.6 秒，單張問題頁約 0.9～1.6 秒；從台灣用 curl 量到的整體回應時間約 0.4～2.5 秒（**實測**，含網路）。
-- 沒有自動處理：要處理單時，由你在自己的電腦開 Claude Code 或 Codex。需要讓主機自己處理新單，請見「想自己掌控主機或需要自動處理怎麼辦？」。
 
 ## 密碼怎麼設定、誰能改？
 
 - 帳號建立時，密碼由系統產生 24 字的隨機密碼，只顯示一次。
 - 每個人（團隊帳號、客戶帳號）登入後都能在右上角「我的帳號」改成自己的密碼：先輸入目前的密碼，再設新密碼。改好後，其他裝置上的登入都會登出，CLI 與 MCP 用的 API token 也會撤銷。目前密碼輸錯和登入一樣有次數限制。
 - 自己設定的密碼至少 16 個字，不能全是同一個字、不能是一小段重複或連續字元（例如 `abcdefgh…`），也不能包含登入帳號。建議用密碼管理器產生。
-- **自己設定的密碼，其他成員改不了**：團隊夥伴不能透過網頁、API、MCP 或命令列（`developer reset`、`client reset`、`project client-account`）重設它，也不能刪除這個帳號再建一個同名的。不讓他登入可以用停用（`developer disable`、`client disable`）。
+- **自己設定的密碼，其他成員改不了**：團隊夥伴不能透過網頁、API、MCP 或命令列（`developer reset`、`client reset`）重設它，也不能刪除這個帳號再建一個同名的。不讓他登入可以用停用（`developer disable`、`client disable`）。
 - **忘記自己設定的密碼時，只有掌握 Cloudflare 帳號的部署者能救回**：在部署的資料夾執行 `account recover <帳號>`。這個指令不經過網站，而是用部署者電腦上 wrangler 已登入的 Cloudflare 權限直接寫資料庫；救回後產生新的隨機密碼，帳號回到「系統產生」狀態，所有登入與 token 失效。
 - 換句話說，掌握 Cloudflare 帳號的人本來就能直接讀寫資料庫，技術上可以改任何資料；「其他成員改不了」指的是網站上的其他帳號，不包括部署者。
 
 雜湊方式：Workers 免費方案每個請求只有 10 ms 的 CPU 時間，常見的慢速雜湊參數做不到。所有密碼用 PBKDF2-SHA256 1 萬次加隨機 salt 儲存。在本機 `wrangler dev`（Intel i3-8100）實測約每 1,000 次 0.43 ms：1 萬次約 4.4 ms、2 萬次約 8.7 ms、10 萬次約 43 ms；2 萬次已經沒有餘裕，所以自己設定的密碼也用 1 萬次，靠至少 16 字的長度與失敗次數限制補足。正式環境的 CPU 沒有量過。入口連結與 API token 是高熵亂數，只存 SHA-256 雜湊。
 
-因為雜湊方式不同，這一版不能匯入 Laravel 版的資料與密碼。
-
-## 自行託管與自動化
-
-Airedale 可用 Docker 自行託管。內網 Worker 可用來自動收單，並透過 Whippet 串接巡檢建單與部署後重測。操作方式見 [收單 Worker](scripts/agents/consumer/README.md) 與 [整合契約](docs/architecture/integration.md)。
-
-### Docker 自行託管（企業內網，不用 Cloudflare 帳號）
+## Docker 自行託管（企業內網，不用 Cloudflare 帳號）
 
 同一個 Cloudflare Workers 版本也可以裝在內網主機：跑在容器裡的 `wrangler dev`，資料（D1、R2 模擬檔）放在具名卷，設定全部用環境變數注入。
 
+從乾淨來源目錄執行。範例只綁本機，使用隨機名稱的新卷。請安全保存容器名稱、卷名、映像版本與外部密鑰，勿公開容器日誌。
+
 ```bash
-docker build -t airedale .
-docker run -d --name airedale -p 8787:8787 \
-  -v airedale-data:/app/.wrangler \
-  -e APP_SECRET=<至少 32 字元的亂數> \
+site="airedale-$(openssl rand -hex 8)"
+export APP_SECRET="$(openssl rand -hex 32)"
+docker build -t "$site" .
+docker run -d --name "$site" -p 127.0.0.1:8787:8787 \
+  -v "$site-data:/app/.wrangler" \
+  -e APP_SECRET \
   -e BOOTSTRAP_ADMIN=alex \
-  airedale
-docker logs airedale  # 首次會印出只顯示一次的密碼，存好後到 /owner/login 登入
+  "$site"
+curl --retry 15 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:8787/api/v1/health
+docker logs "$site"  # 私下取得初始密碼，登入 /owner/login 後更改
+airedale login --url http://127.0.0.1:8787
 ```
 
 | 環境變數 | 必填 | 說明 |
 | --- | --- | --- |
 | `APP_SECRET` | 強烈建議 | cookie 加密與簽署下載網址，至少 32 字元；換了全員重登入。沒給就產生一組存進資料卷（重啟沿用，換卷即失效）。 |
 | `PORT` | 否（預設 `8787`） | 對外 port；`docker run` 的 `-p` 對應容器內的這個 port。 |
-| `BOOTSTRAP_ADMIN`／`BOOTSTRAP_NAME`／`BOOTSTRAP_PASSWORD` | 首次必填其一 | 空庫時建第一個團隊帳號（帳號只能英數、底線、連字號）；密碼沒給就產生 24 字亂數，只在 log 顯示一次。已有帳號時自動跳過，之後改密碼走網頁「我的帳號」。 |
-| `FEEDBACK_*` | 否 | 全部轉成 Worker vars，蓋掉程式預設值；有哪些 key 見下一節設定表（例如 `FEEDBACK_LABEL_CLIENT=業主`、`FEEDBACK_PORTAL_TITLE`）。`FEEDBACK_TURNSTILE_SECRET_KEY` 與 `FEEDBACK_TURNSTILE_SITE_KEY` 兩個都有才啟用 Turnstile。 |
+| `BOOTSTRAP_ADMIN`／`BOOTSTRAP_NAME`／`BOOTSTRAP_PASSWORD` | 首次設定 ADMIN | 驗庫後僅在 developers 沒有帳號時建第一個團隊帳號（帳號只能英數、底線、連字號）；NAME 預設同帳號，密碼沒給就產生 24 字亂數，只在 log 顯示一次。已有帳號時自動跳過，之後改密碼走網頁「我的帳號」。 |
+| `DATA_DIR` | 預設 `/app/.wrangler` | 驗庫與服務共用 `$DATA_DIR/state`。改目錄時一起改掛載點。 |
+| `FEEDBACK_*` | 否 | 只傳需要的站台設定，勿注入 CLI token。非空值會轉成 Worker vars，蓋掉程式預設值；有哪些 key 見下一節設定表（例如 `FEEDBACK_LABEL_CLIENT=業主`、`FEEDBACK_PORTAL_TITLE`）。`FEEDBACK_TURNSTILE_SECRET_KEY` 與 `FEEDBACK_TURNSTILE_SITE_KEY` 兩個都有才啟用 Turnstile。 |
 
-- 資料都在 `airedale-data` 卷（`/app/.wrangler`：資料庫、附件、`app-secret`）。備份：`docker run --rm -v airedale-data:/data -v "$PWD":/backup alpine tar czf /backup/airedale-data.tar.gz -C /data .`；還原反向解開即可。
-- 更新：`git pull` 後重建 image 再 `docker stop`／`docker rm`／`docker run`（同一個卷），啟動時自動跑 migrations，資料保留。
-- 內網用 HTTP 即可；要對外請放在反向代理（TLS、內網 DNS）後面，不要直接暴露。
+### 同版重啟與備份
+
+用 `docker restart "$site"` 重啟，待服務就緒後重查健康端點和原專案。入口不會重設既有帳號。遠端帳號救援指令只操作 Cloudflare D1，不適用本機卷。
+
+需要備份時，先停寫並確認容器已停止，再從唯讀卷輸出到新的私密目錄。外部提供的 APP_SECRET 需另行保管。
+
+```bash
+backup=$(mktemp -d)
+docker stop "$site" &&
+docker run --rm -v "$site-data:/data:ro" -v "$backup:/backup" alpine tar czf /backup/data.tar.gz -C /data .
+docker start "$site"
+```
+
+還原演練僅使用核准的同版測試備份。在新的隔離卷解開，使用同一映像、密鑰與資料路徑，另綁本機連接埠。先驗庫與權限，再核對專案、留言和附件。失敗時保留兩份現場，禁止覆寫來源卷。以下沿用上述測試環境的變數。
+
+```bash
+restore="airedale-restore-$(openssl rand -hex 8)"
+docker run --rm -v "$restore-data:/data" -v "$backup:/backup:ro" alpine tar xzf /backup/data.tar.gz -C /data &&
+docker run -d --name "$restore" -p 127.0.0.1:8788:8787 -v "$restore-data:/app/.wrangler" -e APP_SECRET "$site"
+docker logs "$restore"
+curl --retry 15 --retry-connrefused --retry-delay 2 -fsS http://127.0.0.1:8788/api/v1/health
+```
+
+- HTTP 僅供本機測試。供其他電腦使用時請透過 HTTPS 反向代理，不要直接暴露開發伺服器。
 - 限制：這是開發伺服器等級的託管（單行程、SQLite 單寫），適合部門／中小規模內網使用；高併發請用 Cloudflare 部署。
 
 ## 有哪些設定可以改？
@@ -490,6 +517,7 @@ docker logs airedale  # 首次會印出只顯示一次的密碼，存好後到 /
 | Key | 預設 | 說明 |
 | --- | --- | --- |
 | `FEEDBACK_LABEL_CLIENT` | `客戶` | 介面上對提出問題的一方的稱呼。 |
+| `FEEDBACK_SHARED_OWNER_NAME` | 未指定時用團隊稱呼 | 共用身分的留言顯示名稱。個人帳號使用本人的顯示名稱。 |
 | `FEEDBACK_LABEL_OWNER` | `開發團隊` | 介面上對處理問題的一方的稱呼。 |
 | `FEEDBACK_PORTAL_TITLE` | `問題回報追蹤` | 問題清單頁頂端的小標題。 |
 | `FEEDBACK_HOME_TITLE` / `FEEDBACK_HOME_EYEBROW` / `FEEDBACK_HOME_HEADING` | `問題回報` / `Airedale` / `問題回報` | 首頁標題、小字、主標題。 |
@@ -513,36 +541,37 @@ docker logs airedale  # 首次會印出只顯示一次的密碼，存好後到 /
 
 ### 排程專用 API（雲端例行巡檢）
 
-給定時執行、沒有人在旁邊的 AI 排程用。先用 `airedale patrol-token issue --developer 帳號 --name "雲端排程"` 建立 token（明文只顯示一次），請求帶 `Authorization: Bearer fdp_...`。每個 token 每分鐘 60 次、同一 IP 每分鐘 120 次。
+供已授權的受限巡檢使用，不會啟動自動派工。先用 `airedale patrol-token issue --developer 帳號 --name "雲端排程"` 建立 token（明文只顯示一次），請求帶 `Authorization: Bearer fdp_...`。每個 token 每分鐘 60 次、同一 IP 每分鐘 120 次。
 
 | 方法與路徑 | 用途 |
 | --- | --- |
 | `GET /api/patrol/projects` | 列出所有專案。 |
-| `GET /api/patrol/projects/{slug}/attention` | 需要處理的單：等工程師（new）、有團隊還沒看過的客戶留言、或客戶最後留言晚於最後一次調整重點與團隊留言；附完整內容與附件網址，一次最多 20 張，`total` 是全部張數。 |
+| `GET /api/patrol/projects/{slug}/attention` | 需要處理的單：等工程師（new）、有團隊還沒看過的客戶留言、或客戶最後留言晚於最後一次團隊留言（已完成的單另檢查是否有新問題）；附完整內容與附件網址，一次最多 20 張，`total` 是全部張數。 |
 | `GET /api/patrol/projects/{slug}/reports/{public_id}` | 讀單張。 |
 | `POST /api/patrol/projects/{slug}/reports/{public_id}/messages` | 留言，內容 `{"body": "..."}`。等工程師的單會自動改成等客戶，回應的 `status`、`notice` 會說明。 |
 | `POST /api/patrol/projects/{slug}/reports/{public_id}/drafts` | 寫待審留言（草稿），內容 `{"body": "...", "replace_message_id": 123}`（`replace_message_id` 可省略；有給時送出會改寫那則團隊留言）。客戶看不到、不改狀態，團隊在單頁按「送出」才發出。成功回 201 `{"draft": {"id", "body", "replaces_message_id", "report_url"}}`。 |
 | `POST /api/patrol/projects/{slug}/reports/{public_id}/request-completion` | 請客戶確認完成，內容 `{"body": "..."}`（可省略，用預設文字）：只發一則附「通過」按鈕的確認留言，單維持等客戶；已完成的單回 422 `already_completed`。只在已修好且驗過畫面時使用。 |
-| `PUT /api/patrol/projects/{slug}/reports/{public_id}/adjustment` | 【已停用，改用留言】寫調整重點，內容 `{"note": "...", "append": true}`；照常寫入，回應附 `warning`。 |
+| `PUT /api/patrol/projects/{slug}/reports/{public_id}/messages/{id}` | 編輯團隊留言，必填 `body`，可用 `remove_attachment_ids` 移除附件。 |
+| `DELETE /api/patrol/projects/{slug}/reports/{public_id}/messages/{id}` | 收回團隊留言，保留寫入稽核。 |
 | `POST /api/patrol/projects/{slug}/reports/{public_id}/needs-input` | 改成等客戶（needs_input）。 |
 
-沒有改成已完成或刪除的路徑。別人認領中的單寫調整重點、改狀態會回 409。不用時 `patrol-token revoke --id 編號` 撤銷；停用團隊帳號也會一併撤銷。
+不能結案或刪除工單。別人認領中的單改狀態或請求確認會回 409。不用時以 `airedale patrol-token revoke --id 編號` 撤銷，停用團隊帳號也會一併撤銷。
 
 ## 命令列有哪些指令？
 
-指令前面都加 `airedale`，`--help` 可看完整說明。管理類指令透過 API 執行，需要先 `login`；CI 或 agent 也可以用環境變數 `FEEDBACK_DESK_URL`、`FEEDBACK_DESK_TOKEN` 指定站台與 token，token 只會送到 `FEEDBACK_DESK_URL` 指定的站。
+指令前面都加 `airedale`，`--help` 可看完整說明。管理類指令透過 API 執行，需要先 `login`；CI 或 agent 也可以用環境變數 `FEEDBACK_DESK_URL`、`FEEDBACK_DESK_TOKEN` 指定站台與 token，token 只會送到 `FEEDBACK_DESK_URL` 指定的站。 清單的 `--status` 可重複，網頁用 `?tab=developer`、`client`、`completed`、`all`。CLI 顯示時間可用 `FEEDBACK_DESK_UTC_OFFSET_MINUTES` 設定，預設 480。
 
 | 指令 | 用途 |
 | --- | --- |
-| `init [--name] [--domain] [--no-cron] [--force]` | 產生 `wrangler.jsonc`；已存在時檢查設定並更新建置檔。 |
-| `deploy [--new-secret]` | 部署 Worker、自動建立 D1／R2、套用資料庫結構更新。 |
+| `init [--name] [--domain] [--no-cron] [--force]` | 產生 `wrangler.jsonc`；已存在時檢查設定並更新建置檔。`--force` 會覆寫設定，`--no-cron` 省略過期資料清理排程。 |
+| `deploy [--new-secret]` | 只在空庫安裝，驗庫後部署 Worker。 |
 | `bootstrap <帳號> [--name] [--set-password \| --password-stdin]` | 直接寫入 D1 建立第一個團隊帳號；不加密碼參數由系統產生。 |
 | `account recover <帳號> [--project slug]` | 忘記密碼：用部署者的 Cloudflare 權限直接寫 D1，救回任何團隊或客戶帳號（含本人自設的密碼）。`bootstrap <帳號> --reset` 是同一件事（團隊帳號）。 |
 | `login [--url] [--expires 天數]` / `logout` | 瀏覽器授權取得 API token／撤銷並刪除本機 token。 |
 | `mcp install [--claude] [--codex] [--scope user\|local]` | 寫入 Claude Code、Codex 的 MCP 設定，各用一個獨立 token，重新執行會撤銷舊的。 |
 | `mcp token --agent <名稱>` | 給其他 MCP 用戶端（OpenClaw、Hermes Agent、Grok Build…）的專用 token，印出網址與標頭寫法。 |
 | `token create [--expires 天數] [--agent 名稱]\|list\|revoke <id>` | 管理自己的 API token；`--agent` 標示這個 token 給哪個 AI 用。 |
-| `patrol-token issue [--developer 帳號] [--name 用途]\|list\|revoke --id 編號` | 排程（雲端例行巡檢）專用 token，代表一個團隊帳號，只能用 `/api/patrol` 列專案與要處理的單、讀單、留言、寫待審留言、請客戶確認完成、改成等客戶（needs_input）；不能改成已完成或刪除（調整重點已停用，仍可寫入但附警告）。只存雜湊，明文只顯示一次；寫入動作另有操作紀錄。 |
+| `patrol-token issue [--developer 帳號] [--name 用途]\|list\|revoke --id 編號` | 排程（雲端例行巡檢）專用 token，代表一個團隊帳號，只能用 `/api/patrol` 列專案與要處理的單、讀單、新增、編輯或收回團隊留言、寫待審留言、請客戶確認完成、改成等客戶（needs_input）；不能改成已完成或刪除工單。只存雜湊，明文只顯示一次；寫入動作另有操作紀錄。 |
 | `project create <名稱> [--slug] [--client-name] [--no-client]` | 建立專案並印出客戶與開發團隊入口連結。 |
 | `project list` | 列出專案。 |
 | `project categories <slug\|all> ["分類1,分類2"] [--clear]` | 查看或設定專案的開單分類（逗號或換行分隔，最多 20 個、每個 50 字）；沒設定就不顯示分類。開發團隊也可在網頁「我的帳號」→「專案設定」改。 |
@@ -550,36 +579,50 @@ docker logs airedale  # 首次會印出只顯示一次的密碼，存好後到 /
 | `client create <slug> <帳號> [--name] [--prefill]` | 新增客戶帳號（每位客戶一個），密碼由系統產生。 |
 | `client list <slug>` / `client reset <slug> <帳號>` | 列出客戶帳號／重設系統產生的密碼（本人自設的密碼不能重設）。 |
 | `client disable\|enable\|delete <slug> <帳號>` | 停用、重新啟用、刪除客戶帳號（寫過的單保留；本人自設密碼的帳號不能刪，請停用）。 |
-| `project client-account <slug> <帳號> [--prefill]` | 舊指令：帳號已存在就重設密碼，否則新增。 |
 | `public-reporting <slug> on\|off [--force]` | 開關首頁公開回報。 |
 | `developer create <帳號> [--name]` / `developer reset <帳號>` / `developer list` | 團隊個人帳號，密碼由系統產生；`reset` 同時撤銷該帳號所有 API token（本人自設的密碼不能重設）。 |
 | `developer disable\|enable\|delete <帳號>` | 停用、重新啟用、刪除團隊帳號（建立過的單保留）。不能對自己目前登入的帳號操作。 |
 | `reports <project> [--status] [--creator] [--include-deleted] [--include-public] [--unread] [--json]` | 列出回報單，最新在前；預設不含首頁公開回報。 |
-| `report <project> <public_id\|編號> [--json] [--no-download]` | 讀單張回報單；附件預設下載到 `~/.cache/airedale/` 並印出路徑。 |
-| `create <project> --title --description [--category] [--attach]... [--for-client [--notice]]` | 開新單（團隊與客戶帳號都可以）；專案有設定分類（`project categories`）時 `--category` 可指定其中之一（可省略）。`--attach` 可重複，附 jpg／png／webp 圖片（每張 10 MB 內、最多 5 張，PDF 請先轉成圖片；`--image` 是舊名，仍可用）；任一張不合格就整張單不建立。團隊帳號加 `--for-client` 會把這張單分享給客戶：客戶的清單、看板看得到並可看附圖、列入客戶編號，系統自動以團隊身分留一則通知留言（`--notice` 可改文字，須搭配 `--for-client`），客戶端顯示未讀；沒加的團隊單客戶完全看不到。 |
-| `adjust <project> <public_id> [--note] [--append] [--image]... [--by-id] [--force]` | 【已停用，改用 `message` 留言】寫調整重點與圖片，不改狀態；照常寫入但輸出附警告，網頁上只當成「過去的處理說明」唯讀顯示。別人認領中要加 `--force`（記錄為接手）。 |
+| `report <project> <public_id\|編號> [--json] [--no-download] [--download-dir 路徑]` | 讀單張回報單；附件預設下載到 `~/.cache/airedale/` 並印出路徑。 |
+| `create <project> --title --description [--category] [--attach]... [--for-client [--notice]]` | 開新單（團隊與客戶帳號都可以）；專案有設定分類（`project categories`）時 `--category` 可指定其中之一（可省略）。`--attach` 可重複，附件規則同 `message`，PDF 請先轉成圖片；任一張不合格就整張單不建立。團隊帳號加 `--for-client` 會把這張單分享給客戶：客戶的清單、看板看得到並可看附圖、列入客戶編號，系統自動以團隊身分留一則通知留言（`--notice` 可改文字，須搭配 `--for-client`），客戶端顯示未讀；沒加的團隊單客戶完全看不到。 |
 | `request-completion <project> <public_id> [--text 文字] [--force]` | 請客戶確認完成：只發一則附「通過」按鈕的確認留言，單維持等客戶，不會直接結案。只用 `--text` 帶文字，沒給就用預設文字（不讀標準輸入，ssh、排程不會卡住）；已完成的單會被拒絕。只接受 public_id。 |
-| `status <project> <public_id\|編號> <狀態> [--force]` | 改狀態：`new`／`needs_input`，或中文名稱（等工程師／等客戶，客戶稱呼照站台設定；舊名稱待處理／待審核也接受）。`completed`（已完成）只由客戶在網頁上按「完成」或確認留言上的「通過」，指定了會被擋下（`completed_by_client_only`）。網頁上團隊不能改狀態，要改用這個指令。 |
-| `message <project> <public_id\|編號> --body [--attach]...` | 以自己的帳號留言；`--attach`（舊名 `--image`）除了 jpg／png／webp 圖片（每張 10 MB）也收 mp4 影片（每支 50 MB），最多 5 個檔。等工程師的單留言後自動改成等客戶。 |
-| `draft <project> <public_id> --body 文字 [--replace-message 留言id] [--attach 圖檔或 mp4]...` | 寫待審留言（草稿，`--text` 同 `--body`）：客戶看不到，團隊在單頁按「送出」才發出；`--replace-message` 送出時改寫那則團隊留言（不新增）。附件規則同 `message`（可附 mp4，送出時影片一起帶到正式留言）。只接受 public_id。 |
+| `status <project> <public_id\|編號> <狀態> [--force]` | 改狀態：`new`／`needs_input`，或中文名稱（等工程師／等客戶，客戶稱呼照站台設定）。`completed`（已完成）只由客戶在網頁上按「完成」或確認留言上的「通過」，指定了會被擋下（`completed_by_client_only`）。網頁上團隊不能改狀態，要改用這個指令。 |
+| `message <project> <public_id\|編號> --body 文字 [--attach 路徑]...` | 留言可附 JPG、PNG、WebP（10 MB）或 MP4、MOV、WebM（100 MB），最多 5 個。團隊回覆等工程師的單會轉等客戶。 |
+| `message-edit <project> <public_id\|編號> <留言id> --body 新內容 [--attach 路徑]... [--remove 附件id]...` | 編輯團隊留言，留言 ID 從 `report` 查。 |
+| `message-withdraw <project> <public_id\|編號> <留言id>` | 收回團隊留言，原附件隨之失效。 |
+| `draft <project> <public_id> --body 文字 [--replace-message 留言id] [--attach 路徑]...` | 寫待審留言（草稿）：客戶看不到，團隊在單頁按「送出」才發出；`--replace-message` 送出時改寫那則團隊留言（不新增）。附件規則同 `message`（可附影片，送出時影片一起帶到正式留言）。只接受 public_id。 |
 | `claim` / `release <project> <public_id\|編號> [--force]` | 認領／釋放，讓其他人與 AI 知道誰在處理。 |
 | `handoff <project> <public_id\|編號> --note [--release]` | 寫交接紀錄（做到哪、下一步），只有團隊看得到。 |
 
-`<public_id|編號>` 的純數字是開發團隊頁面的清單編號；客戶頁面只算客戶建立的單，兩邊編號可能不同（客戶帳號用的是客戶頁面的編號）。在 Claude Code、Codex 裡執行時，會自動標示是哪個 AI 做的；可用環境變數 `FEEDBACK_DESK_AGENT` 指定。
+`<public_id|編號>` 的純數字是開發團隊頁面的清單編號；客戶頁面也包含分享給客戶的團隊單，兩邊編號可能不同（客戶帳號用的是客戶頁面的編號）。在 Claude Code、Codex 裡執行時，會自動標示是哪個 AI 做的；可用環境變數 `FEEDBACK_DESK_AGENT` 指定。
 
 ## 開發
 
+在全新工作樹執行，確認沒有沿用其他環境的 `.wrangler`、憑證或資料。單卡只跑受影響的檢查，整合驗收見[驗證規則](.agent-rules/verification.md)。
+
 ```bash
-npm install       # 也會建置 dist/
-npm test          # 建置 + Workers 測試（本機 workerd）+ CLI 測試
+npm ci --prefer-offline --no-audit --no-fund  # prepare 建置 dist/
+npm run typecheck
+npm run test:worker -- test/worker/rows.test.tsx
+npm run test:cli -- test/cli/cli.test.ts
+npm test          # 整合驗收才執行，建置 + Workers 測試（本機 workerd）+ CLI 測試
 npm run dev       # 本機執行（wrangler.dev.jsonc，本機 D1／R2，不會動到 Cloudflare 上的資源）
+```
+
+`npm run dev` 會重建、執行 `node dist/d1-local.js`，再以 `wrangler.dev.jsonc` 與同一個 `.wrangler/state` 啟動。開發設定只供本機使用，不會建立團隊帳號。需完整登入流程可用上面的 Docker 範例。
+
+在同一工作樹停止開發伺服器後，可唯讀核對安裝歷史、外鍵與完整性。預期依序為一筆初始檔、無違規、`ok`。
+
+```sh
+for sql in 'SELECT id,name,applied_at FROM d1_migrations' 'PRAGMA foreign_key_check' 'PRAGMA integrity_check'
+do
+  npx wrangler d1 execute DB --local -c wrangler.dev.jsonc --persist-to .wrangler/state --command "$sql"
+done
 ```
 
 ## 專案來源
 
-Airedale 獨立維護 Docker、工單自動化與 Whippet 整合。保留 upstream 作為安全、權限與資料完整性修正的來源，逐項確認影響後移植。[Feedback Desk](https://github.com/aixwangtw/feedback-desk)
-
-2026-11-25 比對時，從共同基底 `fe572e9` 算起，Airedale 的 `01b9753` 多 55 個提交，upstream 的 `c4b74ab` 多 4 個提交。雙方的 `0016` migration 分別用於自動化佇列與工單合併。若要引入合併功能，須另編 migration，並驗證合併對佇列、巡檢關聯與部署重測的影響。[Upstream 當時的版本](https://github.com/aixwangtw/feedback-desk/commit/c4b74abc5d133400a4be7fd7a6f0570f6886410e)
+Airedale 獨立維護，參考 [Feedback Desk](https://github.com/aixwangtw/feedback-desk) 的安全、權限與資料完整性修正時，逐項確認對現行介面與唯一初始 SQL 的影響。
 
 ## 授權
 

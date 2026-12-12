@@ -559,6 +559,13 @@ describe('patrol-token', () => {
         expect(await main(['patrol-token', 'issue', '--developer', 'alex', '--name', '雲端排程'], fake.rt)).toBe(0);
         expect(fake.calls[0].body).toEqual({ developer: 'alex', name: '雲端排程' });
         expect(fake.text()).toContain('fdp_plain_once');
+        const help = fakeRuntime();
+        await main(['help'], help.rt);
+        for (const output of [help.text(), fake.text()]) {
+            expect(output).toContain('編輯／收回團隊留言');
+            expect(output).toContain('請客戶確認完成');
+            expect(output).toContain('不能結案或刪除工單');
+        }
         expect(await main(['patrol-token', 'list'], fake.rt)).toBe(0);
         expect(fake.text()).toContain('雲端排程');
         expect(await main(['patrol-token', 'revoke'], fake.rt)).toBe(1);

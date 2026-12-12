@@ -164,10 +164,8 @@ export async function token(rt: Runtime, argv: string[]): Promise<number> {
     throw new CliError('用法：airedale token create|list|revoke');
 }
 
-/**
- * `patrol-token issue|list|revoke`: tokens for the scheduled patrol API (/api/patrol), which can
- * only read reports, leave messages and set needs_input.
- */
+export const PATROL_SCOPE = '排程 API（/api/patrol）可列專案、讀單、發表／編輯／收回團隊留言、寫待審留言、請客戶確認完成及改成等客戶（needs_input）。不能結案或刪除工單。';
+
 export async function patrolToken(rt: Runtime, argv: string[]): Promise<number> {
     const [action, ...rest] = argv;
     const args = parse(rest, { developer: { type: 'string' }, name: { type: 'string' }, id: { type: 'string' } });
@@ -183,7 +181,7 @@ export async function patrolToken(rt: Runtime, argv: string[]): Promise<number> 
         }
         rt.out(`已建立排程 token #${created.id}（${escapeInline(created.developer)}，${escapeInline(created.name)}）。明文只顯示這一次：`);
         rt.out(created.token);
-        rt.out('排程 API 網址前綴：/api/patrol（只能讀單、留言、改成等客戶 needs_input）。');
+        rt.out(PATROL_SCOPE);
         return 0;
     }
     if (action === 'list') {

@@ -1,7 +1,7 @@
 import { MESSAGE_HINT } from '../shared/attachment-rules';
 import { claim, create, draft, handoff, message, messageEdit, messageWithdraw, release, report, reports, requestCompletion, status } from './commands/reports';
 import { client, developer, project, publicReporting } from './commands/admin';
-import { login, logout, mcp, patrolToken, token } from './commands/auth';
+import { login, logout, mcp, PATROL_SCOPE, patrolToken, token } from './commands/auth';
 import { accountCommand, bootstrap, deploy, init } from './commands/deploy';
 import { CLI_COMMAND, CliError, defaultRuntime, type Runtime } from './runtime';
 
@@ -13,7 +13,7 @@ export const HELP = `airedale ${VERSION}：在 Cloudflare Workers 免費方案�
 部署（在要放設定檔的資料夾執行）
   init [--name airedale] [--domain feedback.example.com] [--no-cron] [--force]
                                    產生或檢查 wrangler.jsonc
-  deploy                           部署 Worker、建立 D1/R2、套用資料庫 migrations
+  deploy                           驗證 D1 或初始化空庫，再部署 Worker 並綁定 R2
   bootstrap <帳號> [--name 顯示名稱] [--set-password | --password-stdin]
                                    直接寫入 D1 建立第一個團隊帳號；不加密碼參數就由系統產生
   account recover <帳號> [--project slug]
@@ -30,8 +30,8 @@ export const HELP = `airedale ${VERSION}：在 Cloudflare Workers 免費方案�
   token create [--expires 天數] [--agent 名稱]|list|revoke <id>
                                    管理 API token
   patrol-token issue [--developer 帳號] [--name 用途]|list|revoke --id 編號
-                                   排程專用 token（/api/patrol）：只能讀單、留言、寫待審留言、改成等客戶（needs_input），
-                                   不能改成已完成或刪除；只存雜湊、可撤銷、限制速率
+                                   ${PATROL_SCOPE}
+                                   只存雜湊、可撤銷、限制速率
 
 專案與帳號
   project create <名稱> [--slug] [--client-name] [--no-client]

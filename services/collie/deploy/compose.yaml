@@ -31,6 +31,8 @@ services:
       FLYWAY_PASSWORD: ${COLLIE_MIGRATOR_PASSWORD:?required}
       FLYWAY_DEFAULT_SCHEMA: public
       FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_IGNORE_MIGRATION_PATTERNS: ""
+      FLYWAY_VALIDATE_MIGRATION_NAMING: "true"
     volumes:
       - type: bind
         source: ../db/migrations
@@ -38,7 +40,7 @@ services:
         read_only: true
         bind:
           create_host_path: false
-    command: ["migrate"]
+    command: ["migrate", "validate"]
 
   collie:
     build: ..

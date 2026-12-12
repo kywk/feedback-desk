@@ -7,10 +7,16 @@ import (
 	"errors"
 	"log/slog"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
+	"time"
 
+	"collie/internal/adapters"
 	"collie/internal/config"
+	"collie/internal/platform"
+	"collie/internal/queue"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 func TestProbes(t *testing.T) {
@@ -71,5 +77,35 @@ func TestModesWithoutSources(t *testing.T) {
 				t.Fatal("unexpected worker state or unsafe log")
 			}
 		})
+	}
+}
+
+// TestSchemaGate runs against the isolated fixtures created by test/schema/run.sh.
+func TestSchemaGate(t *testing.T) {
+	state := os.Getenv("COLLIE_TEST_GATE")
+	if state == "" {
+		t.Skip("run bash test/schema/run.sh")
+	}
+	db, err := sql.Open("pgx", "")
+	if err != nil || db.PingContext(t.Context()) != nil {
+		t.Fatal("cannot connect to isolated database")
+	}
+	defer db.Close()
+	g := gate{db: db, check: platform.CheckSchema}
+	w := httptest.NewRecorder()
+	g.probes().ServeHTTP(w, httptest.NewRequest("GET", "/readyz", nil))
+	if state == "pass" {
+		if w.Code != 200 {
+			t.Fatal("valid installation not ready")
+		}
+		return
+	}
+	if state != "fail" || w.Code != 503 || w.Body.String() != "schema_check_failed\n" {
+		t.Fatal("expected sanitized readiness failure")
+	}
+	c := adapters.Connection{Scope: adapters.Scope{OrganizationID: "qa", ProjectID: "p", SourceInstance: "a"}, ID: "a", ServiceAccountID: "bot"}
+	_, err = queue.Claim(t.Context(), db, c, "probe", time.Minute)
+	if err == nil || errors.Is(err, sql.ErrNoRows) {
+		t.Fatal("worker was not blocked")
 	}
 }

@@ -10,7 +10,7 @@
 
 ## 接續目前任務
 
-先核對[波次表](../tracking/waves.md)和[下一位 PM 提示詞](../tracking/handoff/next-pm.md)。若 C3-05 尚未驗收，可直接派發以下唯讀查核。
+先核對[波次表](../tracking/waves.md)和[下一位 PM 提示詞](../tracking/handoff/next-pm.md)。C3-05 實機由專案負責人另行驗收。以下唯讀查核供負責人啟動驗收時使用。
 
 > 依 services/collie/AGENTS.md 與 docs/tracking/tasks/C3.md 核對實際 HEAD、受測範圍及 test/corgi/README.md 的前置條件。確認隔離 Gateway、兩位身分、無人值守核准、發布與節點。只回報設定名稱、缺項、負責人與解除方式，不印出密鑰、不建立任務。具備條件後，另依目前交接安排受控測試。
 

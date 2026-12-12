@@ -1,8 +1,17 @@
 # Collie PM 交接｜2026-12-13
 
-**下一張卡是 [C3-05](../tasks/C3.md)，目前待受控環境驗收。** C1、C2 已驗收，C3-01～04 已整合，[G0～G4](../../../../../docs/tracking/clean-baseline.md) 已合回 main。C4～C11 尚未派工。
+**本批交接停在 [C3-05](../tasks/C3.md)。** 由專案負責人稍後執行受控實機驗收。接手時先查已有證據，勿自動啟動實機測試或建立外部任務。C1、C2 已驗收，C3-01～04 已整合，[G0～G4](../../../../../docs/tracking/clean-baseline.md) 已合回 main。C4～C11 尚未派工。
 
 [專案現況](../../../../../docs/tracking/handoff/current.md) · [下一位 PM 提示詞](next-pm.md) · [服務規範](../../../AGENTS.md) · [波次](../waves.md) · [派工指南](../../guides/dispatch.md)
+
+## 接手清單
+
+| 負責人 | 現況與下一步 | 完成依據 |
+| --- | --- | --- |
+| 服務整合開發 | [啟動入口](../../../cmd/collie/main.go) 目前未注入綁定。將受信任來源、原 Corgi 身分、角色發布、即時授權與租約持有人交給 [app.Run](../../../internal/app/app.go)，未設定時維持停用 | 受控程序重啟後以同一操作鍵恢復，不搶有效租約，不重送已取消或版本改變的工作 |
+| 服務整合開發 | [ReplayPending](../../../internal/agents/replay.go) 只處理未確認送件。另接通已送件與取消中工作的[對帳流程](../../../internal/agents/recovery.go) | 已知 ID 直接查回。停止與回收收據未齊前禁止重派。不得把測試環境變數當成服務設定 |
+| 專案負責人與維運 | 依下方手冊在受控站測試。PM 直接測試可與服務綁定分開進行 | 留存去敏的任務、拒讀、模型停止與節點回收證據。另列其餘三角色覆蓋範圍 |
+| QA 與 PM | 核對實機證據與受測版本，補登[日誌](../devlog/C3.md) | 完成跨程序驗收後判定 C3-05，通過才派 C4-01 |
 
 ## 1. 核對版本與證據
 
@@ -11,6 +20,7 @@
 ```sh
 git status --short --branch
 git rev-parse HEAD
+git diff --stat 45a69e8..HEAD -- services/collie ':(exclude)**/*.md'
 git merge-base --is-ancestor 45a69e8961db75277c020affb2cbbbcbd2a355fa HEAD
 git worktree list
 ```
@@ -28,10 +38,10 @@ git worktree list
 
 先核對受控環境的無人值守授權、四角色發布與真節點。補驗實際模型停止與節點回收收據，並在明確綁定來源與 Corgi 後查核常駐 Worker 自動復工。勿以計算子程序或獨立 Runtime 取代。本機複驗請用[現行服務指南](../../../README.md)與新建的隔離身分。以下為受控站驗收流程。
 
-**主責**　`collie-c3-05-live`。先讀 [C3 任務卡](../tasks/C3.md)、[驗收日誌](../devlog/C3.md)、[實測說明](../../../test/corgi/README.md)及 [Corgi 契約](../../../contracts/corgi-integration.md)。可修改 `services/collie/test/corgi/` 與 `services/collie/docs/tracking/devlog/C3.md`。產品缺陷交原模組負責人修正。
+**執行時機**　專案負責人開始驗收時使用以下步驟。先讀 [C3 任務卡](../tasks/C3.md)、[驗收日誌](../devlog/C3.md)、[實測說明](../../../test/corgi/README.md)及 [Corgi 契約](../../../contracts/corgi-integration.md)。可修改 `services/collie/test/corgi/` 與 `services/collie/docs/tracking/devlog/C3.md`。產品缺陷交原模組負責人修正。
 
 1. **先做唯讀查核。** 依實測說明逐項確認執行測試的終端能取得 `COLLIE_C305_*` 設定，只列缺少的變數名稱。確認隔離 Gateway、Workspace、Project、金鑰譜系、兩位獲准身分、無人值守核准、四角色發布版本及在線節點。確認 PM 使用 `gateway_verified`。本輪未注入設定。確認授權後，在服務目錄執行 `COLLIE_C305_PREFLIGHT=1 go test -count=1 -timeout=3m -run '^TestLivePMPreflight$' ./test/corgi`。此步只查兩人可見的 PM 發布，無法驗證節點或授權。
-2. **若缺條件。** 回報缺項、負責人及解除方式。只請使用者提供受控設定位置或另建隔離專案的明確授權，不索取金鑰內容。可同步準備測試資料、比對契約與整理驗收缺口。禁止自行發證、發布角色或操作正式站。
+2. **若缺條件。** 只記缺項、負責人與解除方式，保留待驗狀態。不要索取金鑰、自行發證、發布角色或操作正式站。
 3. **條件齊備才送件。** 在受限紀錄保存核准人、觸發人、目標版本與本輪 RUN。以下指令會建立兩張合成任務，重送第一張並取消第二張。在 `services/collie/` 執行。
 
 ```sh

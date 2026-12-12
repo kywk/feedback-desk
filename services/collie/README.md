@@ -2,7 +2,7 @@
 
 開發從[開工指南](docs/guides/kickoff.md)開始，依[實作計畫](docs/tracking/implementation-plan.md)分工，並用[環境準備清單](docs/research/readiness.md)確認各波所需證據。
 
-**G4 已完成，下一項是 [C3-05 受控實機驗收](docs/tracking/handoff/current.md)。** 預設只提供探針。通過 C3-05 後才進入 C4。來源尚未綁定時在 Airedale 人工處理，不承諾補派。
+**C3-05 本機回歸完成，實機驗收由專案負責人稍後執行。** [接手清單](docs/tracking/handoff/current.md)分列剩餘開發與驗收。預設只提供探針。通過 C3-05 後才進入 C4，現階段在 Airedale 人工處理。
 
 先開啟[離線互動原型](docs/ux/index.html)體驗報案、補件、審查與驗收。原型使用範例資料，沒有連接工單、Git 或模型服務。
 

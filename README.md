@@ -1,6 +1,8 @@
 # Airedale
 
-[專案現況與交接](docs/tracking/handoff/current.md) · [整合驗收](docs/tracking/devlog/G4.md) · [Collie 開發進度](services/collie/docs/tracking/waves.md)
+[專案現況與交接](docs/tracking/handoff/current.md) · [清理驗收](docs/tracking/devlog/G4.md) · [Corgi 整合交接](services/collie/docs/tracking/handoff/current.md) · [Collie 開發進度](services/collie/docs/tracking/waves.md)
+
+**AI 自動接單尚未啟用。** Collie 的 Corgi 用戶端及待送件復工已通過本機測試。受控實機驗收由專案負責人另行執行，服務啟動綁定與 Airedale 自動派單仍待開發。
 
 **開發期只支援全新安裝與同版重啟。** 新站請用獨立目錄、全新資源名稱與空庫。保留既有資料、憑證和資料卷，不匯入或就地升級。
 

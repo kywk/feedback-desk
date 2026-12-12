@@ -1,6 +1,6 @@
 # Collie 分波派工計畫
 
-[跨服務清理 G1～G4](../../../../docs/tracking/clean-baseline.md) 已完成。目前由獨立 QA 接續 [C3-05 受控驗收](handoff/current.md)，通過後才啟動 C4。
+[跨服務清理 G1～G4](../../../../docs/tracking/clean-baseline.md) 已完成。[C3-05 受控驗收](handoff/current.md) 由專案負責人另行執行。服務啟動綁定及已送件、取消中任務的自動對帳仍待接通。C3-05 通過後才啟動 C4。
 
 依[實作計畫](implementation-plan.md)確認各里程碑分工，環境限制見[開工準備清單](../research/readiness.md)。
 

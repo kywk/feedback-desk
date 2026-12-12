@@ -7,13 +7,17 @@ COLLIE_APP_PASSWORD=$(openssl rand -hex 24)
 COLLIE_MIGRATOR_PASSWORD=$(openssl rand -hex 24)
 override=$(mktemp)
 compose() { docker compose -p "$project" -f deploy/compose.yaml -f "$override" "$@"; }
-trap 'compose down; rm -f "$override"' EXIT
+cleanup() {
+  compose down -v || { echo "清理失敗 $project" >&2; exit 1; }
+  rm -f "$override"
+}
+trap cleanup EXIT
 cat >"$override" <<'YAML'
 services:
   db:
     ports: ["127.0.0.1::5432"]
 YAML
-echo "Isolated project $project (volume retained)"
+echo "Isolated project $project"
 compose up -d --wait db
 sql() { compose exec -T db psql -XAtq -v ON_ERROR_STOP=1 -U collie_migrator -d "$PGDATABASE" "$@"; }
 migrate() { compose run --rm --no-deps -e "FLYWAY_URL=jdbc:postgresql://db:5432/$PGDATABASE" flyway; }

@@ -1,20 +1,60 @@
-# Collie PM 交接
+# Collie PM 交接｜2026-12-12
 
-**C1、C2 已驗收。C3-01～04 已整合，C3-05 本機通過，待 Corgi 實機驗收。C4～C11 尚未派工。** 本機 feature/collie，原始分支 main，未推送。先核對 git status、git log 與[波次](../waves.md)。每波以整合版執行根目錄 npm run typecheck、npm test，服務目錄 go test ./...，另驗該波情境。未通過前不放行下一波。
+**接手後先派獨立 QA 查核 C3-05 實機條件。** C1、C2 已驗收。C3-01～04 已整合，C3-05 本機通過，尚未取得核准的 Corgi 隔離環境與實機收據。C4～C11 尚未派工。
 
-C3-01 59be51a → C3-02 a0ab84b、C3-03 85fd8d9 → b67cca6。C3-04 23bbc61、C3-05 5478025，租約修正 2a4a40f，整合版 c4e327153af2e4d2ba03482a316097cbb1e36798，複驗 f6aa29e。C3-04 另負責 V4 任務快照與平台版本清單。
+[下一位 PM 啟動提示詞](next-pm.md) · [服務規範](../../../AGENTS.md) · [波次與交付規則](../waves.md) · [派工指南](../../guides/dispatch.md)
 
-見 [C3 任務卡](../tasks/C3.md)及[驗收日誌](../devlog/C3.md)。每次新增 Flyway 遷移須同步 internal/platform/schema.go 的版本清單。真實整合條件見[環境準備](../../research/readiness.md)。本輪子代理使用 Herdr 掛在專案父終端，GPT-6.3 Astra medium fast，收件後關閉。平行工作樹放在 ~/workspace/worktrees/airedale/。提交前載入 smart-commit，不推送、不操作正式資料。
+## 1. 核對接手版本
 
-## 接手先做 C3-05
+在 Airedale 根目錄讀取 [AGENTS.md](../../../../../AGENTS.md) 與[根目錄交接](../../../../../docs/tracking/handoff/current.md)，再執行以下指令。
 
-1. 取得核准的隔離 Gateway、Workspace、Project、Project Key 譜系、原使用者與異人測試身分，確認無人值守核准、四角色發布版本及在線節點。依[實測入口](../../../test/corgi/README.md)注入設定，不將金鑰放進命令列、Git 或日誌。
-2. 獨立 QA 執行 TestLivePM，核對原鍵重送、結果查回、異人拒絕、取消與節點回收。另驗 Gateway 失聯、重啟及受信回呼，將去敏收據補入 C3 日誌。測試跳過或替身結果不計實機。
-3. 通過後由 PM 更新 C3 狀態，填入已驗收 SHA 再派 [C4](../tasks/C4.md)。全部波次通過並完成最終整合測試後才合回 main。
+```sh
+git status --short --branch
+git rev-parse HEAD
+git log -5 --oneline
+git merge-base --is-ancestor c4e327153af2e4d2ba03482a316097cbb1e36798 HEAD
+git worktree list
+```
 
-## 基準與範圍
+- 沿用本機 `feature/collie`。原始分支 `main` 在 `cf37ff6`，尚未合回或推送。上次交接提交為 `df105bf`，後續文件提交可位於其後。若分支或祖先不符，先查明原因，保留工作區。
+- 用實際 HEAD 完整 SHA 派工。若已有新驗收紀錄，從第一項未完成工作接續。前輪 Herdr 子代理、臨時工作樹及已合併子分支已清理。
+- 保留三個既有未追蹤檔案 `docs/screenshots/e2e-pm-pane.png`、`docs/tracking/devlog/README.md`、`herdr-shot.png`，不納入提交。
 
-- 工作區為 Airedale 儲存庫，服務根目錄為 `services/collie/`。C0 設計基準已推送至 `origin/main`，完整 SHA 為 `89b6d4d3816ba7f24127a4f36e2acbd443b02c9e`。此為基準版本，後續文件提交可位於其後。
-- [C0 走查](../devlog/c0.md)涵蓋規格、契約及離線原型。[C1](../devlog/C1.md)與 [C2](../devlog/C2.md) 已有獨立驗收紀錄。Airedale W1～W4 是舊系統回歸基準，不能計入 Collie 的驗收。
-- Airedale 與 Jira 持有工單及結案權。Collie 管理處理流程、授權與收據。AI 僅由 Corgi 提供，Whippet 管理驗證。禁止直接存取 Airedale D1 或繞過 Corgi 呼叫模型。
-- 初次交接時有三個既有未追蹤檔案，分別為 `docs/screenshots/e2e-pm-pane.png`、`docs/tracking/devlog/README.md`、`herdr-shot.png`。保留使用者變更，不納入任務提交。
+| 里程碑 | 已有證據 | 接續注意事項 |
+| --- | --- | --- |
+| [C1](../devlog/C1.md) · 460959b | 真實容器、空庫、重啟、錯版停領、租戶隔離 | 新增 Flyway 遷移要同步 `internal/platform/schema.go` |
+| [C2](../devlog/C2.md) · 792bb2c | PostgreSQL 競領、中斷恢復、拒寫不殘留待送收據 | 來源為替身，正式入口預設只開探針 |
+| [C3](../devlog/C3.md) · 23bbc61 | 型別檢查、Worker 377、CLI 136、Go、契約、Flyway V1～V4 通過。另有 MinIO 實測 | Gateway 為替身，四角色實機覆蓋須分列 |
+| C3 租約複驗 · c4e3271 | 真實 PostgreSQL 搭配模擬 Gateway，四項生命週期測試通過 | 待送任務須持有效租約呼叫 RecoverWithLease 或 PollWithLease |
+
+## 2. 第一張派工單｜C3-05 獨立 QA
+
+**主責**　`collie-c3-05-live`。先讀 [C3 任務卡](../tasks/C3.md)、[驗收日誌](../devlog/C3.md)、[實測說明](../../../test/corgi/README.md)及 [Corgi 契約](../../../contracts/corgi-integration.md)。可修改 `services/collie/test/corgi/` 與 `services/collie/docs/tracking/devlog/C3.md`。產品缺陷交原模組負責人修正。
+
+1. **先做唯讀查核。** 依實測說明逐項確認執行測試的終端能取得 `COLLIE_C305_*` 設定，只列缺少的變數名稱。確認隔離 Gateway、Workspace、Project、金鑰譜系、兩位獲准身分、無人值守核准、四角色發布版本及在線節點。確認 PM 使用 `gateway_verified`。環境變數齊全仍須核對授權範圍。
+2. **若缺條件。** 回報缺項、負責人及解除方式。只請使用者提供受控設定位置或另建隔離專案的明確授權，不索取金鑰內容。可同步準備測試資料、比對契約與整理驗收缺口。禁止自行發證、發布角色或操作正式站。
+3. **條件齊備才送件。** 在受限紀錄保存核准人、觸發人、目標版本與本輪 RUN。以下指令會建立兩張合成任務，重送第一張並取消第二張。在 `services/collie/` 執行。
+
+```sh
+COLLIE_C305_LIVE=1 go test -count=1 -v -timeout=7m -run '^TestLivePM$' ./test/corgi
+```
+
+4. **中斷先對帳。** 原身分、原 RUN、原操作鍵查回任務，確認取消與節點回收後才開新一輪。不得以新鍵盲目重送。未設定、SKIP、替身通過都不能列為實機成功。
+5. **交付證據。** 依下表補登受測 SHA、環境、命令、實測／模擬／未驗、清理與缺陷。識別碼僅留 SHA-256 前 16 碼。不要將原始輸出、客戶資料、憑證或內部對話寫入 Git。
+
+| 驗收項目 | PM 放行前核對 |
+| --- | --- |
+| E01、E15 | 真 PM 原鍵重送取得同一 task，能查回 attempt、釋出參照、摘要及有效輸出 |
+| E14 | 取消後結果不可讀，另核對節點停止與回收。補驗 Gateway 失聯、服務重啟、過期結果拒絕 |
+| E16 | 異人查詢回 404，越界不可讀。另核對受信回呼、未釋出拒讀及跨專案限制 |
+
+`TestLivePM` 僅涵蓋部分情境。依[驗收矩陣](../../testing/acceptance.md)另記 `host_reference` 與其他角色的覆蓋。完整 Airedale 接單歸 C4，勿拿舊 W1～W4 回歸代替。
+
+## 3. 放行與後續派工
+
+- PM 核對證據後更新 [C3 卡](../tasks/C3.md)、[波次表](../waves.md)與本文件。通過才將實際已驗收整合 SHA 填入 [C4 卡](../tasks/C4.md)。先派 C4-01 來源後端，契約固定後平行派 C4-02 報案介面及 C4-03 對話整合，合併後派 C4-04 獨立 QA。
+- 使用 `herdr-core`，確認本次 Airedale PM 父終端，勿沿用歷史 ID。以 `hc run --bg --parent` 和互動式 `codex --no-daemon` 啟動 GPT-6.3 Astra medium，確認 Herdr 側欄歸屬。用 `hc wait` 收件，讀取結果並核對 SHA 後自動關閉與移除本次子終端。
+- 平行任務各用 `~/workspace/worktrees/airedale/` 下的獨立工作樹。每張卡指定前置 SHA、允許檔案、驗收編號和交付條件。每次提交含合併提交先載入 `smart-commit` 並完成雙掃描。
+- 單項只驗受影響路徑。每波合回 `feature/collie`，獨立 QA 在根目錄跑 `npm run typecheck`、`FEEDBACK_REPAIR_DOCKER_SMOKE=1 npm test`，在服務目錄跑 `go test ./...` 及該波情境。契約變更另跑 `node contracts/verify.cjs`。修正後只複驗受影響案例。
+- 全部波次通過後做最終整合驗證、更新文件、合回 `main`，清理本次已合併分支與乾淨工作樹。未授權不推送、不部署。
+- Airedale 與 Jira 保有工單和結案權，Collie 管理流程、授權與收據，AI 只走 Corgi，Whippet 管理驗證。禁止直讀 D1、繞過 Corgi 或並行啟用舊輪詢。

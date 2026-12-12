@@ -80,7 +80,6 @@ import { clientNotifications, teamNotifications, type Notifications } from '../l
 export const web = new Hono<AppEnv>();
 
 const PER_PAGE = 50;
-/** Column sorts; anything else (including the old latest_message_at links) is the default 'conversation' order. */
 /** 分類篩選的「未分類」：沒有分類的舊單。 */
 const UNCATEGORIZED = '_none';
 
@@ -444,8 +443,6 @@ web.post('/p/:slug/logout', async (c) => {
 
 // ---------------------------------------------------------------- global owner login & projects
 
-web.get('/login', (c) => c.redirect(paths.ownerGlobalLogin(), 302));
-
 web.get('/owner', async (c) => {
     const access = c.get('access');
     const developer = await access.globalDeveloper();
@@ -536,11 +533,16 @@ web.get('/owner/:slug', async (c) => {
         await access.setIntendedUrl(currentPathWithQuery(c));
         return c.redirect(paths.ownerLogin(project.slug), 302);
     }
-    const status = c.req.query('status');
-    return c.redirect(status ? `${paths.portal(project.slug)}?status=${encodeURIComponent(status)}` : paths.portal(project.slug), 302);
+    const tab = portalTab(c);
+    return c.redirect(tab ? `${paths.portal(project.slug)}?tab=${tab}` : paths.portal(project.slug), 302);
 });
 
 // ---------------------------------------------------------------- portal
+
+function portalTab(c: AppContext): PortalTab | undefined {
+    const input = c.req.query('tab');
+    return PORTAL_TABS.find((tab) => tab === input);
+}
 
 async function renderPortal(c: AppContext, project: Project, form?: PortalFormState, status: 200 | 422 = 200): Promise<Response> {
     const access = c.get('access');
@@ -551,13 +553,8 @@ async function renderPortal(c: AppContext, project: Project, form?: PortalFormSt
     // Default: the chat panel's order (unread first, then by the newest message).
     const sort = (SORTS as readonly string[]).includes(sortInput) ? sortInput : 'conversation';
     const direction: 'asc' | 'desc' = c.req.query('direction') === 'asc' ? 'asc' : 'desc';
-    const statusInput = c.req.query('status') ?? '';
-    const selectedStatus: ReportStatus | null = isStatus(statusInput) ? statusInput : null;
-    // 頁籤直接對應狀態：舊網址帶 status= 時照舊只用狀態篩選、不套頁籤；否則團隊預設「等工程師」（new）、客戶預設「等客戶」（needs_input）。
-    const tabInput = c.req.query('tab') ?? '';
     // 編輯失敗重新顯示時用「全部」，被編輯的單一定在畫面上，對話框才能帶著錯誤重開。
-    const defaultTab: PortalTab = form?.bag === 'editReport' ? 'all' : isOwner ? 'developer' : 'client';
-    const selectedTab: PortalTab | null = selectedStatus ? null : (PORTAL_TABS as readonly string[]).includes(tabInput) ? (tabInput as PortalTab) : defaultTab;
+    const selectedTab = portalTab(c) ?? (form?.bag === 'editReport' ? 'all' : isOwner ? 'developer' : 'client');
     const categories = projectCategories(project);
     const categoryInput = c.req.query('category') ?? '';
     const selectedCategory = categories.length > 0 && (categoryInput === UNCATEGORIZED || categories.includes(categoryInput)) ? categoryInput : '';
@@ -609,15 +606,9 @@ async function renderPortal(c: AppContext, project: Project, form?: PortalFormSt
         filters.push("creator_type = 'developer' AND creator_developer_id = ?");
         bindings.push(Number(creator.slice('developer:'.length)));
     }
-    if (selectedStatus) {
-        filters.push('status = ?');
-        bindings.push(selectedStatus);
-    }
-    if (selectedTab === 'developer' || selectedTab === 'client') {
+    if (selectedTab !== 'all') {
         filters.push('waiting = ?');
         bindings.push(selectedTab);
-    } else if (selectedTab === 'completed') {
-        filters.push("status = 'completed'");
     }
     if (selectedCategory === UNCATEGORIZED) {
         filters.push("(category IS NULL OR category = '')");
@@ -719,7 +710,6 @@ async function renderPortal(c: AppContext, project: Project, form?: PortalFormSt
             statusCounts={statusCountMap}
             sort={sort}
             direction={direction}
-            selectedStatus={selectedStatus}
             selectedTab={selectedTab}
             tabCounts={tabCounts}
             selectedCategory={selectedCategory}
@@ -765,6 +755,9 @@ function parseIssues(form: URLSearchParams): IssueInput[] {
         const match = /^issues\[([^\]]+)\]\[(title|description|category|upload_ids)\](\[\])?$/.exec(key);
         if (!match) {
             continue;
+        }
+        if ((match[2] === 'upload_ids') !== Boolean(match[3])) {
+            abort(422, '問題欄位格式無效。');
         }
         const issue = issues.get(match[1]) ?? { title: '', description: '', category: '', uploadIds: [] };
         if (match[2] === 'upload_ids') {
@@ -1262,7 +1255,7 @@ web.get('/p/:slug/attachment-thumbs', async (c) => {
         return deny(c, project);
     }
     const isOwner = await access.isOwner(project);
-    const ids = [...new Set(c.req.queries('ids[]') ?? c.req.queries('ids') ?? [])].filter((id) => id !== '').slice(0, 100);
+    const ids = [...new Set(c.req.queries('ids[]') ?? [])].filter((id) => id !== '').slice(0, 100);
     if (ids.length === 0) {
         return c.json({ reports: {} }, 200, { 'Cache-Control': 'private, no-store' });
     }

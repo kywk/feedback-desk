@@ -7,10 +7,6 @@ export interface Project {
     client_display_name: string | null;
     owner_token_hash: string;
     client_token_hash: string | null;
-    /** Before migration 0005 the one client login of the project; now only used to find that account. */
-    client_username: string | null;
-    /** Emptied by migration 0005; client passwords live in client_accounts. */
-    client_password_hash: string | null;
     login_prefill_username: string | null;
     login_prefill_password: string | null;
     public_reporting_enabled: number;
@@ -36,7 +32,7 @@ export interface Developer {
     updated_at: string;
 }
 
-/** One client person of one project (migration 0005). */
+/** One client person of one project. */
 export interface ClientAccount {
     id: number;
     project_id: number;

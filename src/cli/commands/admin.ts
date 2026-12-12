@@ -26,7 +26,6 @@ export async function project(rt: Runtime, argv: string[]): Promise<number> {
         slug: { type: 'string' },
         'client-name': { type: 'string' },
         'no-client': { type: 'boolean' },
-        prefill: { type: 'boolean' },
         clear: { type: 'boolean' },
     });
     const api = apiFor(rt, str(args, 'url'));
@@ -100,21 +99,8 @@ export async function project(rt: Runtime, argv: string[]): Promise<number> {
             rt.out('舊的開發團隊入口已失效，請安全保存新連結。');
             return 0;
         }
-        case 'client-account': {
-            const slug = requirePositional(args, 0, '<slug>');
-            const username = requirePositional(args, 1, '<帳號>');
-            const result = await api.post<{ username: string; password: string; prefill: boolean; prefill_active: boolean; login_url: string }>(`/projects/${encodePath(slug)}/client-account`, {
-                username,
-                prefill: bool(args, 'prefill'),
-            });
-            if (bool(args, 'json')) return printJson(rt, result);
-            rt.out(`已設定 ${slug} 的客戶帳號（登入頁 ${result.login_url}）`);
-            printClientPassword(rt, result);
-            rt.out(`（這個指令保留相容用；每位客戶各開一個帳號請改用 ${CLI_COMMAND} client create ${slug} <帳號> --name 名字）`);
-            return 0;
-        }
         default:
-            throw new CliError('用法：airedale project create|list|categories|client-link|owner-link|client-account');
+            throw new CliError('用法：airedale project create|list|categories|client-link|owner-link');
     }
 }
 

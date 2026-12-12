@@ -123,7 +123,7 @@ describe('清單頁籤與等誰標示', () => {
         expect(tabLink(board, 'developer')).toContain('view=board');
     });
 
-    it('completed reports sit under the small 已完成 link; 全部 shows everything; old status= links still filter by status only', async () => {
+    it('completed reports sit under the small 已完成 link; 全部 shows everything; only tab controls the filter', async () => {
         const { seeded, a, b, c, d, e } = await fixture();
         const owner = await new Browser().asOwner(seeded);
         const first = await (await owner.get(`/p/${seeded.project.slug}`)).text();
@@ -133,8 +133,15 @@ describe('清單頁籤與等誰標示', () => {
         const everything = await (await owner.get(tabLink(first, 'all'))).text();
         expect(rowsOf(everything, [a, b, c, d, e])).toHaveLength(5);
         const legacy = await (await owner.get(`/p/${seeded.project.slug}?status=needs_input`)).text();
-        expect(rowsOf(legacy, [a, b, c, d, e]).sort()).toEqual(['丁調整重點較新', '丙團隊已回', '乙客戶追問'].sort());
-        expect(legacy).not.toMatch(/aria-current="page" data-portal-tab=/);
+        expect(rowsOf(legacy, [a, b, c, d, e])).toEqual([a.title]);
+        const mixed = await (await owner.get(`/p/${seeded.project.slug}?tab=client&status=new`)).text();
+        expect(rowsOf(mixed, [a, b, c, d, e])).toEqual([b.title, c.title, d.title]);
+        const redirect = await owner.get(`/owner/${seeded.project.slug}?tab=client&status=new`);
+        expect(redirect.headers.get('location')).toBe(`/p/${seeded.project.slug}?tab=client`);
+        for (const [status, tab] of [['new', 'developer'], ['needs_input', 'client'], ['completed', 'completed']]) {
+            const summary = new RegExp(`<a href="([^"]*)"[^>]*data-status-summary-item="${status}"`).exec(first);
+            expect(summary?.[1]?.replaceAll('&amp;', '&')).toBe(tabLink(first, tab));
+        }
     });
 });
 

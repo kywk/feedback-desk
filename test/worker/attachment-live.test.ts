@@ -98,6 +98,7 @@ describe('列表與看板的附件縮圖含留言附件', () => {
     it('the polling endpoint reflects a newly uploaded attachment and the unit rule matches the album', async () => {
         const { seeded, report, owner } = await setup();
         const url = thumbsUrl(seeded, [report.public_id]);
+        expect(await (await owner.get(url.replace('ids[]=', 'ids='))).json()).toEqual({ reports: {} });
         const before = (await (await owner.get(url)).json()) as { reports: Record<string, { count: number }> };
         expect(before.reports[report.public_id].count).toBe(0);
 

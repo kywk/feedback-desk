@@ -115,8 +115,10 @@ describe('upgrade from one shared client login (migration 0005)', () => {
         expect(project).toEqual({ client_username: 'teacher', client_password_hash: null });
         expect((await db.prepare('SELECT password_set_by_self FROM developers').all()).results).toEqual([{ password_set_by_self: 0 }]);
     });
+});
 
-    it('keeps a client login made before the upgrade working until that password changes', async () => {
+describe('client password grants', () => {
+    it('rejects a password grant without an account id even when the old fingerprint matches', async () => {
         const seeded = await seedProject({ clientUsername: unique('teacher'), clientPassword: 'client-password-1234567' });
         await env.DB.prepare('UPDATE projects SET client_username = ? WHERE id = ?').bind(seeded.clientAccount!.username, seeded.project.id).run();
         const secret = env.APP_SECRET;
@@ -124,9 +126,6 @@ describe('upgrade from one shared client login (migration 0005)', () => {
         const cookie = await seal(secret, 'fd_auth', { p: { [seeded.project.id]: { c: { s: 'password', f: fingerprint, e: Math.floor(Date.now() / 1000) + 3600 } } }, r: [] });
         const browser = new Browser();
         browser.cookies.set('fd_auth', cookie);
-        expect((await browser.get(`/p/${seeded.project.slug}?tab=all`)).status).toBe(200);
-
-        await env.DB.prepare('UPDATE client_accounts SET password_hash = ? WHERE id = ?').bind(await hashPassword('another-password-123456'), seeded.clientAccount!.id).run();
         expect((await browser.get(`/p/${seeded.project.slug}?tab=all`)).status).toBe(302);
     });
 });
@@ -263,7 +262,7 @@ describe('passwords people choose', () => {
         const reset = await api('POST', `/projects/${slug}/clients/${amy.account.username}/reset`, token);
         expect(reset.status).toBe(409);
         expect((await reset.json<{ error: string; message: string }>()).message).toContain('本人自己設定');
-        expect((await api('POST', `/projects/${slug}/client-account`, token, { username: amy.account.username })).status).toBe(409);
+        expect((await api('POST', `/projects/${slug}/client-account`, token, { username: amy.account.username })).status).toBe(404);
         expect((await api('DELETE', `/projects/${slug}/clients/${amy.account.username}`, token)).status).toBe(409);
         expect((await api('POST', `/projects/${slug}/clients/${amy.account.username}/disable`, token)).status).toBe(200);
 

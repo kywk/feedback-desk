@@ -8,7 +8,6 @@
 #     -e BOOTSTRAP_ADMIN=alex \
 #     airedale
 #   # 首次 log 會印出只顯示一次的密碼，存好後到 /owner/login 登入。
-#   # 從舊版升級時，掛載原本的資料卷，例如 feedback-desk-data。
 #
 # 企業內網建議（務必明確設定，見 README「Docker 自行託管」）：
 #   -e APP_SECRET=<至少 32 字元的亂數，換了全員重登入> \

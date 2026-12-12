@@ -7,14 +7,15 @@ describe('entry links and login', () => {
     it('sends a guest opening the portal to the login form and back after login', async () => {
         const seeded = await seedProject({ clientUsername: 'teacher', clientPassword: 'client-password-1234567' });
         const browser = new Browser();
-        const portal = await browser.get(`/p/${seeded.project.slug}?status=new`);
+        expect((await browser.get('/login')).status).toBe(404);
+        const portal = await browser.get(`/p/${seeded.project.slug}?tab=developer`);
         expect(portal.status).toBe(302);
         expect(portal.headers.get('location')).toBe(`/p/${seeded.project.slug}/login`);
         const loginPage = await browser.get(`/p/${seeded.project.slug}/login`);
         expect(await loginPage.text()).toContain('登入問題清單');
         const login = await browser.loginAs(seeded.project.slug, 'teacher', 'client-password-1234567');
         expect(login.status).toBe(302);
-        expect(login.headers.get('location')).toBe(`/p/${seeded.project.slug}?status=new`);
+        expect(login.headers.get('location')).toBe(`/p/${seeded.project.slug}?tab=developer`);
         expect((await browser.get(`/p/${seeded.project.slug}?tab=all`)).status).toBe(200);
     });
 

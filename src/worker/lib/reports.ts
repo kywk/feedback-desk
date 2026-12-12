@@ -9,7 +9,6 @@ import { randomString, sha256Hex } from './crypto';
 import { messageTarget, placeholders, type MessageTarget } from './db';
 import { CLIENT_VISIBLE_SQL, type Attachment, type ClientAccount, type Message, type Project, type Report, type Upload } from './models';
 import { claimStatements } from './uploads';
-import { customerReplyEvent } from './automation';
 
 export const MAX_TITLE = 160;
 export const MAX_DESCRIPTION = 10_000;
@@ -38,7 +37,7 @@ interface NewReport {
     shared_with_client?: boolean;
 }
 
-export async function createReportStatements(db: D1Database, projectId: number, data: NewReport, creator: Creator, now: number) {
+async function createReportStatements(db: D1Database, projectId: number, data: NewReport, creator: Creator, now: number) {
     const reporterToken = randomString(48);
     const publicId = crypto.randomUUID();
     const at = nowIso(now);
@@ -168,7 +167,7 @@ export async function deleteReport(env: Env, report: Report): Promise<void> {
 }
 
 /** Status change shared by the web pages, the API and MCP; completion time and activity time follow the same rule. */
-export function changeStatusStatements(db: D1Database, report: Report, status: ReportStatus, at: string, author?: Author) {
+function changeStatusStatements(db: D1Database, report: Report, status: ReportStatus, at: string, author?: Author) {
     return [
         db.prepare('UPDATE reports SET status = ?, completed_at = ?, latest_activity_at = ?, updated_at = ? WHERE id = ?').bind(status, status === 'completed' ? at : null, at, at, report.id),
         ...(author && report.status !== status ? [eventStatement(db, report, 'status', author, at, `${report.status}>${status}`)] : []),
@@ -252,30 +251,31 @@ interface NewMessage {
     author?: Author;
     storedFiles?: StoredFile[];
     applyStatusRule?: boolean;
-    extraStatements?: D1PreparedStatement[];
-    beforeStatements?: D1PreparedStatement[];
+    draftId?: number;
     isCompletionRequest?: boolean;
 }
 
 /** Compose a message and its status/event changes inside the caller's D1 transaction. */
 export function addMessageStatements(db: D1Database, report: Report, data: NewMessage, at: string) {
     const target = { justInsertedForReport: report.id };
+    // A consumed or unrelated draft resolves to NULL. messages.report_id is NOT NULL,
+    // so a racing second send rolls back the entire batch, including attachments.
+    const reportId = data.draftId === undefined ? '?' : '(SELECT report_id FROM message_drafts WHERE id = ? AND report_id = ?)';
+    const targetIds = data.draftId === undefined ? [report.id] : [data.draftId, report.id];
     const rule = data.applyStatusRule === false ? { next: null, statements: [] } : statusRuleStatements(db, report, data.author_type === 'owner', at, data.author);
     return {
         status: rule.next ?? report.status,
         statusChanged: rule.next !== null,
         statements: [
-            ...(data.beforeStatements ?? []),
             db.prepare(
-                'INSERT INTO messages (report_id, author_type, author_name, author_client_account_id, author_developer_id, author_agent, body, is_completion_request, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id',
-            ).bind(report.id, data.author_type, data.author_name, data.author?.clientAccountId ?? null, data.author?.developerId ?? null, data.author?.agent ?? null, data.body, data.isCompletionRequest ? 1 : 0, at, at),
+                `INSERT INTO messages (report_id, author_type, author_name, author_client_account_id, author_developer_id, author_agent, body, is_completion_request, created_at, updated_at) VALUES (${reportId}, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id`,
+            ).bind(...targetIds, data.author_type, data.author_name, data.author?.clientAccountId ?? null, data.author?.developerId ?? null, data.author?.agent ?? null, data.body, data.isCompletionRequest ? 1 : 0, at, at),
             ...claimStatements(db, data.uploads, { reportPublicId: report.public_id, kind: 'feedback', messageId: target, nowIso: at, author: data.author }),
             ...storedFileStatements(db, report.id, target, data.storedFiles ?? [], at, data.author),
             db.prepare('UPDATE reports SET latest_activity_at = ?, updated_at = ? WHERE id = ?').bind(at, at, report.id),
             ...(data.author ? [eventStatement(db, report, 'message', data.author, at)] : []),
             ...rule.statements,
-            ...(data.extraStatements ?? []),
-            ...(data.author_type === 'reporter' && report.creator_type === 'client' ? [customerReplyEvent(db, report.id, target, at)] : []),
+            ...(data.draftId === undefined ? [] : [db.prepare('DELETE FROM message_drafts WHERE id = ? AND report_id = ?').bind(data.draftId, report.id)]),
         ],
     };
 }
@@ -289,7 +289,7 @@ export async function addMessage(
 ): Promise<{ id: number; status: ReportStatus; statusChanged: boolean }> {
     const { status, statusChanged, statements } = addMessageStatements(env.DB, report, data, nowIso(now));
     const batch = await env.DB.batch<{ id: number }>(statements);
-    const message = batch[data.beforeStatements?.length ?? 0].results[0];
+    const message = batch[0].results[0];
     if (!message) {
         throw new Error('message insert returned no id');
     }

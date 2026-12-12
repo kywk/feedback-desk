@@ -22,7 +22,7 @@ export const HELP = `airedale ${VERSION}：在 Cloudflare Workers 免費方案�
 
 登入與 AI 工具
   login [--url https://站台] [--expires 天數]
-                                   開瀏覽器用團隊帳號授權，輸入終端機上的授權碼；token 存在使用者設定目錄
+                                   開瀏覽器用團隊或客戶帳號授權，輸入終端機上的授權碼；token 存在使用者設定目錄
   logout                           撤銷並刪除本機 token
   mcp install [--claude] [--codex] [--scope user|local]
                                    把 MCP server 設定寫入 Claude Code、Codex（token 放在只有你能讀的檔案）
@@ -45,8 +45,6 @@ export const HELP = `airedale ${VERSION}：在 Cloudflare Workers 免費方案�
   client list <slug>
   client reset <slug> <帳號>       重設客戶帳號密碼（本人自設的密碼不能重設）
   client disable|enable|delete <slug> <帳號>
-  project client-account <slug> <帳號> [--prefill]
-                                   舊指令：帳號已存在就重設，否則新增；請改用 client create／reset
   public-reporting <slug> on|off [--force]
   developer create <帳號> [--name] 建立團隊個人帳號（密碼由系統產生）
   developer reset <帳號>           重設團隊帳號密碼並撤銷其 API token（本人自設的密碼不能重設）
@@ -66,7 +64,7 @@ export const HELP = `airedale ${VERSION}：在 Cloudflare Workers 免費方案�
                                    請客戶確認完成：只發一則附「通過」按鈕的確認留言，單維持等客戶，不會直接結案；
                                    沒給 --text 就用預設文字（不讀標準輸入）；已完成的單會被拒絕
   status <project> <public_id|編號> <new|needs_input|等工程師|等{客戶稱呼}> [--force]
-                                   舊名稱待處理／待審核也接受；completed（已完成）只由客戶在網頁上按「完成」或確認留言上的「通過」，會被擋下
+                                   completed（已完成）只由客戶在網頁上按「完成」或確認留言上的「通過」，會被擋下
   message <project> <public_id|編號> --body 文字 [--attach 圖片／影片]...
                                    --attach 附件：${MESSAGE_HINT}（mp4）
                                    等工程師（new）的單留言後自動改成等客戶（needs_input）

@@ -34,7 +34,7 @@ const cases: Array<[string, PortalRow]> = [
 ];
 
 const v = { cfg: config(workerEnv), now: Date.parse('2026-10-19T00:00:00Z') };
-const backPath = '/p/demo?status=new&q=a"b';
+const backPath = '/p/demo?tab=developer&q=a"b';
 
 describe('string-rendered rows match the JSX reference', () => {
     for (const isOwner of [true, false]) {

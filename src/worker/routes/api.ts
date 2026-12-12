@@ -1,11 +1,4 @@
 import { Hono, type MiddlewareHandler } from 'hono';
-import { z } from 'zod';
-import { AutomationError } from '../lib/automation';
-import { automationReviewState, automationTeamScope, reviewAutomationDecision } from '../lib/automation-decisions';
-import { deploymentRecord } from '../lib/automation-deployments';
-import { inspectionDetail } from '../lib/automation-inspections';
-import { retestHistory, retestRunReports } from '../lib/automation-retests';
-import { identifier, readInput, revision } from './automation';
 import { nowIso } from '../../shared/time';
 import { randomString, sha256Hex } from '../lib/crypto';
 import { findClientAccount, findDeveloper, findDeveloperByUsername, findProjectBySlug, findReportInProject } from '../lib/db';
@@ -118,7 +111,7 @@ async function body<T>(c: AppContext): Promise<T> {
 }
 
 api.onError((error, c) => {
-    if (error instanceof team.ServiceError || error instanceof AutomationError) {
+    if (error instanceof team.ServiceError) {
         return c.json({ error: error.code, message: error.message }, error.status);
     }
     throw error;
@@ -218,7 +211,7 @@ api.post('/device/token', async (c) => {
             return c.json({ error: 'access_denied', message: '這個帳號已停用。' }, 400);
         }
         const token = await team.createToken(c.env, { clientAccountId: row.client_account_id as number }, row.client_name, c.get('now'), row.token_days);
-        return c.json({ access_token: token.token, token_type: 'bearer', token_id: token.id, developer: account, account_type: 'client', project: account.project });
+        return c.json({ access_token: token.token, token_type: 'bearer', token_id: token.id, client: account, account_type: 'client', project: account.project });
     }
     if (row.status !== 'pending') {
         return c.json({ error: 'invalid_grant', message: '授權碼已使用。' }, 400);
@@ -251,8 +244,7 @@ api.get('/me', (c) => {
         return c.json({ account_type: 'developer', developer: { id: developer.id, username: developer.username, name: developer.name }, ...meta });
     }
     const { account, project } = c.get('apiClient');
-    // `developer` keeps older CLIs that print "已登入：名字（帳號）" working for client accounts too.
-    return c.json({ account_type: 'client', developer: { id: account.id, username: account.username, name: account.name }, project: project.slug, ...meta });
+    return c.json({ account_type: 'client', client: { id: account.id, username: account.username, name: account.name }, project: project.slug, ...meta });
 });
 
 api.get('/projects', async (c) => {
@@ -265,7 +257,7 @@ api.get('/projects', async (c) => {
 api.post('/projects', async (c) => c.json(await team.createProject(ctx(c), await body(c)), 201));
 api.post('/projects/:slug/client-link', async (c) => c.json(await team.rotateClientLink(ctx(c), c.req.param('slug'))));
 api.post('/projects/:slug/owner-link', async (c) => c.json(await team.rotateOwnerLink(ctx(c), c.req.param('slug'))));
-api.post('/projects/:slug/client-account', async (c) => c.json(await team.setClientAccount(ctx(c), c.req.param('slug'), await body(c))));
+
 api.get('/projects/:slug/clients', async (c) => c.json(await team.listClients(ctx(c), c.req.param('slug'))));
 api.post('/projects/:slug/clients', async (c) => c.json(await team.createClient(ctx(c), c.req.param('slug'), await body(c)), 201));
 api.post('/projects/:slug/clients/:username/reset', async (c) => {
@@ -280,13 +272,14 @@ api.post('/projects/:slug/categories', async (c) => c.json(await team.reportCate
 api.post('/projects/:slug/public-reporting', async (c) => c.json(await team.setPublicReporting(ctx(c), c.req.param('slug'), await body(c))));
 
 api.get('/projects/:slug/reports', async (c) => {
-    if (isClient(c)) {
-        return c.json(await clients.listOwnReports(clientCtx(c), c.req.param('slug')));
-    }
     const query = new URL(c.req.url).searchParams;
+    const statuses = query.getAll('status');
+    if (isClient(c)) {
+        return c.json(await clients.listOwnReports(clientCtx(c), c.req.param('slug'), statuses));
+    }
     return c.json(
         await team.listReports(ctx(c), c.req.param('slug'), {
-            statuses: query.getAll('status'),
+            statuses,
             creator: query.get('creator') ?? '',
             includeDeleted: query.get('include_deleted') === '1',
             includePublic: query.get('include_public') === '1',
@@ -314,78 +307,9 @@ api.get('/projects/:slug/reports/:ref', async (c) => {
     }
     return c.json(await team.getReport(ctx(c), c.req.param('slug'), c.req.param('ref'), lookupMode(c)));
 });
-const teamAutomationPath = '/projects/:slug/reports/:ref/automation/:environment';
-const teamDecisionFields = {
-    action_id: identifier, work_id: identifier, input_revision: revision, report_revision: revision,
-    scope_revision: identifier, decision_revision: revision,
-};
-const teamReview = z.discriminatedUnion('action', [
-    z.strictObject({ ...teamDecisionFields, action: z.literal('approve'), proposal_digest: z.string().regex(/^[a-f0-9]{64}$/) }),
-    z.strictObject({ ...teamDecisionFields, action: z.literal('request_changes'), reason: z.string().trim().min(1).max(500) }),
-]);
-const evidenceRef = z.string().max(240).refine((value) => {
-    if (/^ev:[a-f0-9]{64}$/.test(value)) return true;
-    const match = /^(?:repo|guide):[A-Za-z0-9][A-Za-z0-9_.-]*:([A-Za-z0-9_.-][A-Za-z0-9_./-]*)$/.exec(value);
-    return !!match && match[1].split('/').every(part => part !== '' && part !== '.' && part !== '..');
-});
-const teamEvidence = z.strictObject({
-    ...teamDecisionFields, reason: z.string().trim().min(1).max(500),
-    evidence_refs: z.array(evidenceRef).max(16),
-});
-
-async function teamAutomationContext(c: AppContext) {
-    const { developer } = ctx(c);
-    const scope = await automationTeamScope(c.env.DB, c.req.param('slug') ?? '', c.req.param('environment') ?? '', developer);
-    if (!scope) throw new team.ServiceError('automation_review_forbidden', '需要此專案環境的自動化審查權限。', 403);
-    return { scope, developer };
-}
-
-api.get('/projects/:slug/automation/:environment/deployments/:deployment_id', async (c) => {
-    const { scope } = await teamAutomationContext(c);
-    const id = identifier.safeParse(c.req.param('deployment_id'));
-    if (!id.success) throw new team.ServiceError('invalid_request', '部署識別格式不符。', 400);
-    const deployment = await deploymentRecord(c.env.DB, scope.project_id, scope.environment, id.data);
-    if (!deployment) throw new team.ServiceError('deployment_not_found', '找不到此專案環境的部署。', 404);
-    c.header('Cache-Control', 'no-store');
-    return c.json({ deployment });
-});
-
-api.get('/projects/:slug/automation/:environment/retest-runs/:run_id', async (c) => {
-    const { scope } = await teamAutomationContext(c);
-    const run = identifier.safeParse(c.req.param('run_id'));
-    if (!run.success) throw new team.ServiceError('invalid_request', '重測執行識別格式不符。', 400);
-    const result = await retestRunReports(c.env.DB, scope.project_id, scope.environment, run.data);
-    if (!result.reports.length) throw new team.ServiceError('retest_run_not_found', '找不到此專案環境的重測執行。', 404);
-    c.header('Cache-Control', 'no-store');
-    return c.json(result);
-});
-
-api.get(teamAutomationPath, async (c) => {
-    const { scope } = await teamAutomationContext(c);
-    const snapshot = await automationReviewState(c.env.DB, scope, c.req.param('ref'), c.req.query('work_id'));
-    if (!snapshot) throw new team.ServiceError('report_not_found', '找不到這張回饋單。', 404);
-    const [inspection, retests] = await Promise.all([
-        inspectionDetail(c.env.DB, scope, c.req.param('ref')),
-        retestHistory(c.env.DB, scope.project_id, scope.environment, c.req.param('ref')),
-    ]);
-    return c.json({ ...snapshot, ...(inspection ? { inspection } : {}), ...(retests.length ? { retests } : {}) });
-});
-
-api.post(`${teamAutomationPath}/review`, async (c) => {
-    const { scope, developer } = await teamAutomationContext(c);
-    const input = await readInput(c.req, teamReview);
-    return c.json(await reviewAutomationDecision(c.env.DB, scope, developer, c.req.param('ref'), input));
-});
-
-api.post(`${teamAutomationPath}/evidence`, async (c) => {
-    const { scope, developer } = await teamAutomationContext(c);
-    const input = await readInput(c.req, teamEvidence);
-    return c.json(await reviewAutomationDecision(c.env.DB, scope, developer, c.req.param('ref'), { ...input, action: 'provide_evidence' }));
-});
-
 api.post('/projects/:slug/reports/:ref/status', async (c) => {
     const input = await body<{ status?: string; force?: boolean }>(c);
-    return c.json(await team.setReportStatus(ctx(c), c.req.param('slug'), c.req.param('ref'), String(input.status ?? ''), { force: input.force === true }));
+    return c.json(await team.setReportStatus(ctx(c), c.req.param('slug'), c.req.param('ref'), typeof input.status === 'string' ? input.status : '', { force: input.force === true }));
 });
 api.post('/projects/:slug/reports/:ref/adjustment', async (c) => {
     const input = await body<{ note?: string | null; append?: boolean; upload_ids?: string[]; force?: boolean }>(c);

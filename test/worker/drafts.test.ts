@@ -1,6 +1,7 @@
 import { env, exports } from 'cloudflare:workers';
 import { describe, expect, it } from 'vitest';
 import { issuePatrolToken } from '../../src/worker/lib/patrol';
+import { findDraft, sendDraft } from '../../src/worker/lib/drafts';
 import { deleteReport } from '../../src/worker/lib/reports';
 import type { Report } from '../../src/worker/lib/models';
 import { api, BASE, Browser, PNG_BYTES, seedDeveloper, seedProject, seedReport, seedToken, unique, workerEnv, type SeededProject } from './helpers';
@@ -144,6 +145,16 @@ describe('待審留言（草稿）', () => {
 
         const client = await new Browser().asClient(seeded);
         expect(await (await client.get(`/p/${seeded.project.slug}/reports/${report.public_id}`)).text()).toContain(DRAFT_TEXT);
+    });
+
+    it('publishes only once when two senders have already loaded the same draft', async () => {
+        const { seeded, report, token, developer } = await setup();
+        await createDraftAs(token, seeded, report, { body: DRAFT_TEXT });
+        const draft = await findDraft(env.DB, report, (await soleDraft(report)).id);
+        const sender = { author: { developerId: developer.id, clientAccountId: null }, developerName: developer.name };
+        await sendDraft(workerEnv, report, draft!, sender);
+        await expect(sendDraft(workerEnv, report, draft!, sender)).rejects.toMatchObject({ status: 409 });
+        expect(await messageCount(report)).toBe(1);
     });
 
     it('lets the team edit a draft before sending, and refuses an empty body', async () => {

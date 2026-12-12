@@ -140,8 +140,8 @@ describe('unread client messages on the team side', () => {
         expect(html).toMatch(/href="[^"]*view=list[^"]*unread=1[^"]*"/);
         expect(html).toMatch(/href="\/p\/[^"?]+\?view=board&amp;q=%E7%95%99%E8%A8%80&amp;tab=all"[^>]*data-unread-filter="show-all"/);
 
-        // The old "sort by latest message" links now open the default order (unread first).
-        html = await portal(owner, seeded, '?sort=latest_message_at&direction=desc');
+        // Unknown sort keys keep the default order (unread first).
+        html = await portal(owner, seeded, '?sort=unknown&direction=desc');
         const order = ['後來的留言', '較早留言', '安靜的單', '完全沒留言'].map((title) => html.indexOf(`>${title}</a>`));
         expect(order.every((position) => position > 0)).toBe(true);
         expect([...order].sort((a, b) => a - b)).toEqual(order);
@@ -224,7 +224,7 @@ describe('new replies on the client side', () => {
         const owner = await new Browser().asOwner(seeded);
         expect(await portal(owner, seeded)).toContain('"unread":1}');
 
-        for (const query of ['', '?unread=1', '?view=board', '?sort=latest_message_at']) {
+        for (const query of ['', '?unread=1', '?view=board', '?sort=unknown']) {
             const html = await portal(client, seeded, query);
             expect(html).not.toContain('未讀留言');
             expect(html).not.toContain('owner_last_read_at');

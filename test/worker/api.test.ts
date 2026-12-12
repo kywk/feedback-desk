@@ -50,6 +50,10 @@ describe('device authorization for the CLI', () => {
         expect(granted.developer.username).toBe(developer.username);
         const me = await json<{ developer: { id: number } }>(await api('GET', '/me', granted.access_token));
         expect(me.developer.id).toBe(developer.id);
+        for (const identity of [granted, me]) {
+            expect(identity).toMatchObject({ account_type: 'developer', token_id: expect.any(Number) });
+            expect(identity).not.toHaveProperty('client');
+        }
         const tokens = await json<{ tokens: Array<{ current: boolean; expires_at: string | null }> }>(await api('GET', '/tokens', granted.access_token));
         const expiresAt = Date.parse(tokens.tokens.find((t) => t.current)!.expires_at!);
         expect(Math.round((expiresAt - Date.now()) / 86_400_000)).toBe(30);
@@ -103,9 +107,12 @@ describe('API with a team token', () => {
         const { developer } = await seedDeveloper();
         const token = await seedToken(developer);
         const seeded = await seedProject();
-        const account = await json<{ password: string; prefill: boolean }>(await api('POST', `/projects/${seeded.project.slug}/client-account`, token, { username: 'teacher', password: 'ignored', prefill: true }));
+        const removed = `/projects/${seeded.project.slug}/client-account`;
+        expect((await api('POST', removed, token, { username: 'teacher' })).status).toBe(404);
+        const account = await json<{ password: string; prefill: boolean }>(await api('POST', `/projects/${seeded.project.slug}/clients`, token, { username: 'teacher', password: 'ignored', prefill: true }));
         expect(account.password).toMatch(/^[A-Za-z0-9]{24}$/);
         expect(account.password).not.toBe('ignored');
+        expect((await api('POST', removed, token, { username: 'teacher' })).status).toBe(404);
         expect((await new Browser().loginAs(seeded.project.slug, 'teacher', account.password)).status).toBe(302);
         const created = await json<{ password: string; developer: { username: string } }>(await api('POST', '/developers', token, { username: `dev-${Date.now()}`, name: '新成員' }));
         expect(created.password.length).toBe(24);
@@ -145,9 +152,13 @@ describe('API with a team token', () => {
         const all = await json<{ reports: Array<{ title: string; source: string }> }>(await api('GET', `${base}?include_public=1&include_deleted=1`, token));
         expect(all.reports.map((r) => r.title)).toEqual(['已刪', '陌生人單', '客戶單']);
         expect(all.reports[1].source).toBe('public_stranger');
-        const byStatus = await api('GET', `${base}?status=待審核`, token);
-        expect((await json<{ reports: unknown[] }>(byStatus)).reports).toEqual([]);
-        // 改名後的中文名稱也接受（舊名稱待處理／待審核照樣接受）。
+        const byStatus = await api('GET', `${base}?status=new&status=needs_input`, token);
+        expect((await json<{ reports: unknown[] }>(byStatus)).reports).toHaveLength(1);
+        for (const value of ['待處理', '待審核', '等業主', 'unknown', '']) {
+            const invalid = await api('GET', `${base}?status=new&status=${value}`, token);
+            expect(invalid.status).toBe(422);
+            expect(await json(invalid)).toMatchObject({ error: 'invalid_status' });
+        }
         expect((await api('GET', `${base}?status=等客戶`, token)).status).toBe(200);
         expect((await json<{ reports: Array<{ title: string; status_label: string }> }>(await api('GET', `${base}?status=等工程師`, token))).reports.map((r) => [r.title, r.status_label])).toEqual([['客戶單', '等工程師']]);
         expect((await api('GET', `${base}?status=doing`, token)).status).toBe(422);
@@ -204,7 +215,12 @@ describe('API with a team token', () => {
         const byId = await api('POST', `${base}/${report.id}/adjustment?by=id`, token, { note: '用 id' });
         expect(byId.status).toBe(200);
 
-        const status = await json<{ previous: { status: string }; current: { status: string; label: string } }>(await api('POST', `${base}/${report.public_id}/status`, token, { status: '待審核' }));
+        for (const value of ['待處理', '待審核', '等業主', ['needs_input']]) {
+            const refused = await api('POST', `${base}/${report.public_id}/status`, token, { status: value, force: true });
+            expect(refused.status).toBe(422);
+            expect(await json(refused)).toMatchObject({ error: 'invalid_status' });
+        }
+        const status = await json<{ previous: { status: string }; current: { status: string; label: string } }>(await api('POST', `${base}/${report.public_id}/status`, token, { status: '等客戶' }));
         expect(status).toMatchObject({ previous: { status: 'new', label: '等工程師' }, current: { status: 'needs_input', label: '等客戶' } });
         expect((await api('POST', `${base}/${report.public_id}/status`, token, { status: 'done' })).status).toBe(422);
         // 已完成只由客戶在網頁上按「完成」：團隊 API 指定 completed（含中文「已完成」）一律擋下，狀態不變。

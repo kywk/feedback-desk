@@ -1,6 +1,6 @@
 import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { describedStatusOptions, statusFromInput } from '../../shared/status';
+import { describedStatusOptions, STATUS_LABEL_COMPLETED, statusFromInput } from '../../shared/status';
 import { ATTACHMENT_TYPE_ERROR, DETECT_HEAD_BYTES, detectAttachmentType, imageTooLarge, isVideoMime, MAX_FILES, MAX_IMAGE_BYTES, MAX_VIDEO_BYTES, TOO_MANY_ATTACHMENTS, VIDEO_TOO_LARGE } from '../../shared/attachment-rules';
 import { COMPLETED_BY_CLIENT_ONLY } from '../../shared/work-rule';
 import { ADJUSTMENT_DEPRECATED } from '../../shared/completion';
@@ -12,9 +12,8 @@ import { apiFor } from './auth';
 
 const MAX_IMAGES = MAX_FILES;
 
-/** 附圖路徑：--attach（新）與 --image（舊名相容）可以混用。 */
 function attachPaths(args: ReturnType<typeof parse>): string[] {
-    return [...list(args, 'image'), ...list(args, 'attach')].filter((path) => path !== '');
+    return list(args, 'attach').filter((path) => path !== '');
 }
 
 interface ListedReport {
@@ -71,12 +70,22 @@ interface ReportDetail {
     handoff_notes?: Array<{ author: string; created_at: string; note: string }>;
 }
 
-/** "2026-10-14 10:30" in UTC+8 by default (FEEDBACK_DESK_UTC_OFFSET to change), without Intl. */
+/** "2026-10-14 10:30" in UTC+8 by default (FEEDBACK_DESK_UTC_OFFSET_MINUTES to change), without Intl. */
 function time(rt: Runtime, iso: string | null | undefined): string {
     if (!iso) return '';
     const offset = Number(rt.env.FEEDBACK_DESK_UTC_OFFSET_MINUTES ?? 480);
     const date = new Date(Date.parse(iso) + (Number.isFinite(offset) ? offset : 480) * 60_000);
     return date.toISOString().slice(0, 16).replace('T', ' ');
+}
+
+function requireStatus(input: string) {
+    const value = input.trim().toLowerCase();
+    const status = statusFromInput(value, null);
+    // CLI 只送狀態碼與現行顯示名稱。「等…」的客戶稱呼由站台精確核對。
+    if (!status || (value !== status && value !== STATUS_LABEL_COMPLETED && !value.startsWith('等'))) {
+        throw new CliError(`不認得的狀態「${escapeInline(input)}」。可用值：${describedStatusOptions(null)}`);
+    }
+    return status;
 }
 
 export async function reports(rt: Runtime, argv: string[]): Promise<number> {
@@ -88,14 +97,11 @@ export async function reports(rt: Runtime, argv: string[]): Promise<number> {
         unread: { type: 'boolean' },
     });
     const slug = requirePositional(args, 0, '<project>');
-    for (const input of list(args, 'status')) {
-        // CLI 不知道站台的客戶稱呼：「等…」先放行，伺服器再照站台設定確認。
-        if (!statusFromInput(input, null)) {
-            throw new CliError(`不認得的狀態「${input}」。可用值：${describedStatusOptions(null)}`);
-        }
-    }
     const query = new URLSearchParams();
-    for (const input of list(args, 'status')) query.append('status', input);
+    for (const input of list(args, 'status')) {
+        requireStatus(input);
+        query.append('status', input);
+    }
     if (str(args, 'creator')) query.set('creator', str(args, 'creator') as string);
     if (bool(args, 'include-deleted')) query.set('include_deleted', '1');
     if (bool(args, 'include-public')) query.set('include_public', '1');
@@ -354,11 +360,8 @@ export async function status(rt: Runtime, argv: string[]): Promise<number> {
     const slug = requirePositional(args, 0, '<project>');
     const ref = requirePositional(args, 1, '<report>');
     const input = requirePositional(args, 2, '<status>');
-    if (!statusFromInput(input, null)) {
-        throw new CliError(`不認得的狀態。可用值：${describedStatusOptions(null)}`);
-    }
     // 已完成只由客戶在網頁上按「完成」：送出前就擋下（伺服器也會擋）。
-    if (statusFromInput(input, null) === 'completed') {
+    if (requireStatus(input) === 'completed') {
         throw new CliError(COMPLETED_BY_CLIENT_ONLY);
     }
     const api = apiFor(rt, str(args, 'url'));
@@ -377,7 +380,7 @@ export async function status(rt: Runtime, argv: string[]): Promise<number> {
 }
 
 export async function message(rt: Runtime, argv: string[]): Promise<number> {
-    const args = parse(argv, { body: { type: 'string' }, image: { type: 'string', multiple: true }, attach: { type: 'string', multiple: true } });
+    const args = parse(argv, { body: { type: 'string' }, attach: { type: 'string', multiple: true } });
     const slug = requirePositional(args, 0, '<project>');
     const ref = requirePositional(args, 1, '<report>');
     const body = str(args, 'body');
@@ -408,7 +411,7 @@ export async function message(rt: Runtime, argv: string[]): Promise<number> {
 
 /** 編輯團隊身分發的留言：不顯示「已編輯」、不改狀態。--body 是新的完整內容；--attach 新增附件；--remove 移除附件 id。 */
 export async function messageEdit(rt: Runtime, argv: string[]): Promise<number> {
-    const args = parse(argv, { body: { type: 'string' }, image: { type: 'string', multiple: true }, attach: { type: 'string', multiple: true }, remove: { type: 'string', multiple: true } });
+    const args = parse(argv, { body: { type: 'string' }, attach: { type: 'string', multiple: true }, remove: { type: 'string', multiple: true } });
     const slug = requirePositional(args, 0, '<project>');
     const ref = requirePositional(args, 1, '<report>');
     const messageId = requirePositional(args, 2, '<message id>');
@@ -460,9 +463,7 @@ export async function messageWithdraw(rt: Runtime, argv: string[]): Promise<numb
 export async function draft(rt: Runtime, argv: string[]): Promise<number> {
     const args = parse(argv, {
         body: { type: 'string' },
-        text: { type: 'string' },
         'replace-message': { type: 'string' },
-        image: { type: 'string', multiple: true },
         attach: { type: 'string', multiple: true },
     });
     const slug = requirePositional(args, 0, '<project>');
@@ -470,9 +471,9 @@ export async function draft(rt: Runtime, argv: string[]): Promise<number> {
     if (/^\d+$/.test(ref.trim())) {
         throw new CliError('純數字不能指定回饋單：請改用網址中的 public_id。');
     }
-    const body = str(args, 'body') ?? str(args, 'text');
+    const body = str(args, 'body');
     if (!body || body.trim() === '') {
-        throw new CliError('請用 --body（或 --text）提供待審留言內容。');
+        throw new CliError('請用 --body 提供待審留言內容。');
     }
     const replace = str(args, 'replace-message');
     if (replace !== undefined && !/^\d+$/.test(replace.trim())) {
@@ -559,7 +560,6 @@ export async function create(rt: Runtime, argv: string[]): Promise<number> {
         title: { type: 'string' },
         description: { type: 'string' },
         category: { type: 'string' },
-        image: { type: 'string', multiple: true },
         attach: { type: 'string', multiple: true },
         'for-client': { type: 'boolean' },
         notice: { type: 'string' },

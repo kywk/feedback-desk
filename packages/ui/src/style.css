@@ -1,0 +1,39 @@
+body {
+  background: #f4f7f7;
+  color: #173336;
+  font: 1rem/1.6 system-ui, sans-serif;
+}
+
+.ticket-preview {
+  max-width: 38rem;
+  margin: clamp(2rem, 10vh, 6rem) auto;
+  padding: 0 1rem;
+  overflow-wrap: anywhere;
+}
+
+.ticket-preview header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #08685f;
+  border-bottom: 2px solid;
+  padding-bottom: .75rem;
+}
+
+.ticket-preview strong { font-size: 1.3rem }
+.ticket-preview h1 { margin: 2rem 0 .25rem }
+.ticket-preview code, .ticket-preview footer { color: #486165; font-size: .875rem }
+
+.ticket-preview dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 1rem 1.5rem;
+  margin: 1.5rem 0 1rem;
+  padding: 1.5rem;
+  background: white;
+  border: 1px solid #cfdddd;
+  border-radius: .5rem;
+}
+
+.ticket-preview dt { color: #486165 }
+.ticket-preview dd { margin: 0; font-weight: 600 }

@@ -1,0 +1,17 @@
+{
+  "name": "@airedale/collie-client",
+  "private": true,
+  "type": "module",
+  "exports": "./src/index.ts",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "generate": "node ../generate.mjs collie",
+    "check:generated": "node ../generate.mjs collie --check"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "openapi-typescript": "7.10.1",
+    "yaml": "2.8.3"
+  }
+}

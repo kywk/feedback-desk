@@ -1,0 +1,12 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+allowBuilds:
+  esbuild: true
+  workerd: true
+  sharp: true
+  '@parcel/watcher': false
+  core-js-pure: false
+
+verifyDepsBeforeRun: error

@@ -1,6 +1,8 @@
 # Airedale
 
-[專案現況與交接](docs/tracking/handoff/current.md) · [清理驗收](docs/tracking/devlog/G4.md) · [Corgi 整合交接](services/collie/docs/tracking/handoff/current.md) · [Collie 開發進度](services/collie/docs/tracking/waves.md)
+> **V1.0 重構入口**　[規格與架構](docs/README.md) · [交接與下一張卡](docs/tracking/handoff/current.md)。下方記錄重構前可操作版本，指令及部署限制僅適用舊實作，請勿用於新版初始化。
+
+[專案現況與交接](docs/history/pre-r0/docs/tracking/handoff/current.md) · [清理驗收](docs/history/pre-r0/docs/tracking/devlog/G4.md) · [Corgi 整合交接](docs/history/pre-r0/services/collie/docs/tracking/handoff/current.md) · [Collie 開發進度](docs/history/pre-r0/services/collie/docs/tracking/waves.md)
 
 **AI 自動接單尚未啟用。** Collie 的 Corgi 用戶端及待送件復工已通過本機測試。受控實機驗收由專案負責人另行執行，服務啟動綁定與 Airedale 自動派單仍待開發。
 

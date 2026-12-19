@@ -1,20 +1,22 @@
 # Collie · AI 工單處理平台
 
-開發從[開工指南](docs/guides/kickoff.md)開始，依[實作計畫](docs/tracking/implementation-plan.md)分工，並用[環境準備清單](docs/research/readiness.md)確認各波所需證據。
+> **V1.0 重構入口**　[規格與架構](../../docs/README.md) · [交接與下一張卡](../../docs/tracking/handoff/current.md)。下方記錄重構前可操作版本，指令及部署限制僅適用舊實作，請勿用於新版初始化。
 
-**C3-05 本機回歸完成，實機驗收由專案負責人稍後執行。** [接手清單](docs/tracking/handoff/current.md)分列剩餘開發與驗收。預設只提供探針。通過 C3-05 後才進入 C4，現階段在 Airedale 人工處理。
+開發從[開工指南](../../docs/history/pre-r0/services/collie/docs/guides/kickoff.md)開始，依[實作計畫](../../docs/history/pre-r0/services/collie/docs/tracking/implementation-plan.md)分工，並用[環境準備清單](../../docs/history/pre-r0/services/collie/docs/research/readiness.md)確認各波所需證據。
+
+**C3-05 本機回歸完成，實機驗收由專案負責人稍後執行。** [接手清單](../../docs/history/pre-r0/services/collie/docs/tracking/handoff/current.md)分列剩餘開發與驗收。預設只提供探針。通過 C3-05 後才進入 C4，現階段在 Airedale 人工處理。
 
 先開啟[離線互動原型](docs/ux/index.html)體驗報案、補件、審查與驗收。原型使用範例資料，沒有連接工單、Git 或模型服務。
 
 | 工作 | 入口 |
 | --- | --- |
-| 確認產品與版本邊界 | [產品](PRODUCT.md) · [規格](SPEC.md) · [詞彙](GLOSSARY.md) · [50 項決策](docs/requirements/decisions.md) |
-| 設計報案與工作台 | [UX](DESIGN.md) · [來源整合](docs/requirements/ticket-integrations.md) |
-| 實作服務 | [架構](docs/architecture/overview.md) · [資料關聯](docs/architecture/data.md) · [流程](docs/workflows/lifecycle.md) |
-| 核對操作與權限 | [服務邊界與收據](contracts/service-boundaries.md) · [整合測試情境](docs/testing/scenarios.md) |
+| 確認產品與版本邊界 | [產品](../../docs/history/pre-r0/services/collie/PRODUCT.md) · [規格](../../docs/history/pre-r0/services/collie/SPEC.md) · [詞彙](GLOSSARY.md) · [50 項決策](../../docs/history/pre-r0/services/collie/docs/requirements/decisions.md) |
+| 設計報案與工作台 | [UX](../../docs/history/pre-r0/services/collie/DESIGN.md) · [來源整合](../../docs/history/pre-r0/services/collie/docs/requirements/ticket-integrations.md) |
+| 實作服務 | [架構](../../docs/history/pre-r0/services/collie/docs/architecture/overview.md) · [資料關聯](../../docs/history/pre-r0/services/collie/docs/architecture/data.md) · [流程](../../docs/history/pre-r0/services/collie/docs/workflows/lifecycle.md) |
+| 核對操作與權限 | [服務邊界與收據](contracts/service-boundaries.md) · [整合測試情境](../../docs/history/pre-r0/services/collie/docs/testing/scenarios.md) |
 | 串接外部服務 | [核心 API](contracts/openapi-v1.yaml) · [Ticket Adapter](contracts/ticket-adapter.md) · [Corgi](contracts/corgi-integration.md) |
-| 規劃上線 | [部署](docs/deployment/topology.md) · [C9 恢復演練計畫](docs/deployment/clean-install.md) · [驗收](docs/testing/acceptance.md) |
-| 接手開發 | [開發規則](AGENTS.md) · [交接](docs/tracking/handoff/current.md) · [Wave 計畫](docs/tracking/waves.md) · [派工指令](docs/guides/dispatch.md) |
+| 規劃上線 | [部署](../../docs/history/pre-r0/services/collie/docs/deployment/topology.md) · [C9 恢復演練計畫](../../docs/history/pre-r0/services/collie/docs/deployment/clean-install.md) · [驗收](../../docs/history/pre-r0/services/collie/docs/testing/acceptance.md) |
+| 接手開發 | [開發規則](AGENTS.md) · [交接](../../docs/history/pre-r0/services/collie/docs/tracking/handoff/current.md) · [Wave 計畫](../../docs/history/pre-r0/services/collie/docs/tracking/waves.md) · [派工指令](../../docs/history/pre-r0/services/collie/docs/guides/dispatch.md) |
 
 ## 待送件恢復
 
@@ -88,10 +90,10 @@ bash test/schema/run.sh
 
 ## 工單事件與佇列
 
-在服務目錄執行 `bash test/intake/run.sh`，以隔離 PostgreSQL、Flyway 與模擬來源驗證事件重送、游標補讀、雙 Worker 競領、中斷恢復及拒寫。查詢步驟見 [C2 驗收紀錄](docs/tracking/devlog/C2.md)。`app.Events` 需要呼叫端提供經驗證的來源綁定，預設服務仍只開放探針。
+在服務目錄執行 `bash test/intake/run.sh`，以隔離 PostgreSQL、Flyway 與模擬來源驗證事件重送、游標補讀、雙 Worker 競領、中斷恢復及拒寫。查詢步驟見 [C2 驗收紀錄](../../docs/history/pre-r0/services/collie/docs/tracking/devlog/C2.md)。`app.Events` 需要呼叫端提供經驗證的來源綁定，預設服務仍只開放探針。
 
 ## Corgi 角色與結果
 
 [角色契約](contracts/corgi-integration.md)區分私有回呼與 Gateway 驗證後釋出的結果。預設入口不會派工。整合端需提供核准身分、角色目標、即時授權與回收查核，私有回呼由 `app.AgentResults` 處理。Worker 恢復待送任務須取得有效租約並用 `RecoverWithLease` 或 `PollWithLease`，沿用已保存的操作鍵。
 
-[本機測試紀錄](docs/tracking/devlog/C3.md)與[隔離實機測試](test/corgi/README.md)分開。未配置實機測試時，TestLivePM 會跳過。
+[本機測試紀錄](../../docs/history/pre-r0/services/collie/docs/tracking/devlog/C3.md)與[隔離實機測試](test/corgi/README.md)分開。未配置實機測試時，TestLivePM 會跳過。

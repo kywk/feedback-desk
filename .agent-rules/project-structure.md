@@ -1,28 +1,5 @@
-# 文件與實作位置
+# 專案結構
 
-[主規範](../AGENTS.md)
+以 [Monorepo 目標樹](../docs/architecture/monorepo.md)及[三庫設計](../docs/architecture/database.md)為準。apps 管 UI 與 CLI，services 管服務和各自的 V1、驗庫及測試，runtimes 管執行隔離，packages 管共用元件與用戶端。跨服務規格由根 contracts 維護。禁止前端讀取後端內部模組、直接查他庫或手改產生的用戶端。
 
-- Web、API、巡檢與 MCP 由 `src/worker/index.tsx` 掛載。CLI 指令由 `src/cli/index.ts` 註冊。共用規則在 `src/shared/`，瀏覽器行為在 `client/`。
-- D1 初始檔為 `migrations/0001_init.sql`。`scripts/build.mjs` 建立 `dist/d1.json`，`src/cli/d1.ts` 供遠端和 `scripts/d1-local.ts` 共用。不要手改建置副本。
-- Collie 在 `services/collie/`。修改 `db/migrations/V1__init.sql` 時一併核對 `db/init/`、`internal/platform/schema.go` 與 `test/schema/run.sh`。
-
-文件索引
-
-```text
-./
-├── .agent-rules/
-│   ├── project-structure.md  # 文件與實作位置
-│   ├── tech-stack.md  # 技術與執行環境
-│   ├── tracking.md  # 任務派工與交接
-│   └── verification.md  # 單項與 Wave 驗證
-├── docs/
-│   ├── architecture/  # 系統與事件契約
-│   ├── guides/  # 操作指引與提示詞
-│   ├── requirements/  # 功能與驗收規格
-│   ├── research/  # 現況證據
-│   └── tracking/  # 計畫與進度
-│       ├── devlog/  # 各 Wave 驗證證據
-│       ├── tasks/  # 任務卡
-│       └── handoff/  # PM 接續點
-└── AGENTS.md  # 主規範與開發文件索引
-```
+跨系統需求、ADR 及派工集中於 docs。根 GLOSSARY 指向唯一領域詞彙。舊 src、client、migrations 仍是目前執行碼，搬移要同步修改建置、容器、測試及使用說明。

@@ -1,9 +1,3 @@
-# 驗證原則
+# Collie 專案細則
 
-[主規範](../AGENTS.md)
-
-依[驗收矩陣](../docs/testing/acceptance.md)核對受影響情境。契約範例、原型操作及端到端實測分開記錄。服務無法使用時保留待驗收項目。
-
-## 每波補登
-
-QA 在 docs/tracking/devlog 記錄版本、環境、重現指令、預期與實際結果、去敏證據及待驗項目。跨系統需可查回外部識別碼。
+沿用[全庫規則](../../../.agent-rules/verification.md)與[服務邊界](../AGENTS.md)。

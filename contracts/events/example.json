@@ -1,0 +1,10 @@
+{
+  "schema_version": "1.0",
+  "connection_id": "01941111-2222-7333-8444-555555555555",
+  "event_id": "evt1",
+  "type": "comment.created",
+  "external_id": "123",
+  "comment_id": "c1",
+  "source_revision": "7",
+  "occurred_at": "2026-12-20T01:00:00Z"
+}

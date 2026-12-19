@@ -1,0 +1,167 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Collie 角色任務 input",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "role",
+    "ticket_ref",
+    "input_revision",
+    "summary",
+    "evidence_refs",
+    "task_ref",
+    "attempt_ref",
+    "policy_revision",
+    "instruction_revision"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "role": {
+      "enum": [
+        "pm",
+        "rd",
+        "reviewer",
+        "qa"
+      ]
+    },
+    "ticket_ref": {
+      "$ref": "#/$defs/text"
+    },
+    "input_revision": {
+      "$ref": "#/$defs/text"
+    },
+    "summary": {
+      "$ref": "#/$defs/text"
+    },
+    "evidence_refs": {
+      "$ref": "#/$defs/list"
+    },
+    "task_ref": {
+      "$ref": "#/$defs/text"
+    },
+    "attempt_ref": {
+      "$ref": "#/$defs/text"
+    },
+    "policy_revision": {
+      "$ref": "#/$defs/text"
+    },
+    "instruction_revision": {
+      "$ref": "#/$defs/text"
+    }
+  },
+  "$defs": {
+    "text": {
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 2048
+    },
+    "list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      },
+      "uniqueItems": true
+    },
+    "refs": {
+      "type": "array",
+      "minItems": 1,
+      "$ref": "#/$defs/list"
+    }
+  },
+  "oneOf": [
+    {
+      "properties": {
+        "role": {
+          "const": "pm"
+        },
+        "rounds_used": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    },
+    {
+      "required": [
+        "repositories",
+        "acceptance_criteria",
+        "stage"
+      ],
+      "properties": {
+        "role": {
+          "const": "rd"
+        },
+        "repositories": {
+          "$ref": "#/$defs/refs"
+        },
+        "acceptance_criteria": {
+          "$ref": "#/$defs/list"
+        },
+        "stage": {
+          "enum": [
+            "analysis",
+            "repair"
+          ]
+        },
+        "approval_ref": {
+          "$ref": "#/$defs/text"
+        }
+      },
+      "if": {
+        "properties": {
+          "stage": {
+            "const": "repair"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "approval_ref"
+        ]
+      }
+    },
+    {
+      "required": [
+        "requirement_ref",
+        "diff_refs",
+        "verification_refs"
+      ],
+      "properties": {
+        "role": {
+          "const": "reviewer"
+        },
+        "requirement_ref": {
+          "$ref": "#/$defs/text"
+        },
+        "diff_refs": {
+          "$ref": "#/$defs/refs"
+        },
+        "verification_refs": {
+          "$ref": "#/$defs/list"
+        }
+      }
+    },
+    {
+      "required": [
+        "acceptance_criteria",
+        "run_refs"
+      ],
+      "properties": {
+        "role": {
+          "const": "qa"
+        },
+        "acceptance_criteria": {
+          "$ref": "#/$defs/refs"
+        },
+        "run_refs": {
+          "$ref": "#/$defs/list"
+        },
+        "deployment_ref": {
+          "$ref": "#/$defs/text"
+        }
+      }
+    }
+  ],
+  "unevaluatedProperties": false
+}

@@ -1,0 +1,359 @@
+openapi: 3.1.0
+info:
+  title: integrations R0 核心契約
+  version: 1.0.0
+security:
+  - bearer: []
+paths:
+  /webhooks/jira/{connectionId}:
+    post:
+      operationId: receivejira
+      summary: 收取原生通知，先驗證原始內容
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "202":
+          description: 已持久化受理，不代表後續完成
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operationId:
+                    type: string
+                    format: uuid
+                  resourceId:
+                    type: string
+                    format: uuid
+                  state:
+                    enum:
+                      - accepted
+                      - recorded
+                      - reconciling
+                required:
+                  - operationId
+                  - resourceId
+                  - state
+                additionalProperties: false
+        default:
+          description: 拒絕或暫時失敗，詳見契約索引
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  message:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  requestId:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                required:
+                  - code
+                  - message
+                  - requestId
+                additionalProperties: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      security:
+        - jira: []
+  /webhooks/gitlab/{connectionId}:
+    post:
+      operationId: receivegitlab
+      summary: 收取原生通知，先驗證原始內容
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "202":
+          description: 已持久化受理，不代表後續完成
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operationId:
+                    type: string
+                    format: uuid
+                  resourceId:
+                    type: string
+                    format: uuid
+                  state:
+                    enum:
+                      - accepted
+                      - recorded
+                      - reconciling
+                required:
+                  - operationId
+                  - resourceId
+                  - state
+                additionalProperties: false
+        default:
+          description: 拒絕或暫時失敗，詳見契約索引
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  message:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  requestId:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                required:
+                  - code
+                  - message
+                  - requestId
+                additionalProperties: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+      security:
+        - gitlab: []
+  /api/v1/connections/{connectionId}/deliveries:
+    get:
+      operationId: pullDeliveries
+      summary: 內網按連線取得最早一批尚未確認的通知
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 授權後的現況
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        deliveryId:
+                          type: string
+                          format: uuid
+                        provider:
+                          enum:
+                            - jira
+                            - gitlab
+                        payload:
+                          type: object
+                        eventId:
+                          type: string
+                          pattern: \S
+                          minLength: 1
+                        leaseToken:
+                          type: string
+                          pattern: \S
+                          minLength: 1
+                          description: 不透明租約識別，續領時須輪替。
+                        leaseUntil:
+                          type: string
+                          format: date-time
+                      required:
+                        - deliveryId
+                        - provider
+                        - payload
+                        - eventId
+                        - leaseToken
+                        - leaseUntil
+                      additionalProperties: false
+                required:
+                  - items
+                additionalProperties: false
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                minLength: 1
+                pattern: \S
+              description: 強版本標籤
+        default:
+          description: 拒絕或暫時失敗，詳見契約索引
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  message:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  requestId:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                required:
+                  - code
+                  - message
+                  - requestId
+                additionalProperties: false
+  /api/v1/connections/{connectionId}/deliveries/{deliveryId}/ack:
+    post:
+      operationId: ackDelivery
+      summary: 驗證內網服務身分，持久化後逐件確認
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: deliveryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            pattern: \S
+      responses:
+        "202":
+          description: 已持久化受理，不代表後續完成
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operationId:
+                    type: string
+                    format: uuid
+                  resourceId:
+                    type: string
+                    format: uuid
+                  state:
+                    enum:
+                      - accepted
+                      - recorded
+                      - reconciling
+                required:
+                  - operationId
+                  - resourceId
+                  - state
+                additionalProperties: false
+        "409":
+          description: lease_lost，租約已過期或已輪替，拒絕確認
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  message:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  requestId:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                required:
+                  - code
+                  - message
+                  - requestId
+                additionalProperties: false
+        default:
+          description: 拒絕或暫時失敗，詳見契約索引
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  message:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  requestId:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                required:
+                  - code
+                  - message
+                  - requestId
+                additionalProperties: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                receiptId:
+                  type: string
+                  format: uuid
+                leaseToken:
+                  type: string
+                  pattern: \S
+                  minLength: 1
+                  description: 不透明租約識別，續領時須輪替。
+              required:
+                - receiptId
+                - leaseToken
+              additionalProperties: false
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+    jira:
+      type: apiKey
+      in: header
+      name: X-Hub-Signature
+    gitlab:
+      type: apiKey
+      in: header
+      name: X-Gitlab-Token

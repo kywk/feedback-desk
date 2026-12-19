@@ -1,7 +1,5 @@
-# 任務派工與交接
+# 派工與交接
 
-[主規範](../AGENTS.md) · [G 任務卡](../docs/tracking/tasks/clean-baseline.md) · [Collie 波次](../services/collie/docs/tracking/waves.md)
+PM 依[路線圖](../docs/tracking/roadmap.md)確認依賴、整合分支、完整 SHA、唯一寫入路徑及驗收編號。共用契約先由單一負責人定稿。平行實作以 ~/workspace/worktrees/airedale/ 下獨立工作樹進行，QA 與實作者分離。使用 Herdr 派工先載入 herdr-workflow 及 herdr-core，依實際父終端及當下審批模式執行。
 
-- PM 以本次指定的整合分支與完整 SHA 為準，核對前置卡及驗收證據。歷史交接不能作為啟動指令。G4 與 C3-05 都通過才放行 C4。
-- 每卡列出任務 ID、儲存庫、允許路徑、唯一寫入者、前置契約、驗收案例與交付格式。平行工作使用 `~/workspace/worktrees/airedale/` 下的獨立工作樹，先固定共用契約。依當次派工指定工具與模式，記錄實際差異。
-- 開發者只做本卡必要驗證。依授權提交，回報完整 SHA、實際命令、去敏結果及未驗風險。範圍外相依交 PM 協調。PM 負責整合、兩端 tracking、驗收紀錄與下一卡交接。
+單卡驗收後由 PM 整合，在整合版重驗受影響案例。記錄任務、基準、變動範圍、命令、實測環境、差異、待驗及下一步至 docs/tracking/devlog 和交接。缺外部環境僅阻擋該能力放行。文件中的角色名稱不代表已經啟動代理。

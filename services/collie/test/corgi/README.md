@@ -1,6 +1,6 @@
 # C3-05 PM 實機驗收
 
-本手冊供專案負責人稍後驗收。兩個入口都直接呼叫 Gateway，不會啟動 Collie 服務。即使 PM 測試成功，仍須另核對模型節點回收和常駐程序復工，詳見[接手清單](../../docs/tracking/handoff/current.md)。
+本手冊供專案負責人稍後驗收。兩個入口都直接呼叫 Gateway，不會啟動 Collie 服務。即使 PM 測試成功，仍須另核對模型節點回收和常駐程序復工，詳見[接手清單](../../../../docs/history/pre-r0/services/collie/docs/tracking/handoff/current.md)。
 
 在服務根目錄執行。預設跳過兩個實機入口，開關只在單次命令設定。只用已核准的隔離專案、在線節點與已發布的 gateway_verified PM，禁止正式環境。事先在受限紀錄保存核准人、觸發人、兩個獲准身分、目標版本及本次操作鍵。PM 應能直接回傳 1.0 結果，且第二張要有足夠時間觀察 running。
 
@@ -52,4 +52,4 @@ COLLIE_C305_LIVE=1 go test -count=1 -v -timeout=7m -run '^TestLivePM$' ./test/co
 - 遺失 202 且未知 ID 時，依受限紀錄確認原送件、身分、範圍、金鑰譜系與發布狀態。路由仍有效且版本未變時，只能用原目標、相同 JSON 與該單原鍵（`c305:<RUN>:pm` 或 `c305:<RUN>:cancel`）重送查回。若路由已下架、版本異動、發生衝突或無法確認，停止重送，請 Gateway 管理者依原範圍與操作鍵查核受限收據，找回 ID 後按前項對帳。不得換鍵、改目標或自行恢復發布。
 - 仍在執行的測試任務須取消，另向節點核對原 attempt、租約的停止與回收及外部收據。未證實回收不得重派。已取消的任務不會再進入 running，完成對帳後才可用新 RUN 開始下一輪。
 
-host_reference 需另接受信回呼與私存收據。來源接單、服務中斷、節點回收及其他角色實機驗證另列，見[驗收紀錄](../../docs/tracking/devlog/C3.md)。
+host_reference 需另接受信回呼與私存收據。來源接單、服務中斷、節點回收及其他角色實機驗證另列，見[驗收紀錄](../../../../docs/history/pre-r0/services/collie/docs/tracking/devlog/C3.md)。

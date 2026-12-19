@@ -1,8 +1,5 @@
-# 技術與執行環境
+# 技術環境
 
-[主規範](../AGENTS.md)
-
-Airedale 的應用、CLI 與測試入口以 package.json 為準。DMZ 執行回報服務，內網 Collie 主動連線。Whippet 獨立部署並維護 Playwright 執行環境。修改串接時先讀 [整合契約](../docs/architecture/clean-baseline.md)。
-
-- Airedale 使用 Node.js 22 以上開發，TypeScript、Hono、Wrangler 4、D1 與 R2。依[操作指南](../README.md)安裝。開發伺服器與驗庫共用 `.wrangler/state`，容器使用 `$DATA_DIR/state`。部署設定與個人登入分開管理。
-- [Collie](../services/collie/README.md) 使用 Go 1.25、Docker Compose v2、PostgreSQL 17 與 Flyway 13.13.0。應用帳號和遷移帳號分離。未綁定時僅提供存活與就緒探針。
+- 目標為 Vue 3、TypeScript、Vite、Pinia、Vue Router、Tailwind、Go、PostgreSQL、Flyway、S3 相容儲存。pnpm Workspace、Go Workspace、Makefile、Docker Compose 入口由 R1 建立，版本與映像須鎖定並記錄。
+- R0 文件驗證使用 Python 3 和 Node，契約驗證依[契約說明](../contracts/README.md)。現行 npm、Workers、D1 及既有 Go 模組僅供回歸查證，勿將舊版部署為 V1。
+- 全部驗庫、壓力及復原驗證只用隔離資源和合成資料。真實整合需受控帳號與獲准環境。不得記錄金鑰、可用 URL、客戶原文或私人附件。

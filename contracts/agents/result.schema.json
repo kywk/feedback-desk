@@ -1,0 +1,374 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Collie 的角色輸出",
+  "type": "object",
+  "required": [
+    "schema_version",
+    "role",
+    "input_revision",
+    "summary",
+    "evidence_refs",
+    "task_ref",
+    "attempt_ref",
+    "policy_revision",
+    "instruction_revision"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": "1.0"
+    },
+    "input_revision": {
+      "$ref": "#/$defs/text"
+    },
+    "role": {
+      "enum": [
+        "pm",
+        "rd",
+        "reviewer",
+        "qa"
+      ]
+    },
+    "summary": {
+      "$ref": "#/$defs/text"
+    },
+    "evidence_refs": {
+      "$ref": "#/$defs/list"
+    },
+    "task_ref": {
+      "$ref": "#/$defs/text"
+    },
+    "attempt_ref": {
+      "$ref": "#/$defs/text"
+    },
+    "policy_revision": {
+      "$ref": "#/$defs/text"
+    },
+    "instruction_revision": {
+      "$ref": "#/$defs/text"
+    }
+  },
+  "$defs": {
+    "factor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "score",
+        "reason",
+        "evidence_refs"
+      ],
+      "properties": {
+        "score": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "reason": {
+          "$ref": "#/$defs/text"
+        },
+        "evidence_refs": {
+          "$ref": "#/$defs/list"
+        }
+      }
+    },
+    "assessment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "cause_or_requirement",
+        "implementation",
+        "impact",
+        "scope_and_checks",
+        "verification"
+      ],
+      "properties": {
+        "cause_or_requirement": {
+          "$ref": "#/$defs/factor"
+        },
+        "implementation": {
+          "$ref": "#/$defs/factor"
+        },
+        "impact": {
+          "$ref": "#/$defs/factor"
+        },
+        "scope_and_checks": {
+          "$ref": "#/$defs/factor"
+        },
+        "verification": {
+          "$ref": "#/$defs/factor"
+        }
+      }
+    },
+    "text": {
+      "type": "string",
+      "pattern": "\\S",
+      "maxLength": 2048
+    },
+    "list": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/text"
+      },
+      "uniqueItems": true
+    },
+    "nonempty": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/text"
+      },
+      "uniqueItems": true
+    }
+  },
+  "oneOf": [
+    {
+      "required": [
+        "classification",
+        "questions",
+        "next_action"
+      ],
+      "properties": {
+        "role": {
+          "const": "pm"
+        },
+        "classification": {
+          "enum": [
+            "explanation",
+            "needs_information",
+            "bug",
+            "change_request",
+            "environment",
+            "data",
+            "duplicate",
+            "unclassified"
+          ]
+        },
+        "questions": {
+          "$ref": "#/$defs/list"
+        },
+        "next_action": {
+          "enum": [
+            "reply",
+            "ask",
+            "technical_analysis",
+            "handoff"
+          ]
+        },
+        "reply_draft": {
+          "$ref": "#/$defs/text"
+        },
+        "title": {
+          "$ref": "#/$defs/text"
+        },
+        "expected": {
+          "$ref": "#/$defs/text"
+        },
+        "actual": {
+          "$ref": "#/$defs/text"
+        },
+        "impact": {
+          "$ref": "#/$defs/text"
+        },
+        "urgency": {
+          "$ref": "#/$defs/text"
+        },
+        "steps": {
+          "$ref": "#/$defs/list"
+        },
+        "missing": {
+          "$ref": "#/$defs/list"
+        },
+        "suggested_repositories": {
+          "$ref": "#/$defs/list"
+        }
+      },
+      "if": {
+        "properties": {
+          "next_action": {
+            "const": "ask"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "questions": {
+            "$ref": "#/$defs/nonempty"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "questions": {
+            "type": "array",
+            "maxItems": 0
+          }
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "next_action": {
+                "const": "reply"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "reply_draft"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "required": [
+        "assessment",
+        "risk_level",
+        "repositories",
+        "verification_plan",
+        "proposed_changes",
+        "stage"
+      ],
+      "properties": {
+        "role": {
+          "const": "rd"
+        },
+        "assessment": {
+          "$ref": "#/$defs/assessment"
+        },
+        "acceptance_criteria": {
+          "$ref": "#/$defs/list"
+        },
+        "pending_decisions": {
+          "$ref": "#/$defs/list"
+        },
+        "risk_level": {
+          "enum": [
+            "R0",
+            "R1",
+            "R2",
+            "R3",
+            "R4"
+          ]
+        },
+        "repositories": {
+          "$ref": "#/$defs/list"
+        },
+        "root_cause": {
+          "$ref": "#/$defs/text"
+        },
+        "proposed_changes": {
+          "$ref": "#/$defs/list"
+        },
+        "verification_plan": {
+          "$ref": "#/$defs/list"
+        },
+        "diff_refs": {
+          "$ref": "#/$defs/list"
+        },
+        "stage": {
+          "enum": [
+            "analysis",
+            "repair"
+          ]
+        }
+      },
+      "if": {
+        "properties": {
+          "stage": {
+            "const": "repair"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "diff_refs"
+        ],
+        "properties": {
+          "diff_refs": {
+            "$ref": "#/$defs/nonempty"
+          }
+        }
+      }
+    },
+    {
+      "required": [
+        "verdict",
+        "findings",
+        "diff_refs"
+      ],
+      "properties": {
+        "role": {
+          "const": "reviewer"
+        },
+        "verdict": {
+          "enum": [
+            "pass",
+            "changes_requested",
+            "blocked"
+          ]
+        },
+        "findings": {
+          "$ref": "#/$defs/list"
+        },
+        "diff_refs": {
+          "$ref": "#/$defs/nonempty"
+        }
+      }
+    },
+    {
+      "required": [
+        "outcome",
+        "coverage",
+        "gaps"
+      ],
+      "properties": {
+        "role": {
+          "const": "qa"
+        },
+        "outcome": {
+          "enum": [
+            "passed",
+            "failed",
+            "inconclusive",
+            "plan"
+          ]
+        },
+        "coverage": {
+          "$ref": "#/$defs/list"
+        },
+        "gaps": {
+          "$ref": "#/$defs/list"
+        },
+        "run_refs": {
+          "$ref": "#/$defs/list"
+        }
+      },
+      "if": {
+        "properties": {
+          "outcome": {
+            "const": "passed"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "run_refs"
+        ],
+        "properties": {
+          "coverage": {
+            "$ref": "#/$defs/nonempty"
+          },
+          "run_refs": {
+            "$ref": "#/$defs/nonempty"
+          },
+          "gaps": {
+            "type": "array",
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  ],
+  "unevaluatedProperties": false
+}

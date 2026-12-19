@@ -1,0 +1,570 @@
+openapi: 3.1.0
+info:
+  title: airedale R0 核心契約
+  version: 1.0.0
+security:
+  - bearer: []
+paths:
+  /api/v1/workspaces/{workspaceId}/tickets:
+    post:
+      operationId: createTicket
+      summary: 建立原單
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            pattern: \S
+      responses:
+        "202":
+          description: 已持久化受理，不代表後續完成
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operationId:
+                    type: string
+                    format: uuid
+                  resourceId:
+                    type: string
+                    format: uuid
+                  state:
+                    enum:
+                      - accepted
+                      - recorded
+                      - reconciling
+                required:
+                  - operationId
+                  - resourceId
+                  - state
+                additionalProperties: false
+        default:
+          description: 拒絕或暫時失敗，詳見契約索引
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  message:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  requestId:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                required:
+                  - code
+                  - message
+                  - requestId
+                additionalProperties: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                summary:
+                  type: string
+                  minLength: 1
+                  pattern: \S
+                description:
+                  type: string
+                  minLength: 1
+                  pattern: \S
+                issueType:
+                  type: string
+                  minLength: 1
+                  pattern: \S
+                priority:
+                  type: string
+                  minLength: 1
+                  pattern: \S
+                labels:
+                  type: array
+                  items:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                environment:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                      pattern: \S
+                    version:
+                      type: string
+                      minLength: 1
+                      pattern: \S
+                  required:
+                    - name
+                    - version
+                  additionalProperties: false
+                attachmentIds:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+              required:
+                - summary
+                - description
+              additionalProperties: false
+            example:
+              summary: 儲存失敗
+              description: 送出後一直轉圈
+              issueType: bug
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}:
+    get:
+      operationId: readTicket
+      summary: 讀取授權工單
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 授權後的現況
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ticketId:
+                    type: string
+                    format: uuid
+                  displayKey:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  summary:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  description:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  sourceState:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  progress:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  version:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  control:
+                    enum:
+                      - active
+                      - paused
+                      - blocked
+                      - manual_takeover
+                      - cancelled
+                      - reconciling
+                  reporterRef:
+                    type: string
+                    pattern: \S
+                    minLength: 1
+                    description: 限來源範圍的報案人參照，不含存取權杖
+                required:
+                  - ticketId
+                  - displayKey
+                  - summary
+                  - description
+                  - sourceState
+                  - progress
+                  - version
+                  - control
+                  - reporterRef
+                additionalProperties: false
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                minLength: 1
+                pattern: \S
+              description: 強版本標籤
+        default:
+          description: 拒絕或暫時失敗，詳見契約索引
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  message:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  requestId:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                required:
+                  - code
+                  - message
+                  - requestId
+                additionalProperties: false
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/messages:
+    post:
+      operationId: postMessage
+      summary: 新增留言或內部討論
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            pattern: \S
+        - name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            pattern: \S
+      responses:
+        "202":
+          description: 已持久化受理，不代表後續完成
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operationId:
+                    type: string
+                    format: uuid
+                  resourceId:
+                    type: string
+                    format: uuid
+                  state:
+                    enum:
+                      - accepted
+                      - recorded
+                      - reconciling
+                required:
+                  - operationId
+                  - resourceId
+                  - state
+                additionalProperties: false
+        default:
+          description: 拒絕或暫時失敗，詳見契約索引
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  message:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  requestId:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                required:
+                  - code
+                  - message
+                  - requestId
+                additionalProperties: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                body:
+                  type: string
+                  minLength: 1
+                  pattern: \S
+                visibility:
+                  enum:
+                    - public
+                    - internal
+                attachmentIds:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+              required:
+                - body
+                - visibility
+              additionalProperties: false
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/acceptance:
+    post:
+      operationId: acceptTicket
+      summary: 回報驗收結果
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            pattern: \S
+        - name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            pattern: \S
+      responses:
+        "202":
+          description: 已持久化受理，不代表後續完成
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  operationId:
+                    type: string
+                    format: uuid
+                  resourceId:
+                    type: string
+                    format: uuid
+                  state:
+                    enum:
+                      - accepted
+                      - recorded
+                      - reconciling
+                required:
+                  - operationId
+                  - resourceId
+                  - state
+                additionalProperties: false
+        default:
+          description: 拒絕或暫時失敗，詳見契約索引
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  message:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  requestId:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                required:
+                  - code
+                  - message
+                  - requestId
+                additionalProperties: false
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                outcome:
+                  enum:
+                    - resolved
+                    - unresolved
+                    - help
+                comment:
+                  type: string
+                  minLength: 1
+                  pattern: \S
+              required:
+                - outcome
+              additionalProperties: false
+  /api/v1/workspaces/{workspaceId}/changes:
+    get:
+      operationId: readChanges
+      summary: 取回來源變更
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            minLength: 1
+            pattern: \S
+      responses:
+        "200":
+          description: 授權後的現況
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  changes:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        eventId:
+                          type: string
+                          minLength: 1
+                          pattern: \S
+                        ticketId:
+                          type: string
+                          format: uuid
+                        sourceRevision:
+                          type: string
+                          minLength: 1
+                          pattern: \S
+                        kind:
+                          enum:
+                            - ticket.created
+                            - ticket.updated
+                            - ticket.reopened
+                            - ticket.closed
+                            - ticket.deleted
+                            - comment.created
+                            - comment.updated
+                            - comment.deleted
+                            - analysis.requested
+                        occurredAt:
+                          type: string
+                          format: date-time
+                        commentId:
+                          type: string
+                          pattern: \S
+                          minLength: 1
+                      required:
+                        - eventId
+                        - ticketId
+                        - sourceRevision
+                        - kind
+                        - occurredAt
+                      additionalProperties: false
+                      if:
+                        properties:
+                          kind:
+                            type: string
+                            pattern: ^comment[.]
+                      then:
+                        required:
+                          - commentId
+                      else:
+                        not:
+                          required:
+                            - commentId
+                  nextCursor:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                required:
+                  - changes
+                  - nextCursor
+                additionalProperties: false
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                minLength: 1
+                pattern: \S
+              description: 強版本標籤
+        default:
+          description: 拒絕或暫時失敗，詳見契約索引
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  code:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  message:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  requestId:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                required:
+                  - code
+                  - message
+                  - requestId
+                additionalProperties: false
+components:
+  securitySchemes:
+    bearer:
+      type: http
+      scheme: bearer
+    jira:
+      type: apiKey
+      in: header
+      name: X-Hub-Signature
+    gitlab:
+      type: apiKey
+      in: header
+      name: X-Gitlab-Token

@@ -1,6 +1,23 @@
 # Airedale
 
-> **V1.0 重構入口**　[規格與架構](docs/README.md) · [交接與下一張卡](docs/tracking/handoff/current.md)。下方記錄重構前可操作版本，指令及部署限制僅適用舊實作，請勿用於新版初始化。
+> **V1.0 重構入口**　[規格與架構](docs/README.md) · [交接與下一張卡](docs/tracking/handoff/current.md)。[建置說明](docs/architecture/monorepo.md)。
+
+## V1.0 開發預覽
+
+從新工作樹使用 Node 22.23.x、pnpm 11.25.0、Go 1.27.4 與 Make。兩站及 CLI 目前只顯示公開契約中的合成範例，不會送出工單。
+
+```sh
+make bootstrap
+make build
+node apps/airedale-cli/dist/index.js
+node apps/collie-cli/dist/index.js
+```
+
+單站使用 `make build-airedale-web` 或 `make build-collie-web`，各自輸出到專案內的 dist。修改契約後執行 `make generate` 並核對差異，以 `make check-generated` 判定過期。整合使用 `make verify`。
+
+## 重構前版本
+
+以下指令及部署限制僅適用舊實作，請勿用於新版初始化。
 
 [專案現況與交接](docs/history/pre-r0/docs/tracking/handoff/current.md) · [清理驗收](docs/history/pre-r0/docs/tracking/devlog/G4.md) · [Corgi 整合交接](docs/history/pre-r0/services/collie/docs/tracking/handoff/current.md) · [Collie 開發進度](docs/history/pre-r0/services/collie/docs/tracking/waves.md)
 

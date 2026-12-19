@@ -1,6 +1,6 @@
 # Monorepo 目錄與建置
 
-第三輪已確認下列目標，尚未搬移程式。現行建置仍依[既有結構](../../.agent-rules/project-structure.md)。設計依據見 [ADR 0012](../adr/0012-monorepo.md) 和 [ADR 0013](../adr/0013-go-postgres.md)。
+第三輪確認下列目標。R1 已建立兩個 Vue 站與兩個 CLI 的契約預覽、共用 UI、兩套型別產生與建置入口。其餘服務、資料庫與部署按波次實作。現行建置仍依[既有結構](../../.agent-rules/project-structure.md)。設計依據見 [ADR 0012](../adr/0012-monorepo.md) 和 [ADR 0013](../adr/0013-go-postgres.md)。
 
 ## 目標目錄
 
@@ -37,13 +37,11 @@ docs/                    跨服務架構、需求與決策
 - Collie 的 `internal/` 依責任分為 identity、workspace、source、intake、ticket、conversation、repository、analysis、workflow、policy、agent、repair、review、verification、audit、integration 及 platform。外部服務轉接器置於 integration。
 - Airedale 與 Collie 各自維護 `db/migrations/V1__init.sql`、驗庫與權限。附件使用 S3 相容儲存。服務間走契約，不能直接讀寫對方的資料表。
 
-預定的 Makefile 入口如下，待重構實作後才可執行。
+R1 使用 make bootstrap、build、lint、test、verify、test-collie、build-collie-web 等目標。單一套件可用 build- 加目錄名建置，會先建置相依套件。make generate 更新兩份用戶端，make check-generated 比對契約與產物，make check-boundaries 檢查私有模組匯入。整庫建置保留既有回歸入口。以下目標待後續服務接通。
 
 ```text
-make bootstrap   make dev          make build    make test
-make lint        make verify       make db-init  make e2e
-make dev-collie  make dev-airedale make test-collie
-make build-collie-web
+make dev          make db-init       make e2e
+make dev-collie   make dev-airedale
 ```
 
 ## 現有程式如何拆分

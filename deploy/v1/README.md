@@ -1,6 +1,6 @@
 # V1.0 本機隔離部署契約｜T24
 
-基準 `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7`。依 [R10](../../docs/tracking/tasks/R10.md)、[Q52～Q63、Q67～Q68](../../docs/requirements/workspace-refactor.md)、[部署 ADR 0013](../../docs/adr/0013-go-postgres.md)、[0017](../../docs/adr/0017-service-databases.md)、[0018](../../docs/adr/0018-postgres-delivery.md)、[0019](../../docs/adr/0019-release-boundaries.md) 及[儲存復原](../../docs/architecture/storage-operations.md) 固定平行實作的介面。[layout.json](layout.json) 定義名稱、產物、路徑、Profiles、連接埠及映像鎖版。本卡為設計契約，以下入口由部署及維運卡實作，V21、V22 待整合驗收。
+基準 `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7`。依 [R10](../../docs/tracking/tasks/R10.md)、[Q52～Q63、Q67～Q68](../../docs/requirements/workspace-refactor.md)、[部署 ADR 0013](../../docs/adr/0013-go-postgres.md)、[0017](../../docs/adr/0017-service-databases.md)、[0018](../../docs/adr/0018-postgres-delivery.md)、[0019](../../docs/adr/0019-release-boundaries.md) 及[儲存復原](../../docs/architecture/storage-operations.md) 固定平行實作的介面。[layout.json](layout.json) 定義名稱、產物、路徑、Profiles、連接埠及映像鎖版。部署與維運實測見 [R10 驗收紀錄](../../docs/tracking/devlog/R10.md)。請依[本機編排](../../scripts/release/LOCAL.md)及[受控維運](../../docs/deployment/operations.md)操作。
 
 ## 產物與腳本交界
 

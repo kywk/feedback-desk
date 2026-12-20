@@ -9,8 +9,8 @@
 ```sh
 make bootstrap
 make build
-node apps/airedale-cli/dist/index.js help
-node apps/collie-cli/dist/index.js help
+node apps/airedale-cli/dist/index.js --help
+node apps/collie-cli/dist/index.js --help
 ```
 
 單站使用 `make build-airedale-web` 或 `make build-collie-web`，各自輸出到專案內的 dist。修改契約後執行 `make generate` 並核對差異，以 `make check-generated` 判定過期。整合使用 `make verify`。
@@ -27,7 +27,7 @@ node apps/collie-cli/dist/index.js help
 
 ## 隔離部署與維運
 
-僅支援全新安裝與同版復工。先核對 [V1 映像與網路](deploy/v1/README.md)、[離線快取](scripts/release/cache-pnpm.md)及[發行建置](scripts/release/BUILD.md)。目前發行包鎖定 Linux arm64。從已提交的版本建立發行包，再選一種組合。每次 `make up-*` 都會建立獨立環境。
+僅支援全新安裝與同版復工。請先確認 `python3` 與 `openssl` 指向相容版本。隔離驗收使用 Python 3.13.15 與 OpenSSL 4.1.1，macOS 內建 LibreSSL 可能缺少憑證驗證參數。再核對 [V1 映像與網路](deploy/v1/README.md)、[離線快取](scripts/release/cache-pnpm.md)及[發行建置](scripts/release/BUILD.md)。目前發行包鎖定 Linux arm64。從已提交的版本建立發行包，再選一種組合。每次 `make up-*` 都會建立獨立環境。
 
 ```sh
 scripts/release/build.sh "$(git rev-parse HEAD)"

@@ -30,3 +30,10 @@
 ```
 
 操作鍵使用無空白的可見 ASCII。重送同一操作沿用原鍵、版本及內容。遇 409 或 412 先核對現況。CLI 不自動重試或跟隨重新導向。輸出會省略 webhookUrl，仍須保護查得的工單及留言。
+
+## 追蹤與人工處理
+
+- 用 workspaceId、ticketId 查 listTicketEvents、listTicketJobs、listTicketReceipts。三者支援 limit、cursor。工作可加 eventId、state，收據可加 operationId。也可只用 workspaceId、operationId 呼叫 readOperation。結果不明先對帳。
+- controlTicket 與 acceptTicket 沿用上方補件的外層欄位，替換 body。先查 readTicket 的 allowedActions，執行時服務重新驗權。指派用 `{"action":"assign","userId":"<UUID>"}`，不會停止 AI。接手用 `{"action":"takeover"}`，交回用 return_ai，分析用 analyze，暫停用 pause。
+- close、reopen（限內建單）、cancel、reconcile 在 action 外必填 reason。approve、reject 另需 planId、planRevision、policyRevision。報案人驗收用 acceptTicket，body 填 outcome（resolved、unresolved、help）及選填 comment。
+- 用工作中的 taskId 與 workspaceId 查 readTask。取消前確認目標，cancelTask 傳這兩欄、任務本身的 If-Match、Idempotency-Key 和 `{"reason":"人工接手"}` 作為 body。cancelling 仍須追蹤至停止。

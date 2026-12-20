@@ -16,7 +16,7 @@ const base = '/api/v1/workspaces/' + workspaceId
 const ticket = { workspaceId, ticketId }
 const receipt = { resourceId: ticketId, operationId: fixtureId(), state: 'accepted' }
 
-test('T09 公開 API 與拒絕路徑', async t => {
+test('T09、T10 公開 API 與拒絕路徑', async t => {
   const requests = []
   let reply
   const server = createServer(async (req, res) => {
@@ -103,4 +103,33 @@ test('T09 公開 API 與拒絕路徑', async t => {
   await run('postMessage', { ...message, 'If-Match': '*' })
   await run('listSources', { workspaceId: '../' })
   await run('unknown', {})
+
+  const path = base + '/tickets/' + ticketId
+  const write = { ...ticket, ...key, ...version }
+  for (const body of [{ action: 'assign', userId: fixtureId() }, { action: 'takeover' },
+    { action: 'return_ai' }, { action: 'reconcile', reason: '核對' },
+    { action: 'approve', planId: fixtureId(), planRevision: '1', policyRevision: '2', reason: '核准' }]) {
+    assert.equal((await run('controlTicket', { ...write, 'Idempotency-Key': fixtureId(), body }, 202, receipt)).url, path + '/actions')
+  }
+  await run('controlTicket', { ...write, body: { action: 'assign' } })
+  await run('controlTicket', { ...write, body: { action: 'reject', reason: '缺版本' } })
+  await run('controlTicket', { ...write, body: { action: 'cancel', reason: '停止' } }, 412, { message: token })
+  const accept = { ...write, body: { outcome: 'help' } }
+  assert.equal((await run('acceptTicket', accept, 202, receipt)).url, path + '/acceptance')
+  await run('acceptTicket', accept, 403, { message: password })
+  const taskId = fixtureId()
+  const task = { workspaceId, taskId }
+  const taskRead = await run('readTask', task, 200, { taskId, role: 'rd', state: 'running' }, { ETag: '"t2"' })
+  const stop = { ...task, ...key, 'If-Match': taskRead.result.etag, body: { reason: '接手' } }
+  assert.equal((await run('cancelTask', stop, 202, { ...receipt, resourceId: taskId })).url, base + '/tasks/' + taskId + '/cancel')
+  await run('cancelTask', { ...stop, 'If-Match': 'W/"t2"' })
+  const operationId = receipt.operationId
+  const record = { ...receipt, actorRef: 'tester', action: 'assign', updatedAt: '2030-01-01T00:00:00Z' }
+  assert.equal((await run('readOperation', { workspaceId, operationId }, 200, record, { ETag: '"r1"' })).url, base + '/operations/' + operationId)
+  await run('readOperation', { workspaceId, operationId }, 404, { message: token })
+  assert.equal((await run('listTicketReceipts', { ...ticket, operationId }, 200, { ...page, items: [record] })).url,
+    path + '/receipts?operationId=' + operationId)
+  assert.equal((await run('listTicketEvents', ticket, 200, page)).url, path + '/events')
+  assert.equal((await run('listTicketJobs', { ...ticket, state: 'leased', eventId: 'a&b' }, 200, page)).url,
+    path + '/jobs?state=leased&eventId=a%26b')
 })

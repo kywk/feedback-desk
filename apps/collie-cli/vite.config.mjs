@@ -9,6 +9,8 @@ const allowed = new Set([
   'readWorkbench', 'listVisibleSources', 'listSources', 'createSource',
   'readSource', 'updateSource', 'deleteSource', 'importSource',
   'createTicket', 'listTickets', 'readTicket', 'postMessage', 'listMessages',
+  'listTicketEvents', 'listTicketJobs', 'listTicketReceipts', 'readOperation',
+  'controlTicket', 'acceptTicket', 'readTask', 'cancelTask',
 ])
 
 function expand(value) {

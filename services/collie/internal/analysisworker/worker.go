@@ -1,0 +1,115 @@
+package analysisworker
+
+import (
+	"context"
+	"errors"
+	"log"
+	"net"
+	"net/http"
+	"time"
+
+	"collie/internal/agent"
+	"collie/internal/agent/authority"
+	"collie/internal/analysis"
+	"collie/internal/conversation"
+	"collie/internal/integration/mcp"
+	"collie/internal/queue"
+	"collie/internal/source"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+type Worker struct {
+	engine analysis.Engine
+	cfg    config
+	owner  string
+}
+
+func New(ctx context.Context, q queue.Store, writer source.Writer, path string) (*Worker, error) {
+	if q.Pool == nil || q.Reader == nil || writer == nil || q.TTL < time.Second || q.Limit < 1 || q.MaxAttempts < 1 || !validID(q.Org) || !validID(q.Workspace) || !validID(q.User) {
+		return nil, agent.ErrInvalid
+	}
+	c, err := load(path)
+	if err != nil {
+		return nil, err
+	}
+	w := &Worker{cfg: c, owner: uuid.Must(uuid.NewV7()).String(), engine: analysis.Engine{Queue: q, Writer: writer, Conversation: conversation.Service{}}}
+	s := &w.engine.Scope
+	if s.OrganizationID.Scan(q.Org) != nil || s.WorkspaceID.Scan(q.Workspace) != nil || s.UserID.Scan(q.User) != nil {
+		return nil, agent.ErrInvalid
+	}
+	err = q.Within(ctx, func(tx pgx.Tx) error {
+		var ok bool
+		return tx.QueryRow(ctx, `select true from users u join organization_members o on o.user_id=u.id
+ join workspace_members m on m.member_id=o.id join member_roles r on r.member_id=m.id
+ where u.id=$1 and u.kind='service' and u.disabled_at is null and o.organization_id=$2 and m.workspace_id=$3
+ and o.state='active' and m.state='active' and r.role='developer'`, q.User, q.Org, q.Workspace).Scan(&ok)
+	})
+	if err != nil {
+		return nil, err
+	}
+	build := authority.New
+	if c.Listen != "" {
+		build = mcp.NewAuthority
+	}
+	auth, err := build(w.check, w.authenticate)
+	if err != nil {
+		return nil, err
+	}
+	w.engine.Agents = agent.Store{DB: q.Pool, Auth: auth}
+	w.engine.Executor = &executor{Worker: w}
+	return w, nil
+}
+
+func (w *Worker) handler() http.Handler {
+	mux := http.NewServeMux()
+	external := mcp.Server{Store: w.engine.Agents, Scope: w.engine.Scope}
+	switch w.cfg.Protocol {
+	case "bridge":
+		mux.Handle("/bridge", external)
+		mux.Handle("/bridge/report", external)
+	case "mcp":
+		mux.Handle("/mcp", external)
+	}
+	return mux
+}
+
+func (w *Worker) Run(parent context.Context) error {
+	ctx, cancel := context.WithCancel(parent)
+	defer cancel()
+	if w.cfg.Listen != "" {
+		l, err := net.Listen("tcp4", w.cfg.Listen)
+		if err != nil {
+			return err
+		}
+		server := &http.Server{Handler: w.handler(), ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, BaseContext: func(net.Listener) context.Context { return ctx }}
+		defer server.Close()
+		go func() {
+			if err := server.Serve(l); !errors.Is(err, http.ErrServerClosed) {
+				cancel()
+			}
+		}()
+	}
+	for ctx.Err() == nil {
+		if err := w.engine.Reconcile(ctx); err != nil {
+			log.Print("analysis reconciliation pending")
+		}
+		j, err := w.engine.Queue.Claim(ctx, w.owner)
+		if err == nil {
+			e := w.engine
+			e.Executor = &executor{Worker: w, job: j}
+			err = e.Process(ctx, j)
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			log.Print("analysis pending or blocked")
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+	}
+	if parent.Err() == nil {
+		return errors.New("external listener stopped")
+	}
+	return parent.Err()
+}

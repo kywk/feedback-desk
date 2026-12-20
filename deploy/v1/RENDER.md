@@ -27,4 +27,5 @@ python3 -I deploy/v1/render.py <runId> storage
 ## S3 私有資料
 
 - 伺服器根身分檔為 `private/secrets/{service}-root-user.txt`、`{service}-root-password.txt`，由該 S3 程序及受控 storage 初始化工作使用。
-- 各桶的 access key 固定為桶名，私密金鑰檔為 `private/secrets/{bucket}.txt`。管理 API 掛載 evidence 金鑰，修復工作掛載 artifacts 金鑰，兩者的 CA 掛載於 `/run/secrets/collie-s3-ca.pem`。Airedale API 使用 attachments 專屬身分。保存清理維持停用。
+- 各桶的 access key 固定為桶名，私密金鑰檔為 `private/secrets/{bucket}.txt`。管理 API 掛載 evidence 金鑰，修復工作掛載 artifacts 金鑰，兩者的 CA 掛載於 `/run/secrets/collie-s3-ca.pem`。Airedale API 使用 attachments 專屬身分。保存排程預設停用。
+- 僅 airedale-attachments 身分另授本桶 GetBucketVersioning 與 ListBucket，供確認桶從未啟用版本控制及讓不存在物件的 HEAD 回 404。ListBucket 也允許列出本桶鍵名。DeleteObject 僅授本桶兩段 UUID 形狀的鍵，服務另核對工作區及物件 UUID。正式附件也使用相同鍵格式，必須由服務驗證未認領、無引用及到期。禁止跨桶、刪除版本及調整版本設定。詳見[保存限制](../../services/airedale/internal/retention/README.md)。

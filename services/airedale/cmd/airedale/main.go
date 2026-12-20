@@ -3,6 +3,7 @@ package main
 
 import (
 	"airedale/internal/api"
+	"airedale/internal/retention"
 	"context"
 	"encoding/json"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -51,5 +52,6 @@ func main() {
 		addr = "127.0.0.1:8080"
 	}
 	server := http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	go retention.Schedule(context.Background(), pool)
 	log.Fatal(server.ListenAndServe())
 }

@@ -39,6 +39,24 @@ SCOPE_FIELDS = {
 }
 
 
+def bucket_policy(bucket):
+    arn = f"arn:aws:s3:::{bucket}"
+    statements = [{
+        "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"],
+        "Resource": [f"{arn}/*"],
+    }]
+    if bucket == "airedale-attachments":
+        # HEAD of an absent key needs ListBucket to distinguish 404 from 403.
+        uuid = "????????-????-????-????-????????????"
+        statements.extend([
+            {"Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:ListBucket"],
+             "Resource": [arn]},
+            {"Effect": "Allow", "Action": ["s3:DeleteObject"],
+             "Resource": [f"{arn}/{uuid}/{uuid}"]},
+        ])
+    return {"Version": "2012-10-17", "Statement": statements}
+
+
 class RenderError(Exception):
     pass
 
@@ -525,13 +543,7 @@ scrape_configs:
         for bucket, spec in self.buckets.items():
             require(spec["principal"] == bucket, "unexpected storage principal")
             self.secret(f"{bucket}.txt")
-            write_json(self.config / f"{bucket}-policy.json", {
-                "Version": "2012-10-17",
-                "Statement": [{
-                    "Effect": "Allow", "Action": ["s3:GetObject", "s3:PutObject"],
-                    "Resource": [f"arn:aws:s3:::{bucket}/*"],
-                }],
-            })
+            write_json(self.config / f"{bucket}-policy.json", bucket_policy(bucket))
 
     def dmz_address(self):
         network = self.networks["collie-edge"]

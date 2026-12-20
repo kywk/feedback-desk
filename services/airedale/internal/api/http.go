@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"airedale/internal/platform"
+	"airedale/internal/retention"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -80,6 +81,7 @@ func New(ctx context.Context, p *pgxpool.Pool) (http.Handler, error) {
 			}
 		})
 	}
+	retention.Register(mux, p)
 	registerAuth(route)
 	registerProjects(route)
 	registerTickets(route)

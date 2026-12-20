@@ -45,14 +45,17 @@ def collector_name(run, service):
     return f"{run.project}-metrics-{service}"
 
 
-def collectors(run):
+def collector_ids(run):
     # These one-shot containers have no Compose project label or network
     # endpoints of their own. The local orchestrator continues to own the
     # original project/resources; sidecars are discovered by run and service.
-    ids = run.docker("ps", "-aq", "--no-trunc", "--filter", f"label={local.OWNER_LABEL}={run.id}",
-                     "--filter", f"label={SERVICE_LABEL}").splitlines()
+    return run.docker("ps", "-aq", "--no-trunc", "--filter", f"label={local.OWNER_LABEL}={run.id}",
+                      "--filter", f"label={SERVICE_LABEL}").splitlines()
+
+
+def collectors(run):
     result = {}
-    for identifier in ids:
+    for identifier in collector_ids(run):
         info = run.inspect("container", identifier)
         labels = info["Config"]["Labels"]
         service = labels.get(SERVICE_LABEL)
@@ -73,7 +76,8 @@ def stop_collectors(run):
     ids = [info["Id"] for info in collectors(run).values() if info["State"]["Running"]]
     if ids:
         run.docker("stop", "--time", "10", *ids, label="停止本 run 觀測容器")
-    run.wait_for("本 run 觀測容器退出", lambda: not collectors(run))
+    # --rm can remove a listed container before inspect. Wait for an empty listing.
+    run.wait_for("本 run 觀測容器退出", lambda: not collector_ids(run))
 
 
 def verify_target(run, service, info):

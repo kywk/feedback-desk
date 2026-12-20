@@ -114,8 +114,7 @@ func pin(a ...any) string {
 }
 
 func access(ctx context.Context, tx pgx.Tx, s platform.Scope, i cases.Input) cases.Access {
-	// Only the primary external ticket has a fresh operator-scoped observation.
-	if i.Kind != "builtin" && resolutionapi.Recheck(ctx, tx, s, i.TicketID) != nil {
+	if resolutionapi.Recheck(ctx, tx, s, i.TicketID) != nil {
 		return cases.Access{}
 	}
 	return staffAccess(ctx, tx, s, i)

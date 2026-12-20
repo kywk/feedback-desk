@@ -58,7 +58,7 @@ textarea { height: auto; resize: vertical; padding-block: 10px }
 .tools > :last-child:not(:first-child) { margin-left: auto }
 .error, .notice, .empty { padding: 16px; text-align: center; background: #e3efed; border-radius: 10px }
 .error { background: #ffebe5; color: #932e18 }
-.list button, .columns { display: grid; grid-template-columns: 1fr 180px 16% 156px; gap: 14px; align-items: center }
+.list button.case, .columns { display: grid; grid-template-columns: 1fr 180px 16% 156px; gap: 14px; align-items: center }
 .columns, button.case { text-align: left; padding: 16px 20px; color: var(--mute); font-size: .88rem }
 button.case {
   width: 100%; height: auto; font-weight: 400; white-space: normal; border: none;
@@ -87,7 +87,7 @@ dd { margin: 0; user-select: all }
 .original { white-space: pre-wrap; color: inherit; line-height: 1.85 }
 @media (max-width: 960px) {
   .board { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-  .list button { grid-template-columns: 1fr auto; gap: 8px }
+  .list button.case { grid-template-columns: 1fr auto; gap: 8px }
   .columns { display: none }
 }
 @media (max-width: 620px) {
@@ -95,9 +95,49 @@ dd { margin: 0; user-select: all }
   nav { max-width: 100%; gap: 4px }
   button, select { padding-inline: 10px }
   .pair { display: block }
-  .board, .list button { grid-template-columns: minmax(0, 1fr) }
+  .board, .list button.case { grid-template-columns: minmax(0, 1fr) }
   .tools { gap: 5px }
   .tools select { max-width: 41% }
   .sheet > .tools:last-child > button { flex: 1 }
   dl { gap: 8px; font-size: .93rem }
+}
+
+:root { --tile-width: 112px }
+.list button:not(.case) { display: inline-flex; justify-content: center; align-items: center }
+.drop, .drafts, .entry, .compose { margin-block: 18px; padding: 14px; border-radius: 12px }
+.drop { border: 2px dashed #96b6b0; background: #f4f9f8 }
+.drop label, .compose > .tools, .entry > .tools { margin-bottom: 0 }
+.drop input { padding: 6px; font-size: .88rem }
+.drafts { background: #fff5e4 }
+.entry { background: #f3f6f5; border-left: 3px solid var(--line) }
+.drafts .entry { background: white; border-color: #d29035 }
+.compose { border: 1px solid var(--line) }
+.compose select { margin-left: 10px }
+.tiles { display: flex; flex-wrap: wrap; gap: 8px; align-items: start; margin: 12px 0 }
+.tiles:empty { display: none }
+.tile {
+  width: var(--tile-width); padding: 4px; height: auto; position: relative;
+  font-size: .83rem; text-align: center; min-width: 0;
+}
+.tile video, .tile img, .tile > span:first-child {
+  display: block; width: 100%; height: 72px; object-fit: cover; border-radius: 6px; background: #e1edeb;
+}
+.tile > b { position: absolute; top: 8px; left: 8px; background: #112e37ca; color: white; padding: 2px 6px }
+.caption {
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
+  overflow: hidden; white-space: normal; overflow-wrap: anywhere; line-height: 1.4;
+}
+.compact { margin: 4px 12px 12px; gap: 4px }
+.compact button { width: 44px; height: 44px; padding: 2px; border-radius: 8px }
+.compact .tile > :first-child { height: 38px }
+.lightbox { max-width: 980px; padding: 14px; text-align: center }
+.lightbox video, .lightbox img {
+  display: block; width: 100%; height: 58dvh; object-fit: contain; background: #12272c;
+}
+.lightbox > div > button { margin: 10px; color: var(--ink) }
+.panel > .tools:first-child { position: sticky; top: 0; background: white; z-index: 1; padding-block: 4px }
+@media (max-width: 620px) {
+  :root { --tile-width: 86px }
+  .compact { margin-inline: 4px }
+  .lightbox button, .panel > .tools button { padding-inline: 7px }
 }

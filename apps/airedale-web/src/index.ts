@@ -1,6 +1,8 @@
 import { createApp, h, nextTick, ref, shallowRef } from 'vue'
-import { ApiError, login, readTicket, submission, uuid, type Project, type Row } from './api'
+import { album, ApiError, login, readTicket, submission, uuid, type Project, type Row } from './api'
 import { button, collection, date, detail, type View } from './tickets'
+import { picker, RowAlbum } from './media'
+import { thread } from './thread'
 import './style.css'
 
 const entries = ['公開報案', '限單查詢', '登入'] as const
@@ -16,7 +18,7 @@ const messages: Record<number, string> = {
   403: '目前無權執行此操作。', 404: '找不到專案或案件，或您沒有查看權限。',
   409: '這次操作可能已受理，請先確認，避免重複送單。',
   412: '案件已更新，請重新開啟。', 422: '請檢查欄位內容。',
-  428: '無法確認版本，請重新讀取。', 429: '操作過於頻繁，請稍後再試。',
+  413: '附件過大，請縮小後重試。', 428: '無法確認版本，請重新讀取。', 429: '操作過於頻繁，請稍後再試。',
 }
 
 createApp({
@@ -33,15 +35,20 @@ createApp({
     const selected = shallowRef<Awaited<ReturnType<typeof readTicket>>>()
     const result = shallowRef<Awaited<ReturnType<ReturnType<typeof submission>>>>()
     let pending: ReturnType<typeof submission> | undefined
+    const attachments = picker(() => { pending = undefined })
+    const conversation = shallowRef<Awaited<ReturnType<typeof thread>>>()
+    const team = () => !!projects.value.find(p => p.workspaceId === project.value)?.roles?.some(r => r !== 'reporter')
     let expiry: number | undefined
     let opener: HTMLElement | undefined
 
     function navigate(target: Screen) {
       if (busy.value) return
+      conversation.value = undefined
       selected.value = undefined
       opener = undefined
       result.value = undefined
       pending = undefined
+      attachments.files.value = []
       screen.value = target
       error.value = ''
     }
@@ -57,6 +64,25 @@ createApp({
       navigate('登入')
     }
 
+    function deny(status: number) {
+      conversation.value = undefined
+      selected.value = undefined
+      rows.value = []
+      pending = undefined
+      if (auth.value && status === 401) clearSession()
+      if (result.value?.receipt) {
+        result.value = undefined
+        screen.value = '限單查詢'
+      }
+    }
+
+    function mediaError(e: unknown) {
+      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
+        deny(e.status)
+        error.value = messages[e.status]
+      } else error.value = '附件讀取失敗，請重新整理。'
+    }
+
     async function run(action: () => Promise<void>) {
       if (busy.value) return
       busy.value = true
@@ -66,10 +92,7 @@ createApp({
       } catch (e) {
         const status = e instanceof ApiError ? e.status : 0
         if ([401, 403, 404].includes(status)) {
-          selected.value = undefined
-          rows.value = []
-          if (auth.value && status === 401) clearSession()
-          if (pending) pending = undefined
+          deny(status)
         }
         error.value = messages[status] || '無法確認結果，請稍後再試。'
       } finally {
@@ -100,17 +123,48 @@ createApp({
       if (project.value) rows.value = await account.list(project.value)
     }
 
+    async function load(current: Awaited<ReturnType<typeof readTicket>>, previous?: string[]) {
+      selected.value = current
+      conversation.value = undefined
+      rows.value = rows.value.map(row => row.ticketId === current.data.ticketId ? { ...row, ...current.data } : row)
+      try {
+        const value = await thread(current, team(), auth.value?.session.userId ?? current.data.reporterRef,
+          run, reload, mediaError, previous ?? current.data.attachmentIds ?? [])
+        if (selected.value === current) conversation.value = value
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 404)) throw e
+        // T06 can serve the ticket before child routes are registered. Revalidate access first.
+        const checked = await current.reload()
+        if (selected.value === current) {
+          selected.value = checked
+          error.value = '目前無法載入對話與附件。'
+        }
+      }
+    }
+
+    async function reload() {
+      const current = selected.value
+      if (!current) return
+      const previous = conversation.value?.ids
+      conversation.value = undefined
+      const updated = await current.reload()
+      if (selected.value === current) await load(updated, previous)
+    }
+
     function open(id: string, token = auth.value?.token) {
       if (!token) return
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
       return run(async () => {
-        selected.value = await readTicket(project.value, id, token)
         view.value = '詳情'
+        const before = rows.value.find(row => row.ticketId === id)
+        const current = await readTicket(project.value, id, token)
+        if (auth.value?.token === token || !before) await load(current, before?.attachmentIds)
       })
     }
 
     function close() {
       if (busy.value) return
+      conversation.value = undefined
       selected.value = undefined
       error.value = ''
       nextTick(() => {
@@ -125,8 +179,9 @@ createApp({
       if (!current?.markRead) return
       run(async () => {
         await current.markRead!()
+        if (selected.value !== current) return
         const data = { ...current.data, unread: false }
-        selected.value = { data, markRead: undefined }
+        selected.value = { ...current, data, markRead: undefined }
         rows.value = rows.value.map(row => row.ticketId === data.ticketId ? { ...row, unread: false } : row)
       })
     }
@@ -167,8 +222,9 @@ createApp({
         pending ??= submission(project.value, {
           summary, description, reporterName: get('reporterName').trim() || undefined,
           category: get('category').trim() || undefined,
-        }, auth.value?.token)
+        }, auth.value?.token, attachments.files.value)
         result.value = await pending()
+        attachments.files.value = []
         pending = undefined
         screen.value = '已受理'
       })
@@ -197,6 +253,7 @@ createApp({
           ] : [
             field('標題', 'summary', { placeholder: '簡短描述發生的問題' }),
             field('問題說明', 'description', { rows: 6, placeholder: '您做了哪些操作？預期和實際結果有何不同？' }),
+            attachments.render(),
             h('div', { class: 'pair' }, [field('報案人（選填）', 'reporterName', { required: false }),
               field('分類（選填）', 'category', { required: false })]),
           ],
@@ -247,7 +304,11 @@ createApp({
           button('重新整理', () => run(refresh)),
         ]),
         (!busy.value || rows.value.length > 0) && !error.value && (!project.value ? h('p', { class: 'empty' }, '尚無可用專案。') :
-          collection(rows.value, board.value, open)),
+          collection(rows.value, board.value, open, row => row.attachmentCount > 0 && selected.value?.data.ticketId !== row.ticketId && h(RowAlbum, {
+            key: project.value + row.ticketId + row.version,
+            load: () => album(project.value, row.ticketId, auth.value!.token, team()),
+            fail: mediaError,
+          }))),
       ]
     }
 
@@ -277,8 +338,11 @@ createApp({
         h('main', [
           !selected.value && alert,
           !single && (screen.value === '案件' ? cases() : screen.value === '已受理' ? receipt() : entry()),
-          selected.value && detail(selected.value.data, view.value, v => view.value = v, close,
-            selected.value.markRead ? markRead : undefined, alert),
+          selected.value && detail(selected.value.data, view.value, v => {
+            if (conversation.value?.albumPage.value) conversation.value.toggle()
+            view.value = v
+          }, close,
+            selected.value.markRead ? markRead : undefined, alert, conversation.value),
         ]),
       ])
     }

@@ -13,12 +13,13 @@ function mock(t, replies) {
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     const { headers, method, body, cache, mode, credentials, redirect } = options
     assert.deepEqual([cache, mode, credentials, redirect], ['no-store', 'same-origin', 'omit', 'error'])
-    const [status, data] = replies.shift()
+    const [status, data, tag = '"v1"'] = replies.shift()
     const key = headers.get('Idempotency-Key')
     if (method !== 'GET') assert.ok(key)
-    calls.push({ url, method, key, body: body && JSON.parse(body),
+    calls.push({ url, method, key, body: body instanceof Blob ? body : body && JSON.parse(body),
+      upload: headers.get('Upload-Token'), type: headers.get('Content-Type'),
       bearer: headers.get('Authorization'), version: headers.get('If-Match') })
-    return Response.json(data, { status, headers: { ETag: '"v1"' } })
+    return Response.json(data, { status, headers: { ETag: tag } })
   })
   return calls
 }
@@ -95,4 +96,122 @@ test('清單、看板、詳情、單頁與面板共用編號及未讀，原文�
     assert.match(html, /&lt;script&gt;測試/)
     assert.doesNotMatch(html, /private-draft|<script>/)
   }
+})
+
+const page = (...items) => [200, { items, nextCursor: null }]
+const commentId = crypto.randomUUID()
+const draftId = crypto.randomUUID()
+const attachmentId = crypto.randomUUID()
+const message = { commentId, authorKind: 'reporter', authorName: '合成報案人', authorRef: 'anonymous:test',
+  visibility: 'public', body: '<補件>', attachmentIds: [] }
+const attachment = { attachmentId, visibility: 'public', name: 'sample.png', mediaType: 'image/png' }
+
+test('限單只讀公開對話與附件，非本人不顯示操作，收回後重新下載遭拒', async t => {
+  const { renderToString } = await import('vue/server-renderer')
+  const { thread } = await import('./src/thread.ts')
+  const { h } = await import('vue')
+  const calls = mock(t, [
+    [200, row], page(message, { ...message, visibility: 'internal', body: '私密' },
+      { ...message, authorKind: 'system', body: '狀態紀錄' }),
+    page({ ...attachment, draftId, visibility: 'internal', name: '私密' }), page(attachment),
+    [200, {}], [200, {}], [404, {}],
+  ])
+  const ticket = await readTicket(project, ticketId, 'one-case')
+  const noop = () => {}
+  const ui = await thread(ticket, false, 'someone-else', noop, noop, noop, [])
+  for (const view of ['詳情', '面板', '單頁']) {
+    const html = await renderToString(h('div', ui.render(view)))
+    assert.match(html, /合成報案人.*&lt;補件&gt;/s)
+    assert.doesNotMatch(html, /狀態紀錄|內部草稿|私密|編輯|收回/)
+  }
+  const album = await ticket.files(false)
+  await assert.rejects(album.download({ ...attachment }), { status: 403 })
+  await album.download(album.items[0])
+  await ticket.withdraw(commentId)
+  await assert.rejects(album.download(album.items[0]), { status: 404 })
+  assert.ok(calls.every(c => c.url.startsWith(root + '/tickets/' + ticketId) &&
+    !c.url.includes('drafts') && c.bearer === 'Bearer one-case'))
+  assert.equal(calls.at(-1).url, root + '/tickets/' + ticketId + '/attachments/' + attachmentId)
+  assert.equal(calls.at(-2).method, 'DELETE')
+  assert.equal(calls.at(-2).body, undefined)
+})
+
+test('留言及草稿異動帶原單版本，衝突不重送', async t => {
+  const input = { body: '測試', attachmentIds: [attachmentId] }
+  const calls = mock(t, [[200, row], page(), page({ draftId }), [202, {}], [200, {}],
+    [200, {}], [200, {}], [200, {}], [412, {}]])
+  const ticket = await readTicket(project, ticketId, 'team')
+  assert.deepEqual((await ticket.conversation(true)).drafts, [{ draftId }])
+  await ticket.post({ ...input, visibility: 'internal' })
+  await ticket.edit(commentId, '更正')
+  await ticket.save(input)
+  await ticket.save(input, draftId)
+  await ticket.act(draftId, 'publish')
+  await assert.rejects(ticket.act(draftId, 'discard'), { status: 412 })
+  const writes = calls.slice(3)
+  assert.ok(writes.every(c => c.version === '"v1"'))
+  assert.deepEqual(writes.map(c => [c.method, c.url.split(ticketId)[1], c.body]), [
+    ['POST', '/messages', { ...input, visibility: 'internal' }],
+    ['PATCH', '/messages/' + commentId, { body: '更正' }],
+    ['POST', '/drafts', input], ['PUT', '/drafts/' + draftId, input],
+    ['POST', '/drafts/' + draftId + '/actions', { action: 'publish' }],
+    ['POST', '/drafts/' + draftId + '/actions', { action: 'discard' }],
+  ])
+})
+
+test('公開報案先以單次授權傳檔，完成後僅帶附件 ID，重試不重傳檔案', async t => {
+  const file = new File(['abc'], 'sample.txt', { type: 'text/plain' })
+  const calls = mock(t, [
+    [200, { accessToken: 'grant' }], [200, { attachmentId, uploadToken: 'upload' }],
+    [200, { attachmentId }, '"v2"'], [200, { attachmentId, state: 'available' }],
+    [503, {}], [200, { ticketId }],
+  ])
+  const send = submission(project, report, undefined, [file])
+  await assert.rejects(send(), { status: 503 })
+  await send()
+  const digest = 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad'
+  assert.deepEqual(calls[1].body, { digest, name: file.name, size: 3, mediaType: file.type })
+  assert.equal(calls[2].body, file)
+  assert.equal(calls[2].type, 'application/octet-stream')
+  assert.deepEqual(calls.map(c => c.upload), [null, null, 'upload', null, null, null])
+  assert.ok(calls.slice(1).every(c => c.bearer === 'Bearer grant'))
+  assert.deepEqual(calls.slice(2, 4).map(c => c.version), ['"v1"', '"v2"'])
+  assert.deepEqual(calls[3].body, { digest })
+  assert.deepEqual(calls[4].body, { ...report, attachmentIds: [attachmentId] })
+  assert.equal(calls[4].key, calls[5].key)
+})
+
+test('限單補件拒絕認領隔離檔案', async t => {
+  const calls = mock(t, [[200, row], [200, { attachmentId, uploadToken: 'once' }],
+    [200, { attachmentId }], [200, { attachmentId, state: 'quarantined' }]])
+  const ticket = await readTicket(project, ticketId, 'single')
+  await assert.rejects(ticket.upload([new File(['test'], 'sample')]), { status: 422 })
+  assert.ok(calls.every(c => c.bearer === 'Bearer single'))
+  assert.equal(calls.length, 4)
+})
+
+test('團隊相簿與草稿共用面板，公開留言重試沿用操作鍵', async t => {
+  const { renderToString } = await import('vue/server-renderer')
+  const { thread } = await import('./src/thread.ts')
+  const { h } = await import('vue')
+  const calls = mock(t, [
+    [200, row], page({ ...message, authorKind: 'team', authorName: '合成客服' }),
+    page({ draftId, body: '待審', attachmentIds: [attachmentId] }),
+    page({ ...attachment, visibility: 'internal', draftId }), [503, {}], [202, {}],
+  ])
+  const ticket = await readTicket(project, ticketId, 'team')
+  const noop = () => {}
+  const ui = await thread(ticket, true, 'staff', noop, noop, noop, [])
+  const render = () => renderToString(h('div', [ui.albumButton(), ui.render('面板')]))
+  const html = await render()
+  for (const text of ['合成客服', '收回', '待審', '公開發布', '捨棄', '新附件', 'sample.png'])
+    assert.ok(html.includes(text))
+  ui.albumPage.value = true
+  const photos = await render()
+  assert.match(photos, /返回對話.*sample.png/s)
+  assert.doesNotMatch(photos, /待審|公開發布/)
+  const input = { visibility: 'public', body: '公開回覆', attachmentIds: [] }
+  await assert.rejects(ticket.post(input), { status: 503 })
+  await ticket.post(input)
+  assert.equal(calls.at(-1).key, calls.at(-2).key)
 })

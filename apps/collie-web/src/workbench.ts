@@ -1,3 +1,4 @@
+import { useResolution } from './resolution.ts'
 import { SourceSettings } from './sources.ts'
 import { defineComponent, h, onMounted, ref, shallowRef } from 'vue'
 import { actions, acceptance, canAccept, useControl } from './control.ts'
@@ -48,7 +49,10 @@ export function readiness(space: Props['space'], info?: Board) {
 export const Workbench = defineComponent((props: Props) => {
   const { client, space } = props
   const id = space.workspaceId
-  const { busy, notice, run, message, active } = useTask(props.denied)
+  const taskState = useTask(props.denied)
+  const { busy, notice, run, message, active } = taskState
+  const resolution = useResolution(client, id, taskState)
+  const engineer = space.roles.some(role => role === 'developer' || role === 'workspace_admin')
   const board = shallowRef<Board>()
   const sources = shallowRef<Schema['SourceSummary'][]>([])
   const page = shallowRef<Schema['TicketSummaryPage']>()
@@ -67,6 +71,7 @@ export const Workbench = defineComponent((props: Props) => {
     filters.value = query
     page.value = undefined
     analysis.value = undefined
+    resolution.reset()
     tracking.reset()
     detail.value = undefined
     messages.value = []
@@ -83,6 +88,7 @@ export const Workbench = defineComponent((props: Props) => {
 
   async function read(tid: string) {
     analysis.value = undefined
+    resolution.reset()
     tracking.reset()
     detail.value = undefined
     messages.value = []
@@ -113,6 +119,7 @@ export const Workbench = defineComponent((props: Props) => {
     if (!current) return
     const { item, tag } = current
     run(async () => {
+      resolution.reset()
       const receipt = await client.supplement(id, item.ticketId, tag, body, key(item.ticketId, tag, body))
       key = submissionKey()
       message.value = '補件已受理 · ' + receipt.operationId + ' '
@@ -160,6 +167,7 @@ export const Workbench = defineComponent((props: Props) => {
     const { item, tag } = current
     const task = tracking.task.value
     run(async () => {
+      resolution.reset()
       if ('action' in input && (input.action === 'approve' || input.action === 'reject')) analysis.value = undefined
       const tid = item.ticketId
       const receipt = 'action' in input
@@ -196,6 +204,7 @@ export const Workbench = defineComponent((props: Props) => {
         analysis.value = await client.agents(id).analysis(item)
       })),
       result && analysisView(result),
+      engineer && resolution.render(item, info.capabilities.includes('comment')),
       h('div', { class: 'row' }, actions(item, space, info)
         .filter(name => review || (name !== 'approve' && name !== 'reject')).map(name =>
         action(control.labels[name], () => { control.selected.value = name }))),

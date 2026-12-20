@@ -1,3 +1,4 @@
+import { validateResolution, uuid7, type Change } from './resolution-api.ts'
 import { agentApi } from './agent-api.ts'
 import type { components, operations } from '@airedale/collie-client'
 
@@ -199,6 +200,16 @@ export function sessionApi(session: Schema['Session']) {
       const item: operations['readTask']['responses'][200]['content']['application/json'] = await response.json()
       if (item.taskId !== taskId) throw new AccessError(403)
       return { item, tag: strongTag(response) }
+    },
+    async resolution(id: string, tid: string) {
+      const response = await request(ticket(id, tid) + '/resolution', { headers })
+      return { tag: strongTag(response), item: validateResolution(tid, await response.json()) }
+    },
+    async resolveTicket(id: string, tid: string, tag: string, operation: Change, key: string) {
+      const receipt = await change(ticket(id, tid) + '/' + operation.path, tag, operation.body, key)
+      if (receipt.resourceId !== tid || !uuid7.test(receipt.operationId) ||
+        !['accepted', 'recorded', 'reconciling'].includes(receipt.state)) throw new AccessError(502)
+      return receipt
     },
     control: (id: string, tid: string, tag: string, input: Input<'controlTicket'>, key: string) =>
       change(ticket(id, tid) + '/actions', tag, input, key),

@@ -1,0 +1,329 @@
+package repository
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"collie/internal/agent"
+	"collie/internal/analysis"
+	"collie/internal/ticket"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func TestRules(t *testing.T) {
+	for _, tc := range []struct {
+		pattern, file string
+		want          bool
+	}{
+		{"src/*", "src/x", true}, {"src/*", "src/a/x", false}, {"src/**/*.go", "src/x.go", true}, {"**/x", "src/a/x", true}, {"src/**", "other/x", false},
+	} {
+		if covers([]string{tc.pattern}, tc.file) != tc.want {
+			t.Fatal(tc)
+		}
+	}
+	for _, s := range []string{"../x", "x/../y", "/x", "x\\y", "x//y", "."} {
+		if relative(s) {
+			t.Fatal(s)
+		}
+	}
+	if !bound("ssh://git.invalid/a", "https://git.invalid", "ssh://git.invalid/a") {
+		t.Fatal("SSH")
+	}
+	for _, s := range []string{"ssh://user@git.invalid/a", "https://git.invalid/a?token", "ssh://git.invalid/%2e%2e", "http://git.invalid/a", "ssh://git.invalid/a#f"} {
+		if _, ok := remote(s); ok {
+			t.Fatal(s)
+		}
+	}
+	f := facts{binding: "s", modules: []string{"m"}, body: "test", tools: []string{"read"}, risk: 1}
+	rule := analysis.Rule{Action: "read", Effect: "allow", Sources: []string{"s", "s2"}, Keywords: []string{"t", "other"}, Modules: []string{"m"}}
+	if !f.matches(rule) {
+		t.Fatal("selector")
+	}
+	rule.Modules = []string{"no"}
+	if f.matches(rule) {
+		t.Fatal("module")
+	}
+	rule.Modules = nil
+	deny := rule
+	deny.Effect = "deny"
+	deny.Sources = []string{"other"}
+	if _, ok := f.permission(analysis.Repository{Config: analysis.RepositoryInput{Rules: []analysis.Rule{rule, deny}}}, "read"); ok {
+		t.Fatal("mixed deny")
+	}
+}
+func TestFresh(t *testing.T) {
+	pw := os.Getenv("T18_REPOSITORY_FRESH")
+	if pw == "" {
+		t.Skip("run test-postgres.sh")
+	}
+	ctx := context.Background()
+	p, e := pgxpool.New(ctx, "postgres://collie_app:"+pw+"@127.0.0.1:5432/collie?sslmode=disable")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer p.Close()
+	var empty bool
+	if e = p.QueryRow(ctx, "select not exists(select from organizations) and not exists(select from users)").Scan(&empty); e != nil || !empty {
+		t.Fatal("fresh database required", e)
+	}
+	org, ws, admin := id(), id(), id()
+	tx, e := p.Begin(ctx)
+	defer func() {
+		if tx != nil {
+			tx.Rollback(ctx)
+		}
+	}()
+	if e != nil {
+		t.Fatal(e)
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, e := tx.Exec(ctx, q, args...); e != nil {
+			t.Fatal(e)
+		}
+	}
+	scope := func() {
+		exec("select set_config('app.organization_id',$1,true),set_config('app.workspace_id',$2,true),set_config('app.user_id',$3,true)", org, ws, admin)
+	}
+	exec("insert into organizations(id,slug,name,state) values($1,'demo','demo','active')", org)
+	scope()
+	exec("insert into workspaces(id,organization_id,slug,name,state,key_prefix,next_number,public_reporting) values($1,$2,'demo','demo','active','DEMO',1,false)", ws, org)
+	for _, role := range []string{"admin", "developer"} {
+		u, om, wm := id(), id(), id()
+		if role == "admin" {
+			u = admin
+		}
+		exec("select set_config('app.user_id',$1,true)", u)
+		exec("insert into users(id,kind,display_name,platform_admin) values($1,'human','demo',false)", u)
+		sum := sha256.Sum256([]byte(role))
+		exec("insert into credentials(id,user_id,kind,digest,expires_at) values($1,$2,'session',$3,now()+interval '5 minutes')", id(), u, base64.RawURLEncoding.EncodeToString(sum[:]))
+		exec("insert into organization_members(id,organization_id,user_id,role,state) values($1,$2,$3,'member','active')", om, org, u)
+		exec("insert into workspace_members(id,organization_id,workspace_id,member_id,state) values($1,$2,$3,$4,'active')", wm, org, ws, om)
+		exec("insert into member_roles(id,organization_id,workspace_id,member_id,role) values($1,$2,$3,$4,$5)", id(), org, ws, wm, role)
+	}
+	scope()
+	conn := id()
+	exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'git','demo','https://example.invalid','site',true,'healthy')", conn, org)
+	exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'demo','{read,sync,comment}')", id(), org, ws, conn)
+	ai, grant, provider, instruction, def := id(), id(), id(), id(), id()
+	exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'mcp','fake','https://fake.invalid','fake',true,'healthy')", ai, org)
+	exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'fake','{invoke}')", grant, org, ws, ai)
+	exec("insert into ai_providers(id,organization_id,workspace_id,grant_id,kind,enabled,config) values($1,$2,$3,$4,'external',true,'{}')", provider, org, ws, grant)
+	exec("insert into instructions values($1,now(),$2,$3,'rd',1,'demo','{}','{read,modify}','{}')", instruction, org, ws)
+	exec("insert into agent_definitions(id,organization_id,workspace_id,provider_id,role,name,version,target,capabilities,params,instruction_id) values($1,$2,$3,$4,'rd','fake',1,'fake','{read,modify}','{}',$5)", def, org, ws, provider, instruction)
+	commit := func() {
+		if e := tx.Commit(ctx); e != nil {
+			t.Fatal(e)
+		}
+	}
+	begin := func() {
+		tx, e = p.Begin(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		scope()
+	}
+	commit()
+	mux := http.NewServeMux()
+	Register(mux, p, ticket.Config{})
+	begin()
+	var git string
+	if err := tx.QueryRow(ctx, "select id::text from connection_grants where connection_id=$1", conn).Scan(&git); err != nil {
+		t.Fatal(err)
+	}
+	inst, binding := id(), id()
+	exec("insert into agent_instances(id,organization_id,workspace_id,definition_id,name,credential_hash) values($1,$2,$3,$4,'demo','paired')", inst, org, ws, def)
+	exec("insert into role_routes(id,organization_id,workspace_id,role,priority,definition_id,enabled) values($1,$2,$3,'rd',0,$4,true)", id(), org, ws, def)
+	exec("insert into source_bindings(id,organization_id,workspace_id,kind,sync_mode,trigger_mode,filters,allowed_actions,enabled_at,writer_epoch) values($1,$2,$3,'builtin','builtin','manual','{}','{read}',now(),1)", binding, org, ws)
+	commit()
+	call := func(role, method, key, cond, body string, want int) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/v1/workspaces/"+ws+"/repositories"+key, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+role)
+		if cond != "" {
+			if method == "POST" {
+				req.Header.Set("Idempotency-Key", cond)
+			} else {
+				req.Header.Set("If-Match", cond)
+			}
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s want %d got %d", method, want, w.Code)
+		}
+		return w
+	}
+	rule := analysis.Rule{Action: "read", Effect: "allow", PathPattern: "src/**", RiskFloor: 1, Sources: []string{binding}, Modules: []string{"demo"}, Keywords: []string{"bug"}}
+	c := analysis.RepositoryInput{Name: "remote", Mode: "remote", Locator: "https://example.invalid/demo", GrantID: git, BaseBranch: "main", Purpose: "demo", Stack: []string{"go"}, Dependencies: []string{}, Rules: []analysis.Rule{rule}}
+	body := func() string { b, _ := json.Marshal(c); return string(b) }
+	create := func() analysis.Repository {
+		t.Helper()
+		w := call("admin", "POST", "", c.Name, body(), 201)
+		var v analysis.Repository
+		if json.Unmarshal(w.Body.Bytes(), &v) != nil || v.RuleVersion != 1 || tag(v) != w.Header().Get("ETag") {
+			t.Fatal("create")
+		}
+		return v
+	}
+	call("developer", "GET", "", "", "", 403)
+	call("admin", "GET", "/"+id(), "", "", 404)
+	call("admin", "POST", "", "", body(), 428)
+	call("admin", "POST", "", "bad", strings.Replace(body(), "demo\"", "other\"", 1), 422)
+	call("admin", "POST", "", "bad", strings.Replace(body(), `"name"`, `"name":"x","name"`, 1), 422)
+	other := id()
+	begin()
+	exec("select set_config('app.workspace_id',$1,true)", other)
+	exec("insert into workspaces(id,organization_id,slug,name,state,key_prefix,next_number,public_reporting) values($1,$2,'other','other','active','OTHER',1,false)", other, org)
+	foreign := id()
+	exec("insert into repositories(id,organization_id,workspace_id,name,mode,locator,base_branch,purpose,stack) values($1,$2,$3,'foreign','local','/other','main','demo','{}')", foreign, org, other)
+	commit()
+	call("admin", "GET", "/"+foreign, "", "", 404)
+	c.Dependencies = []string{foreign}
+	call("admin", "POST", "", "remote", body(), 422)
+	c.Dependencies = []string{}
+	original := body()
+	remoteRepo := create()
+	call("developer", "POST", "", "remote", original, 403)
+	call("admin", "POST", "", "remote", strings.Replace(original, "main", "branch", 1), 409)
+	key := "/" + remoteRepo.RepositoryID
+	etag := call("admin", "GET", key, "", "", 200).Header().Get("ETag")
+	if etag != tag(remoteRepo) {
+		t.Fatal("tag mismatch")
+	}
+	call("admin", "PUT", key, "", original, 428)
+	call("admin", "PUT", key, `"stale"`, original, 412)
+	call("admin", "PUT", key, etag, strings.Replace(original, `"dependencies":[]`, `"dependencies":["`+id()+`"]`, 1), 422)
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("COLLIE_REPOSITORY_ROOT", root)
+	dir := root + "/repo"
+	must := func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	must(os.MkdirAll(dir+"/.git/objects", 0700))
+	must(os.WriteFile(dir+"/.git/HEAD", []byte("ref: refs/heads/main\n"), 0600))
+	must(os.Mkdir(dir+"/src", 0700))
+	must(os.Symlink(t.TempDir(), dir+"/src/escape"))
+	c.Name, c.Mode, c.GrantID, c.Locator = "local", "local", "", dir
+	c.Dependencies = []string{remoteRepo.RepositoryID}
+	localRepo := create()
+	c.Name, c.Mode, c.InstanceID, c.Locator = "external", "external", inst, "demo"
+	externalRepo := create()
+	c.Name = "excluded"
+	c.Rules[0].Modules = []string{"other"}
+	create()
+	var all []analysis.Repository
+	must(json.Unmarshal(call("admin", "GET", "", "", "", 200).Body.Bytes(), &all))
+	if len(all) != 4 {
+		t.Fatal("list")
+	}
+	begin()
+	tid, vid, pid, rid := id(), id(), id(), id()
+	exec("insert into tickets(id,organization_id,workspace_id,binding_id,instance_key,external_id,display_key,reporter_ref,status,phase,control,current_revision) values($1,$2,$3,$4,'a','a','a','a','open','analysis','active',1)", tid, org, ws, binding)
+	exec("insert into ticket_versions(id,organization_id,workspace_id,ticket_id,revision,source_revision,input_digest,title,description,labels,snapshot) values($1,$2,$3,$4,1,'1','digest','bug','','{demo}','{}')", vid, org, ws, tid)
+	exec("insert into policies(id,organization_id,workspace_id,version,max_risk,max_parallel,enabled,token_budget) values($1,$2,$3,1,1,1,true,10)", pid, org, ws)
+	exec("insert into workflow_runs(id,organization_id,workspace_id,ticket_id,version_id,policy_id,round,trigger_ref,state) values($1,$2,$3,$4,$5,$6,1,'test','running')", rid, org, ws, tid, vid, pid)
+	work, task := id(), id()
+	exec("insert into work_items(id,organization_id,workspace_id,run_id,stage,dedup_key,state,priority,available_at,attempts,lease_token,writer_epoch,lease_owner,lease_until) values($1,$2,$3,$4,'analysis',$5,'leased',1,now(),1,1,1,'worker',now()+interval '2 minutes')", work, org, ws, rid, "ticket:"+vid+":analysis")
+	exec("insert into agent_tasks(id,organization_id,workspace_id,work_id,role,input_version_id,policy_id,operation_key,authorization_digest,input,state,deadline) values($1,$2,$3,$4,'rd',$5,$6,'test','digest',$7,'pending',now()+interval '1 minute')", task, org, ws, work, vid, pid, map[string][]string{"repositories": {remoteRepo.RepositoryID}})
+	commit()
+	begin()
+	r := analysis.Run{RunID: rid, PolicyID: pid, InputRevision: "i1", PolicyRevision: "1"}
+	r.Job.Ticket, r.Job.Version, r.Job.Revision, r.Job.Epoch = tid, vid, "1", 1
+	r.Job.ID, r.Job.Owner, r.Job.Token, r.Job.Stage = work, "worker", 1, "analysis"
+	must(r.Scope.OrganizationID.Scan(org))
+	must(r.Scope.WorkspaceID.Scan(ws))
+	selected := func(want ...string) {
+		t.Helper()
+		got, err := Select(ctx, tx, r)
+		must(err)
+		if !slices.Equal(got, want) {
+			t.Fatalf("selected %v want %v", got, want)
+		}
+	}
+	a, b, d := remoteRepo.RepositoryID, localRepo.RepositoryID, externalRepo.RepositoryID
+	selected(a, b, d)
+	r.Job.Token++
+	selected()
+	r.Job.Token--
+	exec("savepoint suggestion")
+	exec("insert into analyses(id,organization_id,workspace_id,run_id,task_id,classification,summary,findings,risk,route) values($1,$2,$3,$4,$5,'bug','demo',$6,1,'technical_analysis')", id(), org, ws, rid, task, map[string][]string{"suggestedRepositories": {"excluded", "external", foreign}})
+	selected(d, a, b)
+	exec("rollback to suggestion")
+	tools, err := AnalysisTools(ctx, tx, r, inst, []string{a, b, d})
+	must(err)
+	if len(tools) != 3 || !slices.Equal(tools[b], []string{"read"}) {
+		t.Fatal("unexpected tools")
+	}
+	if _, err = AnalysisTools(ctx, tx, r, inst, []string{a, foreign}); !errors.Is(err, agent.ErrDenied) {
+		t.Fatal("foreign target")
+	}
+	exec("update tickets set control='manual_takeover'")
+	selected()
+	exec("update tickets set control='active'")
+	exec("update source_bindings set allowed_actions='{}'")
+	selected()
+	exec("update source_bindings set allowed_actions='{read}'")
+	check := func(repo, instance, action, file string, ok bool) {
+		t.Helper()
+		perm, err := Check(ctx, tx, r, repo, instance, action, file)
+		if ok && (err != nil || perm.RiskFloor != 1) || !ok && !errors.Is(err, agent.ErrDenied) {
+			t.Fatal(file, err)
+		}
+	}
+	check(d, inst, "read", "src/a", true)
+	check(d, id(), "read", "src/a", false)
+	check(a, inst, "modify", "src/a", false)
+	check(b, inst, "read", "src/escape/x", false)
+	check(b, inst, "read", "outside/x", false)
+	check(b, inst, "read", "src/x", true)
+	check(b, inst, "read", "src/.git/config", false)
+	exec("update connections set enabled=false where id=$1", conn)
+	selected(b, d)
+	exec("update connections set enabled=true where id=$1", conn)
+	exec("update connection_grants set revoked_at=now() where id=$1", git)
+	selected(b, d)
+	check(a, inst, "read", "src/a", false)
+	must(os.Rename(dir, root+"/moved"))
+	must(os.Symlink(root+"/moved", dir))
+	selected(d)
+	exec("update agent_instances set revoked_at=now() where id=$1", inst)
+	selected()
+	must(tx.Rollback(ctx))
+	begin()
+	exec("update connection_grants set revoked_at=now() where id=$1", git)
+	commit()
+	call("admin", "PUT", key, etag, original, 422)
+	// Restore a committed run for replacement and stale-work checks.
+	w := call("admin", "PUT", key, etag, strings.Replace(original, "allow", "deny", 1), 200)
+	if w.Header().Get("ETag") == etag {
+		t.Fatal("version")
+	}
+	call("admin", "PUT", key, etag, original, 412)
+	if call("admin", "POST", "", "remote", original, 201).Header().Get("ETag") != etag {
+		t.Fatal("lost receipt")
+	}
+	begin()
+	var ok bool
+	must(tx.QueryRow(ctx, `select (select count(*) from repository_rules where repo_id=$1)=2
+ and (select count(*) from audit_logs where target_ref=$1::uuid::text)=2 and (select state from workflow_runs where id=$2)='cancelled' and (select state from agent_tasks where id=$3)='cancelling'`, a, rid, task).Scan(&ok))
+	commit()
+	if !ok {
+		t.Fatal("history or stop")
+	}
+}

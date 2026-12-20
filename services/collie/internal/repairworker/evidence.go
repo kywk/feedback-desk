@@ -48,11 +48,7 @@ func (w *worker) fetch(ctx context.Context, k repair.Key) (repair.Evidence, erro
 	}
 	e.Bases = map[string]string{}
 	for id, t := range w.cfg.Targets {
-		if w.review != nil {
-			e.Bases[id], err = w.review.Base(ctx, id, t.Locator, t.Branch)
-		} else {
-			e.Bases[id], err = base(ctx, t)
-		}
+		e.Bases[id], err = w.targetBase(ctx, id, t)
 		if err != nil {
 			return e, err
 		}
@@ -70,8 +66,13 @@ func (w *worker) authorize(ctx context.Context, tx pgx.Tx, s platform.Scope, rev
 		return agent.ErrDenied
 	}
 	mode, locator := "local", t.Directory
-	if w.review != nil {
+	if t.Locator != "" {
 		mode, locator = "remote", t.Locator
+		if !w.mirrorTarget(x.Target.RepositoryID, t) {
+			return agent.ErrDenied
+		}
+	} else if w.review != nil {
+		return agent.ErrDenied
 	}
 	var r analysis.Run
 	r.Scope = s
@@ -108,6 +109,9 @@ func (w *worker) authorize(ctx context.Context, tx pgx.Tx, s platform.Scope, rev
 	}
 	if !allowed || oid != x.Target.BaseCommit {
 		return agent.ErrDenied
+	}
+	if err := w.revalidate(ctx, tx, x); err != nil {
+		return err
 	}
 	return w.destination(ctx, tx)
 }

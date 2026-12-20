@@ -19,6 +19,10 @@ python3 "$qa" resume        # TestVerificationResume
 
 首行為私人暫存目錄的 index.jsonl。每列記 SHA、工具與映像、組別、資源識別、階段及停止狀態。僅 stage=complete 且 stopped=true 計入本次通過。passed 計父子測試，seed 另計。跳過、缺預期通過事件或非零退出均失敗。保留 PG 容器、卷與子網，不轉交原始輸出或容器環境。強制中斷若缺列須另核對資源。
 
+review、delivery 的 Go 測試非零退出時，索引保留原始 `exit`。可辨識的 `events` 只列 `fail`、`build-fail`、`skip`，套件事件不帶測例。測例須完整符合該組預期名稱，若同一測例先前有符合格式的定位，附上 `delivery_test.go` 與最後一個檔案範圍內的行號。行號供排查，未必是根因。無可信事件時省略 `events`，不保存 Go 輸出或錯誤訊息。若停機也失敗，`stopped=false` 表示未確認停止，須另核對容器。
+
+從根目錄執行 `python3 -B -m unittest discover -s tests/e2e/v1/fixpg`，以合成事件驗證索引，所有外部命令均用替身，不建庫。
+
 ## 本卡乾跑索引
 
 基準 `19c2b5060cb1532dbe0855cfb37b4e24d5726553`，Go 1.27.4 darwin/arm64。resume 通過，seed 2、passed 1、跳過 0，PG 213a417fa562 已停止，卷 ffd7ce12e5c7 保留。其餘 11 組待獨立 QA。

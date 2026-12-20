@@ -59,7 +59,39 @@ def check_events(raw, expected):
     return len(passed) - 1
 
 
-def test(package, names, env, seed=False):
+def failure_events(raw, expected, package):
+    source = COLLIE / "internal" / package / "delivery_test.go"
+    limit = len(source.read_bytes().splitlines())
+    locations = {}
+    failures = []
+    for line in raw.splitlines():
+        try:
+            event = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if not isinstance(event, dict):
+            continue
+        name, action = event.get("Test"), event.get("Action")
+        if name is not None and (not isinstance(name, str) or name not in expected):
+            continue
+        output = event.get("Output")
+        if action == "output" and name and isinstance(output, str):
+            match = re.match(r"^[ 	]+delivery_test[.]go:([1-9][0-9]{0,5}): ", output)
+            if match and int(match[1]) <= limit:
+                locations[name] = int(match[1])
+        elif action in ("fail", "build-fail", "skip"):
+            item = {"action": action}
+            if name:
+                item["test"] = name
+                if name in locations:
+                    item["file"] = source.name
+                    item["line"] = locations[name]
+            if item not in failures:
+                failures.append(item)
+    return failures
+
+
+def test(package, names, env, seed=False, record=None):
     expected = set(names.split())
     pattern = "^(" + "|".join(names.split()) + ")$"
     if seed:
@@ -68,8 +100,18 @@ def test(package, names, env, seed=False):
     else:
         for parent in names.split():
             expected.update(parent + "/" + s for s in CHILDREN.get(parent, "").split())
-    raw = command("go", "test", "-count=1", "-json", "-run", pattern,
-                  "./internal/" + package, env=env, timeout=660)
+    try:
+        raw = command("go", "test", "-count=1", "-json", "-run", pattern,
+                      "./internal/" + package, env=env, timeout=660)
+    except subprocess.CalledProcessError as error:
+        if record is not None and record.get("suite") in ("review", "delivery"):
+            try:
+                events = failure_events(error.stdout or "", expected, package)
+                if events:
+                    record["events"] = events
+            except Exception:
+                pass  # Diagnostics must never replace the Go exit status.
+        raise
     return check_events(raw, expected)
 
 
@@ -84,6 +126,14 @@ def run(name, network, record):
                  "-v", f"{ROOT}/deploy/r2/init-roles.sh:/docker-entrypoint-initdb.d/roles.sh:ro",
                  PG, env={**os.environ, **secrets_env})
     record["pg"] = cid
+
+    def stop():
+        record["stopped"] = False
+        docker("stop", cid)
+        record["stopped"] = docker("inspect", "-f", "{{.State.Status}}", cid) == "exited"
+        if not record["stopped"]:
+            raise RuntimeError("stop")
+
     try:
         record["stage"] = "start"
         docker("start", cid)
@@ -134,12 +184,14 @@ def run(name, network, record):
             sql((Path(__file__).with_name("fixture.sql")).read_text())
             env.update(R9_COMPOSE="1", R9_PATH=name if name in PATHS[1:] else "")
         record["stage"] = names
-        record["passed"] = test(package, names, env)
-    finally:
-        docker("stop", cid)
-        record["stopped"] = docker("inspect", "-f", "{{.State.Status}}", cid) == "exited"
-        if not record["stopped"]:
-            raise RuntimeError("stop")
+        record["passed"] = test(package, names, env, record=record)
+    except BaseException:
+        try:
+            stop()
+        except Exception:
+            record["stopped"] = False
+        raise
+    stop()
     record["stage"] = "complete"
 
 

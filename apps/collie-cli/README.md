@@ -52,3 +52,31 @@
 - readAnalysisPolicy 取得 etag 與 data.policy。replaceAnalysisPolicy 用該 If-Match，將完整政策放入 body，costLimit 保留十進位字串。
 - listRepositories 查清單。createRepository 帶 Idempotency-Key 與完整設定，成功回 201。readRepository 另帶 repositoryId。replaceRepository 使用單庫 etag 作 If-Match，body 傳完整 data.config，含全套規則。遠端庫只用無憑證的 HTTPS 或 SSH 位址及 grantId。
 - readAnalysis 帶 workspaceId、ticketId，結果含能力、缺項與可見審查歷史。分析、核准及退回沿用 controlTicket 與 readTicket 的 etag。分析內容限內部查閱，請勿轉貼至公開留言或一般日誌。
+
+## Jira 與 GitLab 來源設定
+
+組織管理員用 createConnection、readConnection、updateConnection 管理連線。輪替時以最新強 ETag 作為 If-Match，保留 name、endpoint、enabled，替換 secretRef。輪替會撤銷相關工作區授權並停用綁定。用 grantConnection 授予精確專案與動作，再由工作區管理員重新啟用。撤權用 readConnectionGrant 取版本後執行 revokeConnectionGrant。
+
+以 listConnectionGrants 查工作區有效授權。以下是 createSource 的合成 body，外層另傳 workspaceId 和 Idempotency-Key。
+
+```json
+{
+  "connectionRef": "01900000-0000-7000-8000-000000000001",
+  "projectRef": "DEMO",
+  "native": {
+    "deployment": "jira_cloud",
+    "ingress": "receiver",
+    "verifySecretRef": "01900000-0000-7000-8000-000000000002"
+  },
+  "mode": "hybrid",
+  "intervalSeconds": 300,
+  "trigger": { "kind": "label", "value": "needs-analysis" },
+  "permissions": { "level": "comment" },
+  "filters": {},
+  "enabled": true
+}
+```
+
+updateSource 外層使用綁定 connectionId 與 If-Match，body 移除 connectionRef、projectRef。部署固定，通知密鑰輪替只換綁定專用 verifySecretRef。改用 api 時 native 只留 deployment。capabilities 僅供讀取，缺值禁止回寫。
+
+服務端以 COLLIE_NATIVE_GRANTS 提供可信 JSON，鍵為 grant UUID，值含 endpoint、secretRef、deployment、verifySecretRefs 陣列及選填的 capabilities（最近探測的 SourcePermissions）。只放 ID，不放密鑰原文。每個驗證 ID 限單一授權。direct 使用 COLLIE_PUBLIC_ORIGIN，receiver 使用 COLLIE_RECEIVER_ORIGIN，均須 HTTPS 原點。設定在建立及更新時核對，探測結果變動後須重新套用綁定。probeConnection 只檢查連通性。

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,9 +48,9 @@ func (s Sync) observe(ctx context.Context, tx pgx.Tx, ext, action string) (obser
 // Receive accepts an authenticated binding, never a tenant from the notification.
 // Only a trusted adapter may attest an authorized trigger (including echo suppression).
 func (s Sync) Receive(ctx context.Context, ch Channel, c source.Change, authorized bool) (Result, error) {
-	return s.receive(ctx, ch, c, authorized, "")
+	return s.receive(ctx, ch, c, authorized, "", nil)
 }
-func (s Sync) receive(ctx context.Context, ch Channel, c source.Change, authorized bool, imp string) (Result, error) {
+func (s Sync) receive(ctx context.Context, ch Channel, c source.Change, authorized bool, imp string, page *source.Binding) (Result, error) {
 	var out Result
 	if !validChange(c) {
 		return out, ErrInvalid
@@ -64,12 +65,24 @@ func (s Sync) receive(ctx context.Context, ch Channel, c source.Change, authoriz
 	if err != nil {
 		return out, err
 	}
+	if page != nil && !reflect.DeepEqual(*page, old.Binding) {
+		return out, Conflict
+	}
+	if isNative(old.Binding) {
+		if _, err = s.adapter(old.Binding); err != nil {
+			return out, err
+		}
+	}
 	r, err := s.Reader.Read(ctx, old.Reference)
 	if err != nil {
 		return out, err
 	}
 	if r.TicketID != c.TicketID || !valid(r.Version, r.Summary, r.Description, r.ReporterRef, r.SourceState, r.Status, r.Control) {
 		return out, ErrDenied
+	}
+	matched, err := s.matches(ctx, old.Binding, r)
+	if err != nil {
+		return out, err
 	}
 	err = s.Within(ctx, func(tx pgx.Tx) error {
 		if _, e := tx.Exec(ctx, "select id from workspaces where id=$1 for update", s.Workspace); e != nil {
@@ -85,7 +98,7 @@ func (s Sync) receive(ctx context.Context, ch Channel, c source.Change, authoriz
 		out, e = s.lookup(ctx, tx, c)
 		if e == nil {
 			// Explicit historical import may admit an event previously skipped before enablement.
-			if imp != "" && out.Ticket == "" && now.Ticket == "" && admits(now.Filters, r) {
+			if imp != "" && out.Ticket == "" && now.Ticket == "" && matched {
 				if e = s.advance(ctx, tx, &out, now, r); e != nil {
 					return e
 				}
@@ -105,7 +118,7 @@ func (s Sync) receive(ctx context.Context, ch Channel, c source.Change, authoriz
 		}
 		out = Result{Receipt: id(), Ticket: old.Ticket, Version: old.Version}
 		state := "processed"
-		if old.Ticket == "" && (imp == "" && c.OccurredAt.Before(old.Enabled) || !admits(old.Filters, r)) {
+		if old.Ticket == "" && (imp == "" && c.OccurredAt.Before(old.Enabled) || !matched) {
 			state = "ignored"
 		} else {
 			if old.Revision != r.Version {
@@ -113,6 +126,7 @@ func (s Sync) receive(ctx context.Context, ch Channel, c source.Change, authoriz
 					return e
 				}
 			}
+			authorized = authorized && matched
 			trigger := old.Trigger == "automatic" || old.Trigger == "label" && slices.Contains(r.Labels, old.Value) || old.Trigger == "command" && c.Kind == "analysis.requested"
 			if imp == "" && authorized && trigger && c.SourceRevision == r.Version && r.Writable() && (old.Control == "" || old.Control == "active") && !c.OccurredAt.Before(old.Enabled) && !strings.HasSuffix(c.Kind, ".deleted") && c.Kind != "ticket.closed" {
 				out.Job, e = queue.ScheduleAnalysis(ctx, tx, out.Version, out.Receipt)
@@ -147,11 +161,12 @@ func (s Sync) receive(ctx context.Context, ch Channel, c source.Change, authoriz
 	return out, nil
 }
 func admits(filters map[string]any, r source.Snapshot) bool {
-	if filters["query"] != nil {
-		return false
-	}
 	for k, vs := range map[string][]string{"issueTypes": {r.IssueType}, "statuses": {r.Status, r.SourceState}, "components": {r.Component}, "priorities": {r.Priority}, "labels": r.Labels} {
-		opts, _ := filters[k].([]any)
+		raw, exists := filters[k]
+		opts, ok := raw.([]any)
+		if exists && !ok {
+			return false
+		}
 		if len(opts) > 0 && !slices.ContainsFunc(opts, func(v any) bool { x, ok := v.(string); return ok && slices.Contains(vs, x) }) {
 			return false
 		}
@@ -200,6 +215,7 @@ func (s Sync) Pull(ctx context.Context, operation string) error {
 	}
 	var b source.Binding
 	var cursor string
+	var generation int64
 	var from, until time.Time
 	name := "changes"
 	if operation != "" {
@@ -217,25 +233,51 @@ func (s Sync) Pull(ctx context.Context, operation string) error {
 				return e
 			}
 		}
-		return tx.QueryRow(ctx, "select coalesce((select cursor from source_cursors where binding_id=$1 and stream=$2),'')", s.Binding, name).Scan(&cursor)
+		if isNative(b) {
+			name += ":" + strconv.FormatInt(b.Epoch, 10)
+			if _, e = s.adapter(b); e != nil {
+				return e
+			}
+		}
+		return tx.QueryRow(ctx, "select coalesce(cursor,''),coalesce(row_version,0) from (select 1) seed left join source_cursors on binding_id=$1 and stream=$2", s.Binding, name).Scan(&cursor, &generation)
 	})
 	if err != nil {
 		return err
 	}
-	p, err := stream.Changes(ctx, b.Reference, cursor)
+	var p source.Page
+	var decisions []bool
+	if isNative(b) {
+		poller, ok := stream.(NativePoller)
+		if !ok {
+			return source.Hidden
+		}
+		p, decisions, err = poller.PollAuthorized(ctx, b.Reference, cursor)
+		if err == nil && len(decisions) != len(p.Changes) {
+			return ErrInvalid
+		}
+	} else {
+		p, err = stream.Changes(ctx, b.Reference, cursor)
+	}
 	if err != nil {
 		return err
 	}
 	if !valid(p.NextCursor) || len(p.Changes) > 0 && p.NextCursor == cursor {
 		return ErrInvalid
 	}
-	for _, c := range p.Changes {
+	for i, c := range p.Changes {
+		if !validChange(c) {
+			return ErrInvalid
+		}
 		if operation != "" && (c.OccurredAt.Before(from) || !c.OccurredAt.Before(until)) {
 			continue
 		}
-		// The changes contract has no verified comment author. Do not trigger on echoes.
+		item := b
+		item.ExternalID = c.TicketID
 		authorized := b.Kind == "airedale" && (c.Kind == "ticket.created" || c.Kind == "ticket.reopened")
-		if _, err = s.receive(ctx, Poll, c, authorized, operation); err != nil {
+		if isNative(b) {
+			authorized = decisions[i]
+		}
+		if _, err = s.receive(ctx, Poll, c, authorized, operation, &item); err != nil {
 			return err
 		}
 	}
@@ -248,15 +290,18 @@ func (s Sync) Pull(ctx context.Context, operation string) error {
 			return Conflict
 		}
 		tag, e := tx.Exec(ctx, `insert into source_cursors(id,organization_id,workspace_id,binding_id,stream,cursor,last_success_at)
- values($1,$2,$3,$4,$5,$6,now()) on conflict(organization_id,workspace_id,binding_id,stream) do update set cursor=excluded.cursor,last_success_at=now() where coalesce(source_cursors.cursor,'')=$7`, id(), s.Org, s.Workspace, s.Binding, name, p.NextCursor, cursor)
+ values($1,$2,$3,$4,$5,$6,now()) on conflict(organization_id,workspace_id,binding_id,stream) do update set cursor=excluded.cursor,last_success_at=now() where source_cursors.row_version=$7`, id(), s.Org, s.Workspace, s.Binding, name, p.NextCursor, generation)
 		if e != nil {
 			return e
 		}
 		if tag.RowsAffected() != 1 {
 			return Conflict
 		}
-		if operation != "" && len(p.Changes) == 0 {
-			_, e = tx.Exec(ctx, `update operation_receipts set state='recorded',checked_at=now() where id=$1 and state='accepted'`, operation)
+		if operation != "" && (isNative(b) || len(p.Changes) == 0) {
+			tag, e = tx.Exec(ctx, `update operation_receipts set state='recorded',checked_at=now() where id=$1 and state='accepted'`, operation)
+			if e == nil && tag.RowsAffected() != 1 {
+				return Conflict
+			}
 		}
 		return e
 	})
@@ -271,18 +316,18 @@ func (s Sync) Due(ctx context.Context) error {
 			return err
 		}
 		return tx.QueryRow(ctx, `select coalesce((select id::text from operation_receipts where target_ref=$1 and actor_ref=$2 and action='importSource' and state='accepted' order by created_at limit 1),''),
- exists(select from source_bindings b left join source_cursors c on c.binding_id=b.id and c.stream='changes' where b.id::text=$1 and b.sync_mode in ('poll','hybrid') and (c.last_success_at is null or c.last_success_at+coalesce(b.interval_seconds,60)*interval '1 second'<=clock_timestamp()))`, s.Binding, s.User).Scan(&op, &due)
+ exists(select from source_bindings b left join source_cursors c on c.binding_id=b.id and c.stream=case when b.kind in ('jira','gitlab') then 'changes:'||b.writer_epoch::text else 'changes' end where b.id::text=$1 and b.sync_mode in ('poll','hybrid') and (c.last_success_at is null or c.last_success_at+coalesce(b.interval_seconds,60)*interval '1 second'<=clock_timestamp()))`, s.Binding, s.User).Scan(&op, &due)
 	})
 	if e != nil {
 		return e
 	}
-	if due {
-		if e = s.Pull(ctx, ""); e != nil {
+	if op != "" {
+		if e = s.Pull(ctx, op); e != nil {
 			return e
 		}
 	}
-	if op != "" {
-		return s.Pull(ctx, op)
+	if due {
+		return s.Pull(ctx, "")
 	}
 	return nil
 }

@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
-  title: integrations R0 核心契約
-  version: 1.0.0
+  title: R5 原生通知與中繼
+  version: 1.1.0
 security:
   - bearer: []
 paths:
@@ -16,8 +16,14 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: X-Atlassian-Webhook-Identifier
+          in: header
+          required: false
+          schema:
+            type: string
+            pattern: \S
       responses:
-        "202":
+        "202": &accepted
           description: 已持久化受理，不代表後續完成
           content:
             application/json:
@@ -40,11 +46,11 @@ paths:
                   - resourceId
                   - state
                 additionalProperties: false
-        default:
-          description: 拒絕或暫時失敗，詳見契約索引
+        "400": &badRequest
+          description: invalid_request
           content:
             application/json:
-              schema:
+              schema: &errorSchema
                 type: object
                 properties:
                   code:
@@ -64,13 +70,150 @@ paths:
                   - message
                   - requestId
                 additionalProperties: false
+              example:
+                code: invalid_request
+                message: 無法處理
+                requestId: demo
+        "401": &unauthenticated
+          description: unauthenticated
+          content:
+            application/json:
+              schema: *errorSchema
+              example:
+                code: unauthenticated
+                message: 無法處理
+                requestId: demo
+        "403": &forbidden
+          description: forbidden
+          content:
+            application/json:
+              schema: *errorSchema
+              example:
+                code: forbidden
+                message: 無法處理
+                requestId: demo
+        "404": &notFound
+          description: not_found
+          content:
+            application/json:
+              schema: *errorSchema
+              example:
+                code: not_found
+                message: 無法處理
+                requestId: demo
+        "409": &conflict
+          description: conflict
+          content:
+            application/json:
+              schema: *errorSchema
+              example:
+                code: conflict
+                message: 無法處理
+                requestId: demo
+        "413": &tooLarge
+          description: payload_too_large
+          content:
+            application/json:
+              schema: *errorSchema
+              example:
+                code: payload_too_large
+                message: 無法處理
+                requestId: demo
+        "422": &invalidEvent
+          description: invalid_event
+          content:
+            application/json:
+              schema: *errorSchema
+              example:
+                code: invalid_event
+                message: 無法處理
+                requestId: demo
+        "429": &limited
+          description: rate_limited
+          content:
+            application/json:
+              schema: *errorSchema
+              example:
+                code: rate_limited
+                message: 無法處理
+                requestId: demo
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+        "503": &unavailable
+          description: unavailable
+          content:
+            application/json:
+              schema: *errorSchema
+              example:
+                code: unavailable
+                message: 無法處理
+                requestId: demo
+          headers:
+            Retry-After:
+              schema:
+                type: integer
+                minimum: 1
+        default: &failure
+          description: 拒絕或暫時失敗，詳見契約索引
+          content:
+            application/json:
+              schema: *errorSchema
       requestBody:
         required: true
         content:
           application/json:
             schema:
               type: object
+              required:
+                - webhookEvent
+                - issue
+              properties:
+                webhookEvent:
+                  enum:
+                    - jira:issue_created
+                    - jira:issue_updated
+                    - jira:issue_deleted
+                    - comment_created
+                    - comment_updated
+                    - comment_deleted
+                issue:
+                  type: object
+                  required:
+                    - id
+                  properties:
+                    id:
+                      oneOf:
+                        - type: integer
+                          minimum: 1
+                        - type: string
+                          pattern: ^[1-9][0-9]*$
+                  additionalProperties: true
+                comment:
+                  type: object
+                  required:
+                    - id
+                  properties:
+                    id:
+                      oneOf:
+                        - type: integer
+                          minimum: 1
+                        - type: string
+                          pattern: ^[1-9][0-9]*$
+                  additionalProperties: true
               additionalProperties: true
+              if:
+                properties:
+                  webhookEvent:
+                    enum:
+                      - comment_created
+                      - comment_updated
+                      - comment_deleted
+              then:
+                required:
+                  - comment
       security:
         - jira: []
   /webhooks/gitlab/{connectionId}:
@@ -84,61 +227,140 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: X-Gitlab-Event
+          in: header
+          required: true
+          schema:
+            enum:
+              - Issue Hook
+              - Note Hook
+        - name: X-Gitlab-Event-UUID
+          in: header
+          required: false
+          schema:
+            type: string
+            pattern: \S
       responses:
-        "202":
-          description: 已持久化受理，不代表後續完成
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  operationId:
-                    type: string
-                    format: uuid
-                  resourceId:
-                    type: string
-                    format: uuid
-                  state:
-                    enum:
-                      - accepted
-                      - recorded
-                      - reconciling
-                required:
-                  - operationId
-                  - resourceId
-                  - state
-                additionalProperties: false
-        default:
-          description: 拒絕或暫時失敗，詳見契約索引
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  code:
-                    type: string
-                    minLength: 1
-                    pattern: \S
-                  message:
-                    type: string
-                    minLength: 1
-                    pattern: \S
-                  requestId:
-                    type: string
-                    minLength: 1
-                    pattern: \S
-                required:
-                  - code
-                  - message
-                  - requestId
-                additionalProperties: false
+        "202": *accepted
+        "400": *badRequest
+        "401": *unauthenticated
+        "403": *forbidden
+        "404": *notFound
+        "409": *conflict
+        "413": *tooLarge
+        "422": *invalidEvent
+        "429": *limited
+        "503": *unavailable
+        default: *failure
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: true
+              oneOf:
+                - type: object
+                  required:
+                    - object_kind
+                    - project
+                    - object_attributes
+                  properties:
+                    object_kind:
+                      const: issue
+                    project:
+                      type: object
+                      required:
+                        - id
+                      properties:
+                        id:
+                          oneOf:
+                            - type: integer
+                              minimum: 1
+                            - type: string
+                              pattern: ^[1-9][0-9]*$
+                      additionalProperties: true
+                    object_attributes:
+                      type: object
+                      required:
+                        - id
+                        - iid
+                        - action
+                      properties:
+                        id:
+                          oneOf:
+                            - type: integer
+                              minimum: 1
+                            - type: string
+                              pattern: ^[1-9][0-9]*$
+                        iid:
+                          oneOf:
+                            - type: integer
+                              minimum: 1
+                            - type: string
+                              pattern: ^[1-9][0-9]*$
+                        action:
+                          enum:
+                            - open
+                            - update
+                            - close
+                            - reopen
+                      additionalProperties: true
+                  additionalProperties: true
+                - type: object
+                  required:
+                    - object_kind
+                    - project
+                    - object_attributes
+                    - issue
+                  properties:
+                    object_kind:
+                      const: note
+                    project:
+                      type: object
+                      required:
+                        - id
+                      properties:
+                        id:
+                          oneOf:
+                            - type: integer
+                              minimum: 1
+                            - type: string
+                              pattern: ^[1-9][0-9]*$
+                      additionalProperties: true
+                    object_attributes:
+                      type: object
+                      required:
+                        - id
+                        - noteable_type
+                      properties:
+                        id:
+                          oneOf:
+                            - type: integer
+                              minimum: 1
+                            - type: string
+                              pattern: ^[1-9][0-9]*$
+                        noteable_type:
+                          const: Issue
+                      additionalProperties: true
+                    issue:
+                      type: object
+                      required:
+                        - id
+                        - iid
+                      properties:
+                        id:
+                          oneOf:
+                            - type: integer
+                              minimum: 1
+                            - type: string
+                              pattern: ^[1-9][0-9]*$
+                        iid:
+                          oneOf:
+                            - type: integer
+                              minimum: 1
+                            - type: string
+                              pattern: ^[1-9][0-9]*$
+                      additionalProperties: true
+                  additionalProperties: true
       security:
         - gitlab: []
   /api/v1/connections/{connectionId}/deliveries:
@@ -162,6 +384,47 @@ paths:
                 properties:
                   items:
                     type: array
+                    # 共用收件外層之上，整批逐項強制驗證 R5 的去敏提示。
+                    allOf:
+                      - items:
+                          type: object
+                          properties:
+                            payload: &nativeHint
+                              type: object
+                              required:
+                                - externalId
+                                - kind
+                                - occurredAt
+                                - changeRef
+                              properties:
+                                externalId:
+                                  type: string
+                                  pattern: ^[1-9][0-9]*$
+                                kind:
+                                  enum:
+                                    - issue
+                                    - comment
+                                commentId:
+                                  type: string
+                                  pattern: ^[1-9][0-9]*$
+                                occurredAt:
+                                  type: string
+                                  format: date-time
+                                changeRef:
+                                  type: string
+                                  pattern: \S
+                              additionalProperties: false
+                              if:
+                                properties:
+                                  kind:
+                                    const: comment
+                              then:
+                                required:
+                                  - commentId
+                              else:
+                                not:
+                                  required:
+                                    - commentId
                     items:
                       type: object
                       properties:
@@ -174,10 +437,12 @@ paths:
                             - gitlab
                         payload:
                           type: object
+                          description: 僅傳 NativeHint。消費端另驗 components.schemas.NativeHint，禁止原文、憑證與授權旗標。
                         eventId:
                           type: string
                           pattern: \S
                           minLength: 1
+                          maxLength: 256
                         leaseToken:
                           type: string
                           pattern: \S
@@ -205,30 +470,17 @@ paths:
                 minLength: 1
                 pattern: \S
               description: 強版本標籤
-        default:
-          description: 拒絕或暫時失敗，詳見契約索引
-          content:
-            application/json:
+            Cache-Control:
+              required: true
               schema:
-                type: object
-                properties:
-                  code:
-                    type: string
-                    minLength: 1
-                    pattern: \S
-                  message:
-                    type: string
-                    minLength: 1
-                    pattern: \S
-                  requestId:
-                    type: string
-                    minLength: 1
-                    pattern: \S
-                required:
-                  - code
-                  - message
-                  - requestId
-                additionalProperties: false
+                const: no-store
+        "400": *badRequest
+        "401": *unauthenticated
+        "403": *forbidden
+        "404": *notFound
+        "429": *limited
+        "503": *unavailable
+        default: *failure
   /api/v1/connections/{connectionId}/deliveries/{deliveryId}/ack:
     post:
       operationId: ackDelivery
@@ -254,77 +506,24 @@ paths:
             minLength: 1
             pattern: \S
       responses:
-        "202":
-          description: 已持久化受理，不代表後續完成
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  operationId:
-                    type: string
-                    format: uuid
-                  resourceId:
-                    type: string
-                    format: uuid
-                  state:
-                    enum:
-                      - accepted
-                      - recorded
-                      - reconciling
-                required:
-                  - operationId
-                  - resourceId
-                  - state
-                additionalProperties: false
+        "202": *accepted
+        "400": *badRequest
+        "401": *unauthenticated
+        "403": *forbidden
+        "404": *notFound
         "409":
           description: lease_lost，租約已過期或已輪替，拒絕確認
           content:
             application/json:
-              schema:
-                type: object
-                properties:
-                  code:
-                    type: string
-                    minLength: 1
-                    pattern: \S
-                  message:
-                    type: string
-                    minLength: 1
-                    pattern: \S
-                  requestId:
-                    type: string
-                    minLength: 1
-                    pattern: \S
-                required:
-                  - code
-                  - message
-                  - requestId
-                additionalProperties: false
-        default:
-          description: 拒絕或暫時失敗，詳見契約索引
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  code:
-                    type: string
-                    minLength: 1
-                    pattern: \S
-                  message:
-                    type: string
-                    minLength: 1
-                    pattern: \S
-                  requestId:
-                    type: string
-                    minLength: 1
-                    pattern: \S
-                required:
-                  - code
-                  - message
-                  - requestId
-                additionalProperties: false
+              schema: *errorSchema
+              example:
+                code: lease_lost
+                message: 無法處理
+                requestId: demo
+        "422": *invalidEvent
+        "429": *limited
+        "503": *unavailable
+        default: *failure
       requestBody:
         required: true
         content:
@@ -344,6 +543,196 @@ paths:
                 - receiptId
                 - leaseToken
               additionalProperties: false
+  /api/v1/connections/{connectionId}/deliveries/{deliveryId}:
+    get:
+      operationId: readDelivery
+      summary: 限本綁定維運者，讀取狀態與強版本，不發租約
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: deliveryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 去敏中繼狀態
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - deliveryId
+                  - eventId
+                  - state
+                  - expiresAt
+                properties:
+                  deliveryId:
+                    type: string
+                    format: uuid
+                  eventId:
+                    type: string
+                    pattern: \S
+                  state:
+                    enum:
+                      - pending
+                      - leased
+                      - quarantined
+                      - acked
+                      - expired
+                  expiresAt:
+                    type: string
+                    format: date-time
+                additionalProperties: false
+        "400": *badRequest
+        "401": *unauthenticated
+        "403": *forbidden
+        "404": *notFound
+        "429": *limited
+        "503": *unavailable
+        default: *failure
+  /api/v1/connections/{connectionId}/deliveries/{deliveryId}/quarantine:
+    post:
+      operationId: quarantineDelivery
+      summary: 隔離未確認且無有效租約的通知
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: deliveryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            pattern: \S
+        - name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: ^"[^"\s]+"$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reason
+              properties:
+                reason:
+                  enum:
+                    - invalid_hint
+                    - unverifiable
+                    - retry_exhausted
+              additionalProperties: false
+      responses:
+        "202": *accepted
+        "400": *badRequest
+        "401": *unauthenticated
+        "403": *forbidden
+        "404": *notFound
+        "409": *conflict
+        "412": &stale
+          description: stale_version
+          content:
+            application/json:
+              schema: *errorSchema
+              example:
+                code: stale_version
+                message: 無法處理
+                requestId: demo
+        "422": *invalidEvent
+        "428": &precondition
+          description: version_required
+          content:
+            application/json:
+              schema: *errorSchema
+              example:
+                code: version_required
+                message: 無法處理
+                requestId: demo
+        "429": *limited
+        "503": *unavailable
+        default: *failure
+  /api/v1/connections/{connectionId}/deliveries/{deliveryId}/replay:
+    post:
+      operationId: replayDelivery
+      summary: 重播未到期隔離件，保留事件識別
+      parameters:
+        - name: connectionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: deliveryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: Idempotency-Key
+          in: header
+          required: true
+          schema:
+            type: string
+            minLength: 1
+            pattern: \S
+        - name: If-Match
+          in: header
+          required: true
+          schema:
+            type: string
+            pattern: ^"[^"\s]+"$
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - reason
+              properties:
+                reason:
+                  enum:
+                    - reviewed
+              additionalProperties: false
+      responses:
+        "202": *accepted
+        "400": *badRequest
+        "401": *unauthenticated
+        "403": *forbidden
+        "404": *notFound
+        "409": *conflict
+        "412": *stale
+        "422": *invalidEvent
+        "428": *precondition
+        "429": *limited
+        "503": *unavailable
+        default: *failure
 components:
   securitySchemes:
     bearer:
@@ -357,3 +746,5 @@ components:
       type: apiKey
       in: header
       name: X-Gitlab-Token
+  schemas:
+    NativeHint: *nativeHint

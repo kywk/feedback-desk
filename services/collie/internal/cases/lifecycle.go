@@ -101,6 +101,21 @@ type Comparison struct {
 	VerificationIDs                                                                []string
 }
 
+// Reclaim preserves the original actor even for binding-owned receiveEvent receipts.
+type Reclaim struct {
+	Reanalysis
+	Actor                 string
+	TicketRow, BindingRow int64
+}
+
+func (r Reanalysis) Busy(ctx context.Context, tx pgx.Tx) (bool, error) {
+	var busy bool
+	err := tx.QueryRow(ctx, `select exists(select from agent_tasks where input_version_id=w.version_id and state not in ('failed','completed','cancelled'))
+ or exists(select from work_items where run_id=w.id and state in ('leased','reconciling','pending'))
+ from workflow_runs w where w.id=$1 and w.ticket_id=$2`, r.PreviousRunID, r.TicketID).Scan(&busy)
+	return busy, err
+}
+
 func (s Store) Reopen(ctx context.Context, tx pgx.Tx, sc platform.Scope, r Reanalysis) error {
 	x := session{s, ctx, tx, sc, ""}
 	if e := x.lock(false); e != nil {
@@ -154,21 +169,21 @@ func (s Store) Reopen(ctx context.Context, tx pgx.Tx, sc platform.Scope, r Reana
 	c.DeploymentDigest = d.Clearance.DeploymentDigest
 	c.VerificationIDs = d.Clearance.VerificationIDs
 	c.PublicVersion = d.Invitation.Version
-	var busy bool
-	if e = x.row(`select exists(select from agent_tasks where input_version_id=$1 and state not in ('failed','completed','cancelled'))
- or exists(select from work_items where run_id=$2 and state in ('leased','reconciling','pending'))`, old, r.PreviousRunID).Scan(&busy); e != nil {
+	busy, e := r.Busy(ctx, tx)
+	if e != nil {
 		return e
 	}
-	if busy {
-		if e = x.exec(`insert into outbox_events(id,organization_id,workspace_id,event_key,topic,payload,available_at,attempts,lease_token)
- values($1,$2,$3,$4,'case.reclaim',$5,clock_timestamp(),0,0)
- on conflict(organization_id,workspace_id,event_key) do nothing`, id(), sc.OrganizationID, sc.WorkspaceID, "reclaim:"+i.VersionID, r); e != nil {
+	if busy || !a.Operate || s.Analyze == nil || !s.Analyze(ctx, tx, sc, c) {
+		if e = x.exec(`update tickets set phase='handoff' where id=$1 and phase<>'handoff'`, i.TicketID); e != nil || !busy {
 			return e
 		}
-	}
-	if busy || !a.Operate || s.Analyze == nil || !s.Analyze(ctx, tx, sc, c) {
-		// Leave handoff retryable until cancellation is confirmed and AI authorized.
-		return x.exec(`update tickets set phase='handoff' where id=$1 and phase<>'handoff'`, i.TicketID)
+		pending := Reclaim{Reanalysis: r, Actor: sc.UserID.String()}
+		if e = x.row(`select t.row_version,b.row_version from tickets t join source_bindings b on b.id=t.binding_id where t.id=$1`, i.TicketID).Scan(&pending.TicketRow, &pending.BindingRow); e != nil {
+			return e
+		}
+		return x.exec(`insert into outbox_events(id,organization_id,workspace_id,event_key,topic,payload,available_at,attempts,lease_token)
+ values($1,$2,$3,$4,'case.reclaim',$5,clock_timestamp(),0,0)
+ on conflict(organization_id,workspace_id,event_key) do nothing`, id(), sc.OrganizationID, sc.WorkspaceID, "reclaim:"+i.VersionID, pending)
 	}
 	var occupied bool
 	if e = x.row(`select exists(select from work_items where dedup_key='ticket:'||$1::text||':analyze')`, i.VersionID).Scan(&occupied); e != nil {

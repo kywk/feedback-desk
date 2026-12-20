@@ -342,6 +342,95 @@ func TestComposition(t *testing.T) {
 	raw, err := json.Marshal(invitation.Approval{Clearance: clear, Public: cases.Public{Summary: "fixed", Version: "v2", Steps: steps}})
 	must(err)
 	evidence("case.delivery", string(raw), pin(parts[0], parts[1], parts[2], u), "internal", id())
+	worker := s
+	must(worker.UserID.Scan(id()))
+	job := id()
+	seedBusy := func() {
+		within(func(tx pgx.Tx) {
+			exec := func(q string, args ...any) { t.Helper(); _, err := tx.Exec(ctx, q, args...); must(err) }
+			om, wm := id(), id()
+			exec("insert into users(id,kind,display_name,platform_admin) values($1,'service','worker',false)", worker.UserID)
+			exec("insert into organization_members(id,organization_id,user_id,role,state) values($1,$2,$3,'member','active')", om, s.OrganizationID, worker.UserID)
+			exec("insert into workspace_members(id,organization_id,workspace_id,member_id,state) values($1,$2,$3,$4,'active')", wm, s.OrganizationID, s.WorkspaceID, om)
+			exec("insert into member_roles(id,organization_id,workspace_id,member_id,role) values($1,$2,$3,$4,'developer')", id(), s.OrganizationID, s.WorkspaceID, wm)
+
+			exec(`insert into work_items(id,organization_id,workspace_id,run_id,stage,dedup_key,state,priority,available_at,attempts,lease_token,writer_epoch)
+ values($1,$2,$3,$4,'repair','synthetic-reconcile','reconciling',0,now(),0,0,1)`, job, s.OrganizationID, s.WorkspaceID, u.RunID)
+			exec(`insert into agent_tasks(id,organization_id,workspace_id,work_id,role,input_version_id,policy_id,operation_key,authorization_digest,input,state,deadline)
+ select $1,organization_id,workspace_id,$2,'rd',version_id,policy_id,'synthetic-task','synthetic','{}','running',now()+interval '1 hour' from workflow_runs where id=$3`, id(), job, u.RunID)
+		})
+	}
+	verifyReclaim := func() {
+		var version string
+		within(func(tx pgx.Tx) {
+			must(tx.QueryRow(ctx, `select payload->>'NewVersionID' from outbox_events where topic='case.reclaim' and delivered_at is null`).Scan(&version))
+		})
+		if c.Reclaim(ctx, pool, s, version) == nil {
+			t.Fatal("human worker")
+		}
+		if err := c.Reclaim(ctx, pool, worker, version); !errors.Is(err, cases.Conflict) {
+			t.Fatalf("busy: %v", err)
+		}
+		change := func(q string, args ...any) { within(func(tx pgx.Tx) { _, err := tx.Exec(ctx, q, args...); must(err) }) }
+		change("update work_items set state='cancelled' where id=$1", job)
+		if err := c.Reclaim(ctx, pool, worker, version); !errors.Is(err, cases.Conflict) {
+			t.Fatalf("task still cancelling: %v", err)
+		}
+		change("update agent_tasks set state='cancelled',cancelled_at=now() where work_id=$1 and state='cancelling'", job)
+		change("update users set disabled_at=now() where id=$1", s.UserID)
+		if c.Reclaim(ctx, pool, worker, version) == nil {
+			t.Fatal("revoked")
+		}
+		change("update users set disabled_at=null where id=$1", s.UserID)
+		const eventState = `update ticket_events set state=$1 where ticket_id=$2 and kind in ('ticket.reopened','reopen','acceptance.unresolved')`
+		change(eventState, "ignored", u.TicketID)
+		if c.Reclaim(ctx, pool, worker, version) == nil {
+			t.Fatal("ignored original event")
+		}
+		change(eventState, "processed", u.TicketID)
+		if external {
+			ext.onReadA = func() error {
+				change("update users set disabled_at=now() where id=$1", worker.UserID)
+				return nil
+			}
+			if c.Reclaim(ctx, pool, worker, version) == nil {
+				t.Fatal("worker revoked during read")
+			}
+			ext.onReadA = nil
+			change("update users set disabled_at=null where id=$1", worker.UserID)
+			rev := ext.Version
+			ext.Version = "drift"
+			if !errors.Is(c.Reclaim(ctx, pool, worker, version), cases.Stale) {
+				t.Fatal("source drift")
+			}
+			ext.Version = rev
+		}
+		calls := 0
+		c.Analyze = func(_ context.Context, _ pgx.Tx, actor platform.Scope, cmp cases.Comparison) bool {
+			calls++
+			if actor != s || cmp.NewVersionID != version || cmp.PreviousRunID != u.RunID || cmp.EvidenceDigest == "" {
+				t.Fatal("wrong comparison")
+			}
+			return mode != "unresolved"
+		}
+		must(c.Reclaim(ctx, pool, worker, version))
+		if c.Reclaim(ctx, pool, worker, version) == nil || calls != 1 {
+			t.Fatal("replay", calls)
+		}
+		within(func(tx pgx.Tx) {
+			var delivered bool
+			must(tx.QueryRow(ctx, `select delivered_at is not null from outbox_events where topic='case.reclaim' and event_key=$1`, "reclaim:"+version).Scan(&delivered))
+			if !delivered {
+				t.Fatal("reclaim not acknowledged")
+			}
+			var phase string
+			var n int
+			must(tx.QueryRow(ctx, `select phase,(select count(*) from work_items where dedup_key='ticket:'||$2::text||':analyze') from tickets where id=$1`, u.TicketID, version).Scan(&phase, &n))
+			if mode == "unresolved" && (phase != "handoff" || n != 0) || mode != "unresolved" && (phase != "triage" || n != 1) {
+				t.Fatal(phase, n)
+			}
+		})
+	}
 	if external {
 		h.Writer = func(context.Context, platform.Scope, source.Binding) (source.Writer, error) { return ext, nil }
 		h.Airedale = func(_ context.Context, ref source.Reference, key, posted string) ([]invitation.Message, error) {
@@ -357,6 +446,7 @@ func TestComposition(t *testing.T) {
 		if ext.posts != 1 {
 			t.Fatal("resent")
 		}
+		seedBusy()
 		e := ticket.SourceResponse{Organization: parts[0], Workspace: parts[1], Engineer: parts[2], Binding: observed.BindingID, InvitationID: op, Ticket: u.TicketID, VersionID: u.VersionID, EventID: id(), ExternalID: "a", Reporter: reporter, Revision: "s2", Outcome: "resolved", OccurredAt: time.Now().UTC()}
 		ext.Version = "s2"
 		if c.Apply(ctx, pool, s, e) == nil {
@@ -388,6 +478,7 @@ func TestComposition(t *testing.T) {
 				t.Fatal("external lifecycle")
 			}
 		})
+		verifyReclaim()
 		return
 	}
 	must(Dispatch(ctx, pool, s, h, ""))
@@ -417,11 +508,13 @@ func TestComposition(t *testing.T) {
 		t.Fatal(out)
 	}
 	assertIndependent()
+	seedBusy()
 	call("actions", tag, id(), obj{"action": "reopen", "reason": "regression"}, 202)
 	_, out = call("", "", "", nil, 200)
 	if out["status"] != "open" || out["inputRevision"] != "i2" || out["progress"] != "handoff" {
 		t.Fatal(out)
 	}
+	verifyReclaim()
 	within(func(tx pgx.Tx) {
 		var n int
 		must(tx.QueryRow(ctx, "select count(*) from ticket_comments where comment_ref=$1", op).Scan(&n))

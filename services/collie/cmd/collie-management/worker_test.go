@@ -8,7 +8,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"collie/internal/cases"
+	"collie/internal/resolution"
 	"collie/internal/ticket"
+	"github.com/google/uuid"
 )
 
 func TestSignedSourceResponse(t *testing.T) {
@@ -43,5 +46,17 @@ func TestSignedSourceResponse(t *testing.T) {
 	write(append([]byte(`{"Outcome":"resolved",`), raw[1:]...), false)
 	if signed(path, pub, &got) == nil {
 		t.Fatal("duplicate outcome")
+	}
+}
+
+func TestCaseReclaimCommand(t *testing.T) {
+	for _, name := range []string{"COLLIE_ORG_ID", "COLLIE_WORKSPACE_ID", "COLLIE_WORKER_USER"} {
+		t.Setenv(name, uuid.NewString())
+	}
+	for _, args := range [][]string{{"case-reclaim"}, {"case-reclaim", "invalid"}, {"case-reclaim", uuid.NewString(), "actor"}} {
+		err := runConfigured(t.Context(), nil, resolution.Config{}, args)
+		if err == nil || len(args) == 2 && err != cases.Invalid {
+			t.Fatalf("unexpected command result %v: %v", args, err)
+		}
 	}
 }

@@ -52,3 +52,13 @@ GOPROXY=off go test -count=1 -run '^TestVerificationResumeCommand$' ./cmd/collie
 - Config.Analyze 留給有歷史證據及 AI 授權的組裝端，未設定時重開保留 handoff。HTTP 與 worker 共用 ConfigFromEnv，Whippet 設定由另卡注入。
 
 使用上述 composition 命令，各次建立新隔離資源。預設測內建雙庫、實際回環 HTTP、撤權與重開。另設 R9_PATH=revoked 驗庫權限，external 驗合成 Airedale 遺失回執、查回與重開，unresolved 驗回應後產生新輸入。皆無真實外送。
+
+## 回收後續接重開
+
+受控回收端確認舊任務停止後，以 `case.reclaim` 的 NewVersionID 執行一次 `collie-management case-reclaim <新輸入 UUID>`。沿用管理程序驗庫、來源讀取與 resolutionconfig.FromEnv 設定。COLLIE_ORG_ID、COLLIE_WORKSPACE_ID 限定單一工作區，COLLIE_WORKER_USER 須為有效的 developer 服務帳號。命令不接受操作人、來源或分析參數，也不啟動輪詢。
+
+- 依 `reclaim:<新輸入 UUID>` 取未送達事件。事件保留原 Reanalysis、Actor、TicketRow 和 BindingRow。缺少原身分或版本依據時拒絕續接，不以服務帳號代替。
+- 核對原操作人、原單、來源、輸入快照的 inputRef、processed 事件與 recorded 收據。外部單另驗 sync，以原帳號在交易外重讀原站，回到交易內鎖定工作區並重驗。外部未解決事件指向舊輸入，外部重開及內建事件指向新輸入。
+- 忙碌、失權、版本漂移或原事件不符會失敗，保留待處理事件。確認原因解除後才重試。已送達的鍵拒絕重播。成功時在同一交易用原參數呼叫 Reopen 並標記送達。分析授權由當下的 Analyze 檢查，缺授權則完成回收並保留人工 handoff，不因後續授權變更自動重派。
+
+真 PostgreSQL 回歸沿用 TestComposition 的全新 V1 與 T21 disconnect 合成資料。R9_PATH 分別使用空值、external、unresolved，依序驗內建重開、外部重開、外部未解決。每次獨立建庫，來源與 Analyze 採替身，驗至分析入列或人工交接。

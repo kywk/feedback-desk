@@ -56,6 +56,9 @@ func runWorker(ctx context.Context, pool *pgxpool.Pool, c resolution.Config, arg
 	if s.OrganizationID.Scan(os.Getenv("COLLIE_ORG_ID")) != nil || s.WorkspaceID.Scan(os.Getenv("COLLIE_WORKSPACE_ID")) != nil || s.UserID.Scan(os.Getenv("COLLIE_WORKER_USER")) != nil {
 		return source.Hidden
 	}
+	if len(args) == 2 && args[0] == "case-reclaim" {
+		return c.Reclaim(ctx, pool, s, args[1])
+	}
 	key, _ := base64.StdEncoding.DecodeString(os.Getenv("COLLIE_SOURCE_VERIFY_KEY"))
 	if len(args) == 2 && args[0] == "source-response" {
 		var e ticket.SourceResponse

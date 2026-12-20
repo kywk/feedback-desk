@@ -25,6 +25,13 @@ func (s Store) transaction(ctx context.Context, scope platform.Scope, fn func(pg
 		return ErrDenied
 	}
 	return platform.WithScope(ctx, s.DB, scope, func(tx pgx.Tx) error {
+		// Match queue.Claim before taking the advisory lock. Repair guards
+		// lock the workspace FOR UPDATE before tickets and work items, while
+		// Apply's authority can lock the work item before checking the ticket.
+		var locked bool
+		if err := tx.QueryRow(ctx, "select true from workspaces where id=$1 for share", scope.WorkspaceID.String()).Scan(&locked); err != nil {
+			return err
+		}
 		// Serialize admission and concurrency counts for this workspace.
 		_, err := tx.Exec(ctx, "select pg_advisory_xact_lock(hashtextextended($1,0))", scope.WorkspaceID.String())
 		if err != nil {

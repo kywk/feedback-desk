@@ -21,8 +21,30 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
+
+type lockProbe struct {
+	*fixture
+	queue queue.Store
+}
+
+func (p lockProbe) Authorize(ctx context.Context, tx pgx.Tx, scope platform.Scope, task agent.Task, event agent.Event) (agent.Grant, error) {
+	if event.Action == "completed" {
+		// Before Apply can lock the lease, a concurrent repair guard must
+		// already be fenced at its first row lock, even between heartbeats.
+		err := p.queue.Within(ctx, func(other pgx.Tx) error {
+			var locked bool
+			return other.QueryRow(ctx, "select true from workspaces where id=$1 for update nowait", p.queue.Workspace).Scan(&locked)
+		})
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "55P03" {
+			return agent.Grant{}, fmt.Errorf("expected workspace lock conflict before Apply authorization, got %v", err)
+		}
+	}
+	return p.fixture.Authorize(ctx, tx, scope, task, event)
+}
 
 func TestT21(t *testing.T) {
 	if os.Getenv("T21_FRESH") == "" {
@@ -181,6 +203,9 @@ func TestT21(t *testing.T) {
 				t.Fatal("claim", err)
 			}
 			fake.lease = j.Token
+			if mode == "disconnect" {
+				s.Agents.Auth = lockProbe{fake, q}
+			}
 			err = s.Process(ctx, j)
 			if err != nil {
 				t.Fatal("process", err)

@@ -114,6 +114,7 @@ export async function readTicket(project: string, ticketId: string, token: strin
       .filter(m => m.state === 'active' && m.roles.some(r => r !== 'reporter')),
     handoffs: () => pages<Schema['Handoff']>(path + '/handoffs', token),
     acceptances: () => pages<Schema['Acceptance']>(path + '/acceptance', token),
+    deleteTicket: () => mutate('', 'DELETE'),
     perform: (input: Action | Decision) =>
       mutate('action' in input ? '/actions' : '/acceptance', 'POST', input),
     files: (team: boolean) => album(project, ticketId, token, team),

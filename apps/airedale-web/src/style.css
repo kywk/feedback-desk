@@ -78,7 +78,7 @@ h1 + .status { margin-top: 14px }
 .status .waiting, .status b { color: #8f4507 }
 .status .waiting { background: #fff1d7 }
 .board { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px }
-.board section { padding: 12px; background: #e6edeb; border-radius: 12px }
+.board section { min-width: 0; padding: 12px; background: #e6edeb; border-radius: 12px }
 .board button.case { display: grid; gap: 8px; padding: 15px; border-radius: 10px; margin-top: 10px }
 dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 18px; border-block: 1px solid var(--line); padding: 20px 0 }
 dt, time { color: var(--mute); font-size: .9rem }
@@ -142,8 +142,8 @@ dd { margin: 0; user-select: all }
   .lightbox button, .panel > .tools button { padding-inline: 7px }
 }
 
-.workflow { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px }
-.workflow button { padding-inline: 10px; font-size: .88rem; border-radius: 8px; box-shadow: none }
+.workflow { display: flex; gap: 6px; margin-bottom: 18px; overflow-x: auto; padding: 5px; scroll-padding: 5px }
+.workflow button { flex: none; padding-inline: 10px; font-size: .88rem; border-radius: 8px; box-shadow: none }
 .board .workflow { margin: 8px 0 18px }
 .list .workflow { padding-inline: 18px }
 .workflow-dialog { max-width: 480px }

@@ -1,11 +1,11 @@
-import { h, shallowRef } from 'vue'
+import { h, nextTick, shallowRef } from 'vue'
 import { ApiError, type Action, type Case, type Decision, type Member, type Project, type Ticket } from './api.ts'
 import { button, date } from './tickets.ts'
 
 const labels = {
   claim: '認領', assign: '指派', handoff: '交接', takeover: '人工接手', release: '交回',
   request_confirmation: '請求驗收', resolved: '通過', unresolved: '退回', help: '請求協助',
-  handoffs: '交接紀錄', acceptances: '驗收紀錄',
+  handoffs: '交接紀錄', acceptances: '驗收紀錄', delete: '刪單',
 }
 type Choice = keyof typeof labels
 type Roles = NonNullable<Project['roles']>
@@ -29,20 +29,24 @@ export function choices(ticket: Ticket, roles: Roles, single: boolean, userId?: 
   }
   if (team) actions.push('handoffs')
   actions.push('acceptances')
+  if (!single && roles.includes('workspace_admin')) actions.push('delete')
   return actions
 }
 
-type Popup = { current: Case, choice: Choice, members?: Member[], history?: string[] }
+type Popup = { current: Case, choice: Choice, trigger?: HTMLElement, members?: Member[], history?: string[] }
 export function workflow(run: (task: () => Promise<void>) => void,
   access: (ticket: Ticket) => Choice[], resolve: (ticket: Ticket) => Promise<Case>,
-  refresh: (current: Case, accepted: boolean) => Promise<void>) {
+  refresh: (current: Case, accepted: boolean) => Promise<void>,
+  deleted: (ticket: Ticket) => void) {
   const popup = shallowRef<Popup>()
   // Direct completion has no dialog to retain the operation key after a lost response.
   const retries = new WeakMap<Ticket, Case>()
   let generation = 0
   function clear() {
     generation++
+    const target = popup.value?.trigger
     popup.value = undefined
+    if (target) nextTick(() => { if (target.isConnected) target.focus() })
   }
   async function write(current: Case, input: Action | Decision) {
     const before = generation
@@ -51,7 +55,7 @@ export function workflow(run: (task: () => Promise<void>) => void,
     clear()
     await refresh(current, 'outcome' in input)
   }
-  function start(ticket: Ticket, choice: Choice) {
+  function start(ticket: Ticket, choice: Choice, trigger?: HTMLElement) {
     run(async () => {
       const before = generation
       const current = retries.get(ticket) ?? await resolve(ticket)
@@ -63,7 +67,7 @@ export function workflow(run: (task: () => Promise<void>) => void,
         retries.delete(ticket)
         return
       }
-      const state: Popup = { current, choice }
+      const state: Popup = { current, choice, trigger }
       if (choice === 'assign' || choice === 'handoff') state.members = await current.members()
       if (choice === 'handoffs') state.history = (await current.handoffs()).map(item =>
         [date(item.occurredAt), item.authorName, item.assigneeId && '交給 ' + item.assigneeId, item.body].filter(Boolean).join('\n'))
@@ -76,7 +80,8 @@ export function workflow(run: (task: () => Promise<void>) => void,
     return h('div', { class: 'workflow', role: 'group', 'aria-label': ticket.displayKey + ' 案件操作' },
       access(ticket).map(choice => button(
         choice === 'resolved' && (ticket.status ?? ticket.sourceState) !== 'waiting' ? '完成' : labels[choice],
-        () => start(ticket, choice), choice === 'request_confirmation' || choice === 'resolved')))
+        event => start(ticket, choice, event?.currentTarget as HTMLElement),
+        choice === 'request_confirmation' || choice === 'resolved')))
   }
   function dialog(error: string) {
     if (!popup.value) return
@@ -92,6 +97,15 @@ export function workflow(run: (task: () => Promise<void>) => void,
       const assigneeId = String(form.get('member') ?? '')
       if (popup.value?.current !== current || popup.value.choice !== choice) return
       if ((message && !body.trim()) || (members && !members.some(m => m.memberId === assigneeId))) return
+      if (choice === 'delete') {
+        run(async () => {
+          await current.deleteTicket()
+          if (popup.value?.current !== current) return
+          clear()
+          deleted(current.data)
+        })
+        return
+      }
       let input: Action | Decision
       switch (choice) {
         case 'assign': input = { action: choice, assigneeId }; break
@@ -115,7 +129,8 @@ export function workflow(run: (task: () => Promise<void>) => void,
         history.length ? history.map(text => h('p', { class: 'entry original' }, text)) : h('p', '尚無紀錄。'),
         button('關閉', clear),
       ] : h('form', { onSubmit: submit }, [
-        h('p', request ? '留言會公開給客戶，案件將等待客戶驗收。' :
+        h('p', choice === 'delete' ? '確定要刪除此案件嗎？刪除後將無法再從清單或看板查看。' :
+          request ? '留言會公開給客戶，案件將等待客戶驗收。' :
           choice === 'takeover' ? '接手後會停止原有的自動寫入。' :
           choice === 'release' ? '交回後將解除人工接手。' :
           choice === 'unresolved' ? '退回後將重開此案。' :

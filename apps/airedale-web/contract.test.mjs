@@ -377,3 +377,35 @@ test('對話載入不完整或已離開不標讀，標讀後新增活動保留�
   assert.equal(opened.current.data.unread, true)
   assert.deepEqual(calls.map(c => c.method), ['GET', 'PUT', 'GET'])
 })
+
+test('僅專案管理員確認後可刪單，失敗保留確認窗及重試鍵，成功移除案件', async t => {
+  const admin = ticket => choices(ticket, ['workspace_admin'], false)
+  for (const role of ['reporter', 'viewer', 'developer'])
+    assert.ok(!choices(waiting, [role], false).includes('delete'))
+  assert.ok(!choices(waiting, ['workspace_admin'], true).includes('delete'))
+  const calls = mock(t, [[200, waiting, '"7"'], [503, {}], [200, { state: 'recorded' }]])
+  const current = await readTicket(project, ticketId, 'admin')
+  let task, removed
+  const ui = workflow(fn => { task = fn() }, admin, async () => current, assert.fail, ticket => { removed = ticket })
+  const open = async () => {
+    ui.controls(waiting).children[admin(waiting).indexOf('delete')].props.onClick()
+    await task
+    assert.match(await renderToString(ui.dialog('')), /刪單 · T-8.*確認刪單/s)
+  }
+  await open()
+  ui.clear()
+  await open()
+  assert.equal(calls.length, 1)
+  t.mock.method(globalThis, 'FormData', function () { return new Map() })
+  const submit = () => ui.dialog('').children[2].props.onSubmit({ preventDefault() {} })
+  submit()
+  await assert.rejects(task, { status: 503 })
+  assert.equal(removed, undefined)
+  submit()
+  await task
+  assert.equal(removed.ticketId, ticketId)
+  assert.equal(ui.dialog(''), undefined)
+  assert.equal(calls[1].key, calls[2].key)
+  assert.deepEqual(calls.slice(1).map(c => [c.method, c.url, c.version, c.body]),
+    Array(2).fill(['DELETE', root + '/tickets/' + ticketId, '"7"', undefined]))
+})

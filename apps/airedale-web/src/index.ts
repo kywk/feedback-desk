@@ -68,6 +68,15 @@ createApp({
           rows.value = []
           throw e
         }
+      }, ticket => {
+        if (selected.value?.data.ticketId === ticket.ticketId) {
+          conversation.value = undefined
+          selected.value = undefined
+          opener = undefined
+        }
+        rows.value = rows.value.filter(row => row.ticketId !== ticket.ticketId)
+        notice.value = '已刪除案件 ' + ticket.displayKey
+        nextTick(() => document.querySelector<HTMLElement>('main select')?.focus())
       })
 
     function updateRow(data: Ticket) {
@@ -207,9 +216,9 @@ createApp({
       if (selected.value === current) await load(updated, previous)
     }
 
-    function open(id: string, token = auth.value?.token) {
+    function open(id: string, token = auth.value?.token, trigger?: HTMLElement) {
       if (!token) return
-      opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+      opener = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : undefined)
       return run(async () => {
         view.value = '詳情'
         const list = rows.value
@@ -221,6 +230,7 @@ createApp({
 
     function close() {
       if (busy.value) return
+      const id = selected.value?.data.ticketId
       actions.clear()
       notice.value = ''
       conversation.value = undefined
@@ -228,7 +238,8 @@ createApp({
       error.value = ''
       nextTick(() => {
         if (opener?.isConnected) opener.focus()
-        else document.querySelector<HTMLElement>('main button, main input')?.focus()
+        else (document.querySelector<HTMLElement>(`button[data-ticket="${id}"]`) ??
+          document.querySelector<HTMLElement>('main button, main input'))?.focus()
         opener = undefined
       })
     }
@@ -358,7 +369,7 @@ createApp({
           button('重新整理', () => run(refresh)),
         ]),
         (rows.value.length > 0 || (!busy.value && !error.value)) && (!project.value ? h('p', { class: 'empty' }, '尚無可用專案。') :
-          collection(rows.value, board.value, open, row => [actions.controls(row), row.attachmentCount > 0 && selected.value?.data.ticketId !== row.ticketId && h(RowAlbum, {
+          collection(rows.value, board.value, (id, trigger) => open(id, undefined, trigger), row => [actions.controls(row), row.attachmentCount > 0 && selected.value?.data.ticketId !== row.ticketId && h(RowAlbum, {
             key: project.value + row.ticketId + row.version,
             load: () => album(project.value, row.ticketId, auth.value!.token, team()),
             fail: mediaError,
@@ -367,6 +378,13 @@ createApp({
     }
 
     window.addEventListener('keydown', event => {
+      if (event.key === 'Tab' && !event.shiftKey && event.target === document.body && !document.querySelector('dialog[open]')) {
+        const first = document.querySelector<HTMLElement>('nav button:enabled')
+        if (first) {
+          event.preventDefault()
+          first.focus()
+        }
+      }
       if (event.key === 'Escape' && selected.value && view.value === '單頁') close()
     })
     window.addEventListener('pageshow', event => { if (event.persisted) location.reload() })

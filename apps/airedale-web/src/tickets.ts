@@ -1,7 +1,7 @@
 import { h, type VNodeChild } from 'vue'
 import type { Row, Ticket } from './api'
 
-export function button(label: string, onClick: () => void, active = false) {
+export function button(label: string, onClick: (event: MouseEvent) => void, active = false) {
   return h('button', { type: 'button', onClick, class: active ? 'primary' : '' }, label)
 }
 
@@ -34,10 +34,11 @@ function status(ticket: Ticket) {
   ])
 }
 
-export function collection(rows: Row[], board: boolean, open: (id: string) => void, thumbnails?: (row: Row) => VNodeChild) {
+export function collection(rows: Row[], board: boolean, open: (id: string, trigger: HTMLElement) => void, thumbnails?: (row: Row) => VNodeChild) {
   function item(row: Row) {
     return h('div', { key: row.ticketId }, [
-      h('button', { class: 'case', type: 'button', onClick: () => open(row.ticketId) }, [
+      h('button', { class: 'case', type: 'button', 'data-ticket': row.ticketId,
+        onClick: (event: MouseEvent) => open(row.ticketId, event.currentTarget as HTMLElement) }, [
         h('span', { class: 'subject' }, heading(row)), status(row), h('span', row.category || '未分類'),
         h('time', date(row.createdAt)),
       ]), thumbnails?.(row),

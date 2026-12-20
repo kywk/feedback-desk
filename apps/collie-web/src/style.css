@@ -73,3 +73,9 @@ article small { margin-bottom: .6rem }
 }
 dialog { width: min(30rem, 94vw); border: 0; border-radius: .9rem; padding: var(--pad); color: var(--ink); overflow-wrap: anywhere }
 dialog::backdrop { background: #102d3399 }
+.agents .agent-grid {
+  display: grid; gap: .75rem; align-items: end;
+  grid-template-columns: repeat(auto-fit, minmax(min(13rem, 100%), 1fr));
+}
+.agents article { display: grid; gap: .75rem }
+.agents textarea { min-height: 4rem }

@@ -22,13 +22,10 @@ export function actions(item: Detail, space: Space, board: Schema['Workbench']) 
   })
 }
 
-export function controlBody(action: Action, data: FormData): Control {
+export function controlBody(action: Exclude<Action, 'approve' | 'reject'>, data: FormData): Control {
   const reason = value(data, 'reason')
   switch (action) {
     case 'assign': return { action, userId: value(data, 'userId') }
-    case 'approve': case 'reject':
-      return { action, planId: value(data, 'planId'), planRevision: value(data, 'planRevision'),
-        policyRevision: value(data, 'policyRevision'), reason }
     case 'close': case 'reopen': case 'cancel': case 'reconcile': return { action, reason }
     default: return { action }
   }
@@ -38,7 +35,8 @@ const required = { pattern: '.*\\S.*' }
 export const uuid = { pattern: '[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}', placeholder: 'UUID' }
 export function useControl() {
   const selected = ref<Action | 'stop'>()
-  function dialog(item: Detail, submit: (body: Control) => void, stop: (reason: string) => void, taskId?: string) {
+  function dialog(item: Detail, submit: (body: Control) => void, stop: (reason: string) => void, taskId?: string,
+    snapshot?: { planId: string, planRevision: string, policyRevision: string }) {
     const action = selected.value
     if (!action) return
     const review = action === 'approve' || action === 'reject'
@@ -49,15 +47,17 @@ export function useControl() {
       form(false, data => {
         dismiss()
         if (action === 'stop') stop(value(data, 'reason'))
-        else submit(controlBody(action, data))
+        else if (review) {
+          if (snapshot) submit({ action, ...snapshot, reason: value(data, 'reason') })
+        } else submit(controlBody(action, data))
       }, [
         h('h2', label + ' · ' + item.displayKey),
         h('p', action === 'stop' ? '任務 ' + taskId : item.summary + ' · 版本 ' + item.version),
         action === 'assign' && [h('p', '指派不會停止 AI。'), field('受派人 ID', 'userId', uuid)],
         ['takeover', 'close', 'cancel', 'stop'].includes(action) && h('p', '將封鎖舊工作寫入。請追蹤任務狀態確認是否已停止。'),
         action === 'return_ai' && h('p', '交回後將重新檢查來源、輸入與政策。'),
-        review && [field('方案 ID', 'planId', uuid), field('方案版本', 'planRevision', required),
-          field('政策版本', 'policyRevision', required)],
+        review && [field('方案 ID', 'planId', { readonly: true, value: snapshot?.planId }), field('方案版本', 'planRevision', { readonly: true, value: snapshot?.planRevision }),
+          field('政策版本', 'policyRevision', { readonly: true, value: snapshot?.policyRevision })],
         (review || ['close', 'reopen', 'cancel', 'reconcile', 'stop'].includes(action)) && field('原因', 'reason', required),
         h('div', { class: 'row' }, [h('button', { type: 'button', onClick: dismiss, autofocus: true }, '返回'),
           h('button', { class: 'primary' }, '確認' + label)]),

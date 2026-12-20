@@ -1,0 +1,55 @@
+// Command airedale serves the source API or initializes an empty installation.
+package main
+
+import (
+	"airedale/internal/api"
+	"context"
+	"encoding/json"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"io"
+	"log"
+	"net/http"
+	"os"
+	"time"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		log.Fatal("DATABASE_URL required")
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		log.Fatal("invalid database configuration")
+	}
+	defer pool.Close()
+	if len(os.Args) > 1 {
+		if len(os.Args) != 2 || os.Args[1] != "bootstrap" {
+			log.Fatal("usage: airedale [bootstrap]")
+		}
+		dec := json.NewDecoder(io.LimitReader(os.Stdin, 1<<20))
+		dec.DisallowUnknownFields()
+		var setup api.Setup
+		if dec.Decode(&setup) != nil || dec.Decode(new(any)) != io.EOF {
+			log.Fatal("invalid bootstrap input")
+		}
+		result, err := api.Bootstrap(ctx, pool, setup)
+		if err != nil {
+			log.Fatal("bootstrap refused")
+		}
+		json.NewEncoder(os.Stdout).Encode(result)
+		return
+	}
+	handler, err := api.New(ctx, pool)
+	if err != nil {
+		log.Fatal("database verification failed")
+	}
+	addr := os.Getenv("AIREDALE_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8080"
+	}
+	server := http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	log.Fatal(server.ListenAndServe())
+}

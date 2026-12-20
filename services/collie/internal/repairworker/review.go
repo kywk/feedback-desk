@@ -12,6 +12,8 @@ import (
 	"collie/internal/agent/authority"
 	"collie/internal/platform"
 	"collie/internal/repair"
+	"collie/internal/repairobjects"
+	"collie/internal/review"
 	"collie/internal/source"
 	"github.com/jackc/pgx/v5"
 )
@@ -20,31 +22,48 @@ import (
 // OID outside RLS. Authorize runs inside RLS and must verify actual identities,
 // session isolation, egress and conditional Git rights for the entire group.
 type ReviewGates struct {
-	Reviewer  repair.Reviewer
+	objects   *repairobjects.Store
+	Reviewer  review.Reviewer
 	Git       repair.Git
 	Base      func(ctx context.Context, repository, locator, branch string) (string, error)
 	Authorize func(context.Context, pgx.Tx, []repair.Passed, repair.RD) error
 }
 
 func (g ReviewGates) Ready() bool {
-	return g.Reviewer != nil && g.Git != nil && g.Base != nil && g.Authorize != nil
+	return g.Reviewer.Authorize != nil && g.objects != nil && g.Git != nil && g.Base != nil && g.Authorize != nil
 }
 
-func RunReview(ctx context.Context, scope source.Scope, path string, g ReviewGates) error {
-	if !g.Ready() {
-		return repair.ErrStopped
-	}
-	return run(ctx, scope, path, "review", nil, nil, &g)
+func RunReview(ctx context.Context, scope source.Scope, path, root string) error {
+	return run(ctx, scope, path, "review", nil, nil, root)
 }
 
 func (w *worker) processReview(ctx context.Context) error {
-	d := repair.Delivery{Store: w.store, Reviewer: w.review.Reviewer, Git: w.review.Git, Authorize: w.authorizeReview}
-	err := d.ProcessReview(ctx, w.cfg.Plan, w.job)
-	if errors.Is(err, repair.ErrReconciling) {
-		// A one-shot worker cannot retain the lease for later lookup.
+	d := repair.Delivery{Store: w.store, Git: w.review.Git, Authorize: w.authorizeReview}
+	stop := func(err error) error {
 		c, cancel := context.WithTimeout(context.WithoutCancel(ctx), 15*time.Second)
 		defer cancel()
 		return errors.Join(err, d.Stop(c, w.cfg.Plan, w.job), d.CleanupReview(c, w.job))
+	}
+	err := withLookup(ctx, func() error {
+		v, err := w.preload(ctx)
+		if err != nil {
+			return stop(err)
+		}
+		d.Reviewer = v
+		return d.ProcessReview(ctx, w.cfg.Plan, w.job)
+	})
+	if errors.Is(err, repair.ErrReconciling) {
+		return stop(err)
+	}
+	return err
+}
+
+// ProcessReview uses the persisted intent for Lookup on re-entry. Keep the
+// same job and lease, reloading evidence before each pass.
+func withLookup(ctx context.Context, process func() error) error {
+	err := process()
+	if errors.Is(err, repair.ErrReconciling) && ctx.Err() == nil {
+		return process()
 	}
 	return err
 }
@@ -57,11 +76,12 @@ func (w *worker) authorizeReview(ctx context.Context, tx pgx.Tx, items []repair.
 	}
 	for _, p := range items {
 		var ok bool
+		// Definitions are immutable. The app can lock only tasks and attempts.
 		err := tx.QueryRow(ctx, `select true from agent_tasks t join agent_attempts a on a.task_id=t.id
  join agent_definitions d on d.id=a.definition_id
  where t.id=$1 and t.role='rd' and t.state='completed' and t.cancelled_at is null
  and t.input_version_id=$2 and t.policy_id=$3 and t.operation_key='repair:'||$4::text
- and a.state='completed' and d.id<>$5 and d.target<>$6 for share of t,a,d`, p.TaskID, p.VersionID, p.PolicyID, p.RepairID, c.Definition, c.Alias).Scan(&ok)
+ and a.state='completed' and d.id<>$5 and d.target<>$6 for share of t,a`, p.TaskID, p.VersionID, p.PolicyID, p.RepairID, c.Definition, c.Alias).Scan(&ok)
 		if err != nil {
 			return route, "", err
 		}

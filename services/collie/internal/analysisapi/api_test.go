@@ -20,6 +20,7 @@ import (
 	"collie/internal/repository"
 	"collie/internal/source"
 	"collie/internal/ticket"
+	"collie/internal/workflow"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -119,7 +120,8 @@ func TestFresh(t *testing.T) {
 	commit()
 	mux := http.NewServeMux()
 	f := &fake{}
-	cfg := ticket.Config{Reader: f}
+	pins := workflow.Pins{}
+	cfg := ticket.Config{Reader: f, Reviews: pins.Reviews()}
 	ticket.Register(mux, p, cfg)
 	Register(mux, p, cfg)
 	agentadmin.Register(mux, p)
@@ -248,7 +250,7 @@ func TestFresh(t *testing.T) {
 	v.Policy.TokenBudget = 10000
 	v.Policy.CostLimit = "1"
 	tag = call("admin", "PUT", path, tag, body(), 200).Header().Get("ETag")
-	testManagedPM(t, source.Scope{Pool: p, Org: org, Workspace: ws, User: id()}, call, ai, provider, def, instruction, rd, rdInstruction)
+	testManagedPM(t, pins, source.Scope{Pool: p, Org: org, Workspace: ws, User: id()}, call, ai, provider, def, instruction, rd, rdInstruction)
 	w = call("reporter", "POST", "/tickets", "", `{"summary":"demo","description":"demo"}`, 202)
 	var receipt analysis.Receipt
 	if e = json.Unmarshal(w.Body.Bytes(), &receipt); e != nil {

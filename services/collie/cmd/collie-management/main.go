@@ -1,8 +1,8 @@
 package main
 
 import (
-	"collie/internal/repository"
 	"context"
+	"encoding/json"
 	"log"
 	"net/http"
 	"os"
@@ -13,9 +13,11 @@ import (
 	"collie/internal/identity"
 	"collie/internal/integration/airedale"
 	"collie/internal/platform"
+	"collie/internal/repository"
 	"collie/internal/secrets"
 	"collie/internal/template"
 	"collie/internal/ticket"
+	"collie/internal/workflow"
 	"collie/internal/workspace"
 	"dbcheck"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -67,6 +69,14 @@ func managementRoutes(pool *pgxpool.Pool) *http.ServeMux {
 			Origin:   os.Getenv("COLLIE_AIREDALE_ORIGIN"),
 			TokenDir: os.Getenv("COLLIE_AIREDALE_TOKEN_DIR"),
 		},
+	}
+	var pins workflow.Pins
+	if raw := os.Getenv("COLLIE_REVIEW_PROOFS"); raw != "" {
+		if json.Unmarshal([]byte(raw), &pins) != nil {
+			log.Print("invalid COLLIE_REVIEW_PROOFS, reviews disabled")
+		} else if len(pins) > 0 {
+			cfg.Reviews = pins.Reviews()
+		}
 	}
 	ticket.Register(mux, pool, cfg)
 	analysisapi.Register(mux, pool, cfg)

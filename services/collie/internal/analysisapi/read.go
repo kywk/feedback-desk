@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func read(r *http.Request, a ticket.AnalysisAccess) (any, string, error) {
+func read(r *http.Request, a ticket.AnalysisAccess, reviews ticket.ReviewPort) (any, string, error) {
 	ctx := r.Context()
 	v, e := current(ctx, a.Tx)
 	if e != nil {
@@ -40,7 +40,12 @@ func read(r *http.Request, a ticket.AnalysisAccess) (any, string, error) {
 			return nil, "", e
 		}
 	}
-	if e = history(ctx, a, &out, v.PolicyRevision); e != nil {
+	if service, ok := reviews.(interface {
+		ReadHistory(context.Context, ticket.AnalysisAccess) ([]analysis.Approval, error)
+	}); ok {
+		out.History, e = service.ReadHistory(ctx, a)
+	}
+	if e != nil {
 		return nil, "", e
 	}
 	return out, "", nil

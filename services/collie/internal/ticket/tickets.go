@@ -268,7 +268,11 @@ func (s *request) message() (obj, error) {
 	// Internal discussion is not effective input. Immutable approvals stay
 	// associated with the previous version when a public supplement arrives.
 	if vis == "public" {
-		if e = s.stop("input_changed", ""); e != nil {
+		version, err := s.currentVersion()
+		if err != nil {
+			return nil, err
+		}
+		if e = StopAnalysis(s, s.tx, version, "input_changed"); e != nil {
 			return nil, e
 		}
 		return s.receipt("recorded"), s.advanceInput(comment, "commentId")

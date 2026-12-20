@@ -3,7 +3,6 @@ package analysisapi
 import (
 	"context"
 	"errors"
-	"time"
 
 	"collie/internal/analysis"
 	decision "collie/internal/policy"
@@ -72,36 +71,4 @@ func technical(ctx context.Context, a ticket.AnalysisAccess, out *analysis.Analy
 	}
 	out.Rd = &d
 	return nil
-}
-
-func history(ctx context.Context, a ticket.AnalysisAccess, out *analysis.Analysis, current string) error {
-	rows, err := a.Tx.Query(ctx, `with decisions as (
- select h.*,x.plan_id,row_number() over(partition by h.target_id order by h.created_at desc,h.id desc) as n
- from repair_approvals h join repair_targets x on x.id=h.target_id
- join repair_plans p on p.id=x.plan_id join workflow_runs w on w.id=p.run_id
- where w.ticket_id=$1 and h.ticket_version_id=w.version_id and h.policy_id=w.policy_id and h.plan_digest=p.digest)
- select h.decision,p.id::text,p.version::text,q.version::text,h.reason,h.reviewer_id::text,'i'||v.revision,h.plan_digest,h.created_at,
- w.stopped_at is null and w.state in ('paused','running') and q.enabled and q.version::text=$2
- and t.control='active' and t.closed_at is null and t.deleted_at is null and v.revision=t.current_revision
- and bool_and(h.n=1) and count(distinct h.target_id)=(select count(*) from repair_targets where plan_id=p.id)
- from decisions h join repair_plans p on p.id=h.plan_id join workflow_runs w on w.id=p.run_id
- join tickets t on t.id=w.ticket_id join policies q on q.id=w.policy_id join ticket_versions v on v.id=w.version_id
- group by h.decision,p.id,q.id,h.reason,h.reviewer_id,v.id,h.plan_digest,h.created_at,w.id,t.id
- order by h.created_at desc,p.id,h.reviewer_id`, a.Ticket, current)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var h analysis.Approval
-		var at time.Time
-		v := &h.Review
-		if err = rows.Scan(&v.Action, &v.PlanID, &v.PlanRevision, &v.PolicyRevision, &v.Reason, &h.ReviewerID, &h.InputRevision, &h.PlanDigest, &at, &h.Effective); err != nil {
-			return err
-		}
-		h.DecidedAt = at.UTC().Format(time.RFC3339Nano)
-		h.Effective = h.Effective && out.Plan != nil && out.Plan.Digest == h.PlanDigest && out.Plan.PlanID == v.PlanID
-		out.History = append(out.History, h)
-	}
-	return rows.Err()
 }

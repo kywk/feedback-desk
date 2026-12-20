@@ -11,10 +11,11 @@
 
 ## R7
 
-- 以 scope.Within 建立 RLS 交易，queue.Schedule 接受 ticket_versions.id、階段、優先序與延遲。數值大者優先。去重鍵為 ticket:<版本 UUID>:<階段>。人工接手、關單須在改狀態的同一交易呼叫 queue.CancelVersion，交回後另建有效版本。
+- 以 scope.Within 建立 RLS 交易，queue.Schedule 接受 ticket_versions.id、階段、優先序與延遲。數值大者優先。去重鍵為 ticket:<版本 UUID>:<階段>。來源觸發與人工分析在工作區寫入鎖內呼叫 queue.ScheduleAnalysis，以操作收據 ID 作為 trigger_ref。無啟用政策時只同步，人工分析與交回另須 PM 路由可用。queue.Schedule 只追加至該輸入啟用中的流程。控制操作與來源改版同交易呼叫 StopVersion 或 CancelVersion。
+- 在 Store.Complete 的交易中，將 Job 的 Ticket、Version、ID、Owner、Token、Epoch 依序對應至 ticket.Writer 的 TicketID、InputID、JobID、Owner、Token、Epoch，寫入前呼叫 CheckWrite，失敗即回滾。需保留原 RLS 執行帳號。CheckWrite 只查本機，外部即時權限仍由 Store 驗證。Complete 只完成工作項目，流程狀態由 R7 管理。
 - 同工作區各 Store 設相同 Limit、MaxAttempts、TTL 及 Reader。Claim(ctx, owner) 無工作回 pgx.ErrNoRows。派送前 Validate，持續 Heartbeat，Complete 的 callback 只寫同一交易。R7 另驗 AI 身分、路由、政策與核准。
 - Fail(ctx, job, false) 用於已知無副作用的失敗，指數退避至上限後隔離。未知傳 true。Claim 將過期工作轉待對帳。Recovery 取當前版本候選，原操作查明後 Resolve(ctx, job, recorded)，仍不明就留待對帳。舊版本不再提供執行權。
 
 ## 程序
 
-cmd/collie-worker 啟動時用 DB_MANIFEST（預設 db/manifest.json）驗庫。指定 DATABASE_URL、COLLIE_ORG_ID、COLLIE_WORKSPACE_ID、COLLIE_WORKER_USER，以及 T09 的 COLLIE_AIREDALE_ORIGIN、COLLIE_AIREDALE_TOKEN_DIR。預設只處理工作區 Airedale Outbox，指定 COLLIE_BINDING_ID 才按設定間隔取變更與處理該主體的匯入。分析執行由 R7 呼叫 Store，未接 AI、工作台控制路由或實機。
+cmd/collie-worker 啟動時用 DB_MANIFEST（預設 db/manifest.json）驗庫。指定 DATABASE_URL、COLLIE_ORG_ID、COLLIE_WORKSPACE_ID、COLLIE_WORKER_USER，以及 T09 的 COLLIE_AIREDALE_ORIGIN、COLLIE_AIREDALE_TOKEN_DIR。預設只處理工作區 Airedale Outbox，指定 COLLIE_BINDING_ID 才按設定間隔取變更與處理該主體的匯入。分析執行由 R7 呼叫 Store，控制路由由 collie-management 提供。未接 AI 或實機。

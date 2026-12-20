@@ -15,12 +15,13 @@ import (
 )
 
 var (
-	Hidden   = errors.New("case resource invisible")
-	Denied   = errors.New("case operation denied")
-	Conflict = errors.New("case state conflict")
-	Required = errors.New("missing condition")
-	Stale    = errors.New("resolution changed")
-	Invalid  = errors.New("invalid case request")
+	KeyConflict = fmt.Errorf("operation key reused: %w", Conflict)
+	Hidden      = errors.New("case resource invisible")
+	Denied      = errors.New("case operation denied")
+	Conflict    = errors.New("case state conflict")
+	Required    = errors.New("missing condition")
+	Stale       = errors.New("resolution changed")
+	Invalid     = errors.New("invalid case request")
 )
 
 // All callbacks inspect trusted, request-local observations or local SQL only.
@@ -33,8 +34,10 @@ type Input struct {
 	Revision, Row, RunRow, PolicyRow                                                                  int64
 }
 type Store struct {
-	DB     platform.Beginner
-	Access func(context.Context, pgx.Tx, platform.Scope, Input) Access
+	DB      platform.Beginner
+	Recheck func(context.Context, pgx.Tx, platform.Scope, string) error
+	Status  func(context.Context, pgx.Tx, platform.Scope, v.Subject, []v.Deployment) (string, v.Clearance, error)
+	Access  func(context.Context, pgx.Tx, platform.Scope, Input) Access
 	// Observe checks repository, environment and recipient-specific coverage rights.
 	Observe  func(context.Context, pgx.Tx, platform.Scope, v.Subject) ([]v.Deployment, bool)
 	Gate     v.Gate
@@ -148,6 +151,9 @@ func (x session) group(t, c string) error {
 		if e = x.exec(q, ids); e != nil {
 			return e
 		}
+	}
+	if x.Recheck != nil {
+		return x.Recheck(x, x.tx, x.scope, t)
 	}
 	return nil
 }

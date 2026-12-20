@@ -63,3 +63,17 @@ func TestAnalysisRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestResolutionRoutes(t *testing.T) {
+	mux := managementRoutes(&pgxpool.Pool{}, nil)
+	for _, op := range []string{"resolution", "case-links", "verifications", "invitations"} {
+		method := "POST"
+		if op == "resolution" {
+			method = "GET"
+		}
+		path := "/api/v1/workspaces/w/tickets/t/" + op
+		if _, pattern := mux.Handler(httptest.NewRequest(method, path, nil)); pattern != method+" /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/"+op {
+			t.Fatal("missing resolution route", op)
+		}
+	}
+}

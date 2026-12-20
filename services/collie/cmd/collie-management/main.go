@@ -15,6 +15,7 @@ import (
 	"collie/internal/native"
 	"collie/internal/platform"
 	"collie/internal/repository"
+	"collie/internal/resolution"
 	"collie/internal/secrets"
 	"collie/internal/source"
 	"collie/internal/template"
@@ -88,6 +89,9 @@ func managementRoutes(pool *pgxpool.Pool, reader source.Reader) *http.ServeMux {
 	}
 	ticket.Register(mux, pool, cfg)
 	analysisapi.Register(mux, pool, cfg)
+	if pool != nil {
+		resolution.Register(mux, pool, resolution.ConfigFromEnv(reader))
+	}
 	repository.Register(mux, pool, cfg)
 	workspace.Register(mux, pool)
 	agentadmin.Register(mux, pool)

@@ -3,6 +3,31 @@ WITH rel AS (
  SELECT * FROM pg_class WHERE relnamespace='public'::regnamespace
 ), business AS (
  SELECT * FROM rel WHERE relkind IN ('r','p') AND relname <> 'flyway_schema_history'
+), vault AS (
+ SELECT * FROM pg_roles WHERE rolname='collie_vault'
+), expected(tbl,priv,col) AS (
+ VALUES ('secrets','SELECT',NULL::text),
+        ('vault_versions','SELECT',NULL), ('vault_versions','INSERT',NULL),
+        ('vault_receipts','SELECT',NULL), ('vault_receipts','INSERT',NULL),
+        ('vault_master','SELECT',NULL)
+ UNION ALL
+ SELECT tbl,priv,unnest(string_to_array(cols,','))
+ FROM (VALUES
+   ('secrets','INSERT','id,organization_id,provider,key_version,ciphertext,secret_ref'),
+   ('secrets','UPDATE','key_version,ciphertext,secret_ref,rotated_at'),
+   ('vault_master','INSERT','id,key_version'),
+   ('vault_master','UPDATE','key_version'),
+   ('audit_logs','INSERT','id,organization_id,actor_ref,action,target_ref,trace_id,outcome'),
+   ('system_audit','INSERT','id,actor_ref,action,target_ref,trace_id,outcome')
+ ) AS columns(tbl,priv,cols)
+), actual AS (
+ SELECT tbl::text,privilege_type,col::text,is_grantable
+ FROM (
+   SELECT relname AS tbl,NULL::name AS col,relacl AS permissions FROM rel
+   UNION ALL
+   SELECT relname,attname,attacl FROM rel r JOIN pg_attribute a ON a.attrelid=r.oid
+ ) grants CROSS JOIN LATERAL aclexplode(permissions) acl
+ JOIN vault v ON v.oid=acl.grantee
 )
 SELECT current_database()=$1::text AND current_user=session_user
  AND current_user=$1||'_app'
@@ -32,7 +57,8 @@ SELECT current_database()=$1::text AND current_user=session_user
  AND EXISTS (SELECT FROM business)
  AND NOT EXISTS (SELECT FROM business b WHERE
      -- Only the credential processor may access secrets, even a single column.
-     CASE WHEN $1 IN ('airedale','collie') AND b.relname='secrets' THEN
+     CASE WHEN $1 IN ('airedale','collie') AND b.relname='secrets'
+       OR $1='collie' AND b.relname IN ('vault_versions','vault_receipts','vault_master') THEN
          has_table_privilege(b.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
          OR has_any_column_privilege(b.oid,'SELECT,INSERT,UPDATE,REFERENCES')
      ELSE
@@ -47,3 +73,36 @@ SELECT current_database()=$1::text AND current_user=session_user
                  WHERE acl.grantee=0)
  AND NOT EXISTS (SELECT FROM rel r JOIN pg_attribute a ON a.attrelid=r.oid
                  CROSS JOIN LATERAL aclexplode(a.attacl) acl WHERE acl.grantee=0)
+ -- Reject partial installations too. Without memberships or PUBLIC grants,
+ -- direct table and column ACLs are the complete privilege set.
+ AND ($1<>'collie' OR NOT EXISTS (
+   SELECT FROM rel WHERE relname IN ('vault_versions','vault_receipts','vault_master')
+ ) OR EXISTS (
+   SELECT FROM vault v WHERE v.rolcanlogin
+   AND NOT (v.rolsuper OR v.rolbypassrls OR v.rolcreatedb OR v.rolcreaterole OR v.rolreplication)
+   AND NOT EXISTS (SELECT FROM pg_auth_members WHERE member=v.oid OR roleid=v.oid)
+   AND has_database_privilege(v.oid,current_database(),'CONNECT')
+   AND NOT has_database_privilege(v.oid,current_database(),'CREATE,TEMP,CONNECT WITH GRANT OPTION')
+   AND NOT EXISTS (SELECT FROM pg_database d WHERE d.datallowconn AND d.datname<>current_database()
+                   AND has_database_privilege(v.oid,d.oid,'CONNECT'))
+   AND has_schema_privilege(v.oid,'public','USAGE')
+   AND NOT EXISTS (SELECT FROM pg_namespace n WHERE has_schema_privilege(v.oid,n.oid,'CREATE,USAGE WITH GRANT OPTION'))
+   AND (SELECT count(*)=6 FROM business WHERE relname IN
+        ('secrets','vault_versions','vault_receipts','vault_master','audit_logs','system_audit'))
+   AND NOT EXISTS ((SELECT * FROM actual EXCEPT SELECT *,false FROM expected)
+                   UNION ALL
+                   (SELECT *,false FROM expected EXCEPT SELECT * FROM actual))
+   AND (SELECT count(*)=3 FROM business b WHERE relname IN ('secrets','vault_versions','vault_receipts')
+        AND relrowsecurity AND relforcerowsecurity
+        AND EXISTS (SELECT FROM pg_policy WHERE polrelid=b.oid AND polroles=ARRAY[v.oid]
+                    AND polcmd='*' AND polqual IS NOT NULL AND polwithcheck IS NOT NULL))
+   AND (SELECT count(*)=2 FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
+        AND p.oid::regprocedure::text IN ('public.scope_id(text)','public.vault_authorize(uuid,uuid,text,uuid)')
+        AND has_function_privilege(v.oid,p.oid,'EXECUTE'))
+   AND NOT EXISTS (SELECT FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND (
+        has_function_privilege(v.oid,p.oid,'EXECUTE WITH GRANT OPTION')
+        OR (has_function_privilege(v.oid,p.oid,'EXECUTE') AND p.oid::regprocedure::text NOT IN
+            ('public.scope_id(text)','public.vault_authorize(uuid,uuid,text,uuid)'))
+        OR (p.proname='vault_authorize' AND has_function_privilege(p.oid,'EXECUTE'))
+        OR EXISTS (SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) WHERE grantee=0)))
+ ))

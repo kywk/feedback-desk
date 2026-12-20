@@ -4,7 +4,7 @@
 
 ## V1.0 開發預覽
 
-從新工作樹使用 Node 22.23.x、pnpm 11.25.0、Go 1.27.4 與 Make。Airedale 管理報案與驗收，Collie 支援來源接單、分析、整組核准、隔離修復、逐庫審查、共用案例及部署驗證。
+從新工作樹使用 Node 22.23.x、pnpm 11.25.0、Go 1.27.4 與 Make。Airedale 管理報案與驗收，Collie 支援接單、分析、隔離修復和部署驗證。兩站可各自啟動，也可使用 DMZ 與整合環境。
 
 ```sh
 make bootstrap

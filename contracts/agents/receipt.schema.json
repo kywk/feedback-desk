@@ -1,0 +1,17 @@
+{
+  "$schema":"https://json-schema.org/draft/2020-12/schema",
+  "type":"object","additionalProperties":false,
+  "required":["attemptId","operationKey","externalRef","contextRef","proofRef","status"],
+  "$defs":{"ref":{"type":"string","pattern":"\\S"}},
+  "properties":{
+    "attemptId":{"$ref":"#/$defs/ref"},"operationKey":{"$ref":"#/$defs/ref"},
+    "externalRef":{"$ref":"#/$defs/ref"},"contextRef":{"$ref":"#/$defs/ref"},
+    "proofRef":{"$ref":"#/$defs/ref"},"stopRef":{"$ref":"#/$defs/ref"},"releaseRef":{"$ref":"#/$defs/ref"},
+    "status":{"enum":["running","waiting_input","cancelling","reconciling","completed","cancelled","failed"]},
+    "result":{"$ref":"result.schema.json"}
+  },
+  "allOf":[
+    {"if":{"properties":{"status":{"const":"completed"}}},"then":{"required":["result"]},"else":{"not":{"required":["result"]}}},
+    {"if":{"properties":{"status":{"enum":["cancelled","failed"]}}},"then":{"required":["stopRef","releaseRef"]}}
+  ]
+}

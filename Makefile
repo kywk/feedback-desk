@@ -8,9 +8,13 @@ clients := --filter @airedale/airedale-client --filter @airedale/collie-client
 single := $(addprefix build-,$(projects))
 go_modules := dbcheck airedale collie webhook-receiver
 go_tests := $(addprefix test-,$(go_modules))
+runtimes := agent-runtime agent-bridge
+runtime_builds := $(addprefix build-,$(runtimes))
+runtime_tests := $(addprefix test-,$(runtimes))
 SERVICE ?= all
 R2_PROJECT ?= dev
 
+.PHONY: $(runtime_builds) $(runtime_tests) test-r6-contracts
 .PHONY: bootstrap build build-ts build-collie build-legacy $(single) generate \
         check-generated check-boundaries lint test $(go_tests) verify db-init db-manifest
 
@@ -20,7 +24,7 @@ bootstrap:
 	pnpm install --frozen-lockfile
 	@set -e; for module in $(go_modules); do $(GO) -C "services/$$module" mod download; done
 
-build: build-ts build-collie build-legacy
+build: build-ts build-collie $(runtime_builds) build-legacy
 
 build-ts: check-boundaries
 	pnpm -r run build
@@ -31,6 +35,12 @@ $(single): build-%:
 
 build-collie:
 	$(GO) -C services/collie build -o dist/collie ./cmd/collie
+
+build-agent-runtime:
+	$(GO) -C runtimes/agent-runtime build -o dist/agent-runtime.a .
+
+build-agent-bridge:
+	$(GO) -C runtimes/agent-bridge build -o dist/agent-bridge .
 
 build-legacy:
 	pnpm run build
@@ -51,7 +61,13 @@ lint: check-boundaries
 $(go_tests): test-%:
 	$(GO) -C services/$* test ./...
 
-test: $(go_tests)
+$(runtime_tests): test-%:
+	$(GO) -C runtimes/$* test ./...
+
+test-r6-contracts:
+	node contracts/agents/verify-r6.cjs
+
+test: test-r6-contracts $(runtime_tests) $(go_tests)
 	pnpm -r --if-present run test
 	pnpm test
 

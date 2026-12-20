@@ -3,6 +3,7 @@ module collie
 go 1.25.0
 
 require (
+	agent-runtime v0.0.0
 	dbcheck v0.0.0
 	github.com/coreos/go-oidc/v3 v3.17.0
 	github.com/go-jose/go-jose/v4 v4.1.3
@@ -22,3 +23,5 @@ require (
 )
 
 replace dbcheck => ../dbcheck
+
+replace agent-runtime => ../../runtimes/agent-runtime

@@ -1,0 +1,19 @@
+{
+  "version":"1.0",
+  "roles":["pm","rd","reviewer","qa"],
+  "sources":{"managed":["chat_completions","responses"],"external":["mcp","bridge"],"corgi":["a2a_1.0"]},
+  "errors":{"403":"denied","409":"conflict","422":"invalid","503":"reconciling"},
+  "operations":{
+    "task_pair":[{"code":"text"},{"credential":"text"}],
+    "task_list":[{"cursor":"string"},{"taskIds":"refs","cursor":"string"}],
+    "task_claim":[{"taskId":"text","operationKey":"text"},{"attemptId":"text","leaseToken":"positive","expiresAt":"date","deadline":"date","tools":"refs","instructionId":"text","input":"input"}],
+    "task_heartbeat":[{"attemptId":"text","leaseToken":"positive"},{"expiresAt":"date","decision":["continue","stop"]}],
+    "task_tool_call":[{"attemptId":"text","leaseToken":"positive","operationKey":"text","tool":"text","arguments":"object"},{"evidenceRefs":"refs"}],
+    "task_submit":[{"attemptId":"text","leaseToken":"positive","operationKey":"text","result":"result"},{"receiptId":"text","state":["validating"]}],
+    "dispatch":[{"operationKey":"text","source":"source","protocol":"protocol","input":"input","tools":"refs","instructionId":"text","remainingTokens":"budget","remainingCost":"budget","currency":"text","deadline":"date"},{"externalRef":"text","contextRef":"text"}],
+    "waiting_input":[{"attemptId":"text","leaseToken":"positive","questionRef":"text"},{"state":["waiting_input"]}],
+    "resume":[{"attemptId":"text","leaseToken":"positive","inputRevision":"text","supplementRef":"text"},{"state":["running"]}],
+    "cancel":[{"attemptId":"text","operationKey":"text"},{"state":["cancelling","cancelled"]}],
+    "reconcile":[{"attemptId":"text","operationKey":"text"},{"state":["running","waiting_input","cancelling","reconciling","completed","cancelled","failed"],"receipt":"receipt"}]
+  }
+}

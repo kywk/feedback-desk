@@ -18,7 +18,7 @@ COLLIE_AIREDALE_TOKEN_DIR。僅內建來源時可同時省略兩項 Airedale 設
   對應模型或別名、協定、連線 HTTPS 端點及預算幣別。須已啟用政策、PM 路由及 invoke 授權。R6 建立的提供者未指定幣別時採用部署設定 Currency，已有幣別則須相符。
 - SummarySHA256 為非空小寫十六進位字串陣列。僅列入已審核可外送的摘要，
   對標題、換行、描述串接後的前 2048 字元取 UTF-8 SHA-256，不額外補換行。
-  未核准或路由不符時由分析流程交人工。僅准 PM 文字，無附件、知識、工具或自動替代路由。
+  未核准或路由不符時由分析流程交人工。僅准文字與核准識別碼，無附件、知識、工具或自動替代路由。
 - responses 或 chat_completions 需 Guide（與指引本文相同）、Key（該版本憑證）、
   Journal（既有私有絕對目錄，0700）、MaxOutput、InputPrice、OutputPrice、FramingTokens。
   數值皆正整數，價格為每 token 的一億分之一幣別單位。限能保證輸入 token 上限
@@ -29,8 +29,15 @@ COLLIE_AIREDALE_TOKEN_DIR。僅內建來源時可同時省略兩項 Airedale 設
   不填 Key。只在回環介面開對應的 /mcp 或 /bridge，Bridge 另有 /bridge/report。
   由可信 TLS 反向代理轉入，沿用 R6 認證領件。清理回報只留待對帳。
 
+## RD 唯讀分析
+
+頂層保留 PM 設定，選填 RD 物件，使用相同欄位與獨立的定義、指引、摘要白名單及憑證。Binding、Currency 必須一致。兩者都用外部實例時需共用 Listen 與協定。管理端與 worker 需共用 COLLIE_REPOSITORY_ROOT。沒可讀庫時保留 PM 初判並交人工，R6 不接受空庫 RD 輸入。
+
+RD.Proofs 將核准外送的 evidence UUID 對應到 sha256: 加 source_ref 原始 UTF-8 的小寫十六進位 SHA-256。只接受同單當版 iN、未過期、有期限、無附件、kind 為 repository_inspection 的紀錄，digest 須與部署設定相同。source_ref 由可信檢查端以 Go json.Marshal(analysisworker.Proof) 產生，依序包含 Version（ticket_versions.id）、Policy（policies.id）、Repository、Branch、BaseCommit（完整提交雜湊）、Risk、RuleVersion、Paths、PermissionChange、Preauthorized。每庫限一份，須已查證基底、實體路徑和實際變更。缺證時不能產生修復方案。部署設定變更需重啟，正式證據產生端待 R8。
+
+RD 只收到摘要、契約識別碼及通過檢查的證據 ID。R6 事件缺少可信路徑參數，分析不啟用工具。R8 需在隔離 checkout 重新驗證基底、每個路徑與實際差異，重查逐庫核准及工具授權，風險或範圍變更須重新審核。
+
 ## 整合限制
 
-先備妥工作區核准指引，再由管理 API 建立提供者和角色定義。外部實例由管理 API 發碼，透過 /api/v1/agent-pairings/exchange 一次兌換，與 MCP task_pair 分開。外部獨立查回與停止證明、
-RD 選庫決策尚未接入。未證實停止與回收時不重送。整合後在 services/collie 執行
+先備妥工作區核准指引，再由管理 API 建立提供者和角色定義。外部實例由管理 API 發碼，透過 /api/v1/agent-pairings/exchange 一次兌換，與 MCP task_pair 分開。外部獨立查回與停止證明尚未接入。未證實停止與回收時不重送。整合後在 services/collie 執行
 `unset GOROOT; go test ./cmd/collie-worker ./internal/analysisworker`。

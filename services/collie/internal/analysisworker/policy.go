@@ -16,19 +16,49 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+func (w *Worker) listener() config {
+	if w.cfg.Listen == "" && w.cfg.RD != nil && w.cfg.RD.Listen != "" {
+		return *w.cfg.RD
+	}
+	return w.cfg
+}
+func (w *Worker) route(t agent.Task) config {
+	if t.Phase == "analysis" {
+		if w.cfg.RD != nil {
+			return *w.cfg.RD
+		}
+		return config{}
+	}
+	return w.cfg
+}
 func (c config) approved(t agent.Task) bool {
-	if !c.matches(t.Route) || t.Phase != "triage" || t.Currency != c.Currency || !slices.Equal(t.Required, []string{"text"}) {
+	if !c.matches(t.Route) || t.Currency != c.Currency || !slices.Equal(t.Required, []string{"text"}) {
 		return false
 	}
 	var in struct {
-		Role, Summary string
-		Evidence      []string `json:"evidence_refs"`
+		Role, Summary, Stage string
+		Repositories         []string
+		Criteria             []string `json:"acceptance_criteria"`
+		Evidence             []string `json:"evidence_refs"`
 	}
 	var fields map[string]json.RawMessage
-	if json.Unmarshal(t.Input, &in) != nil || in.Role != "pm" || in.Evidence == nil || len(in.Evidence) > 0 || json.Unmarshal(t.Input, &fields) != nil {
+	if json.Unmarshal(t.Input, &in) != nil || in.Evidence == nil || json.Unmarshal(t.Input, &fields) != nil {
 		return false
 	}
 	keys := []string{"schema_version", "role", "ticket_ref", "task_ref", "attempt_ref", "policy_revision", "instruction_revision", "input_revision", "summary", "evidence_refs"}
+	switch t.Phase {
+	case "triage":
+		if in.Role != "pm" || len(in.Evidence) > 0 {
+			return false
+		}
+	case "analysis":
+		if in.Role != "rd" || in.Stage != "analysis" || len(in.Repositories) == 0 || in.Criteria == nil || len(in.Criteria) > 0 {
+			return false
+		}
+		keys = append(keys, "stage", "repositories", "acceptance_criteria")
+	default:
+		return false
+	}
 	if len(fields) != len(keys) {
 		return false
 	}
@@ -42,7 +72,7 @@ func (c config) approved(t agent.Task) bool {
 
 func (w *Worker) check(ctx context.Context, tx pgx.Tx, s platform.Scope, t agent.Task, e agent.Event) (authority.Decision, error) {
 	var deny authority.Decision
-	c := w.cfg
+	c := w.route(t)
 	if s != w.engine.Scope || !c.approved(t) {
 		return deny, agent.ErrDenied
 	}
@@ -71,28 +101,32 @@ func (w *Worker) check(ctx context.Context, tx pgx.Tx, s platform.Scope, t agent
 	if _, err = w.engine.Queue.Access(ctx, tx, c.Binding, external, "read"); err != nil {
 		return deny, agent.ErrDenied
 	}
-	return authority.Decision{Caller: true, Recovery: true, Source: true, Credential: true, Egress: true, Revision: c.revision}, nil
+	d := authority.Decision{Caller: true, Recovery: true, Source: true, Credential: true, Egress: true, Revision: c.revision}
+	if t.Phase == "analysis" {
+		d.Repositories, err = w.repositories(ctx, tx, t, &d.References)
+	}
+	return d, err
 }
 
-func (w *Worker) corgiConfig() corgi.Config {
-	c, q := w.cfg, w.engine.Queue
+func (w *Worker) corgiConfig(t agent.Task) corgi.Config {
+	c, q := w.route(t), w.engine.Queue
 	return corgi.Config{Origin: c.Endpoint, Parent: c.Parent, Organization: q.Org, Workspace: q.Workspace, Provider: c.Provider, Dir: c.Journal, Version: c.Version, PublicKey: c.PublicKey, Key: c.key}
 }
 
 func (w *Worker) authenticate(ctx context.Context, tx pgx.Tx, t agent.Task, ref string) (authority.Receipt, error) {
 	var r authority.Receipt
-	if !w.cfg.matches(t.Route) {
+	if !w.route(t).matches(t.Route) {
 		return r, agent.ErrDenied
 	}
 	switch t.Route.Source {
 	case "corgi":
-		g, err := corgi.Restore(w.corgiConfig())
+		g, err := corgi.Restore(w.corgiConfig(t))
 		if err != nil {
 			return r, err
 		}
 		return g.Authenticate(ctx, tx, t, ref)
 	case "managed":
-		v, err := openai.Journal(w.cfg.Journal).Read(t, ref)
+		v, err := openai.Journal(w.route(t).Journal).Read(t, ref)
 		if err != nil {
 			return r, err
 		}

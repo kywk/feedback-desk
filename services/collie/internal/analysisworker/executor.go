@@ -33,7 +33,7 @@ func (x *executor) task(ctx context.Context, h agent.Handle) (agent.Task, error)
 	if err != nil {
 		return agent.Task{}, err
 	}
-	if t.Handle() != h || !x.cfg.approved(t) {
+	if t.Handle() != h || !x.route(t).approved(t) {
 		return agent.Task{}, agent.ErrDenied
 	}
 	return t, nil
@@ -65,14 +65,14 @@ func (x *executor) live(ctx context.Context, t agent.Task, action string) error 
 func (x *executor) bind(ctx context.Context, t agent.Task, send bool) (agent.Executor, error) {
 	switch t.Route.Source {
 	case "managed":
-		return openai.New(x.engine.Agents, x.engine.Scope, t, x.cfg, nil, openai.Journal(x.cfg.Journal))
+		return openai.New(x.engine.Agents, x.engine.Scope, t, x.route(t), nil, openai.Journal(x.route(t).Journal))
 	case "corgi":
 		var g *corgi.Gateway
 		var err error
 		if send {
-			g, err = corgi.Open(ctx, x.corgiConfig())
+			g, err = corgi.Open(ctx, x.corgiConfig(t))
 		} else {
-			g, err = corgi.Restore(x.corgiConfig())
+			g, err = corgi.Restore(x.corgiConfig(t))
 		}
 		if err != nil {
 			return nil, err

@@ -205,7 +205,7 @@ func (q *request) membership() bool {
 // Extend explicitly for T07/T08 single-ticket operations only.
 func ticketAccess(op string) bool {
 	switch op {
-	case "readTicket", "listMessages", "postMessage", "editMessage", "withdrawMessage", "markRead", "listAttachments", "downloadAttachment":
+	case "acceptTicket", "listAcceptances", "readTicket", "listMessages", "postMessage", "editMessage", "withdrawMessage", "markRead", "listAttachments", "downloadAttachment":
 		return true
 	}
 	return false

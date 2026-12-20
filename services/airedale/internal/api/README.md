@@ -1,4 +1,4 @@
-# Airedale T06、T07 串接
+# Airedale T06～T08 串接
 
 從 services/airedale 執行。先用專用 Flyway 建立空庫 V1，透過受控環境提供 airedale_app 的 DATABASE_URL。預設讀 db/manifest.json，可用 DB_MANIFEST 指定受信任版本。兩個入口都先驗庫。
 
@@ -10,12 +10,14 @@
 
 專案、成員與權杖管理限 session。新增授權時先用組織成員 ID 讀取候選人，再 PUT 並保存回傳的工作區 memberId。初始一般與服務成員皆為 reporter。管理員須先授予服務成員團隊角色，才可為其簽發 service。changes 只接受具 changes:read 的 service。變更成員授權會撤銷既有權杖。
 
-## T08 擴充
+## T08 人工處理、巡檢與 MCP
 
-- 在 New 加註冊函式，沿用 routes 與 request。依新操作擴充 parse 的本文、路徑與查詢白名單。
-- authorize 驗用途、工作區及即時成員。ticketAccess 只逐項開放限單操作。readTicket 驗單並產生強 ETag。巡檢須另限 inspection 路徑，MCP 仍需檢查每個工具的角色與 scope。
-- 同交易先驗權，再 replay、precondition、執行、record、finish。附件下載仍須驗原單、可見性及收回狀態。
-- 子資源異動更新 reports 以推進 row_version。有效公開修訂推進 revision 並呼叫 event。草稿及內部註記不得進來源串流。編輯與收回保留 latest_activity_at。控制操作另驗接手、完成與失權。
+- 指派、認領、交接、分享、接手、交回、請求確認與重開限開發者或管理員。結案限管理員或登入的原報案人。指派只改追蹤責任，分享不擴張查讀範圍。交接歷史限團隊，V1 未保存每筆交接的接任者，請從原單讀目前 assigneeId。
+- 請求確認會發布公開留言並進入 waiting。原報案人或限單憑證可送驗收，resolved 完成、unresolved 重開、help 轉人工。actions 和驗收使用 tickets:write，歷史使用 tickets:read。
+- R4 以 service 的 changes:read 續讀變更，tickets:read 讀原單、驗收與公開對話附件，messages:write 回寫公開留言。用該服務讀單的 ETag 及穩定操作鍵送件。接手或完成拒寫，交回及重開後須重新讀單與驗權。
+- 巡檢只用 inspection 權杖。inspection:read 取得摘要列及 etag，inspection:reply 管理團隊公開留言，inspection:confirm 請求確認。寫入使用該列 etag 作為 If-Match。
+- POST /mcp 使用 api 或 cli 權杖，同時要求 mcp 與工具對應的業務 scope。工具參數內帶 workspaceId，寫入帶 idempotencyKey，更新另帶 read_ticket 回傳的 etag 作為 ifMatch。tools.json 取自 OpenAPI McpRequest 的 tools/call 各組 name、arguments，將 arguments 展開引用後作為 inputSchema。
+- sh internal/api/test.sh 的 TestV07 包含 T08 與 V08 報案 MCP 測試，使用合成帳號與本機 HTTP，不啟動 Collie 或外部代理。
 
 ## T07 留言與附件
 

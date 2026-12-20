@@ -116,6 +116,13 @@ func TestProof(t *testing.T) {
 	commit, other, second := strings.Repeat("b", 40), id(), strings.Repeat("c", 64)
 	seedRepo(repo, target, repair, receipt, commit, "1")
 	seedRepo(other, id(), id(), id(), second, "2")
+	whippet := id()
+	_, err = db.Exec(ctx, "insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'whippet','whippet','synthetic','whippet',true,'healthy')", whippet, org)
+	if err != nil {
+		t.Fatal(err)
+	}
+	grant = id()
+	seed("connection_grants", "connection_id,resource_ref,actions", grant+"|'"+whippet+"','project','{read,run}'")
 	seed("environments", "name,deployment_source,whippet_grant_id,project_ref,test_plan_ref", env+"|'test','observer','"+grant+"','project','suite'")
 	seed("work_items", "run_id,stage,dedup_key,state,priority,available_at,attempts,lease_owner,lease_until,lease_token,writer_epoch", work+"|'"+run+"','verification','test','leased',1,now(),1,'worker',now()+interval '10 minutes',1,1")
 	if _, err = db.Exec(ctx, "set role collie_app"); err != nil {
@@ -169,9 +176,9 @@ func TestProof(t *testing.T) {
 	}
 	store := agent.Store{DB: db, Auth: synthetic{}}
 	common := fmt.Sprintf(`"schema_version":"1.0","role":"qa","input_revision":"42","summary":"test","evidence_refs":[],"task_ref":"%s","attempt_ref":"%s","policy_revision":"1","instruction_revision":"1"`, task, attempt)
-	req := agent.Request{WriterEpoch: 1, WorkLease: 1, Task: task, Work: work, Version: version, Policy: policy, Key: QAKey(q, runs), Authorization: "digest", Phase: "verification", Required: []string{"text"}, Deadline: time.Now().Add(time.Minute), MaxTokens: 10, Currency: "USD"}
+	req := agent.Request{WriterEpoch: 1, WorkLease: 1, Task: task, Work: work, Version: version, Policy: policy, Key: v.QAKey(q, runs), Authorization: "digest", Phase: "verification", Required: []string{"text"}, Deadline: time.Now().Add(time.Minute), MaxTokens: 10, Currency: "USD"}
 	req.Input = []byte(fmt.Sprintf(`{%s,"ticket_ref":"%s","acceptance_criteria":["retry"],"deployment_ref":"%s","run_refs":["r1","r2"]}`, common, ticket, pin))
-	req.Input, err = QAInput(req.Input)
+	req.Input, err = v.QAInput(req.Input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,6 +201,45 @@ func TestProof(t *testing.T) {
 	out, err := s.Assess(ctx, scope, q, runs)
 	if err != nil || out.Result != "passed" || out.ReceiptID != a.ReceiptID || out.ProofID == "" {
 		t.Fatal("assess", err)
+	}
+	att := v.Attestation{Evidence: out.Evidence, ExecutedAt: time.Now().UTC()}
+	verify := func(subject v.Subject, round []v.Run, evidence v.Attestation) error {
+		return platform.WithScope(ctx, db, scope, func(tx pgx.Tx) error {
+			rec, err := v.VerifyQAProof(ctx, tx, subject, round, evidence)
+			if err == nil && (rec.Task.Task != task || rec.Task.ReceiptID != out.ReceiptID) {
+				t.Fatal("wrong receipt")
+			}
+			return err
+		})
+	}
+	if err = verify(q, runs, att); err != nil {
+		t.Fatal("proof after output", err)
+	}
+	wrong := att
+	wrong.Coverage = []string{"other"}
+	if verify(q, runs, wrong) == nil {
+		t.Fatal("coverage drift")
+	}
+	wrong = att
+	wrong.ProofID = d.ProofID
+	if verify(q, runs, wrong) == nil {
+		t.Fatal("deployment evidence accepted for QA")
+	}
+	changed := q
+	changed.PlanDigest = "other"
+	if verify(changed, runs, att) == nil || verify(q, []v.Run{runs[1], runs[0]}, att) == nil {
+		t.Fatal("round drift")
+	}
+	for _, change := range []func(*v.Run){
+		func(r *v.Run) { r.AttemptRef = id() },
+		func(r *v.Run) { r.ArtifactRefs = []string{"other"} },
+		func(r *v.Run) { r.TestVersion = "2" },
+	} {
+		other := []v.Run{runs[0], runs[1]}
+		change(&other[1])
+		if verify(q, other, att) == nil {
+			t.Fatal("stale run")
+		}
 	}
 	if _, err = s.Assess(ctx, scope, q, runs[:1]); err == nil {
 		t.Fatal("partial")

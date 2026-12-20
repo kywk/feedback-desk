@@ -153,19 +153,64 @@ func TestAttest(t *testing.T) {
 	in := request{Subject: u, OrganizationID: parts[0], WorkspaceID: parts[1], Kind: invitation, OperationKey: id(), Summary: "fixed", Version: "wrong", EvidenceDigest: check["evidenceDigest"].(string), Steps: []string{"refresh"}}
 	reject(in)
 	in.Version = "v2"
+	stale = in
+	stale.EvidenceDigest = "old"
+	reject(stale)
+	for _, role := range []string{"reviewer", "developer"} {
+		var member string
+		within(func(tx pgx.Tx) {
+			must(tx.QueryRow(ctx, "delete from member_roles where role=$1 returning member_id::text", role).Scan(&member))
+		})
+		reject(in)
+		within(func(tx pgx.Tx) {
+			_, e := tx.Exec(ctx, "insert into member_roles(id,organization_id,workspace_id,member_id,role) values($1,$2,$3,$4,$5)", id(), s.OrganizationID, s.WorkspaceID, member, role)
+			must(e)
+		})
+	}
+	// Roll back the binding change so the deployment seal stays current.
+	within(func(tx pgx.Tx) {
+		probe, e := tx.Begin(ctx)
+		must(e)
+		_, e = probe.Exec(ctx, "update source_bindings set allowed_actions='{read}' where id=(select binding_id from tickets where id=$1)", u.TicketID)
+		must(e)
+		if _, e = in.check(ctx, probe, s, checks{Config: c}, map[string]origin{}, false); e == nil {
+			t.Fatal("approved without comment permission")
+		}
+		must(probe.Rollback(ctx))
+	})
 	approve(in)
+	duplicate := in
+	duplicate.OperationKey = id()
+	reject(duplicate)
+	duplicate.Summary = "different"
+	reject(duplicate)
 	body := obj{"planId": u.PlanID, "environmentId": u.EnvironmentID, "evidenceDigest": in.EvidenceDigest, "summary": "changed", "version": in.Version, "steps": in.Steps}
 	call("invitations", tag, id(), body, 403)
 	body["summary"] = in.Summary
-	call("invitations", tag, id(), body, 202)
+	_, out := call("invitations", tag, id(), body, 202)
+	op := out["operationId"].(string)
+	h := c.Handler(pool)
+	must(resolution.Dispatch(ctx, pool, s, h, op))
+	if h.Handle(ctx, s, op) == nil {
+		t.Fatal("duplicate delivery")
+	}
+	within(func(tx pgx.Tx) {
+		var n int
+		must(tx.QueryRow(ctx, `select count(*) from tickets t join ticket_comments c on c.ticket_id=t.id
+ join operation_receipts r on r.id::text=c.comment_ref and r.external_ref=c.id::text
+ join outbox_events o on o.event_key=c.comment_ref and o.topic=r.action
+ where t.id=$1 and t.phase='acceptance' and c.visibility='public' and c.comment_ref=$2
+ and r.state='recorded' and o.delivered_at is not null`, u.TicketID, op).Scan(&n))
+		if n != 1 {
+			t.Fatalf("confirmed deliveries: %d", n)
+		}
+	})
 	within(func(tx pgx.Tx) {
 		var n int
 		must(tx.QueryRow(ctx, `select count(*) from audit_logs a join evidence e on a.trace_id=e.id::text and e.digest=a.after_digest join operation_receipts r on r.external_ref=a.trace_id and r.action=a.action where a.target_ref=$1 and a.actor_ref=$2 and a.action like 'attest.%'`, q.TicketID, parts[2]).Scan(&n))
 		if n != 3 {
 			t.Fatal(n)
 		}
-		_, err := tx.Exec(ctx, "delete from member_roles where role='reviewer'")
-		must(err)
 	})
 	reject(in)
 }

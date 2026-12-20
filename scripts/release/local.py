@@ -791,6 +791,21 @@ def new_run(scenario, directory):
     print(run_id)
 
 
+def check_recovery_hold(run):
+    hold = run.private / "recovery-hold.json"
+    try:
+        if not os.path.lexists(hold):
+            # lexists also returns False on lookup errors. Only ENOENT permits up.
+            try:
+                hold.lstat()
+            except FileNotFoundError:
+                private_dir(run.private)
+                return
+    except OSError:
+        raise LocalError("無法確認復原停領狀態，拒絕啟動並保留現場") from None
+    raise LocalError("復原停領中，拒絕啟動並保留現場")
+
+
 def existing_run(action, run_id):
     root = run_root(run_id)
     for parent in (root.parent.parent, root.parent):
@@ -804,6 +819,8 @@ def existing_run(action, run_id):
     with run.lock():
         private_file(state_path)
         run = Run(run_id, json.loads(state_path.read_text()))
+        if action == "up":
+            check_recovery_hold(run)
         run.docker_setup()
         if action == "stop":
             try:

@@ -19,11 +19,12 @@ import (
 	"collie/internal/platform"
 	"collie/internal/queue"
 	"collie/internal/source"
+	"collie/internal/ticket"
 	"collie/internal/workflow"
 	"github.com/jackc/pgx/v5"
 )
 
-func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(string, string, string, string, string, int) *httptest.ResponseRecorder, connection, provider, definition, instruction, rd, rdInstruction string) {
+func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(string, string, string, string, string, int) *httptest.ResponseRecorder, connection, provider, definition, instruction, rd, rdInstruction, git string) {
 	ctx := t.Context()
 	var sent atomic.Int32
 	var technical, missing atomic.Bool
@@ -88,6 +89,12 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 		exec("update connections set endpoint=$1 where id=$2", model.URL, connection)
 		return tx.QueryRow(ctx, "select id::text from source_bindings where kind='builtin'").Scan(&binding)
 	}))
+	grant := func() string {
+		var result struct{ GrantID string }
+		body := fmt.Sprintf(`{"connectionId":%q,"resourceRef":"second","actions":["read"],"mode":"api"}`, git)
+		must(json.Unmarshal(call("admin", "POST", "/connection-grants", "", body, 200).Body.Bytes(), &result))
+		return result.GrantID
+	}
 	var repo, second analysis.Repository
 	decision := "reject"
 	event := "reject"
@@ -213,7 +220,18 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 				tag := call("reporter", "GET", path, "", "", 200).Header().Get("ETag")
 				call("reporter", "POST", path+"/messages", tag, `{"body":"new input","visibility":"public"}`, 202)
 				history(false)
-			case "base":
+			case "grant", "base":
+				if event == "grant" {
+					gp := "/connection-grants/" + second.Config.GrantID
+					etag := call("admin", "GET", gp, "", "", 200).Header().Get("ETag")
+					call("admin", "DELETE", gp, etag, "", 200)
+					if !strings.Contains(call("developer", "GET", path, "", "", 200).Body.String(), `"control":"blocked"`) {
+						t.Fatal("revocation did not block immediately")
+					}
+					if grant() != second.Config.GrantID {
+						t.Fatal("grant identity changed")
+					}
+				}
 				must(s.Within(ctx, func(tx pgx.Tx) error {
 					var scope platform.Scope
 					must(scope.OrganizationID.Scan(s.Org))
@@ -224,6 +242,21 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 						return err
 					}
 					svc := pins.Reviews()
+					if event == "grant" {
+						var stopped bool
+						if err := tx.QueryRow(ctx, "select state='cancelled' and stopped_at is not null from workflow_runs where id=$1", x.Run).Scan(&stopped); err != nil {
+							return err
+						}
+						if !stopped {
+							return fmt.Errorf("revoked run still active")
+						}
+						for _, r := range a.Plan.Targets {
+							if target, err := svc.CheckTarget(ctx, tx, scope, x, r.RepositoryID, strings.Repeat("a", 40)); err != ticket.AnalysisError(412) || target != nil {
+								return fmt.Errorf("expected stale target after regrant, got %v", err)
+							}
+						}
+						return nil
+					}
 					target, err := svc.CheckTarget(ctx, tx, scope, x, a.Plan.Targets[0].RepositoryID, strings.Repeat("a", 40))
 					if err != nil || target == nil {
 						return fmt.Errorf("R8 check: %v", err)
@@ -316,9 +349,7 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 	b, _ := json.Marshal(input)
 	must(json.Unmarshal(call("admin", "POST", "/repositories", "", string(b), 201).Body.Bytes(), &repo))
 	input.Name = "second"
-	input.Locator = dir + "/second"
-	must(os.MkdirAll(input.Locator+"/.git/objects", 0700))
-	must(os.WriteFile(input.Locator+"/.git/HEAD", []byte("synthetic"), 0600))
+	input.Mode, input.Locator, input.GrantID = "remote", "https://git.invalid/second", grant()
 	b, _ = json.Marshal(input)
 	must(json.Unmarshal(call("admin", "POST", "/repositories", "", string(b), 201).Body.Bytes(), &second))
 	missing.Store(true)
@@ -326,7 +357,7 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 	missing.Store(false)
 	runCase("demo", true)
 	decision = "approve"
-	for _, event = range []string{"base", "supplement", "rules"} {
+	for _, event = range []string{"base", "supplement", "grant", "rules"} {
 		runCase("demo", true)
 	}
 }

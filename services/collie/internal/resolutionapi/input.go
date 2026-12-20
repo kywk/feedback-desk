@@ -119,6 +119,12 @@ func (c Config) submit(ctx context.Context, s platform.Scope, op string, w cases
 		default:
 			return empty, bad
 		}
+		if a, ok := ctx.Value(accessKey{}).(access); ok && link.Action == "confirm" {
+			ctx, err = c.observeRelated(ctx, a, link.CaseID)
+			if err != nil {
+				return empty, err
+			}
+		}
 		return c.Cases.Link(ctx, s, link)
 	}
 	plan, env := o.str("planId"), o.str("environmentId")

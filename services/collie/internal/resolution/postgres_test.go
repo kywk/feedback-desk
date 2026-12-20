@@ -170,6 +170,22 @@ func TestComposition(t *testing.T) {
 	u = recipient
 	evidence("verification.coverage", u.PlanID, pin(u), "internal", id())
 	tag, _ := call("resolution", "", "", nil, 200)
+	if external {
+		ext.Version = "drift"
+		call("case-links", tag, id(), obj{"action": "confirm", "caseId": u.PlanID}, 404)
+		ext.Version = "s1"
+		// Drift after source lookup, before the locked Link transaction.
+		changeReporter := func(value string) error {
+			return platform.WithScope(ctx, pool, s, func(tx pgx.Tx) error {
+				_, err := tx.Exec(ctx, "update tickets set reporter_ref=$1 where id=$2", value, owner.TicketID)
+				return err
+			})
+		}
+		ext.onReadA = func() error { return changeReporter("changed") }
+		call("case-links", tag, id(), obj{"action": "confirm", "caseId": u.PlanID}, 404)
+		ext.onReadA = nil
+		must(changeReporter(reporter))
+	}
 	call("case-links", tag, id(), obj{"action": "confirm", "caseId": u.PlanID}, 202)
 	u = owner
 	tag, _ = read("blocked")
@@ -234,7 +250,8 @@ func TestComposition(t *testing.T) {
 		t.Fatal("shared clearance")
 	}
 	within(func(tx pgx.Tx) {
-		store := &cases.Store{DB: pool, Access: access, Observe: c.observe}
+		// Standalone proof mixing check outside the authenticated HTTP request.
+		store := &cases.Store{DB: pool, Access: staffAccess, Observe: c.observe}
 		engine := v.Engine{DB: pool, Sharing: store, Authorize: c.authorize, Validate: c.validate}
 		clear, err := engine.Check(ctx, tx, s, u, recipientDS)
 		must(err)
@@ -250,18 +267,34 @@ func TestComposition(t *testing.T) {
 			if i.TicketID == owner.TicketID {
 				return cases.Access{}
 			}
-			return access(ctx, tx, s, i)
+			return staffAccess(ctx, tx, s, i)
 		}
 		if _, err := engine.Check(ctx, tx, s, u, recipientDS); !errors.Is(err, cases.Hidden) {
 			t.Fatalf("owner access revoked: %v", err)
 		}
 	})
-	call("case-links", tag, id(), obj{"action": "release", "caseId": u.PlanID}, 202)
-	_, revoked := call("resolution", "", "", nil, 200)
-	if len(revoked["checks"].([]any)) != 0 {
-		t.Fatal("released ticket retained clearance")
+	if mode == "revoked" {
+		call("case-links", tag, id(), obj{"action": "release", "caseId": u.PlanID}, 202)
+		_, revoked := call("resolution", "", "", nil, 200)
+		if len(revoked["checks"].([]any)) != 0 {
+			t.Fatal("released ticket retained clearance")
+		}
+		call("verifications", tag, id(), inspect, 404)
 	}
-	call("verifications", tag, id(), inspect, 404)
+	assertIndependent := func() {
+		t.Helper()
+		within(func(tx pgx.Tx) {
+			var ok bool
+			must(tx.QueryRow(ctx, `select a.status='closed' and b.status='open' and b.current_revision=1 and b.phase='verification'
+ and (select count(*) from case_links where case_id=$3 and ticket_id in ($1,$2) and released_at is null)=2
+ and exists(select from workflow_runs where id=$4 and ticket_id=b.id and state='running' and stopped_at is null)
+ and not exists(select from acceptances where run_id=$4)
+ from tickets a,tickets b where a.id=$1 and b.id=$2`, owner.TicketID, recipient.TicketID, owner.PlanID, recipient.RunID).Scan(&ok))
+			if !ok {
+				t.Fatal("expected closed A and independently active B with both links intact")
+			}
+		})
+	}
 	u = owner
 	tag, check = read("passed")
 	if check["evidenceDigest"] != ownerCheck["evidenceDigest"] {
@@ -342,6 +375,7 @@ func TestComposition(t *testing.T) {
 			t.Fatal("event key reused")
 		}
 		if mode == "external" {
+			assertIndependent()
 			ext.Status = "open"
 			ext.Version = "s3"
 			e.Outcome, e.Revision, e.EventID = "reopen", "s3", id()
@@ -382,6 +416,7 @@ func TestComposition(t *testing.T) {
 	if out["status"] != "closed" {
 		t.Fatal(out)
 	}
+	assertIndependent()
 	call("actions", tag, id(), obj{"action": "reopen", "reason": "regression"}, 202)
 	_, out = call("", "", "", nil, 200)
 	if out["status"] != "open" || out["inputRevision"] != "i2" || out["progress"] != "handoff" {
@@ -398,13 +433,24 @@ func TestComposition(t *testing.T) {
 
 type fixtureSource struct {
 	source.Snapshot
-	posts int
-	body  string
+	onReadA func() error
+	posts   int
+	body    string
 }
 
 func (*fixtureSource) Kind() string { return "airedale" }
-func (f *fixtureSource) Read(context.Context, source.Reference) (source.Snapshot, error) {
-	return f.Snapshot, nil
+func (f *fixtureSource) Read(_ context.Context, ref source.Reference) (source.Snapshot, error) {
+	switch ref.ExternalID {
+	case "a":
+		if f.onReadA != nil {
+			return f.Snapshot, f.onReadA()
+		}
+		return f.Snapshot, nil
+	case "b":
+		return source.Snapshot{TicketID: "b", ReporterRef: "b", Version: "s1", Status: "open", Control: "active", Summary: "synthetic B", ETag: `"b1"`}, nil
+	default:
+		return source.Snapshot{}, source.Hidden
+	}
 }
 func (f *fixtureSource) Post(_ context.Context, m source.Comment) (string, error) {
 	f.posts++

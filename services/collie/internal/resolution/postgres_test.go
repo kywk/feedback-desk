@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
@@ -14,9 +15,14 @@ import (
 	"testing/fstest"
 	"time"
 
+	"collie/internal/cases"
+	"collie/internal/invitation"
 	"collie/internal/platform"
+	"collie/internal/source"
+	"collie/internal/ticket"
 	v "collie/internal/verification"
 	proof "collie/internal/verificationproof"
+	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -48,6 +54,10 @@ func TestComposition(t *testing.T) {
 	must(s.WorkspaceID.Scan(parts[1]))
 	must(s.UserID.Scan(parts[2]))
 	token := id()
+	engineer, reporter, reportToken := token, id(), id()
+	mode := os.Getenv("R9_PATH")
+	ext := &fixtureSource{Snapshot: source.Snapshot{TicketID: "a", ReporterRef: reporter, Version: "s1", Status: "open", Control: "active", Summary: "synthetic", ETag: `"r1"`}}
+	external := mode == "external" || mode == "unresolved"
 	hash := sha256.Sum256([]byte(token))
 	u := v.Subject{EnvironmentID: id()}
 	now := time.Now().UTC().Truncate(time.Microsecond)
@@ -58,7 +68,23 @@ func TestComposition(t *testing.T) {
 	within(func(tx pgx.Tx) {
 		exec := func(q string, args ...any) { t.Helper(); _, err := tx.Exec(ctx, q, args...); must(err) }
 		exec("insert into credentials(id,user_id,kind,digest,expires_at) values($1,$2,'session',$3,now()+interval '1 hour')", id(), s.UserID, base64.RawURLEncoding.EncodeToString(hash[:]))
+		om, wm := id(), id()
+		exec("insert into users(id,kind,display_name,platform_admin) values($1,'human','reporter',false)", reporter)
+		exec("insert into organization_members(id,organization_id,user_id,role,state) values($1,$2,$3,'member','active')", om, s.OrganizationID, reporter)
+		exec("insert into workspace_members(id,organization_id,workspace_id,member_id,state) values($1,$2,$3,$4,'active')", wm, s.OrganizationID, s.WorkspaceID, om)
+		exec("insert into member_roles(id,organization_id,workspace_id,member_id,role) values($1,$2,$3,$4,'reporter')", id(), s.OrganizationID, s.WorkspaceID, wm)
+		rh := sha256.Sum256([]byte(reportToken))
+		exec("insert into credentials(id,user_id,kind,digest,expires_at) values($1,$2,'session',$3,now()+interval '1 hour')", id(), reporter, base64.RawURLEncoding.EncodeToString(rh[:]))
+		exec("update tickets set reporter_ref=$1", reporter)
 		exec("update source_bindings set allowed_actions='{read,comment}' where kind='builtin'")
+		if external {
+			conn, grant := id(), id()
+			exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'airedale','source','https://source.invalid','test-instance',true,'healthy')", conn, s.OrganizationID)
+			exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,$5,'{read,comment,sync}')", grant, s.OrganizationID, s.WorkspaceID, conn, id())
+			exec("insert into external_accounts(id,organization_id,workspace_id,instance_key,external_user_id,member_id,verified_at) select $1,w.organization_id,w.workspace_id,'test-instance','operator',w.id,now() from workspace_members w join organization_members m on m.id=w.member_id where m.user_id=$2", id(), s.UserID)
+			exec("update source_bindings set grant_id=$1,kind='airedale',sync_mode='poll',allowed_actions='{read,comment,sync}'", grant)
+			exec("update tickets set instance_key='test-instance'")
+		}
 		exec("insert into environments(id,organization_id,workspace_id,name,deployment_source) values($1,$2,$3,'stage','stage')", u.EnvironmentID, s.OrganizationID, s.WorkspaceID)
 		must(tx.QueryRow(ctx, `select w.ticket_id::text,w.version_id::text,w.id::text,i.source_revision,p.id::text,p.digest from workflow_runs w join ticket_versions i on i.id=w.version_id join repair_plans p on p.run_id=w.id`).Scan(&u.TicketID, &u.VersionID, &u.RunID, &u.SourceRevision, &u.PlanID, &u.PlanDigest))
 		rows, err := tx.Query(ctx, `select x.repo_id::text,h.commit_ref from repair_targets x join repair_tasks h on h.target_id=x.id order by deploy_order`)
@@ -74,8 +100,13 @@ func TestComposition(t *testing.T) {
 	file.Data, err = json.Marshal(r)
 	must(err)
 	c := Config{Sources: map[string]fs.FS{"stage": fstest.MapFS{u.EnvironmentID + ".json": file}}}
+	if external {
+		c.Reader = func(platform.Scope) source.Reader { return ext }
+	}
 	mux := http.NewServeMux()
-	Register(mux, pool, c)
+	ticket.Register(mux, pool, ticket.Config{Lifecycle: Register(mux, pool, c)})
+	server := httptest.NewServer(mux)
+	defer server.Close()
 	type obj = map[string]any
 	call := func(op, tag, key string, data obj, want int) (string, obj) {
 		t.Helper()
@@ -86,21 +117,27 @@ func TestComposition(t *testing.T) {
 			method = "GET"
 			body = nil
 		}
-		req := httptest.NewRequest(method, "/api/v1/workspaces/"+parts[1]+"/tickets/"+u.TicketID+"/"+op, strings.NewReader(string(body)))
+		path := server.URL + "/api/v1/workspaces/" + parts[1] + "/tickets/" + u.TicketID
+		if op != "" {
+			path += "/" + op
+		}
+		req, err := http.NewRequest(method, path, strings.NewReader(string(body)))
+		must(err)
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
 		if tag != "" {
 			req.Header.Set("If-Match", tag)
 			req.Header.Set("Idempotency-Key", key)
 		}
-		w := httptest.NewRecorder()
-		mux.ServeHTTP(w, req)
-		if w.Code != want {
-			t.Fatalf("%s %d %s", op, w.Code, w.Body)
-		}
+		w, err := server.Client().Do(req)
+		must(err)
+		defer w.Body.Close()
 		var out obj
-		must(json.Unmarshal(w.Body.Bytes(), &out))
-		return w.Header().Get("ETag"), out
+		must(json.NewDecoder(w.Body).Decode(&out))
+		if w.StatusCode != want {
+			t.Fatalf("%s %d %v", op, w.StatusCode, out)
+		}
+		return w.Header.Get("ETag"), out
 	}
 	read := func(state string) (string, obj) {
 		t.Helper()
@@ -111,7 +148,32 @@ func TestComposition(t *testing.T) {
 		}
 		return tag, checks[0].(obj)
 	}
-	tag, _ := read("blocked")
+	evidence := func(kind, ref, digest, visibility, proofID string) {
+		within(func(tx pgx.Tx) {
+			_, err := tx.Exec(ctx, `insert into evidence(id,organization_id,workspace_id,ticket_id,kind,source_ref,revision,digest,visibility,expires_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,now()+interval '1 hour')`, proofID, s.OrganizationID, s.WorkspaceID, u.TicketID, kind, ref, u.VersionID, digest, visibility)
+			must(err)
+		})
+	}
+	owner := u
+	recipient := u
+	recipient.TicketID, recipient.VersionID, recipient.RunID = id(), id(), id()
+	within(func(tx pgx.Tx) {
+		_, err := tx.Exec(ctx, `insert into tickets(id,organization_id,workspace_id,binding_id,instance_key,external_id,display_key,reporter_ref,status,phase,control,current_revision)
+ select $1,organization_id,workspace_id,binding_id,instance_key,'b','b','b','open','deployment','active',1 from tickets where id=$2`, recipient.TicketID, owner.TicketID)
+		must(err)
+		_, err = tx.Exec(ctx, `insert into ticket_versions(id,organization_id,workspace_id,ticket_id,revision,source_revision,input_digest,title,description,labels,snapshot)
+ values($1,$2,$3,$4,1,$5,'digest-b','B','','{}','{}')`, recipient.VersionID, s.OrganizationID, s.WorkspaceID, recipient.TicketID, recipient.SourceRevision)
+		must(err)
+		_, err = tx.Exec(ctx, `insert into workflow_runs(id,organization_id,workspace_id,ticket_id,version_id,policy_id,round,trigger_ref,state)
+ select $1,organization_id,workspace_id,$2,$3,policy_id,1,'test-b','running' from workflow_runs where id=$4`, recipient.RunID, recipient.TicketID, recipient.VersionID, owner.RunID)
+		must(err)
+	})
+	u = recipient
+	evidence("verification.coverage", u.PlanID, pin(u), "internal", id())
+	tag, _ := call("resolution", "", "", nil, 200)
+	call("case-links", tag, id(), obj{"action": "confirm", "caseId": u.PlanID}, 202)
+	u = owner
+	tag, _ = read("blocked")
 	call("case-links", tag, id(), obj{"action": "create", "title": "synthetic"}, 202)
 	tag, _ = read("blocked")
 	inspect := obj{"mode": "inspect", "planId": u.PlanID, "environmentId": u.EnvironmentID}
@@ -128,12 +190,6 @@ func TestComposition(t *testing.T) {
 	}
 	at := time.Now().UTC()
 	mid := id()
-	evidence := func(kind, ref, digest, visibility, proofID string) {
-		within(func(tx pgx.Tx) {
-			_, err := tx.Exec(ctx, `insert into evidence(id,organization_id,workspace_id,ticket_id,kind,source_ref,revision,digest,visibility,expires_at) values($1,$2,$3,$4,$5,$6,$7,$8,$9,now()+interval '1 hour')`, proofID, s.OrganizationID, s.WorkspaceID, u.TicketID, kind, ref, u.VersionID, digest, visibility)
-			must(err)
-		})
-	}
 	coverage := []string{"accept"}
 	var ds []v.Deployment
 	within(func(tx pgx.Tx) { ds = c.current(ctx, tx, u) })
@@ -145,6 +201,73 @@ func TestComposition(t *testing.T) {
 	evidence("verification.manual", parts[2], pin(u, ds, parts[2], at, "passed", coverage), "internal", mid)
 	call("verifications", tag, id(), manual, 202)
 	tag, check = read("passed")
+	ownerCheck := check
+	u = recipient
+	within(func(tx pgx.Tx) {
+		if len(c.current(ctx, tx, u)) != 0 {
+			t.Fatal("B observed A's deployment proofs before inspecting")
+		}
+	})
+	tag, _ = read("blocked")
+	call("verifications", tag, id(), inspect, 202)
+	tag, check = read("deployed")
+	var recipientDS []v.Deployment
+	within(func(tx pgx.Tx) {
+		recipientDS = c.current(ctx, tx, u)
+		if len(ds) != 2 || len(recipientDS) != 2 {
+			t.Fatal("missing deployment proofs")
+		}
+		for i, d := range recipientDS {
+			if d.ProofID == ds[i].ProofID || d.Target != ds[i].Target {
+				t.Fatal("expected separate proofs for the same repair")
+			}
+		}
+	})
+	at = time.Now().UTC()
+	bad["deploymentDigest"], bad["executedAt"] = check["deploymentDigest"], at
+	call("verifications", tag, id(), manual, 409) // A's manual proof cannot authorize B.
+	bmid := id()
+	evidence("verification.manual", parts[2], pin(u, recipientDS, parts[2], at, "passed", coverage), "internal", bmid)
+	bad["proofId"] = bmid
+	call("verifications", tag, id(), manual, 202)
+	tag, check = read("passed")
+	if check["deploymentDigest"] == ownerCheck["deploymentDigest"] || check["evidenceDigest"] == ownerCheck["evidenceDigest"] {
+		t.Fatal("shared clearance")
+	}
+	within(func(tx pgx.Tx) {
+		store := &cases.Store{DB: pool, Access: access, Observe: c.observe}
+		engine := v.Engine{DB: pool, Sharing: store, Authorize: c.authorize, Validate: c.validate}
+		clear, err := engine.Check(ctx, tx, s, u, recipientDS)
+		must(err)
+		if len(clear.VerificationIDs) != 2 || clear.EvidenceDigest != check["evidenceDigest"] {
+			t.Fatal("incomplete recipient clearance")
+		}
+		mixed := append([]v.Deployment(nil), recipientDS...)
+		mixed[1].ProofID = ds[1].ProofID
+		if _, err := engine.Check(ctx, tx, s, u, mixed); !errors.Is(err, v.ErrBlocked) {
+			t.Fatalf("mixed deployment proofs: %v", err)
+		}
+		store.Access = func(ctx context.Context, tx pgx.Tx, s platform.Scope, i cases.Input) cases.Access {
+			if i.TicketID == owner.TicketID {
+				return cases.Access{}
+			}
+			return access(ctx, tx, s, i)
+		}
+		if _, err := engine.Check(ctx, tx, s, u, recipientDS); !errors.Is(err, cases.Hidden) {
+			t.Fatalf("owner access revoked: %v", err)
+		}
+	})
+	call("case-links", tag, id(), obj{"action": "release", "caseId": u.PlanID}, 202)
+	_, revoked := call("resolution", "", "", nil, 200)
+	if len(revoked["checks"].([]any)) != 0 {
+		t.Fatal("released ticket retained clearance")
+	}
+	call("verifications", tag, id(), inspect, 404)
+	u = owner
+	tag, check = read("passed")
+	if check["evidenceDigest"] != ownerCheck["evidenceDigest"] {
+		t.Fatal("owner clearance changed")
+	}
 	steps := []string{"refresh"}
 	in := obj{"planId": u.PlanID, "environmentId": u.EnvironmentID, "evidenceDigest": check["evidenceDigest"], "summary": "fixed", "version": "v2", "steps": steps}
 	call("invitations", tag, id(), in, 403)
@@ -158,13 +281,135 @@ func TestComposition(t *testing.T) {
 	call("invitations", tag, id(), in, 412)
 	file.Data, err = json.Marshal(r)
 	must(err)
+	if mode == "revoked" {
+		within(func(tx pgx.Tx) {
+			_, err := tx.Exec(ctx, "update connection_grants set revoked_at=now() where id=(select grant_id from repositories limit 1)")
+			must(err)
+		})
+		_, out = call("resolution", "", "", nil, 200)
+		if len(out["checks"].([]any)) != 0 {
+			t.Fatal("revoked repository visible")
+		}
+		call("verifications", tag, key, inspect, 403)
+		return
+	}
+	op := out["operationId"].(string)
+	h := c.Handler(pool)
+	if h.Handle(ctx, s, op) == nil {
+		t.Fatal("missing delivery approval")
+	}
+	var observed observation
+	var clear v.Clearance
 	within(func(tx pgx.Tx) {
-		_, err := tx.Exec(ctx, "update connection_grants set revoked_at=now() where id=(select grant_id from repositories limit 1)")
+		observed, err = observeBinding(ctx, tx, s, u.TicketID)
+		must(err)
+		_, gate := compose(pool, c, observed.access)
+		clear, err = gate.Check(ctx, tx, s, u, ds)
 		must(err)
 	})
-	_, out = call("resolution", "", "", nil, 200)
-	if len(out["checks"].([]any)) != 0 {
-		t.Fatal("revoked repository visible")
+	raw, err := json.Marshal(invitation.Approval{Clearance: clear, Public: cases.Public{Summary: "fixed", Version: "v2", Steps: steps}})
+	must(err)
+	evidence("case.delivery", string(raw), pin(parts[0], parts[1], parts[2], u), "internal", id())
+	if external {
+		h.Writer = func(context.Context, platform.Scope, source.Binding) (source.Writer, error) { return ext, nil }
+		h.Airedale = func(_ context.Context, ref source.Reference, key, posted string) ([]invitation.Message, error) {
+			if posted != "" || key != op {
+				return nil, source.Unknown
+			}
+			return []invitation.Message{{Operation: key, Receipt: id(), Ticket: ref.ExternalID, Author: ref.Actor, Body: ext.body, Public: true}}, nil
+		}
+		if !errors.Is(h.Handle(ctx, s, op), source.Unknown) {
+			t.Fatal("lost ACK")
+		}
+		must(Dispatch(ctx, pool, s, h, op))
+		if ext.posts != 1 {
+			t.Fatal("resent")
+		}
+		e := ticket.SourceResponse{Organization: parts[0], Workspace: parts[1], Engineer: parts[2], Binding: observed.BindingID, InvitationID: op, Ticket: u.TicketID, VersionID: u.VersionID, EventID: id(), ExternalID: "a", Reporter: reporter, Revision: "s2", Outcome: "resolved", OccurredAt: time.Now().UTC()}
+		ext.Version = "s2"
+		if c.Apply(ctx, pool, s, e) == nil {
+			t.Fatal("not closed")
+		}
+		if mode == "unresolved" {
+			e.Outcome = "unresolved"
+		} else {
+			ext.Status = "closed"
+		}
+		must(c.Apply(ctx, pool, s, e))
+		must(c.Apply(ctx, pool, s, e))
+		changed := e
+		changed.Comment = "different"
+		if !errors.Is(c.Apply(ctx, pool, s, changed), cases.KeyConflict) {
+			t.Fatal("event key reused")
+		}
+		if mode == "external" {
+			ext.Status = "open"
+			ext.Version = "s3"
+			e.Outcome, e.Revision, e.EventID = "reopen", "s3", id()
+			must(c.Apply(ctx, pool, s, e))
+		}
+		within(func(tx pgx.Tx) {
+			var ok bool
+			must(tx.QueryRow(ctx, "select status='open' and current_revision=2 and phase='handoff' and (select count(*) from acceptances)=1 from tickets where id=$1", u.TicketID).Scan(&ok))
+			if !ok {
+				t.Fatal("external lifecycle")
+			}
+		})
+		return
 	}
-	call("verifications", tag, key, inspect, 403)
+	must(Dispatch(ctx, pool, s, h, ""))
+	if h.Handle(ctx, s, op) == nil {
+		t.Fatal("duplicate delivery")
+	}
+	tag, _ = call("", "", "", nil, 200)
+	answer := obj{"outcome": "resolved"}
+	call("acceptance", tag, id(), answer, 403)
+	token = reportToken
+	tag, _ = call("", "", "", nil, 200)
+	disable := func(on bool) {
+		within(func(tx pgx.Tx) {
+			_, e := tx.Exec(ctx, "update users set disabled_at=case when $1 then now() end where id=$2", on, s.UserID)
+			must(e)
+		})
+	}
+	disable(true)
+	call("acceptance", tag, id(), answer, 412)
+	disable(false)
+	responseKey := id()
+	call("acceptance", tag, responseKey, answer, 202)
+	call("acceptance", tag, responseKey, answer, 202)
+	token = engineer
+	tag, out = call("", "", "", nil, 200)
+	if out["status"] != "closed" {
+		t.Fatal(out)
+	}
+	call("actions", tag, id(), obj{"action": "reopen", "reason": "regression"}, 202)
+	_, out = call("", "", "", nil, 200)
+	if out["status"] != "open" || out["inputRevision"] != "i2" || out["progress"] != "handoff" {
+		t.Fatal(out)
+	}
+	within(func(tx pgx.Tx) {
+		var n int
+		must(tx.QueryRow(ctx, "select count(*) from ticket_comments where comment_ref=$1", op).Scan(&n))
+		if n != 1 {
+			t.Fatal(n)
+		}
+	})
 }
+
+type fixtureSource struct {
+	source.Snapshot
+	posts int
+	body  string
+}
+
+func (*fixtureSource) Kind() string { return "airedale" }
+func (f *fixtureSource) Read(context.Context, source.Reference) (source.Snapshot, error) {
+	return f.Snapshot, nil
+}
+func (f *fixtureSource) Post(_ context.Context, m source.Comment) (string, error) {
+	f.posts++
+	f.body = m.Body
+	return "", source.Unknown
+}
+func (*fixtureSource) Lookup(context.Context, source.Comment) (string, error) { panic("unsafe lookup") }

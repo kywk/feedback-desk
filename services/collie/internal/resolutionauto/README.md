@@ -23,8 +23,8 @@ resolution.Register(mux, pool, cfg)
 - Engine 以 attempts 保留操作，轉接以同一筆 verification.whippet 的 lease_token 依序消耗啟動、取消權。結果不明只查原鍵。Reclaim 只許獨立回收身分沿原綁定查回、取消及確認。已下架時底層 Lookup 仍要求 Published，不能假造發布狀態。已知原 Run 可由 auto.ConfirmCancel 僅以 GET 確認已送出的取消。
 - Worker 工廠依原輪提供[持租的 R6 Worker](../verificationagent/README.md)，不可自行派送。保留原 Proofs.Check 驗權、條件、收據和證明。RecoverQA 鎖原任務，缺件維持待對帳。回收程序先封鎖工作，再以原有序 Runs 呼叫 auto.StopQA。Engine.Stop 的 Reclaim、續租、監控和排程由工作程序負責。
 
-## 整合限制
+## QA 綁定與驗證
 
-36bab4d 的 verification.QAKey 與 verificationproof.QAKey 不同，首派會阻擋。需由契約擁有端統一原鍵。Gate 另要求輸出 evidence_refs 包含 Store.Assess 事後才產生的證明 ID，需對齊證明建立順序或改驗收據綁定。不可改寫收據或偽造證據。
+首派、查回、回收與 Gate 共用 verification.QAKey(subject, runs)，綁定收件單、版本、方案、環境及有序的實測與產物。舊鍵不符時停止，不得補派。R6 輸出保留原始 evidence_refs。Store.Assess 在完成後建立指向收據的證明，結果採納與邀驗均重驗原收據及證明摘要。
 
-從 services/collie 執行 `unset GOROOT; GOPROXY=off go test -count=1 ./internal/resolutionauto`。僅記憶體交易與 RoundTripper，未驗 PostgreSQL、真實外送、背景回收或邀驗。
+從 services/collie 執行 `unset GOROOT; GOPROXY=off go test -count=1 ./internal/resolutionauto ./internal/verificationagent`。介接器使用記憶體交易與 RoundTripper。另用 `R9_PROOF_POSTGRES=1 GOPROXY=off go test -count=1 ./internal/verificationproof` 與 `sh internal/verification/test-postgres.sh` 分別驗證隔離 PostgreSQL 的建證與 Gate。均不實際外送。

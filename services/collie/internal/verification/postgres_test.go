@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"maps"
 	"os"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ type fake struct {
 	denied, running, cancelPending bool
 	qaCalls, cancels               int
 	answer                         Assessment
+	qaErr                          error
 }
 
 func (f *fake) CheckShare(context.Context, pgx.Tx, platform.Scope, Subject) error {
@@ -72,30 +74,80 @@ func (f *fake) Cancel(_ context.Context, _ platform.Scope, _ Subject, x Run) (Ru
 	x.State = "cancelled"
 	return x, nil
 }
-func (f *fake) Assess(ctx context.Context, s platform.Scope, u Subject, runs []Run) (Assessment, error) {
-	q := Assessment{Evidence: Evidence{f.proof, "passed", []string{"list", "detail"}}, TaskID: id(), ReceiptID: id(), Gaps: []string{}}
+
+type syntheticQA struct{ refs []string }
+
+func (a syntheticQA) Authorize(context.Context, pgx.Tx, platform.Scope, agent.Task, agent.Event) (agent.Grant, error) {
+	return agent.Grant{Workspace: true, Source: true, Egress: true, Recovery: true, Digest: "auth", Capabilities: []string{"text"}, References: a.refs}, nil
+}
+func (syntheticQA) Verify(_ context.Context, _ pgx.Tx, _ agent.Task, e agent.Event) error {
+	if e.Proof != "confirmed" {
+		return agent.ErrDenied
+	}
+	return nil
+}
+
+func (f *fake) Assess(ctx context.Context, s platform.Scope, u Subject, runs []Run) (answer Assessment, failure error) {
+	defer func() { f.qaErr = failure }()
+	q := Assessment{Evidence: Evidence{"", "passed", []string{"list", "detail"}}, TaskID: id(), Gaps: []string{}}
 	for _, r := range runs {
 		q.RunRefs = append(q.RunRefs, r.RunRef)
 	}
+	work, attempt, def, instruction := id(), id(), id(), id()
 	err := platform.WithScope(ctx, f.db, s, func(tx pgx.Tx) error {
-		work, attempt, def := id(), id(), id()
-		task := agent.Task{Request: agent.Request{Task: q.TaskID, Work: work, Input: json.RawMessage("{}"), Key: QAKey(runs), Version: u.VersionID, Policy: f.policy}, Attempt: attempt, ReceiptID: q.ReceiptID, State: "completed", Proof: "confirmed"}
-		task.Result, _ = json.Marshal(map[string]any{"schema_version": "1.0", "role": "qa", "summary": "synthetic", "outcome": q.Result, "coverage": q.Coverage, "run_refs": q.RunRefs, "gaps": q.Gaps, "evidence_refs": []string{f.proof}, "task_ref": q.TaskID, "attempt_ref": attempt, "input_revision": "i1", "policy_revision": "1", "instruction_revision": "1"})
 		for _, stmt := range []struct {
 			sql  string
 			args []any
 		}{
-			{`insert into agent_definitions(id,organization_id,workspace_id,provider_id,role,name,version,target,capabilities,params,instruction_id) select $1,organization_id,workspace_id,provider_id,'qa','qa',1,'fixture','{text}','{}',instruction_id from agent_definitions limit 1`, []any{def}},
-			{`insert into work_items(id,organization_id,workspace_id,run_id,stage,dedup_key,state,priority,available_at,attempts,lease_token,writer_epoch) values($1,$2,$3,$4,'verification','test-qa','completed',1,now(),1,1,1)`, []any{work, s.OrganizationID, s.WorkspaceID, u.RunID}},
-			{`insert into agent_tasks(id,organization_id,workspace_id,work_id,role,input_version_id,policy_id,operation_key,authorization_digest,input,state,deadline) values($1,$2,$3,$4,'qa',$5,$6,$7,'auth','{}','completed',now())`, []any{q.TaskID, s.OrganizationID, s.WorkspaceID, work, u.VersionID, f.policy, task.Key}},
-			{`insert into operation_receipts(id,organization_id,workspace_id,actor_ref,operation_key,action,target_ref,request_digest,state,result,checked_at) values($1,$2,$3,'agent',$4,'agent.dispatch',$5,'digest','recorded',$6,now())`, []any{q.ReceiptID, s.OrganizationID, s.WorkspaceID, attempt, q.TaskID, task}},
-			{`insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,lease_token,state,started_at,ended_at,tokens,cost,currency,output,receipt_id) values($1,$2,$3,$4,1,$5,1,'completed',now(),now(),1,1,'USD',$6,$7)`, []any{attempt, s.OrganizationID, s.WorkspaceID, q.TaskID, def, task.Result, q.ReceiptID}},
+			{`insert into instructions(id,organization_id,workspace_id,role,version,body,knowledge_refs,allowed_tools,allowed_commands) values($1,$2,$3,'qa',1,'synthetic','{}','{}','{}')`, []any{instruction, s.OrganizationID, s.WorkspaceID}},
+			{`insert into agent_definitions(id,organization_id,workspace_id,provider_id,role,name,version,target,capabilities,params,instruction_id) select $1,organization_id,workspace_id,provider_id,'qa','qa',1,'fixture','{text}','{}',$2 from agent_definitions limit 1`, []any{def, instruction}},
+			{`insert into role_routes(id,organization_id,workspace_id,role,priority,definition_id,enabled) values($1,$2,$3,'qa',1,$4,true)`, []any{id(), s.OrganizationID, s.WorkspaceID, def}},
+			{`insert into work_items(id,organization_id,workspace_id,run_id,stage,dedup_key,state,priority,available_at,attempts,lease_token,writer_epoch,lease_owner,lease_until) values($1,$2,$3,$4,'verification','test-qa','leased',1,now(),1,1,1,'qa',now()+interval '5 minutes')`, []any{work, s.OrganizationID, s.WorkspaceID, u.RunID}},
 		} {
 			if _, err := tx.Exec(ctx, stmt.sql, stmt.args...); err != nil {
 				return err
 			}
 		}
 		return nil
+	})
+	if err != nil {
+		return Assessment{}, err
+	}
+	common := map[string]any{"schema_version": "1.0", "role": "qa", "task_ref": q.TaskID, "attempt_ref": attempt, "input_revision": "1", "policy_revision": "1", "instruction_revision": "1", "summary": "synthetic", "evidence_refs": []string{}, "run_refs": q.RunRefs}
+	input := maps.Clone(common)
+	input["ticket_ref"], input["deployment_ref"], input["acceptance_criteria"] = u.TicketID, runs[0].DeploymentDigest, q.Coverage
+	raw, err := json.Marshal(input)
+	if err != nil {
+		return Assessment{}, err
+	}
+	store := agent.Store{DB: f.db, Auth: syntheticQA{append(q.RunRefs, runs[0].DeploymentDigest)}}
+	task, err := store.Dispatch(ctx, s, agent.Request{Task: q.TaskID, Work: work, Input: raw, Key: QAKey(u, runs), Version: u.VersionID, Policy: f.policy, Phase: "verification", Authorization: "auth", Required: []string{"text"}, WriterEpoch: 1, WorkLease: 1, Deadline: time.Now().Add(time.Minute), Currency: "USD"}, agent.Route{Definition: def, Source: "managed", Protocol: "responses"}, "")
+	if err != nil {
+		return Assessment{}, err
+	}
+	q.ReceiptID = task.ReceiptID
+	event := agent.Event{Action: "started", Attempt: attempt, Lease: task.Lease, External: "synthetic", Context: "context", Proof: "confirmed"}
+	if _, err = store.Apply(ctx, s, q.TaskID, event); err != nil {
+		return Assessment{}, err
+	}
+	common["outcome"], common["coverage"], common["gaps"] = q.Result, q.Coverage, q.Gaps
+	event.Action = "completed"
+	event.Result, err = json.Marshal(common)
+	if err != nil {
+		return Assessment{}, err
+	}
+	if _, err = store.Apply(ctx, s, q.TaskID, event); err != nil {
+		return Assessment{}, err
+	}
+	q.ProofID = id()
+	err = platform.WithScope(ctx, f.db, s, func(tx pgx.Tx) error {
+		rec, err := CompletedQA(ctx, tx, u, runs)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `insert into evidence(id,organization_id,workspace_id,ticket_id,kind,source_ref,revision,digest,visibility,expires_at)
+ values($1,$2,$3,$4,'qa',$5,$6,$7,'internal',now()+interval '1 hour')`, q.ProofID, s.OrganizationID, s.WorkspaceID, u.TicketID, q.ReceiptID, u.VersionID, rec.Pin)
+		return err
 	})
 	f.qaCalls++
 	f.answer = q
@@ -259,7 +311,7 @@ func TestV19(t *testing.T) {
 	rec, err = e.Resume(ctx, s, u, rec.OperationID)
 	must(err)
 	if rec.State != "reconciling" || f.qaCalls != 1 || gate() == nil {
-		t.Fatal("QA reconciliation")
+		t.Fatal("QA reconciliation", f.qaErr)
 	}
 	rec, err = e.Resume(ctx, s, u, rec.OperationID)
 	must(err)
@@ -271,6 +323,40 @@ func TestV19(t *testing.T) {
 		t.Fatal("matrix")
 	}
 	t.Log("Whippet run-list run-detail QA passed", v.EvidenceDigest)
+	// Roll back each synthetic fault. Even a still well-formed receipt with
+	// another provider proof must not match the already recorded evidence.
+	for name, stmt := range map[string]string{
+		"proof substitution": `update operation_receipts set result=jsonb_set(result,'{Proof}','"other"') where id=$1`,
+		"authorization":      `update operation_receipts set result=jsonb_set(result,'{Authorization}','"other"') where id=$1`,
+		"usage":              `update agent_attempts set tokens=tokens+1 where receipt_id=$1`,
+		"lease":              `update operation_receipts set result=jsonb_set(result,'{WorkLease}','2') where id=$1`,
+		"grant":              `update connection_grants set actions='{read}' where id=$1`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			rollback := errors.New("rollback fixture")
+			err := within(func(tx pgx.Tx) error {
+				key := f.answer.ReceiptID
+				if name == "grant" {
+					key = f.grant
+				}
+				tag, err := tx.Exec(ctx, stmt, key)
+				if err != nil {
+					return err
+				}
+				if tag.RowsAffected() != 1 {
+					t.Fatal("missing fixture")
+				}
+				if _, err = e.Check(ctx, tx, s, u, f.ds); !errors.Is(err, ErrBlocked) {
+					t.Fatal("expected blocked", err)
+				}
+				return rollback
+			})
+			if !errors.Is(err, rollback) {
+				t.Fatal(err)
+			}
+		})
+	}
+	must(gate())
 	must(within(func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, "update operation_receipts set state='failed' where id=$1", f.answer.ReceiptID)
 		return err

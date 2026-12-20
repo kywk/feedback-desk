@@ -42,6 +42,21 @@ func main() {
 	if manifest == "" {
 		manifest = "db/manifest.json"
 	}
+	if len(os.Args) > 1 {
+		if dbcheck.Verify(ctx, pool, "collie", manifest) != nil {
+			log.Fatal("database verification failed")
+		}
+		reader, err := sourceReader(pool)
+		if err != nil {
+			log.Fatal("source configuration invalid")
+		}
+		job, stop := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer stop()
+		if runWorker(job, pool, resolution.ConfigFromEnv(reader), os.Args[1:]) != nil {
+			log.Fatal("R9 operation incomplete")
+		}
+		return
+	}
 	mux, err := managementMux(ctx, pool, manifest)
 	if err != nil {
 		log.Fatal("database or source configuration invalid")
@@ -58,7 +73,17 @@ func managementMux(ctx context.Context, pool *pgxpool.Pool, manifest string) (*h
 	if err := dbcheck.Verify(ctx, pool, "collie", manifest); err != nil {
 		return nil, err
 	}
-	var reader source.Reader = airedale.Reader{Origin: os.Getenv("COLLIE_AIREDALE_ORIGIN"), TokenDir: os.Getenv("COLLIE_AIREDALE_TOKEN_DIR")}
+	reader, err := sourceReader(pool)
+	if err != nil {
+		return nil, err
+	}
+	return managementRoutes(pool, reader), nil
+}
+func airedaleReader() airedale.Reader {
+	return airedale.Reader{Origin: os.Getenv("COLLIE_AIREDALE_ORIGIN"), TokenDir: os.Getenv("COLLIE_AIREDALE_TOKEN_DIR")}
+}
+func sourceReader(pool *pgxpool.Pool) (source.Reader, error) {
+	var reader source.Reader = airedaleReader()
 	if path := os.Getenv("COLLIE_NATIVE_CONFIG"); path != "" {
 		s := source.Scope{Pool: pool, Org: os.Getenv("COLLIE_ORG_ID"), Workspace: os.Getenv("COLLIE_WORKSPACE_ID"), User: os.Getenv("COLLIE_WORKER_USER")}
 		r, err := native.New(s, path, reader)
@@ -67,7 +92,7 @@ func managementMux(ctx context.Context, pool *pgxpool.Pool, manifest string) (*h
 		}
 		reader = r
 	}
-	return managementRoutes(pool, reader), nil
+	return reader, nil
 }
 
 func managementRoutes(pool *pgxpool.Pool, reader source.Reader) *http.ServeMux {
@@ -87,11 +112,11 @@ func managementRoutes(pool *pgxpool.Pool, reader source.Reader) *http.ServeMux {
 			cfg.Reviews = pins.Reviews()
 		}
 	}
+	if pool != nil {
+		cfg.Lifecycle = resolution.Register(mux, pool, resolution.ConfigFromEnv(reader))
+	}
 	ticket.Register(mux, pool, cfg)
 	analysisapi.Register(mux, pool, cfg)
-	if pool != nil {
-		resolution.Register(mux, pool, resolution.ConfigFromEnv(reader))
-	}
 	repository.Register(mux, pool, cfg)
 	workspace.Register(mux, pool)
 	agentadmin.Register(mux, pool)

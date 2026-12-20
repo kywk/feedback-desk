@@ -27,7 +27,7 @@ func TestRound(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	canonical, err := proof.QAInput(raw)
+	canonical, err := v.QAInput(raw)
 	if err != nil || !bytes.Equal(canonical, raw) || bytes.Contains(raw, []byte("private")) {
 		t.Fatal(string(raw))
 	}

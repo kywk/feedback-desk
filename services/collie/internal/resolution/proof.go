@@ -41,11 +41,20 @@ func (c Config) current(ctx context.Context, tx pgx.Tx, u v.Subject) []v.Deploym
 	}
 	observed := r.ObservedAt
 	r.ObservedAt = time.Time{}
+	// Match verificationproof.Current's per-recipient source reference.
+	// Select the latest record before checking expiry so an invalid
+	// replacement cannot expose an earlier approval.
+	refs := make(map[string]string, len(r.Components))
+	for _, item := range r.Components {
+		refs[item.RepositoryID] = pin(u, source, version, item.RepositoryID, r.ReleaseRef)
+	}
 	rows, err := tx.Query(ctx, `select x.repo_id::text,h.id::text,h.receipt_id::text,h.commit_ref,h.mr_ref,p.id::text,p.digest,d.deployed_at
  from repair_targets x join repair_tasks h on h.target_id=x.id and h.state='completed'
  join deployments d on d.repair_id=h.id and d.environment_id=$2 and d.release_ref=$3 and d.commit_ref=h.commit_ref
- join evidence p on p.id=d.proof_id and p.ticket_id=$4 and p.kind='deployment' and p.revision=$5 and p.visibility='internal' and p.expires_at>clock_timestamp()
- where x.plan_id=$1 order by x.deploy_order,x.id`, u.PlanID, u.EnvironmentID, r.ReleaseRef, u.TicketID, u.VersionID)
+ join lateral (select id,digest,visibility,expires_at from evidence
+ where ticket_id=$4 and kind='deployment' and revision=$5 and source_ref=($6::jsonb ->> x.repo_id::text)
+ order by created_at desc,id desc limit 1) p on p.visibility='internal' and p.expires_at>clock_timestamp()
+ where x.plan_id=$1 order by x.deploy_order,x.id`, u.PlanID, u.EnvironmentID, r.ReleaseRef, u.TicketID, u.VersionID, refs)
 	if err != nil {
 		return nil
 	}

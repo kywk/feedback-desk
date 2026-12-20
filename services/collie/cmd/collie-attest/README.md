@@ -36,8 +36,10 @@ go run ./cmd/collie-attest < approved.json
 | verification.manual | Coverage 同上，加 DeploymentDigest（inspect 後 resolution 的 deploymentDigest）、ExecutedAt（部署後 UTC RFC3339，Z 結尾）、Result（passed、failed 或 inconclusive）。本人實測後發行，將輸出 UUID 作為 manual 的 proofId，其餘值原樣送管理 API。 |
 | case.invitation | EvidenceDigest 取 passed 的 evidenceDigest。Summary、Version、Steps 分別為公開摘要、當前 ReleaseRef、非空且不重複的步驟字串陣列。逐字確認只揭露本單可公開內容，人工排除其他單、個資與內部細節。版本若非公開代號不得核准。 |
 
+邀驗核准時，同一交易另寫入同時到期的 internal `case.delivery`，保存 Gate 回傳的完整 Clearance 與核准公開內容。邀驗須由核准本人以同一工作區身分提出。原鍵重試須有唯一且內容、到期時間皆相符的送達證據。僅有舊公開證據時拒絕重試，須用新鍵重新核准。同一人、同單、同一 Subject 已有有效送達證據時拒絕另鍵重發。
+
 本版未接 Whippet 產物查證，配置時阻擋人工與邀驗。成功只輸出證據 UUID，有效一小時。在有效狀態下用原鍵及相同內容重試可取回原 ID，異內容回滾。結果不明時先按工作區、actor_ref 與 operation_key 查 operation_receipts，external_ref 對應 evidence.id 與 audit_logs.trace_id，target_ref 是原單，expected_revision 是版本。收據與稽核只存參照和摘要，審核端另保管核准輸入。邀驗仍須由管理 API 重驗，發行不代表已送達。
 
 ## 隔離測試
 
-從 services/collie 執行 `unset GOROOT; sh cmd/collie-attest/test-postgres.sh`。只使用本機快取映像、新容器與 T21 合成資料，內存 HTTP 路由不啟動伺服器或投遞者。成功回收本次容器，失敗保留。checks.go 對齊 resolution 的未匯出權限與觀測計算，調整任一側須重跑相容測試。
+從 services/collie 執行 `unset GOROOT; sh cmd/collie-attest/test-postgres.sh`。只使用本機快取映像、新容器與 T21 合成資料，記憶體 HTTP 路由搭配 resolution.Dispatch 驗證內建單公開留言、送達收據及去重，不啟動外部服務。成功回收本次容器，失敗保留。checks.go 對齊 resolution 的未匯出權限與觀測計算，調整任一側須重跑相容測試。

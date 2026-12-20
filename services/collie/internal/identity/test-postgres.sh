@@ -29,6 +29,14 @@ docker run --rm --network "container:$cid" \
  -e FLYWAY_TARGET=1 -e FLYWAY_LOCATIONS=filesystem:/flyway/sql \
  -v "$PWD/db/migrations/V1__init.sql:/flyway/sql/V1__init.sql:ro" \
  flyway/flyway:13.13.0 migrate validate
+COLLIE_OPS_PASSWORD=$(openssl rand -hex 24)
+export COLLIE_OPS_PASSWORD COLLIE_OPS_USER=fixture_ops
+docker exec -i -e COLLIE_OPS_PASSWORD "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d collie <<'SQL'
+\getenv ops_password COLLIE_OPS_PASSWORD
+CREATE ROLE collie_account_ops NOLOGIN;
+CREATE ROLE fixture_ops LOGIN PASSWORD :'ops_password' IN ROLE collie_account_ops;
+GRANT CONNECT ON DATABASE collie TO fixture_ops;
+SQL
 unset DB_MANIFEST
 addr=$(docker port "$cid" 5432/tcp)
 export COLLIE_DATABASE_URL="postgres://collie_app:$pw@$addr/collie?sslmode=disable"
@@ -59,7 +67,7 @@ SQL
  exit 0
 fi
 if [ "${1:-}" = vault ]; then
- COLLIE_VAULT_URL="postgres://collie_vault:$vault@$addr/collie?sslmode=disable" go test -count=1 -v ./internal/secrets/...
+ DB_MANIFEST="$PWD/db/manifest.json" COLLIE_VAULT_URL="postgres://collie_vault:$vault@$addr/collie?sslmode=disable" go test -count=1 -v ./internal/secrets/...
  exit 0
 fi
 go test -count=1 -v ./internal/identity ./cmd/collie-admin

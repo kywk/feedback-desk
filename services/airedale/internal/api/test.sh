@@ -5,7 +5,7 @@ if [ "${1-}" = "--exec" ]; then
     shift
     docker cp "$1" "$pg:/tmp/api.test"
     shift
-    exec docker exec -e AIREDALE_V07=1 -e DB_MANIFEST=/tmp/manifest.json "$pg" /tmp/api.test "$@"
+    exec docker exec -e AIREDALE_OPS_USER=fixture_ops -e AIREDALE_OPS_PASSWORD -e AIREDALE_V07=1 -e DB_MANIFEST=/tmp/manifest.json "$pg" /tmp/api.test "$@"
 fi
 
 
@@ -17,12 +17,18 @@ for i in $(seq 1 60); do
     if docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
     sleep 1
 done
-docker exec -i "$pg" psql -X -v ON_ERROR_STOP=1 -U postgres <<'SQL'
+AIREDALE_OPS_PASSWORD=$(openssl rand -hex 24)
+export AIREDALE_OPS_PASSWORD
+docker exec -u postgres "$pg" sh -ec 'sed -i "1i host airedale fixture_ops 127.0.0.1/32 scram-sha-256" "$PGDATA/pg_hba.conf"; pg_ctl reload'
+docker exec -i -e AIREDALE_OPS_PASSWORD "$pg" psql -X -v ON_ERROR_STOP=1 -U postgres <<'SQL'
+\getenv ops_password AIREDALE_OPS_PASSWORD
+CREATE ROLE airedale_account_ops NOLOGIN;
+CREATE ROLE fixture_ops LOGIN PASSWORD :'ops_password' IN ROLE airedale_account_ops;
 CREATE ROLE airedale_migrator LOGIN;
 CREATE ROLE airedale_app LOGIN;
 CREATE DATABASE airedale;
 REVOKE ALL ON DATABASE airedale FROM PUBLIC;
-GRANT CONNECT ON DATABASE airedale TO airedale_migrator, airedale_app;
+GRANT CONNECT ON DATABASE airedale TO airedale_migrator, airedale_app, fixture_ops;
 REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;
 \connect airedale
 ALTER SCHEMA public OWNER TO airedale_migrator;

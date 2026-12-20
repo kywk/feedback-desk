@@ -7,6 +7,7 @@
   },
   "scripts": {
     "build": "vite build --ssr src/index.ts && chmod +x dist/index.js",
+    "test": "pnpm run build && node --test cli.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

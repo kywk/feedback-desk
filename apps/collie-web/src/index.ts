@@ -2,6 +2,8 @@
 import { createApp, h } from 'vue'
 import { authenticate, beginOidc, consumeCallback, type Schema } from './api.ts'
 import { createAccess } from './access.ts'
+import { Administration } from './admin.ts'
+import { Workbench, readiness } from './workbench.ts'
 import '@airedale/ui/style.css'
 import './style.css'
 
@@ -69,20 +71,39 @@ function picker(label: string, value: string, items: string[][], select: (id: st
 
 function workspacePanel(user: Schema['Principal']) {
   const current = view.workspace
+  const client = access.client()!
+  const org = view.org
+  const denied = (status: number) => access.denied(client, org, current, status)
+  async function created(id: string) {
+    await access.selectOrg(org)
+    if (view.org === org && view.workspaces.some(w => w.workspaceId === id)) await access.selectWorkspace(id)
+    if (view.org === org) view.message = '工作區已建立。'
+  }
+  async function granted() {
+    await access.refresh()
+    if (view.org === org) view.message = '已授予連線權限。'
+  }
   return [
-    h('h1', '選擇工作區'),
+    h('h1', current ? '工作台' : '選擇工作區'),
     h('p', user.displayName + (user.platformAdmin ? ' · 平台管理員' : '')),
-    h('section', [
+    h('section', { class: 'picker' }, [
       picker('組織', view.org, view.organizations.map(o => [o.organizationId, o.name, o.slug]), access.selectOrg),
       view.org && picker('工作區', current?.workspaceId ?? '',
         view.workspaces.map(w => [w.workspaceId, w.name, w.slug]), access.selectWorkspace),
       h('button', { disabled: view.busy, onClick: access.refresh }, '重新整理權限'),
     ]),
-    current && h('section', { 'aria-live': 'polite' }, [
+    org && !view.busy && h(Administration, {
+      key: org + ':' + current?.workspaceId, client, org, space: current, denied, created, granted,
+    }),
+    current && h('div', { class: 'row identity', 'aria-live': 'polite' }, [
       h('h2', current.name),
       h('strong', '我的工作區角色'),
       h('div', current.roles.map(role => roles[role]).filter(Boolean).join('、') || '未授予工作區角色'),
     ]),
+    current && !current.roles.length && readiness(current),
+    current && current.roles.length > 0 && !view.busy && h(Workbench, {
+      key: current.workspaceId, client, space: current, denied,
+    }),
   ]
 }
 
@@ -96,7 +117,7 @@ document.addEventListener('visibilitychange', () => {
 })
 
 createApp({
-  render: () => h('main', [
+  render: () => h('main', { class: view.user ? 'desk' : 'login' }, [
     h('header', [
       h('strong', 'Collie'),
       view.user && h('button', { disabled: view.busy, onClick: access.logout }, '登出'),

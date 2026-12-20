@@ -9,9 +9,11 @@ import (
 
 	"collie/internal/agentadmin"
 	"collie/internal/identity"
+	"collie/internal/integration/airedale"
 	"collie/internal/platform"
 	"collie/internal/secrets"
 	"collie/internal/template"
+	"collie/internal/ticket"
 	"collie/internal/workspace"
 	"dbcheck"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -56,6 +58,14 @@ func managementRoutes(pool *pgxpool.Pool) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", platform.Readiness(pool))
 	identity.Register(mux, pool)
+	ticket.Register(mux, pool, ticket.Config{
+		Origin:    os.Getenv("COLLIE_PUBLIC_ORIGIN"),
+		UploadDir: os.Getenv("COLLIE_UPLOAD_DIR"),
+		Reader: airedale.Reader{
+			Origin:   os.Getenv("COLLIE_AIREDALE_ORIGIN"),
+			TokenDir: os.Getenv("COLLIE_AIREDALE_TOKEN_DIR"),
+		},
+	})
 	workspace.Register(mux, pool)
 	agentadmin.Register(mux, pool)
 	template.Register(mux, pool)

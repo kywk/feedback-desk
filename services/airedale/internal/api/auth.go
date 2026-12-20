@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"airedale/internal/platform"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -47,9 +46,18 @@ type Setup struct {
 }
 
 func Bootstrap(ctx context.Context, p *pgxpool.Pool, s Setup) (object, error) {
-	if err := platform.CheckSchema(ctx, p); err != nil {
-		return nil, err
+	actor, err := operator(ctx, p)
+	if err != nil {
+		return nil, refuse(ctx, p, actor, "bootstrap")
 	}
+	result, err := bootstrap(ctx, p, s, actor)
+	if err != nil {
+		return nil, refuse(ctx, p, actor, "bootstrap")
+	}
+	return result, nil
+}
+
+func bootstrap(ctx context.Context, p *pgxpool.Pool, s Setup, actor string) (object, error) {
 	q := &request{ctx: ctx, trace: id(), receipt: id(), user: id(), ws: id(), org: id(), op: "bootstrap", kind: "session"}
 	err := transaction(q, p, func() {
 		q.exec("SELECT pg_advisory_xact_lock(30601)")
@@ -73,14 +81,14 @@ func Bootstrap(ctx context.Context, p *pgxpool.Pool, s Setup) (object, error) {
 				require(a.Login == "" && a.Password == "", 422)
 				q.exec("INSERT INTO users(id,kind,display_name,platform_admin) VALUES($1,'service',$2,false)", user, a.DisplayName)
 			} else {
-				require(len(a.Password) >= 12 && strings.TrimSpace(a.Password) != "", 422)
+				require(strings.TrimSpace(a.Login) != "" && len(a.Password) <= 4096 && len(a.Password) >= 12 && strings.TrimSpace(a.Password) != "", 422)
 				q.exec("INSERT INTO users(id,kind,display_name,login,password_hash,platform_admin) VALUES($1,'human',$2,$3,$4,$5)", user, a.DisplayName, a.Login, passwordHash(a.Password, token()), i == 0)
 			}
 			q.exec("INSERT INTO organization_members(id,organization_id,user_id,role,state) VALUES($1,$2,$3,$4,'active')", om, q.org, user, role)
 			q.addMember(om, access)
 			members = append(members, om)
 		}
-		q.systemAudit(q.user, q.ws)
+		q.systemAudit(actor, q.user)
 		q.output = object{"workspaceId": q.ws, "organizationId": q.org, "memberIds": members}
 	})
 	return q.output, err

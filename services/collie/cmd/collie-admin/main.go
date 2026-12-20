@@ -1,47 +1,87 @@
 package main
 
 import (
-	"collie/internal/identity"
 	"context"
-	"dbcheck"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 	"time"
 
+	"collie/internal/identity"
+
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func main() {
-	url := os.Getenv("COLLIE_DATABASE_URL")
-	info, e := os.Stdin.Stat()
-	if e != nil || info.Mode()&os.ModeCharDevice != 0 || len(os.Args) != 3 || os.Args[1] != "bootstrap" || url == "" {
-		fmt.Fprintln(os.Stderr, "usage: COLLIE_DATABASE_URL=... collie-admin bootstrap LOGIN < password-file")
-		os.Exit(2)
+	if status := run(); status != 0 {
+		os.Exit(status)
+	}
+}
+func run() int {
+	dsn := os.Getenv("COLLIE_DATABASE_URL")
+	if len(os.Args) != 3 || dsn == "" || strings.TrimSpace(os.Args[2]) == "" {
+		fmt.Fprintln(os.Stderr, "usage: collie-admin bootstrap|issue-recovery|recover LOGIN")
+		return 2
+	}
+	action, login := os.Args[1], os.Args[2]
+	var code, password string
+	var file *os.File
+	switch action {
+	case "bootstrap", "recover":
+		info, err := os.Stdin.Stat()
+		if err != nil || info.Mode()&os.ModeCharDevice != 0 {
+			return 2
+		}
+		b, err := io.ReadAll(io.LimitReader(os.Stdin, 4201))
+		if err != nil || len(b) > 4200 {
+			return 2
+		}
+		password = strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
+		if action == "recover" {
+			code, password, _ = strings.Cut(password, "\n")
+			code = strings.TrimSuffix(code, "\r")
+		}
+		if strings.ContainsAny(password, "\r\n") {
+			return 2
+		}
+	case "issue-recovery":
+		var err error
+		file, err = os.OpenFile(os.Getenv("COLLIE_RECOVERY_FILE"), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return 2
+		}
+		defer file.Close()
+	default:
+		return 2
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	b, e := io.ReadAll(io.LimitReader(os.Stdin, 4099))
-	if e == nil {
-		pool, err := pgxpool.New(ctx, url)
-		if err == nil {
-			defer pool.Close()
-			manifest := os.Getenv("DB_MANIFEST")
-			if manifest == "" {
-				manifest = "db/manifest.json"
-			}
-			if dbcheck.Verify(ctx, pool, "collie", manifest) != nil {
-				fmt.Fprintln(os.Stderr, "database verification failed")
-				os.Exit(1)
-			}
-			org, err := identity.Bootstrap(ctx, pool, os.Args[2], strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r"))
-			if err == nil {
-				fmt.Println(org)
-				return
-			}
-		}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		return 1
 	}
-	fmt.Fprintln(os.Stderr, "bootstrap failed or already initialized")
-	os.Exit(1)
+	defer pool.Close()
+	var result string
+	if action == "bootstrap" {
+		result, err = identity.Bootstrap(ctx, pool, login, password)
+	} else {
+		result, err = identity.Recover(ctx, pool, login, file != nil, code, password)
+	}
+	if err != nil {
+		if err == identity.ErrVerification {
+			fmt.Fprintln(os.Stderr, "database verification failed")
+		} else {
+			fmt.Fprintln(os.Stderr, "account operation refused")
+		}
+		return 1
+	}
+	if file != nil {
+		if _, err = fmt.Fprintln(file, result); err != nil || file.Sync() != nil {
+			return 1
+		}
+	} else if action == "bootstrap" {
+		fmt.Println(result)
+	}
+	return 0
 }

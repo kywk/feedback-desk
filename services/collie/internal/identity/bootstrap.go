@@ -7,7 +7,19 @@ import (
 )
 
 func Bootstrap(ctx context.Context, pool *pgxpool.Pool, login, password string) (string, error) {
-	if blank(login) {
+	actor, err := operator(ctx, pool)
+	if err != nil {
+		return "", refuse(ctx, pool, actor, "bootstrap")
+	}
+	result, err := bootstrap(ctx, pool, login, password, actor)
+	if err != nil {
+		return "", refuse(ctx, pool, actor, "bootstrap")
+	}
+	return result, nil
+}
+
+func bootstrap(ctx context.Context, pool *pgxpool.Pool, login, password, actor string) (string, error) {
+	if blank(login) || len(password) < 12 {
 		return "", status(400)
 	}
 	hash, e := HashPassword(password)
@@ -42,7 +54,7 @@ func Bootstrap(ctx context.Context, pool *pgxpool.Pool, login, password string) 
 	if _, e = tx.Exec(ctx, "insert into organization_members(id,organization_id,user_id,role,state) values($1,$2,$3,'admin','active')", id(), o, u); e != nil {
 		return "", e
 	}
-	if e = audit(ctx, tx, u, "bootstrap", o, id()); e != nil {
+	if e = audit(ctx, tx, actor, "bootstrap", u, id()); e != nil {
 		return "", e
 	}
 	return o, tx.Commit(ctx)

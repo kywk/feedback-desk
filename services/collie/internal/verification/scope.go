@@ -15,12 +15,13 @@ import (
 )
 
 var (
-	ErrBlocked  = errors.New("verification blocked")
-	ErrConflict = errors.New("operation conflict")
-	ErrRequired = errors.New("precondition required")
-	ErrStale    = errors.New("stale resolution")
-	ErrInvalid  = errors.New("invalid verification")
-	ErrDenied   = errors.New("verification denied")
+	ErrKeyConflict = fmt.Errorf("operation key reused: %w", ErrConflict)
+	ErrBlocked     = errors.New("verification blocked")
+	ErrConflict    = errors.New("operation conflict")
+	ErrRequired    = errors.New("precondition required")
+	ErrStale       = errors.New("stale resolution")
+	ErrInvalid     = errors.New("invalid verification")
+	ErrDenied      = errors.New("verification denied")
 )
 
 func id() string { return uuid.Must(uuid.NewV7()).String() }
@@ -58,11 +59,12 @@ type Access struct {
 	Published     []Test
 }
 type Engine struct {
-	DB      platform.Beginner
-	Sharing Sharing
-	Sources map[string]DeploymentSource
-	Whippet Whippet
-	QA      QA
+	DB             platform.Beginner
+	ResolutionETag func(context.Context, pgx.Tx, platform.Scope, string) (string, error)
+	Sharing        Sharing
+	Sources        map[string]DeploymentSource
+	Whippet        Whippet
+	QA             QA
 	// Authorize and Validate run inside the locked transaction. See README.
 	Authorize func(context.Context, pgx.Tx, platform.Scope, Subject, []Target) (Access, error)
 	Validate  func(context.Context, pgx.Tx, platform.Scope, Subject, []Deployment, []Run, Attestation) error
@@ -95,7 +97,7 @@ func (e *Engine) load(ctx context.Context, tx pgx.Tx, s platform.Scope, c Comman
  join users u on u.id=om.user_id
  where w.id=$1 and o.id=$2 and u.id=$3 and u.kind='human' and u.disabled_at is null
  and w.state='active' and o.state='active' and m.state='active' and om.state='active'
- and exists(select from member_roles where member_id=m.id and role='developer')
+ and exists(select from member_roles where member_id=m.id and role in ('admin','developer'))
  for update of w for share of m,om,u,o`, s.WorkspaceID, s.OrganizationID, s.UserID).Scan(&ok)
 	if err != nil {
 		return a, errors.Join(ErrDenied, err)
@@ -115,7 +117,7 @@ func (e *Engine) load(ctx context.Context, tx pgx.Tx, s platform.Scope, c Comman
  join source_bindings b on b.id=t.binding_id cross join repair_plans p
  where t.id=$1 and p.id=$2 and t.phase in ('deployment','verification','acceptance','analysis')
  and t.control='active' and t.status not in ('cancelled','closed') and t.closed_at is null and t.deleted_at is null
- and f.state in ('running','paused') and f.stopped_at is null and l.enabled and b.enabled_at is not null
+ and f.state='running' and f.stopped_at is null and l.enabled and b.enabled_at is not null
  and f.round=(select max(round) from workflow_runs where ticket_id=t.id) for share of l,b`, c.TicketID, c.PlanID).Scan(&a.VersionID, &a.SourceRevision, &a.RunID, &a.PlanDigest, &a.Policy, &a.Epoch, &a.Phase)
 	if err != nil {
 		return a, errors.Join(ErrBlocked, err)

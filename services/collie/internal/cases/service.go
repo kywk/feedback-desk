@@ -18,7 +18,7 @@ func (s Store) Read(ctx context.Context, sc platform.Scope, t string) (Resolutio
 		if e != nil {
 			return e
 		}
-		out, _, e = x.resolve(i, a)
+		out, _, e = x.resolve(i, a, false)
 		return e
 	})
 	if e != nil {
@@ -27,7 +27,7 @@ func (s Store) Read(ctx context.Context, sc platform.Scope, t string) (Resolutio
 	return out, nil
 }
 
-func (x session) resolve(i Input, a Access) (Resolution, []v.Clearance, error) {
+func (x session) resolve(i Input, a Access, invite bool) (Resolution, []v.Clearance, error) {
 	r := Resolution{TicketID: i.TicketID, Cases: []CaseView{}, Checks: []Check{}}
 	var passed []v.Clearance
 	stamp := []any{i, a, x.member}
@@ -85,9 +85,29 @@ func (x session) resolve(i Input, a Access) (Resolution, []v.Clearance, error) {
 		}
 		check := Check{PlanID: p.Plan, EnvironmentID: p.Env, State: "blocked"}
 		stamp = append(stamp, p, d)
+		// A new round for the same release can have an identical projection.
+		// Bind its receipt and generation too, scoped to this visible pair.
+		var revision string
+		if e = x.row(`select coalesce((select o.id::text||':'||o.row_version from workflow_events w
+ join operation_receipts o on o.id=w.receipt_id where w.run_id=$1 and w.stage='verification'
+ and o.action='verification' and o.target_ref=$2 and o.result->>'PlanID'=$3 and o.result->>'EnvironmentID'=$4
+ order by w.sequence desc limit 1),'')`, i.RunID, i.TicketID, p.Plan, p.Env).Scan(&revision); e != nil {
+			return r, nil, e
+		}
+		stamp = append(stamp, revision)
 		if x.Gate != nil {
-			clear, e := x.Gate.Check(x, x.tx, x.scope, b, d)
-			if e == nil && valid(clear, b) {
+			var clear v.Clearance
+			state := "passed"
+			if x.Status != nil {
+				state, clear, e = x.Status(x, x.tx, x.scope, b, d)
+			}
+			if x.Status == nil || (invite && e == nil && state == "passed") {
+				clear, e = x.Gate.Check(x, x.tx, x.scope, b, d)
+			}
+			if e == nil && state != "passed" {
+				check.State = state
+				check.DeploymentDigest = clear.DeploymentDigest
+			} else if e == nil && valid(clear, b) {
 				check.State = "passed"
 				check.DeploymentDigest = clear.DeploymentDigest
 				check.EvidenceDigest = clear.EvidenceDigest
@@ -131,7 +151,7 @@ func (s Store) write(ctx context.Context, sc platform.Scope, w Write, l Link, in
 		e = x.row(`select id::text,target_ref,state,request_digest from operation_receipts where actor_ref=$1 and operation_key=$2`, sc.UserID.String(), w.IdempotencyKey).Scan(&out.OperationID, &out.ResourceID, &out.State, &prior)
 		if e == nil {
 			if prior != hash {
-				return Conflict
+				return KeyConflict
 			}
 			if in != nil {
 				return x.recheck(out.OperationID, false)
@@ -150,7 +170,7 @@ func (s Store) write(ctx context.Context, sc platform.Scope, w Write, l Link, in
 		if !i.active() {
 			return Conflict
 		}
-		r, passed, e := x.resolve(i, a)
+		r, passed, e := x.resolve(i, a, in != nil)
 		if e != nil {
 			return e
 		}
@@ -249,4 +269,22 @@ func (x session) link(i Input, l Link) (string, error) {
 		return "", Conflict
 	}
 	return c, e
+}
+
+// ResolutionETag uses the caller's locked transaction, including the same
+// visibility and verification projection as GET. Status never requests an ETag.
+func (s Store) ResolutionETag(ctx context.Context, tx pgx.Tx, sc platform.Scope, t string) (string, error) {
+	x := session{s, ctx, tx, sc, ""}
+	if err := x.lock(true); err != nil {
+		return "", err
+	}
+	if err := x.group(t, ""); err != nil {
+		return "", err
+	}
+	i, a, err := x.input(t)
+	if err != nil {
+		return "", err
+	}
+	r, _, err := x.resolve(i, a, false)
+	return r.ETag, err
 }

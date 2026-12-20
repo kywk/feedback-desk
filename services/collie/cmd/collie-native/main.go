@@ -19,7 +19,7 @@ import (
 
 func main() {
 	if run() != nil {
-		log.Fatal("native worker startup or listener failed")
+		log.Fatal("native worker operation failed")
 	}
 }
 func run() error {
@@ -43,6 +43,18 @@ func run() error {
 	s := source.Scope{Pool: pool, Org: os.Getenv("COLLIE_ORG_ID"), Workspace: os.Getenv("COLLIE_WORKSPACE_ID"), User: os.Getenv("COLLIE_WORKER_USER")}
 	w, e := worker.New(s, os.Getenv("COLLIE_NATIVE_CONFIG"))
 	if e != nil {
+		return e
+	}
+	if len(os.Args) > 1 {
+		if len(os.Args) != 3 || os.Args[1] != "write" {
+			return source.Hidden
+		}
+		ctx, stop := context.WithTimeout(ctx, 90*time.Second)
+		defer stop()
+		state, e := w.Write(ctx, os.Args[2])
+		if state != "" {
+			log.Print(state)
+		}
 		return e
 	}
 	if !w.Direct() {

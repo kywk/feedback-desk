@@ -145,3 +145,9 @@ func (a *Adapter) Verify(ctx context.Context, r native.Route, headers http.Heade
 	}
 	return id, h, nil
 }
+
+// UnambiguousJSON applies the webhook key rules to approved native write
+// documents, including nested Jira field values.
+func UnambiguousJSON(raw []byte) bool {
+	return utf8.Valid(raw) && json.Valid(raw) && unique(json.NewDecoder(bytes.NewReader(raw)), 0)
+}

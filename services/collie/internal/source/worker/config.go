@@ -32,6 +32,7 @@ type Config struct {
 type Evidence struct {
 	Editors  map[string]string
 	Approved map[string]string
+	Writes   map[string]string
 }
 
 func private(path string) (*os.File, error) {

@@ -18,6 +18,7 @@ type policy struct {
 	Config
 	scope source.Scope
 	actor string
+	write *attempt
 }
 
 func (p policy) ref(ext string) source.Reference {
@@ -75,6 +76,9 @@ func (p policy) jiraAccess(ctx context.Context, id string, r source.Reference, a
 		return jira.Grant{}, source.Hidden
 	}
 	b, t, e := p.session(ctx, r, action)
+	if p.write != nil && action == "update" {
+		return jira.Grant{Binding: b, Authorization: t, ServiceActor: p.ServiceActor, Permissions: jira.Permissions(p.write.rights()), DoneStatuses: p.DoneStatuses}, e
+	}
 	level := "read"
 	if action == "comment" {
 		level = "comment"
@@ -91,6 +95,9 @@ func (p policy) Resolve(ctx context.Context, route native.Route, r source.Refere
 	}
 	b, t, e := p.session(ctx, r, "read")
 	level := "read"
+	if p.write != nil {
+		return gitlab.Session{Binding: b, Token: t, ServiceID: p.ServiceActor, Rights: p.write.rights()}, e
+	}
 	if e == nil {
 		if _, err := p.live(ctx, r, "comment"); err == nil {
 			level = "comment"
@@ -146,6 +153,12 @@ func (p policy) Check(ctx context.Context, b source.Binding, c gitlab.Check) (gi
 		var e error
 		d.Trigger, e = p.trigger(ctx, b, c.Change, d.Editor)
 		return d, e
+	case "update", "transition":
+		if p.write == nil || c != p.write.check() {
+			return d, source.Hidden
+		}
+		d.Rights = p.write.rights()
+		return d, p.reserve(ctx, b)
 	case "comment":
 		if e := p.release(ctx, b, c.Operation, c.Version, c.Body); e != nil {
 			return d, e
@@ -158,7 +171,17 @@ func (p policy) Check(ctx context.Context, b source.Binding, c gitlab.Check) (gi
 }
 
 func (p policy) jiraRelease(ctx context.Context, b source.Binding, m jira.Mutation) error {
-	if m.Field != "" || m.Transition != "" || m.Reference != b.Reference || !m.Staff {
+	if m.Reference != b.Reference || !m.Staff {
+		return source.Hidden
+	}
+	if p.write != nil {
+		a := p.write
+		if m.Operation != a.Operation || m.Version != a.SourceRevision || m.Field != a.Field || m.Transition != a.Transition || string(m.Value) != string(a.Value) || m.Body != "" {
+			return source.Hidden
+		}
+		return p.reserve(ctx, b)
+	}
+	if m.Field != "" || m.Transition != "" {
 		return source.Hidden
 	}
 	return p.release(ctx, b, m.Operation, m.Version, m.Body)

@@ -45,7 +45,33 @@ EvidenceFile 由可信審核流程逐綁定供應，格式如下。不得從通�
  "Approved":{"<operation UUID>":"<digest>"}}
 ```
 
-本程序只接公開純文字留言與不明結果對帳。未接欄位／狀態操作收據、機密工單、附件、證據供應器及 AI 執行。外部寫入與本機交易無法原子化。管理端能力上限與即時探測都須允許留言。
+## 單次回寫
+
+常駐程序只處理公開留言及其對帳。欄位與狀態由維運人員一次執行一筆，使用綁定的 ServiceActor 與已驗證的工作帳號，沿用既有回聲排除。此入口不接 AI 工作租約、附件、內部討論或機密資料。禁止將程式碼、敏感日誌及未核准內容放進請求。
+
+1. 確認 grant 與綁定都有 read、update。管理端 permissions 和可信 capabilities 均須列出該欄位或轉換。update 只開指定欄位，transition 另開指定轉換。每次仍向來源查證身分、原單、版本與權限。Jira 另查 editmeta 或可用轉換，GitLab 另查專案角色及封存狀態。
+2. 依當前工單製作 0600 UTF-8 JSON 檔，最大 64 KiB。Operation 用新 UUIDv7。TicketVersion 取 tickets.row_version，InputID、SourceRevision 取該單 current_revision 對應的 ticket_versions.id、source_revision。ExternalID 用原單穩定 ID。Epoch 取綁定 writer_epoch。
+3. 由獨立核准者核對目的地、工單、身分、版本及完整公開內容，執行 `shasum -a 256 "$request"`。將原檔含換行的十六進位小寫摘要加入既有 EvidenceFile 的 `"Writes":{"<Operation>":"<sha256>"}`，保留 Editors 和 Approved。請求者不得自行修改核准檔。核准後修改任何位元組都會被拒絕。
+4. 沿用上方環境，執行 `go run ./cmd/collie-native write "$request"`。此模式不啟動監聽、輪詢或留言派送。
+
+```json
+{
+  "Operation":"<UUIDv7>", "Workspace":"<workspace UUID>", "User":"<worker UUID>",
+  "Binding":"<binding UUID>", "Actor":"9", "Epoch":1,
+  "Ticket":"<ticket UUID>", "ExternalID":"101", "TicketVersion":1,
+  "InputID":"<version UUID>", "SourceRevision":"2026-01-01T00:00:00Z",
+  "Field":"title", "Value":"公開摘要"
+}
+```
+
+| 來源 | Field 與 Value | 轉換時移除 Field、Value，改填 Transition |
+| --- | --- | --- |
+| Jira Cloud、Data Center | 例如 summary 與 JSON 字串，其他欄位依來源 set 格式 | 例如字串 "7"，須在當前可用清單 |
+| GitLab.com、Self-Managed | title、description 或 labels，值為字串，標籤以逗號分隔。拒絕快速指令 | "close"。已結案不以此入口重開 |
+
+接手、暫停、結案、撤權、過期均停止派送。最後驗權與來源寫入跨系統，無法原子化。送出前提交 V1 operation_receipts，按 Operation 查 id。成功為 recorded，Jira external_ref 為原單 ID，GitLab 為回應的更新時間。相同請求重跑只查收據，同原版不得換鍵再送。下一次異動須先同步新版本並重新核准。
+
+若失聯或程序中斷，reconciling 會封鎖該單後續回寫。請以原鍵查收據，核對來源異動歷史、身分和版本，交由授權維運人員對帳。無法證實時保留現場，禁止刪收據或重發。此入口不自動解除待對帳狀態。
 
 ## 本機驗證
 
@@ -56,4 +82,4 @@ GOPROXY=off go test ./internal/integration/jira ./internal/integration/gitlab
 sh internal/source/worker/test-fresh.sh
 ```
 
-最後一項需本機 Docker 已有 postgres:16.11-alpine、flyway/flyway:13.13.0，另需 openssl。使用全新 tmpfs、隨機回環埠及合成 GitLab／DMZ transport。撤權後以回環 TLS 啟動執行檔。成功停止本次測試庫，失敗保留現場。四部署的 Adapter 測試與工作程序整合測試分開，均無真站證據。
+最後一項需本機 Docker 已有 postgres:16.11-alpine、flyway/flyway:13.13.0，另需 openssl。使用全新 tmpfs、隨機回環埠及合成 GitLab／DMZ transport，並以回環 TLS 模擬 Jira Data Center 與 GitLab Self-Managed 回寫。撤權後以回環 TLS 啟動執行檔。成功停止本次測試庫，失敗保留現場。四部署的 Adapter 測試與工作程序整合測試分開，均無真站證據。

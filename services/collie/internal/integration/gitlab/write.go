@@ -140,6 +140,10 @@ func (g *api) authorize(r record, m source.Comment, check Check) error {
 	if e != nil {
 		return e
 	}
+	// Check may commit a dispatch receipt. Reject insufficient live rights first.
+	if !permits(ceiling, check) {
+		return source.Hidden
+	}
 	check.Operation = m.Operation
 	check.Version = m.Version
 	d, e := g.access.Check(g.ctx, g.Binding, check)
@@ -147,7 +151,7 @@ func (g *api) authorize(r record, m source.Comment, check Check) error {
 		return e
 	}
 	allowed := intersect(ceiling, d.Rights)
-	if rank(allowed.Level) < rank(check.Action) || check.Action == "update" && !slices.Contains(allowed.Fields, check.Field) || check.Action == "transition" && !slices.Contains(allowed.Transitions, check.Body) {
+	if !permits(allowed, check) {
 		return source.Hidden
 	}
 	return nil
@@ -234,4 +238,8 @@ func (a *Adapter) put(ctx context.Context, m source.Comment, action, field strin
 		}
 	}
 	return stamp(result.Updated), nil
+}
+
+func permits(c Capabilities, check Check) bool {
+	return rank(c.Level) >= rank(check.Action) && (check.Action != "update" || slices.Contains(c.Fields, check.Field)) && (check.Action != "transition" || slices.Contains(c.Transitions, check.Body))
 }

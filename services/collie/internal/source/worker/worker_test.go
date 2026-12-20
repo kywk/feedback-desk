@@ -254,6 +254,9 @@ func TestFreshWorker(t *testing.T) {
 		t.Fatal("revocation")
 	}
 	smoke(t, s, dir, c.Binding)
+	for _, provider := range []string{"jira", "gitlab"} {
+		t.Run(provider, func(t *testing.T) { freshWrites(t, s, wm, provider) })
+	}
 }
 
 // Launch only after revocation, with no delivery pending and no live credentials.

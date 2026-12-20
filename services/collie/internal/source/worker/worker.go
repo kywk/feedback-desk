@@ -137,7 +137,7 @@ func build(s source.Scope, configs []Config, tr http.RoundTripper) (*Worker, err
 			w.writers[c.Provider] = out
 		}
 		for actor, d := range c.Delegates {
-			p := policy{c, s, actor}
+			p := policy{Config: c, scope: s, actor: actor}
 			p.scope.User = d.User
 			b, e := connect(p, &http.Client{Transport: tr})
 			if e != nil || out.routes[p.ref("")] != nil {

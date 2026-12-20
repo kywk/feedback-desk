@@ -66,6 +66,13 @@ export function sessionApi(session: Schema['Session']) {
     }, status)).json()
   }
 
+  const task = (id: string, taskId: string) => spacePath(id) + '/tasks/' + segment(taskId)
+
+  function change(path: string, tag: string, input: unknown, key: string) {
+    if (!validTag.test(tag)) throw new AccessError(428)
+    return post<Receipt>(path, input, key, 202, tag)
+  }
+
   const orgPath = (org: string) => '/organizations/' + segment(org)
   const spacePath = (id: string) => '/workspaces/' + segment(id)
   const tickets = (id: string) => spacePath(id) + '/tickets'
@@ -128,10 +135,32 @@ export function sessionApi(session: Schema['Session']) {
     messages: (id: string, tid: string) => list<Schema['TicketMessage']>(ticket(id, tid) + '/messages'),
     report: (id: string, input: Report, key: string) => post<Receipt>(tickets(id), input, key, 202),
     supplement(id: string, tid: string, tag: string, body: string, key: string) {
-      if (!validTag.test(tag)) throw new AccessError(428)
       const input: Input<'postMessage'> = { body, visibility: 'public' }
-      return post<Receipt>(ticket(id, tid) + '/messages', input, key, 202, tag)
+      return change(ticket(id, tid) + '/messages', tag, input, key)
     },
+    userId: session.userId,
+    events: (id: string, tid: string) => list<Schema['TicketEvent']>(ticket(id, tid) + '/events'),
+    jobs: (id: string, tid: string) => list<Schema['TicketJob']>(ticket(id, tid) + '/jobs'),
+    receipts: (id: string, tid: string) => list<Schema['OperationReceipt']>(ticket(id, tid) + '/receipts'),
+    async operation(id: string, operationId: string) {
+      const response = await request(spacePath(id) + '/operations/' + segment(operationId), { headers })
+      strongTag(response)
+      const result: Schema['OperationReceipt'] = await response.json()
+      if (result.operationId !== operationId) throw new AccessError(403)
+      return result
+    },
+    async task(id: string, taskId: string) {
+      const response = await request(task(id, taskId), { headers })
+      const item: operations['readTask']['responses'][200]['content']['application/json'] = await response.json()
+      if (item.taskId !== taskId) throw new AccessError(403)
+      return { item, tag: strongTag(response) }
+    },
+    control: (id: string, tid: string, tag: string, input: Input<'controlTicket'>, key: string) =>
+      change(ticket(id, tid) + '/actions', tag, input, key),
+    accept: (id: string, tid: string, tag: string, input: Input<'acceptTicket'>, key: string) =>
+      change(ticket(id, tid) + '/acceptance', tag, input, key),
+    cancel: (id: string, taskId: string, tag: string, input: Input<'cancelTask'>, key: string) =>
+      change(task(id, taskId) + '/cancel', tag, input, key),
     async workspaces(org: string) {
       const items = await list<Schema['WorkspaceSummary']>(orgPath(org) + '/workspaces')
       return items.filter(item => item.state === 'active' && item.organizationId === org)
@@ -172,7 +201,7 @@ export function consumeCallback(query: URLSearchParams): Schema['OidcCallback'] 
   return { code, state }
 }
 
-type Input<K extends 'createTicket' | 'postMessage'> = operations[K]['requestBody']['content']['application/json']
+export type Input<K extends 'createTicket' | 'postMessage' | 'controlTicket' | 'acceptTicket' | 'cancelTask'> = operations[K]['requestBody']['content']['application/json']
 export type Report = Extract<Input<'createTicket'>, { summary: string }>
 export type Detail = operations['readTicket']['responses'][200]['content']['application/json']
 type Receipt = operations['createTicket']['responses'][202]['content']['application/json']

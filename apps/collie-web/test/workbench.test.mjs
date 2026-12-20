@@ -120,3 +120,68 @@ test('舊工作區拒絕回應不清除新選擇，目前失權立即清除', as
   assert.equal(access.view.workspace, undefined)
   assert.deepEqual(access.view.workspaces, [])
 })
+
+test('追蹤依工單分頁，收據及任務檢查目標與強版本', async t => {
+  const tagged = item => Response.json(item, { headers: { ETag: '"task2"' } })
+  const { api, calls } = fixture(t, { items: [{ eventId: 'e' }], nextCursor: 'x&y' }, page(), page(), page(),
+    tagged({ operationId: 'op' }), tagged({ operationId: 'other' }), tagged({ taskId: 'other' }),
+    { taskId: 'j' }, tagged({ taskId: 'j' }), accepted(), denied(403), denied(404))
+  assert.deepEqual(await api.events('w', 't'), [{ eventId: 'e' }])
+  await api.jobs('w', 't')
+  await api.receipts('w', 't')
+  await api.operation('w', 'op')
+  assert.deepEqual(calls.map(c => c.url), [
+    '/workspaces/w/tickets/t/events', '/workspaces/w/tickets/t/events?cursor=x%26y',
+    '/workspaces/w/tickets/t/jobs', '/workspaces/w/tickets/t/receipts', '/workspaces/w/operations/op',
+  ])
+  await assert.rejects(api.operation('w', 'op'), { status: 403 })
+  await assert.rejects(api.task('w', 'j'), { status: 403 })
+  await assert.rejects(api.task('w', 'j'), { status: 428 })
+  const { tag } = await api.task('w', 'j')
+  await api.cancel('w', 'j', tag, { reason: '接手' }, 'k')
+  assert.equal(calls[9].url, '/workspaces/w/tasks/j/cancel')
+  assert.equal(calls[9].headers['If-Match'], '"task2"')
+  await assert.rejects(api.events('w', 't'), { status: 403 })
+  await assert.rejects(api.operation('w', 'op'), { status: 404 })
+})
+
+test('控制與驗收拒絕弱版本，衝突及失權不重送', async t => {
+  const { api, calls } = fixture(t, denied(412), denied(403), accepted())
+  const body = { action: 'takeover' }
+  assert.throws(() => api.control('w', 't', 'W/"1"', body, 'key'), { status: 428 })
+  await assert.rejects(api.control('w', 't', '"1"', body, 'key'), { status: 412 })
+  await assert.rejects(api.accept('w', 't', '"2"', { outcome: 'help' }, 'help'), { status: 403 })
+  await api.accept('w', 't', '"3"', { outcome: 'resolved' }, 'done')
+  assert.deepEqual(calls.map(c => [c.url.split('/').pop(), c.headers['If-Match'], c.headers['Idempotency-Key']]),
+    [['actions', '"1"', 'key'], ['acceptance', '"2"', 'help'], ['acceptance', '"3"', 'done']])
+})
+
+test('控制依逐單授權、角色、AI 與來源顯示，確認表單隔離欄位', async () => {
+  const { actions, controlBody, useControl, canAccept } = await import('../src/control.ts')
+  const { renderToString } = await import('vue/server-renderer')
+  const item = { allowedActions: ['assign', 'takeover', 'return_ai', 'close', 'approve'], sourceKind: 'jira' }
+  const board = { capabilities: ['assign', 'takeover'], aiConfigured: false }
+  const dev = { roles: ['developer'] }
+  assert.deepEqual(actions(item, dev, board), ['assign', 'takeover'])
+  assert.deepEqual(actions(item, { roles: ['viewer'] }, board), [])
+  assert.deepEqual(actions(item, { roles: ['reviewer'] }, board), ['approve'])
+  assert.deepEqual(actions({}, dev, board), [])
+  const own = { sourceKind: 'builtin', status: 'resolved', reporterRef: 'u' }
+  const reporter = { roles: ['reporter'] }
+  assert.equal(canAccept(own, reporter, 'u'), true)
+  assert.equal(canAccept(own, reporter, 'other'), false)
+  assert.equal(canAccept(own, { roles: ['viewer'] }, 'u'), false)
+  assert.equal(canAccept({ ...own, status: 'closed' }, reporter, 'u'), false)
+  const data = new FormData()
+  data.set('reason', '核對')
+  data.set('userId', 'u')
+  assert.deepEqual(controlBody('assign', data), { action: 'assign', userId: 'u' })
+  assert.deepEqual(controlBody('takeover', data), { action: 'takeover' })
+  assert.deepEqual(controlBody('cancel', data), { action: 'cancel', reason: '核對' })
+  const control = useControl()
+  control.selected.value = 'approve'
+  const html = await renderToString(control.dialog(item, assert.fail, assert.fail))
+  for (const name of ['<dialog', 'planId', 'planRevision', 'policyRevision', 'reason', '確認核准方案']) {
+    assert.ok(html.includes(name))
+  }
+})

@@ -1,5 +1,7 @@
 import { defineComponent, h, onMounted, ref, shallowRef } from 'vue'
-import type { Client, Report, Schema } from './api.ts'
+import { actions, acceptance, canAccept, useControl } from './control.ts'
+import { useTracking } from './tracking.ts'
+import type { Client, Report, Schema, Input } from './api.ts'
 import { field, form, select, submissionKey, useTask, value } from './forms.ts'
 
 const statuses = {
@@ -49,11 +51,14 @@ export const Workbench = defineComponent((props: Props) => {
   const messages = shallowRef<Schema['TicketMessage'][]>([])
   const reporting = ref(false)
   const filters = shallowRef<Filters>({})
+  const tracking = useTracking(client, id, space, run)
+  const control = useControl()
   let key = submissionKey()
 
   async function load(query: Filters = {}) {
     filters.value = query
     page.value = undefined
+    tracking.reset()
     detail.value = undefined
     messages.value = []
     page.value = await client.tickets(id, query)
@@ -68,6 +73,7 @@ export const Workbench = defineComponent((props: Props) => {
   onMounted(() => run(start))
 
   async function read(tid: string) {
+    tracking.reset()
     detail.value = undefined
     messages.value = []
     page.value = undefined
@@ -138,6 +144,25 @@ export const Workbench = defineComponent((props: Props) => {
     ])
   }
 
+  function apply(input: Input<'controlTicket' | 'acceptTicket' | 'cancelTask'>) {
+    const current = detail.value
+    if (!current) return
+    const { item, tag } = current
+    const task = tracking.task.value
+    run(async () => {
+      const tid = item.ticketId
+      const receipt = 'action' in input
+        ? await client.control(id, tid, tag, input, key('control', tid, tag, input))
+        : 'outcome' in input
+          ? await client.accept(id, tid, tag, input, key('accept', tid, tag, input))
+          : task && await client.cancel(id, task.item.taskId, task.tag, input, key('stop', task.item.taskId, task.tag, input))
+      if (!receipt) return
+      key = submissionKey()
+      message.value = '已受理 · ' + receipt.operationId + ' · ' + receipt.state + '，請查收據確認結果。'
+      if (active()) await read(tid)
+    })
+  }
+
   function conversation(info: Board, current: NonNullable<typeof detail.value>) {
     const { item } = current
     return h('section', [
@@ -150,6 +175,11 @@ export const Workbench = defineComponent((props: Props) => {
       h('small', '報案人 ' + item.reporterRef + ' · 版本 ' + item.version +
         (item.sourceRevision ? ' · 來源修訂 ' + item.sourceRevision : '') +
         (item.inputRevision ? ' · 輸入修訂 ' + item.inputRevision : '')),
+      h('p', '控制 ' + item.control + ' · 受派人 ' + (item.assigneeId ?? '尚未指派')),
+      h('div', { class: 'row' }, actions(item, space, info).map(name =>
+        action(control.labels[name], () => { control.selected.value = name }))),
+      control.dialog(item, apply, reason => apply({ reason }), tracking.task.value?.item.taskId),
+      canAccept(item, space, client.userId) && acceptance(busy.value, apply),
       h('h3', '對話紀錄'),
       ...messages.value.map(m => h('article', { key: m.commentId }, [
         h('small', [m.visibility === 'internal' ? '內部' : '公開', m.authorRef, date(m.occurredAt)].join(' · ')), m.body,
@@ -159,6 +189,7 @@ export const Workbench = defineComponent((props: Props) => {
         field('公開補件', 'body', { placeholder: '補充重現步驟或其他資訊，內容將公開給原單參與者。' }, true),
         h('button', { class: 'primary' }, '送出公開補件'),
       ]),
+      tracking.render(item.ticketId, busy.value, () => { control.selected.value = 'stop' }),
     ])
   }
 

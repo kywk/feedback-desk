@@ -80,3 +80,13 @@
 updateSource 外層使用綁定 connectionId 與 If-Match，body 移除 connectionRef、projectRef。部署固定，通知密鑰輪替只換綁定專用 verifySecretRef。改用 api 時 native 只留 deployment。capabilities 僅供讀取，缺值禁止回寫。
 
 服務端以 COLLIE_NATIVE_GRANTS 提供可信 JSON，鍵為 grant UUID，值含 endpoint、secretRef、deployment、verifySecretRefs 陣列及選填的 capabilities（最近探測的 SourcePermissions）。只放 ID，不放密鑰原文。每個驗證 ID 限單一授權。direct 使用 COLLIE_PUBLIC_ORIGIN，receiver 使用 COLLIE_RECEIVER_ORIGIN，均須 HTTPS 原點。設定在建立及更新時核對，探測結果變動後須重新套用綁定。probeConnection 只檢查連通性。
+
+## 共用案例、部署驗證與邀驗
+
+用 workspaceId、ticketId 呼叫 readResolution。以下三個操作都帶原單的這兩欄、該次投影的 etag 原值作為 If-Match，以及唯一的 Idempotency-Key。202 僅表示受理，請回查 readResolution 確認進度。
+
+- changeCaseLink 的 body 用 action 指定 create 並附 title，或指定 confirm、release 並附 caseId。
+- verifyDeployment 傳 planId、environmentId 與 mode。inspect 核對部署，whippet 要求實測，manual 另附人工佐證物件 manual。
+- inviteAcceptance 傳通過驗證的 planId、environmentId、evidenceDigest 及核准公開的 summary、version、steps。報案人仍用 acceptTicket 回應。
+
+各操作的 body 見[合成範例](../../contracts/agents/r9.examples.yaml)的 Link、Verify、Invitation。

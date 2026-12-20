@@ -98,6 +98,11 @@ async function main() {
   if (!ajv.validate(route.output, data) || (route.etag && !/^"[^"\s]+"$/.test(etag ?? ''))) {
     throw new CliError('回應不符合 API 契約')
   }
+  const result = data as Record<string, unknown>
+  if ((command === 'readResolution' && result.ticketId !== input.ticketId) ||
+      (['changeCaseLink', 'verifyDeployment', 'inviteAcceptance'].includes(command) && result.resourceId !== input.ticketId)) {
+    throw new CliError('回應與原單不符')
+  }
   if (issue || exchange) {
     const pairing = data as Record<string, string>
     const secret = exchange ? pairing.credential : pairing.code

@@ -26,14 +26,7 @@ func read(r *http.Request, a ticket.AnalysisAccess) (any, string, error) {
 	if e = availability(ctx, a.Tx, v.Policy, &out); e != nil {
 		return nil, "", e
 	}
-	// A question survives input changes. A draft or a workflow round alone
-	// is never proof of delivery.
-	e = a.Tx.QueryRow(ctx, `select count(distinct o.id) from workflow_runs w
- join analyses x on x.run_id=w.id and x.route='ask'
- join operation_receipts o on o.id::text=coalesce(x.findings#>>'{pm,delivery,operationId}',x.findings#>>'{delivery,operationId}')
- join ticket_comments c on c.ticket_id=w.ticket_id and c.comment_ref=o.id::text and c.visibility='public'
- where w.ticket_id=$1 and o.target_ref=w.ticket_id::text and o.action='postMessage'
- and o.state='recorded' and ($2 or o.external_ref is not null)`, a.Ticket, a.Builtin).Scan(&out.DeliveredRounds)
+	out.DeliveredRounds, _, _, e = analysis.DeliveryHistory(ctx, a.Tx, a.Ticket)
 	if e != nil {
 		return nil, "", e
 	}
@@ -60,6 +53,8 @@ func availability(ctx context.Context, tx pgx.Tx, p analysis.Policy, out *analys
  join connection_grants g on g.id=p.grant_id and g.revoked_at is null and 'invoke'=any(g.actions)
  join connections c on c.id=g.connection_id and c.enabled and (c.private_workspace_id is null or c.private_workspace_id=r.workspace_id)
  where r.enabled and r.role in ('pm','rd') and not exists(select from role_routes h where h.role=r.role and h.enabled and h.priority<r.priority)
+ and g.resource_ref=d.target and (p.kind='external' or c.secret_id is not null)
+ and (p.kind<>'external' or exists(select from agent_instances x where x.definition_id=d.id and x.revoked_at is null and x.credential_hash is not null))
  and ((p.kind='managed' and c.kind='llm') or (p.kind='external' and c.kind in ('mcp','bridge')) or (p.kind='corgi' and c.kind='corgi')))`).Scan(&roles)
 	if err != nil {
 		return err
@@ -115,7 +110,7 @@ func latestPM(ctx context.Context, a ticket.AnalysisAccess, out *analysis.Analys
 	}
 	if pm.Delivery != nil {
 		d := pm.Delivery
-		err = a.Tx.QueryRow(ctx, `select case when o.state='recorded' and ($3 or o.external_ref is not null) then 'delivered'
+		err = a.Tx.QueryRow(ctx, `select case when o.state='recorded' and ($3 or nullif(o.external_ref,'') is not null) then 'delivered'
  when o.state in ('failed','reconciling') then o.state else 'pending' end,
  case when o.state='recorded' then coalesce(o.external_ref,o.id::text) else '' end
  from operation_receipts o join ticket_comments c on c.ticket_id=$1 and c.comment_ref=o.id::text and c.visibility='public' and c.deleted_at is null

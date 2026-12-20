@@ -41,7 +41,7 @@ func TestDisclosure(t *testing.T) {
 		}
 		x := review{mode: tc.mode, visible: tc.visible, limit: 2, perRound: 3, comment: true}
 		msg := x.decide(&p)
-		if (msg != nil) != tc.publish || (p.Delivery != nil) != tc.publish || p.NextAction != tc.want || msg != nil && strings.Contains(msg.Body, "private") {
+		if (msg != nil) != tc.publish || p.Delivery != nil || p.NextAction != tc.want || msg != nil && strings.Contains(msg.Body, "private") {
 			t.Fatal(tc, p, msg)
 		}
 	}
@@ -146,6 +146,10 @@ func TestPostgres(t *testing.T) {
 			if msg == nil {
 				return
 			}
+			p.Delivery = &analysis.Delivery{OperationID: id(), State: "pending"}
+			_, e = tx.Exec(ctx, `insert into analyses(id,organization_id,workspace_id,run_id,task_id,classification,summary,findings,risk,route)
+ values($1,$2,$3,$4,$5,$6,$7,$8,0,$9)`, id(), org, ws, r.RunID, a.Task, p.Classification, p.Summary, p, p.NextAction)
+			must(e)
 			d = *p.Delivery
 			d.State = "delivered"
 			d.ReceiptRef = d.OperationID

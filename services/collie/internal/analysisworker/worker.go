@@ -26,14 +26,14 @@ type Worker struct {
 }
 
 func New(ctx context.Context, q queue.Store, writer source.Writer, path string) (*Worker, error) {
-	if q.Pool == nil || q.Reader == nil || writer == nil || q.TTL < time.Second || q.Limit < 1 || q.MaxAttempts < 1 || !validID(q.Org) || !validID(q.Workspace) || !validID(q.User) {
+	if q.Pool == nil || (q.Reader == nil) != (writer == nil) || q.TTL < time.Second || q.Limit < 1 || q.MaxAttempts < 1 || !validID(q.Org) || !validID(q.Workspace) || !validID(q.User) {
 		return nil, agent.ErrInvalid
 	}
 	c, err := load(path)
 	if err != nil {
 		return nil, err
 	}
-	w := &Worker{cfg: c, owner: uuid.Must(uuid.NewV7()).String(), engine: analysis.Engine{Queue: q, Writer: writer, Conversation: conversation.Service{}}}
+	w := &Worker{cfg: c, owner: uuid.Must(uuid.NewV7()).String(), engine: analysis.Engine{Queue: q, Currency: c.Currency, Instance: c.Instance, Writer: writer, Conversation: conversation.Service{}}}
 	s := &w.engine.Scope
 	if s.OrganizationID.Scan(q.Org) != nil || s.WorkspaceID.Scan(q.Workspace) != nil || s.UserID.Scan(q.User) != nil {
 		return nil, agent.ErrInvalid

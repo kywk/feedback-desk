@@ -46,6 +46,7 @@ func (e Engine) record(ctx context.Context, tx pgx.Tx, r Run, t agent.Task, etag
 		return err
 	}
 	phase, op := "handoff", ""
+	pm.Delivery = nil
 	if r.Policy.Mode != "observe" {
 		switch pm.NextAction {
 		case "technical_analysis":
@@ -85,9 +86,9 @@ func (e Engine) record(ctx context.Context, tx pgx.Tx, r Run, t agent.Task, etag
 			return agent.ErrInvalid
 		}
 	}
-	// Conversation may already have persisted its richer immutable findings.
+	// Persist exactly the delivery created in this transaction.
 	_, err = tx.Exec(ctx, `insert into analyses(id,organization_id,workspace_id,run_id,task_id,classification,summary,findings,risk,route)
- values($1,$2,$3,$4,$5,$6,$7,$8,0,$9) on conflict(organization_id,workspace_id,task_id) do nothing`,
+ values($1,$2,$3,$4,$5,$6,$7,$8,0,$9)`,
 		id(), r.Scope.OrganizationID, r.Scope.WorkspaceID, r.RunID, t.Task, pm.Classification, pm.Summary, pm, pm.NextAction)
 	if err != nil {
 		return err
@@ -119,7 +120,7 @@ func (e Engine) post(ctx context.Context, tx pgx.Tx, r Run, action, body, etag s
 	d := &Delivery{OperationID: op, State: "accepted"}
 	if b.Kind == "builtin" {
 		d.State = "recorded"
-		d.ReceiptRef = comment
+		d.ReceiptRef = op
 	}
 	_, err = tx.Exec(ctx, `insert into operation_receipts(id,organization_id,workspace_id,actor_ref,operation_key,action,target_ref,request_digest,state,external_ref,result)
  values($1,$2,$3,$4,$5,'postMessage',$6,$7,$8,nullif($9,''),jsonb_build_object('ticketId',$6::text,'commentId',$10::text,'analysisAction',$11::text))`,
@@ -138,4 +139,24 @@ func (e Engine) post(ctx context.Context, tx pgx.Tx, r Run, action, body, etag s
 			id(), q.Org, q.Workspace, op, j.Ticket, comment, binding, j.Epoch, j.Revision, r.InputRevision, version, q.User, etag)
 	}
 	return d, err
+}
+
+// DeliveryHistory counts public receipts across inputs, including delivery
+// committed before the worker could append its pm.delivered event.
+func DeliveryHistory(ctx context.Context, tx pgx.Tx, ticket string) (rounds int64, pending bool, previous []string, err error) {
+	err = tx.QueryRow(ctx, `with messages as (
+ select a.route,coalesce(a.findings->'pm',a.findings) as pm,r.state,
+ case when r.state='recorded' and (b.kind='builtin' or nullif(r.external_ref,'') is not null)
+ and exists(select from ticket_comments c where c.ticket_id=t.id and c.comment_ref=r.id::text and c.visibility='public')
+ then r.id end as receipt
+ from tickets t join source_bindings b on b.id=t.binding_id
+ join workflow_runs w on w.ticket_id=t.id join analyses a on a.run_id=w.id
+ left join operation_receipts r on r.id::text=coalesce(a.findings->'pm',a.findings)#>>'{delivery,operationId}'
+ and r.action='postMessage' and r.target_ref=t.id::text
+ where t.id=$1 and a.route in ('ask','reply') and coalesce(a.findings->'pm',a.findings) ? 'delivery')
+ select count(distinct receipt) filter(where route='ask'),
+ exists(select from messages where receipt is null and state is distinct from 'failed'),
+ array(select distinct jsonb_array_elements_text(case when jsonb_typeof(pm->'questions')='array' then pm->'questions' else '[]'::jsonb end) from messages where route='ask' and receipt is not null)
+ from messages`, ticket).Scan(&rounds, &pending, &previous)
+	return
 }

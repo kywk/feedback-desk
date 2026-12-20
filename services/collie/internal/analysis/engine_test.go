@@ -241,7 +241,7 @@ func testProcess(t *testing.T, mode string) {
 		}
 		return
 	}
-	err = db.QueryRow(ctx, `select t.current_revision=42 and t.phase='waiting_input' and f.state='waiting_input' and c.body='public' and r.state='recorded' and r.external_ref=c.id::text and (select count(*) from analyses)=1
+	err = db.QueryRow(ctx, `select t.current_revision=42 and t.phase='waiting_input' and f.state='waiting_input' and c.body='public' and r.state='recorded' and r.external_ref=c.comment_ref and (select count(*) from analyses)=1
  from tickets t join workflow_runs f on f.ticket_id=t.id join ticket_comments c on c.ticket_id=t.id join operation_receipts r on r.id::text=c.comment_ref`).Scan(&ok)
 	if err != nil || !ok || f.sent != 1 || f.delivered != 1 || f.lookups != 1 {
 		t.Fatal(err, ok, f.sent, f.delivered, f.lookups)

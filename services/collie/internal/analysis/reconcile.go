@@ -55,7 +55,7 @@ func (e Engine) settle(ctx context.Context, job string) error {
 		if state == "failed" {
 			phase = "handoff"
 		}
-		if phase == "waiting_input" {
+		if phase == "waiting_input" || phase == "acceptance" {
 			if e.Conversation == nil || state != "recorded" || ref == "" {
 				return agent.ErrInvalid
 			}

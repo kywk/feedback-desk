@@ -55,8 +55,8 @@ type review struct {
 	previous                []string
 }
 
-// RecordPM returns the only publishable text. Use PM.Delivery.OperationID for
-// both comment_ref and postMessage in this same transaction.
+// RecordPM returns the only publishable text. The engine persists findings
+// and any public operation together after its final delivery checks.
 func (Service) RecordPM(ctx context.Context, tx pgx.Tx, r analysis.Run, t agent.Task) (analysis.PM, *analysis.PublicMessage, error) {
 	var zero analysis.PM
 	p, err := project(t)
@@ -96,25 +96,13 @@ func (Service) RecordPM(ctx context.Context, tx pgx.Tx, r analysis.Run, t agent.
 		return zero, nil, err
 	}
 	msg := x.decide(&p)
-	_, err = tx.Exec(ctx, `insert into analyses(id,organization_id,workspace_id,run_id,task_id,classification,summary,findings,risk,route)
- select $1,organization_id,workspace_id,id,$3,$4,$5,$6,0,$7 from workflow_runs where id=$2`, id(), r.RunID, t.Task, p.Classification, p.Summary, p, p.NextAction)
-	if err != nil {
-		return zero, nil, err
-	}
 	return p, msg, nil
 }
 
 func (x *review) history(ctx context.Context, tx pgx.Tx, ticket string) error {
-	return tx.QueryRow(ctx, `with messages as (
- select a.route,a.findings,r.state,e.receipt_id
- from workflow_runs w join analyses a on a.run_id=w.id
- left join operation_receipts r on r.id::text=a.findings#>>'{delivery,operationId}'
- left join workflow_events e on e.run_id=w.id and e.stage='pm.delivered' and e.receipt_id=r.id
- where w.ticket_id=$1 and a.findings ? 'delivery')
- select count(distinct receipt_id) filter(where route='ask'),
- exists(select from messages where receipt_id is null and state is distinct from 'failed'),
- array(select jsonb_array_elements_text(findings->'questions') from messages where receipt_id is not null)
- from messages`, ticket).Scan(&x.rounds, &x.pending, &x.previous)
+	var err error
+	x.rounds, x.pending, x.previous, err = analysis.DeliveryHistory(ctx, tx, ticket)
+	return err
 }
 
 // RecordDelivery accepts only persisted proof. Builtin receipts use the

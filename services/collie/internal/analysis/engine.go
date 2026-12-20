@@ -17,6 +17,8 @@ import (
 
 type Engine struct {
 	Queue        queue.Store
+	Currency     string
+	Instance     string
 	Scope        platform.Scope
 	Agents       agent.Store
 	Executor     agent.Executor

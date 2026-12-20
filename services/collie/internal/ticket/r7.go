@@ -42,6 +42,7 @@ func AnalysisHandler(p *pgxpool.Pool, c Config, next func(*http.Request, Analysi
 			return
 		}
 		defer tx.Rollback(s)
+		s.pool = p
 		s.tx = tx
 		if err = s.authorize(a); err != nil {
 			failure(w, err)

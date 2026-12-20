@@ -79,6 +79,16 @@ func (w *Worker) check(ctx context.Context, tx pgx.Tx, s platform.Scope, t agent
 	// Only trusted service calls can recover an old attempt. The MCP authority
 	// independently strips recovery rights from all remote calls.
 	if e.Action == "recover" || e.Action == "cancel" || e.Action == "cancelled" {
+		// Recovery may outlive access, but the task must still belong to this binding.
+		var own bool
+		err := tx.QueryRow(ctx, `select exists(select from work_items j join workflow_runs r on r.id=j.run_id
+ join tickets x on x.id=r.ticket_id where j.id=$1 and r.version_id=$2 and x.binding_id=$3)`, t.Work, t.Version, c.Binding).Scan(&own)
+		if err != nil {
+			return deny, err
+		}
+		if !own {
+			return deny, agent.ErrDenied
+		}
 		return authority.Decision{Caller: true, Recovery: true}, nil
 	}
 	// V1 instructions are immutable. FOR SHARE requires UPDATE, which collie_app lacks.

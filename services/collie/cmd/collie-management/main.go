@@ -12,9 +12,11 @@ import (
 	"collie/internal/analysisapi"
 	"collie/internal/identity"
 	"collie/internal/integration/airedale"
+	"collie/internal/native"
 	"collie/internal/platform"
 	"collie/internal/repository"
 	"collie/internal/secrets"
+	"collie/internal/source"
 	"collie/internal/template"
 	"collie/internal/ticket"
 	"collie/internal/workflow"
@@ -41,7 +43,7 @@ func main() {
 	}
 	mux, err := managementMux(ctx, pool, manifest)
 	if err != nil {
-		log.Fatal("database verification failed")
+		log.Fatal("database or source configuration invalid")
 	}
 	addr := os.Getenv("COLLIE_MANAGEMENT_ADDR")
 	if addr == "" {
@@ -55,20 +57,26 @@ func managementMux(ctx context.Context, pool *pgxpool.Pool, manifest string) (*h
 	if err := dbcheck.Verify(ctx, pool, "collie", manifest); err != nil {
 		return nil, err
 	}
-	return managementRoutes(pool), nil
+	var reader source.Reader = airedale.Reader{Origin: os.Getenv("COLLIE_AIREDALE_ORIGIN"), TokenDir: os.Getenv("COLLIE_AIREDALE_TOKEN_DIR")}
+	if path := os.Getenv("COLLIE_NATIVE_CONFIG"); path != "" {
+		s := source.Scope{Pool: pool, Org: os.Getenv("COLLIE_ORG_ID"), Workspace: os.Getenv("COLLIE_WORKSPACE_ID"), User: os.Getenv("COLLIE_WORKER_USER")}
+		r, err := native.New(s, path, reader)
+		if err != nil {
+			return nil, err
+		}
+		reader = r
+	}
+	return managementRoutes(pool, reader), nil
 }
 
-func managementRoutes(pool *pgxpool.Pool) *http.ServeMux {
+func managementRoutes(pool *pgxpool.Pool, reader source.Reader) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", platform.Readiness(pool))
 	identity.Register(mux, pool)
 	cfg := ticket.Config{
 		Origin:    os.Getenv("COLLIE_PUBLIC_ORIGIN"),
 		UploadDir: os.Getenv("COLLIE_UPLOAD_DIR"),
-		Reader: airedale.Reader{
-			Origin:   os.Getenv("COLLIE_AIREDALE_ORIGIN"),
-			TokenDir: os.Getenv("COLLIE_AIREDALE_TOKEN_DIR"),
-		},
+		Reader:    reader,
 	}
 	var pins workflow.Pins
 	if raw := os.Getenv("COLLIE_REVIEW_PROOFS"); raw != "" {

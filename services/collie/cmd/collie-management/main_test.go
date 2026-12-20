@@ -42,7 +42,7 @@ func TestManagementStartup(t *testing.T) {
 }
 
 func TestAgentManagementRoutes(t *testing.T) {
-	mux := managementRoutes(nil)
+	mux := managementRoutes(nil, nil)
 	for method, path := range map[string]string{
 		"GET":    "/api/v1/workspaces/w/agents",
 		"POST":   "/api/v1/agent-pairings/exchange",
@@ -55,7 +55,7 @@ func TestAgentManagementRoutes(t *testing.T) {
 }
 
 func TestAnalysisRoutes(t *testing.T) {
-	mux := managementRoutes(nil)
+	mux := managementRoutes(nil, nil)
 	for _, path := range []string{"GET /analysis-policy", "PUT /analysis-policy", "GET /tickets/t/analysis"} {
 		method, suffix, _ := strings.Cut(path, " ")
 		if _, pattern := mux.Handler(httptest.NewRequest(method, "/api/v1/workspaces/w"+suffix, nil)); pattern == "" {

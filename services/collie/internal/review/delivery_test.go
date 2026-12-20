@@ -258,15 +258,29 @@ func TestT21Delivery(t *testing.T) {
 func id() string { return uuid.Must(uuid.NewV7()).String() }
 
 type rdFixture struct {
-	objects [][2]string
-	lease   int64
-	index   int
+	deadline time.Time
+	objects  [][2]string
+	lease    int64
+	index    int
 }
 
 func (f *rdFixture) Plan(context.Context, pgx.Tx, platform.Scope, agent.Request, agent.Route, int64) (string, error) {
 	return "rdFixture", nil
 }
-func (f *rdFixture) Authorize(_ context.Context, _ pgx.Tx, _ platform.Scope, t agent.Task, _ agent.Event) (agent.Grant, error) {
+func (f *rdFixture) Authorize(ctx context.Context, tx pgx.Tx, _ platform.Scope, t agent.Task, event agent.Event) (agent.Grant, error) {
+	if event.Action == "dispatch" {
+		// Both targets share the first repair.begin and the PostgreSQL clock.
+		var begin, now time.Time
+		if err := tx.QueryRow(ctx, `select min(e.created_at), clock_timestamp()
+ from workflow_events e join work_items w on w.run_id=e.run_id
+ where w.id=$1 and e.stage='repair' and e.reason='repair.begin'`, t.Work).Scan(&begin, &now); err != nil {
+			return agent.Grant{}, err
+		}
+		if !validRDDeadline(begin, now, t.Deadline) {
+			return agent.Grant{}, fmt.Errorf("RD deadline outside repair window: %w", repair.ErrStopped)
+		}
+		f.deadline = t.Deadline
+	}
 	var in struct{ Repositories []string }
 	if json.Unmarshal(t.Input, &in) != nil || len(in.Repositories) != 1 {
 		return agent.Grant{}, repair.ErrStopped
@@ -274,12 +288,25 @@ func (f *rdFixture) Authorize(_ context.Context, _ pgx.Tx, _ platform.Scope, t a
 	return agent.Grant{Workspace: true, Source: true, Egress: true, Approval: true, Recovery: true, Digest: "rdFixture", References: []string{"patch"}, Capabilities: []string{"text", "read", "modify"}, Repositories: map[string][]string{in.Repositories[0]: {"read", "modify"}}}, nil
 }
 func (f *rdFixture) Verify(context.Context, pgx.Tx, agent.Task, agent.Event) error { return nil }
+func validRDDeadline(begin, now, deadline time.Time) bool {
+	return !now.Before(begin) && deadline.After(now) && !deadline.After(begin.Add(30*time.Minute))
+}
+
+func TestRDDeadline(t *testing.T) {
+	begin := time.Unix(0, 0)
+	now, limit := begin.Add(time.Minute), begin.Add(30*time.Minute)
+	if validRDDeadline(begin, now, now) || !validRDDeadline(begin, now, now.Add(time.Microsecond)) ||
+		!validRDDeadline(begin, now, limit) || validRDDeadline(begin, now, limit.Add(time.Microsecond)) {
+		t.Fatal("RD deadline must be after dispatch and within 30 minutes of repair.begin")
+	}
+}
+
 func (f *rdFixture) Send(_ context.Context, a agent.Assignment) (agent.Event, error) {
 	var m map[string]any
 	if err := json.Unmarshal(a.Input, &m); err != nil {
 		return agent.Event{}, err
 	}
-	if m["role"] != "rd" || m["stage"] != "repair" || m["approval_ref"] == nil || time.Until(a.Deadline) > 30*time.Minute {
+	if m["role"] != "rd" || m["stage"] != "repair" || m["approval_ref"] == nil || f.deadline.IsZero() || !a.Deadline.Equal(f.deadline) {
 		return agent.Event{}, repair.ErrStopped
 	}
 	delete(m, "ticket_ref")

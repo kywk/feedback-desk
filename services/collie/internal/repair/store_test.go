@@ -252,6 +252,7 @@ func TestT20(t *testing.T) {
 }
 
 type fixture struct {
+	deadline time.Time
 	takeover func() error
 	scenario string
 	objects  [][2]string
@@ -262,7 +263,20 @@ type fixture struct {
 func (f *fixture) Plan(context.Context, pgx.Tx, platform.Scope, agent.Request, agent.Route, int64) (string, error) {
 	return "fixture", nil
 }
-func (f *fixture) Authorize(_ context.Context, _ pgx.Tx, _ platform.Scope, t agent.Task, _ agent.Event) (agent.Grant, error) {
+func (f *fixture) Authorize(ctx context.Context, tx pgx.Tx, _ platform.Scope, t agent.Task, event agent.Event) (agent.Grant, error) {
+	if event.Action == "dispatch" {
+		// Both targets share the first repair.begin and the PostgreSQL clock.
+		var begin, now time.Time
+		if err := tx.QueryRow(ctx, `select min(e.created_at), clock_timestamp()
+ from workflow_events e join work_items w on w.run_id=e.run_id
+ where w.id=$1 and e.stage='repair' and e.reason='repair.begin'`, t.Work).Scan(&begin, &now); err != nil {
+			return agent.Grant{}, err
+		}
+		if now.Before(begin) || !t.Deadline.After(now) || t.Deadline.After(begin.Add(30*time.Minute)) {
+			return agent.Grant{}, fmt.Errorf("RD deadline outside repair window: %w", ErrStopped)
+		}
+		f.deadline = t.Deadline
+	}
 	var in struct{ Repositories []string }
 	if json.Unmarshal(t.Input, &in) != nil || len(in.Repositories) != 1 {
 		return agent.Grant{}, ErrStopped
@@ -278,7 +292,7 @@ func (f *fixture) Send(_ context.Context, a agent.Assignment) (agent.Event, erro
 	if err := json.Unmarshal(a.Input, &m); err != nil {
 		return agent.Event{}, err
 	}
-	if m["role"] != "rd" || m["stage"] != "repair" || m["approval_ref"] == nil || time.Until(a.Deadline) > 30*time.Minute {
+	if m["role"] != "rd" || m["stage"] != "repair" || m["approval_ref"] == nil || f.deadline.IsZero() || !a.Deadline.Equal(f.deadline) {
 		return agent.Event{}, ErrStopped
 	}
 	delete(m, "ticket_ref")

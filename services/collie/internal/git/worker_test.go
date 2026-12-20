@@ -348,6 +348,7 @@ func (f reviewPort) Verify(_ context.Context, _ pgx.Tx, _ platform.Scope, x repa
 }
 
 type workerFixture struct {
+	deadline  time.Time
 	root      string
 	snapshots map[string]Snapshot
 	objects   *repairobjects.Store
@@ -358,7 +359,20 @@ type workerFixture struct {
 func (f *workerFixture) Plan(context.Context, pgx.Tx, platform.Scope, agent.Request, agent.Route, int64) (string, error) {
 	return "fixture", nil
 }
-func (f *workerFixture) Authorize(_ context.Context, _ pgx.Tx, _ platform.Scope, t agent.Task, _ agent.Event) (agent.Grant, error) {
+func (f *workerFixture) Authorize(ctx context.Context, tx pgx.Tx, _ platform.Scope, t agent.Task, event agent.Event) (agent.Grant, error) {
+	if event.Action == "dispatch" {
+		// Both targets share the first repair.begin and the PostgreSQL clock.
+		var begin, now time.Time
+		if err := tx.QueryRow(ctx, `select min(e.created_at), clock_timestamp()
+ from workflow_events e join work_items w on w.run_id=e.run_id
+ where w.id=$1 and e.stage='repair' and e.reason='repair.begin'`, t.Work).Scan(&begin, &now); err != nil {
+			return agent.Grant{}, err
+		}
+		if now.Before(begin) || !t.Deadline.After(now) || t.Deadline.After(begin.Add(30*time.Minute)) {
+			return agent.Grant{}, fmt.Errorf("RD deadline outside repair window: %w", repair.ErrStopped)
+		}
+		f.deadline = t.Deadline
+	}
 	var in struct{ Repositories []string }
 	if json.Unmarshal(t.Input, &in) != nil || len(in.Repositories) != 1 {
 		return agent.Grant{}, repair.ErrStopped
@@ -371,7 +385,7 @@ func (f *workerFixture) Send(_ context.Context, a agent.Assignment) (agent.Event
 	if err := json.Unmarshal(a.Input, &m); err != nil {
 		return agent.Event{}, err
 	}
-	if m["role"] != "rd" || m["stage"] != "repair" || m["approval_ref"] == nil || time.Until(a.Deadline) > 30*time.Minute {
+	if m["role"] != "rd" || m["stage"] != "repair" || m["approval_ref"] == nil || f.deadline.IsZero() || !a.Deadline.Equal(f.deadline) {
 		return agent.Event{}, repair.ErrStopped
 	}
 	delete(m, "ticket_ref")

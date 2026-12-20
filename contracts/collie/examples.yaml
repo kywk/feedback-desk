@@ -1,0 +1,53 @@
+# 合成資料。每個名稱對應 OpenAPI components.schemas。
+LocalLogin: { login: demo, password: synthetic }
+OidcStart: { providerId: &id 01900000-0000-7000-8000-000000000001 }
+OidcChallenge: { authorizationUrl: 'https://id.invalid/auth', state: demo }
+OidcCallback: { code: demo, state: demo }
+Session: { accessToken: synthetic, expiresAt: &time '2030-01-01T00:00:00Z', userId: &user 01900000-0000-7000-8000-000000000002 }
+Principal: { userId: *user, displayName: Demo, kind: human, platformAdmin: false, issuer: 'https://id.invalid', subject: stable }
+OrganizationInput: &org { slug: org, name: Example }
+Organization: { <<: *org, organizationId: *id, state: active }
+UpdateOrganization: { name: Example, state: disabled }
+OrganizationMembership: &membership { role: member, state: active }
+OrganizationMember: { <<: *membership, userId: *user, displayName: Demo, kind: human }
+OrganizationMemberView: &candidate { userId: *user, displayName: Demo, state: eligible }
+LocalUser: { login: demo, password: synthetic, displayName: Demo }
+ServiceAccountInput: { displayName: Demo }
+ServiceAccount: { userId: *user, displayName: Demo, state: active }
+AccountState: { state: disabled }
+TemplateRoute: &route { role: rd, mode: hosted_llm }
+TemplateDefaults: &rules
+  routes: [*route, { role: qa, mode: corgi_a2a }, { role: reviewer, mode: mcp_bridge }]
+  analysisTriggers: [manual, label]
+  minimumConfidence: 0.85
+  riskCeiling: low
+  repositorySelection: [module, keyword]
+  buildCommands: [make build]
+  testCommands: [make test]
+  repair: proposal
+  mergeRequest: draft
+  notifications: [review]
+TemplateInput: &template { name: Basic, defaults: *rules }
+Template: { <<: *template, templateId: &tid 01900000-0000-7000-8000-000000000003, version: 1 }
+WorkspaceInput: { slug: demo, name: Demo, templateId: *tid }
+WorkspaceSummary: &workspace { workspaceId: &wid 01900000-0000-7000-8000-000000000004, organizationId: *id, name: Demo, slug: demo, state: active }
+Workspace: { <<: *workspace, roles: [], templateId: *tid, defaults: *rules, missing: [credentials, grants, members] }
+UpdateWorkspace: { name: Demo, state: active }
+Membership: &roles { roles: [developer, reviewer] }
+Member: { <<: *roles, userId: *user, displayName: Demo }
+MemberView: *candidate
+ExternalVerification: { connectionId: &cid 01900000-0000-7000-8000-000000000005, externalUserId: '42', proof: synthetic }
+ExternalAccount: { accountId: *id, userId: *user, instanceKey: jira-demo, externalUserId: '42', verifiedAt: *time }
+IssueToken: &issue { userId: *user, kind: cli, scopes: ['tickets:read'], expiresAt: *time }
+Token: &token { <<: *issue, tokenId: *id, workspaceId: *wid }
+IssuedToken: { metadata: *token, accessToken: synthetic }
+ConnectionInput: &conn { name: Demo, kind: jira, endpoint: 'https://jira.invalid', secretRef: &sid 01900000-0000-7000-8000-000000000006 }
+Connection: { <<: *conn, connectionId: *cid, enabled: true, instanceKey: jira-demo, health: unknown }
+UpdateConnection: { name: Demo, endpoint: 'https://jira.invalid', secretRef: *sid, enabled: true }
+GrantInput: &grant { connectionId: *cid, resourceRef: project-a, actions: [read, sync], mode: hybrid }
+Grant: { <<: *grant, grantId: *id, workspaceId: *wid }
+SecretInput: { provider: builtin, value: synthetic }
+Secret: { secretId: *sid, provider: builtin, keyVersion: v1 }
+MasterKey: { keyVersion: v1 }
+RotateMasterKey: { targetVersion: v2 }
+Receipt: { resourceId: *wid, operationId: *id, state: recorded }

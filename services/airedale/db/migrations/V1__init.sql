@@ -1,0 +1,1093 @@
+-- Run as airedale_migrator, owner of public. Database ACLs belong to provisioning.
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT USAGE ON SCHEMA public TO airedale_app;
+GRANT SELECT ON flyway_schema_history TO airedale_app;
+
+CREATE TABLE organizations (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    slug text NOT NULL,
+    name text NOT NULL,
+    state text NOT NULL
+);
+
+CREATE TABLE users (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    kind text NOT NULL,
+    display_name text NOT NULL,
+    login text,
+    password_hash text,
+    disabled_at timestamptz,
+    platform_admin boolean NOT NULL
+);
+
+CREATE TABLE identities (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    user_id uuid NOT NULL,
+    issuer text NOT NULL,
+    subject text NOT NULL,
+    verified_at timestamptz NOT NULL
+);
+
+CREATE TABLE credentials (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    user_id uuid NOT NULL,
+    kind text NOT NULL,
+    digest text NOT NULL,
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz,
+    last_used_at timestamptz
+);
+
+CREATE TABLE organization_members (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    role text NOT NULL,
+    state text NOT NULL
+);
+
+CREATE TABLE workspaces (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    slug text NOT NULL,
+    name text NOT NULL,
+    state text NOT NULL,
+    key_prefix text NOT NULL,
+    next_number bigint NOT NULL,
+    public_reporting boolean NOT NULL
+);
+
+CREATE TABLE workspace_members (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    state text NOT NULL
+);
+
+CREATE TABLE member_roles (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    role text NOT NULL
+);
+
+CREATE TABLE api_tokens (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    kind text NOT NULL,
+    digest text NOT NULL,
+    scopes text[] NOT NULL,
+    expires_at timestamptz NOT NULL,
+    revoked_at timestamptz
+);
+
+CREATE TABLE secrets (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    provider text NOT NULL,
+    key_version text NOT NULL,
+    ciphertext bytea,
+    secret_ref text,
+    rotated_at timestamptz
+);
+
+CREATE TABLE retention_defaults (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    category text NOT NULL,
+    days integer,
+    enabled boolean NOT NULL
+);
+
+CREATE TABLE retention_rules (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    category text NOT NULL,
+    days integer,
+    enabled boolean NOT NULL
+);
+
+CREATE TABLE objects (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    bucket text NOT NULL,
+    object_key text NOT NULL,
+    version text,
+    digest text NOT NULL,
+    mime text NOT NULL,
+    filename text NOT NULL,
+    bytes bigint NOT NULL,
+    state text NOT NULL,
+    expires_at timestamptz,
+    deleted_at timestamptz
+);
+
+CREATE TABLE operation_receipts (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    actor_ref text NOT NULL,
+    operation_key text NOT NULL,
+    action text NOT NULL,
+    target_ref text NOT NULL,
+    request_digest text NOT NULL,
+    expected_revision text,
+    state text NOT NULL,
+    external_ref text,
+    result jsonb,
+    checked_at timestamptz
+);
+
+CREATE TABLE outbox_events (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    event_key text NOT NULL,
+    topic text NOT NULL,
+    payload jsonb NOT NULL,
+    available_at timestamptz NOT NULL,
+    attempts integer NOT NULL,
+    lease_until timestamptz,
+    lease_token bigint NOT NULL,
+    delivered_at timestamptz
+);
+
+CREATE TABLE audit_logs (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    organization_id uuid NOT NULL,
+    workspace_id uuid,
+    actor_ref text NOT NULL,
+    action text NOT NULL,
+    target_ref text NOT NULL,
+    trace_id text NOT NULL,
+    before_digest text,
+    after_digest text,
+    outcome text NOT NULL
+);
+
+CREATE TABLE system_audit (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    actor_ref text NOT NULL,
+    action text NOT NULL,
+    target_ref text NOT NULL,
+    trace_id text NOT NULL,
+    outcome text NOT NULL
+);
+
+CREATE TABLE reports (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    display_key text NOT NULL,
+    reporter_id uuid,
+    reporter_ref text NOT NULL,
+    reporter_name text,
+    reporter_token_hash text,
+    title text NOT NULL,
+    description text NOT NULL,
+    issue_type text,
+    priority text,
+    labels text[] NOT NULL,
+    environment_name text,
+    environment_version text,
+    page_url text,
+    category text,
+    status text NOT NULL,
+    shared boolean NOT NULL,
+    assignee_id uuid,
+    takeover boolean NOT NULL,
+    revision bigint NOT NULL,
+    latest_activity_at timestamptz NOT NULL,
+    completed_at timestamptz,
+    deleted_at timestamptz
+);
+
+CREATE TABLE messages (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    report_id uuid NOT NULL,
+    author_id uuid,
+    author_ref text NOT NULL,
+    revision bigint NOT NULL,
+    author_kind text NOT NULL,
+    agent text,
+    visibility text NOT NULL,
+    body text NOT NULL,
+    deleted_at timestamptz
+);
+
+CREATE TABLE message_drafts (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    report_id uuid NOT NULL,
+    author_id uuid NOT NULL,
+    body text NOT NULL,
+    state text NOT NULL,
+    published_id uuid
+);
+
+CREATE TABLE uploads (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    owner_ref text NOT NULL,
+    object_id uuid NOT NULL,
+    nonce_hash text NOT NULL,
+    expires_at timestamptz NOT NULL,
+    claimed_at timestamptz
+);
+
+CREATE TABLE attachments (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    report_id uuid NOT NULL,
+    object_id uuid NOT NULL,
+    message_id uuid,
+    draft_id uuid,
+    caption text NOT NULL,
+    author_ref text NOT NULL,
+    revision bigint NOT NULL,
+    visibility text NOT NULL
+);
+
+CREATE TABLE read_positions (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    report_id uuid NOT NULL,
+    viewer_ref text NOT NULL,
+    last_read_at timestamptz NOT NULL
+);
+
+CREATE TABLE handoff_notes (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    report_id uuid NOT NULL,
+    author_id uuid NOT NULL,
+    body text NOT NULL
+);
+
+CREATE TABLE report_events (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    report_id uuid NOT NULL,
+    revision bigint NOT NULL,
+    kind text NOT NULL,
+    actor_ref text NOT NULL,
+    sequence bigint NOT NULL,
+    occurred_at timestamptz NOT NULL,
+    message_id uuid,
+    payload jsonb NOT NULL
+);
+
+CREATE TABLE report_acceptances (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    report_id uuid NOT NULL,
+    revision bigint NOT NULL,
+    reporter_ref text NOT NULL,
+    outcome text NOT NULL,
+    comment text,
+    receipt_id uuid NOT NULL
+);
+
+CREATE TABLE report_holds (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    report_id uuid NOT NULL,
+    reason text NOT NULL,
+    released_at timestamptz
+);
+
+CREATE TABLE rate_limits (
+    id uuid PRIMARY KEY,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    subject_hash text NOT NULL,
+    action text NOT NULL,
+    window_start timestamptz NOT NULL,
+    count integer NOT NULL
+);
+
+-- Scope keys precede all dependent foreign keys.
+CREATE UNIQUE INDEX ON organizations (slug);
+ALTER TABLE organizations
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (slug ~ '[^[:space:]]'),
+    ADD CHECK (name ~ '[^[:space:]]'),
+    ADD CHECK (state IN ('active', 'disabled', 'suspended'));
+
+CREATE UNIQUE INDEX ON users (login) WHERE login IS NOT NULL;
+ALTER TABLE users
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (kind IN ('human', 'service')),
+    ADD CHECK (display_name ~ '[^[:space:]]'),
+    ADD CHECK (login ~ '[^[:space:]]'),
+    ADD CHECK (password_hash ~ '[^[:space:]]'),
+    ADD CHECK ((login IS NULL) = (password_hash IS NULL)),
+    ADD CHECK (kind <> 'service' OR login IS NULL);
+
+CREATE UNIQUE INDEX ON identities (issuer, subject);
+CREATE INDEX ON identities (user_id);
+ALTER TABLE identities
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (issuer ~ '[^[:space:]]'),
+    ADD CHECK (subject ~ '[^[:space:]]'),
+    ADD FOREIGN KEY (user_id) REFERENCES users (id);
+
+CREATE UNIQUE INDEX ON credentials (digest);
+CREATE INDEX ON credentials (user_id);
+ALTER TABLE credentials
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (kind IN ('session', 'device', 'recovery')),
+    ADD CHECK (digest ~ '[^[:space:]]'),
+    ADD FOREIGN KEY (user_id) REFERENCES users (id);
+
+CREATE UNIQUE INDEX ON organization_members (organization_id, id);
+CREATE UNIQUE INDEX ON organization_members (organization_id, user_id);
+CREATE INDEX ON organization_members (user_id);
+ALTER TABLE organization_members
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (role IN ('organization_admin', 'member')),
+    ADD CHECK (state IN ('active', 'disabled', 'suspended')),
+    ADD FOREIGN KEY (organization_id) REFERENCES organizations (id),
+    ADD FOREIGN KEY (user_id) REFERENCES users (id);
+
+CREATE UNIQUE INDEX ON workspaces (organization_id, id);
+CREATE UNIQUE INDEX ON workspaces (organization_id, slug);
+ALTER TABLE workspaces
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (slug ~ '[^[:space:]]'),
+    ADD CHECK (name ~ '[^[:space:]]'),
+    ADD CHECK (state IN ('active', 'disabled', 'suspended')),
+    ADD CHECK (key_prefix ~ '[^[:space:]]'),
+    ADD CHECK (next_number > 0),
+    ADD FOREIGN KEY (organization_id) REFERENCES organizations (id);
+
+CREATE UNIQUE INDEX ON workspace_members (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON workspace_members (organization_id, workspace_id, member_id);
+CREATE INDEX ON workspace_members (organization_id, member_id);
+ALTER TABLE workspace_members
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (state IN ('active', 'disabled', 'suspended')),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, member_id) REFERENCES organization_members (organization_id, id);
+
+CREATE UNIQUE INDEX ON member_roles (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON member_roles (organization_id, workspace_id, member_id, role);
+ALTER TABLE member_roles
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (role IN ('workspace_admin', 'developer', 'reviewer', 'viewer', 'reporter')),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, member_id) REFERENCES workspace_members (organization_id, workspace_id, id);
+
+CREATE UNIQUE INDEX ON api_tokens (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON api_tokens (organization_id, workspace_id, digest);
+CREATE INDEX ON api_tokens (organization_id, workspace_id, member_id);
+ALTER TABLE api_tokens
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (kind IN ('service', 'cli', 'inspection', 'api')),
+    ADD CHECK (digest ~ '[^[:space:]]'),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, member_id) REFERENCES workspace_members (organization_id, workspace_id, id);
+
+CREATE UNIQUE INDEX ON secrets (organization_id, id);
+ALTER TABLE secrets
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (provider ~ '[^[:space:]]'),
+    ADD CHECK (key_version ~ '[^[:space:]]'),
+    ADD CHECK (secret_ref ~ '[^[:space:]]'),
+    ADD CHECK (num_nonnulls(ciphertext, secret_ref) = 1),
+    ADD CHECK (octet_length(ciphertext) > 0),
+    ADD FOREIGN KEY (organization_id) REFERENCES organizations (id);
+
+CREATE UNIQUE INDEX ON retention_defaults (organization_id, id);
+CREATE UNIQUE INDEX ON retention_defaults (organization_id, category);
+ALTER TABLE retention_defaults
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (category ~ '[^[:space:]]'),
+    ADD CHECK (days > 0),
+    ADD FOREIGN KEY (organization_id) REFERENCES organizations (id);
+
+CREATE UNIQUE INDEX ON retention_rules (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON retention_rules (organization_id, workspace_id, category);
+ALTER TABLE retention_rules
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (category ~ '[^[:space:]]'),
+    ADD CHECK (days > 0),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id);
+
+CREATE UNIQUE INDEX ON objects (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON objects (organization_id, workspace_id, bucket, object_key);
+CREATE INDEX ON objects (organization_id, workspace_id, state, expires_at);
+CREATE UNIQUE INDEX ON objects (bucket, object_key);
+ALTER TABLE objects
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (bucket ~ '[^[:space:]]'),
+    ADD CHECK (object_key ~ '[^[:space:]]'),
+    ADD CHECK (version ~ '[^[:space:]]'),
+    ADD CHECK (digest ~ '[^[:space:]]'),
+    ADD CHECK (mime ~ '[^[:space:]]'),
+    ADD CHECK (filename ~ '[^[:space:]]'),
+    ADD CHECK (bytes >= 0),
+    ADD CHECK (state IN ('pending', 'available', 'quarantined', 'deleting', 'deleted', 'failed')),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id);
+
+CREATE UNIQUE INDEX ON operation_receipts (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON operation_receipts (organization_id, workspace_id, actor_ref, operation_key);
+CREATE INDEX ON operation_receipts (organization_id, workspace_id, state, checked_at);
+ALTER TABLE operation_receipts
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (actor_ref ~ '[^[:space:]]'),
+    ADD CHECK (operation_key ~ '[^[:space:]]'),
+    ADD CHECK (action ~ '[^[:space:]]'),
+    ADD CHECK (target_ref ~ '[^[:space:]]'),
+    ADD CHECK (request_digest ~ '[^[:space:]]'),
+    ADD CHECK (expected_revision ~ '[^[:space:]]'),
+    ADD CHECK (state IN ('accepted', 'recorded', 'reconciling', 'failed')),
+    ADD CHECK (external_ref ~ '[^[:space:]]'),
+    ADD CHECK (jsonb_typeof(result) = 'object'),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id);
+
+CREATE UNIQUE INDEX ON outbox_events (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON outbox_events (organization_id, workspace_id, event_key);
+CREATE INDEX ON outbox_events (organization_id, workspace_id, available_at, id) WHERE delivered_at IS NULL;
+ALTER TABLE outbox_events
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (event_key ~ '[^[:space:]]'),
+    ADD CHECK (topic ~ '[^[:space:]]'),
+    ADD CHECK (jsonb_typeof(payload) = 'object'),
+    ADD CHECK (attempts >= 0),
+    ADD CHECK (lease_token >= 0),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id);
+
+CREATE UNIQUE INDEX ON audit_logs (organization_id, id);
+CREATE INDEX ON audit_logs (organization_id, workspace_id, created_at, id);
+ALTER TABLE audit_logs
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (actor_ref ~ '[^[:space:]]'),
+    ADD CHECK (action ~ '[^[:space:]]'),
+    ADD CHECK (target_ref ~ '[^[:space:]]'),
+    ADD CHECK (trace_id ~ '[^[:space:]]'),
+    ADD CHECK (before_digest ~ '[^[:space:]]'),
+    ADD CHECK (after_digest ~ '[^[:space:]]'),
+    ADD CHECK (outcome ~ '[^[:space:]]'),
+    ADD FOREIGN KEY (organization_id) REFERENCES organizations (id),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id);
+
+CREATE INDEX ON system_audit (created_at, id);
+ALTER TABLE system_audit
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (actor_ref ~ '[^[:space:]]'),
+    ADD CHECK (action ~ '[^[:space:]]'),
+    ADD CHECK (target_ref ~ '[^[:space:]]'),
+    ADD CHECK (trace_id ~ '[^[:space:]]'),
+    ADD CHECK (outcome ~ '[^[:space:]]');
+
+CREATE UNIQUE INDEX ON reports (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON reports (organization_id, workspace_id, display_key);
+CREATE INDEX ON reports (organization_id, workspace_id, status, latest_activity_at, id) WHERE deleted_at IS NULL;
+CREATE INDEX ON reports (organization_id, workspace_id, reporter_id);
+CREATE INDEX ON reports (organization_id, workspace_id, assignee_id);
+ALTER TABLE reports
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (display_key ~ '[^[:space:]]'),
+    ADD CHECK (reporter_ref ~ '[^[:space:]]'),
+    ADD CHECK (reporter_name ~ '[^[:space:]]'),
+    ADD CHECK (reporter_token_hash ~ '[^[:space:]]'),
+    ADD CHECK (title ~ '[^[:space:]]'),
+    ADD CHECK (issue_type ~ '[^[:space:]]'),
+    ADD CHECK (priority ~ '[^[:space:]]'),
+    ADD CHECK (environment_name ~ '[^[:space:]]'),
+    ADD CHECK (environment_version ~ '[^[:space:]]'),
+    ADD CHECK (page_url ~ '[^[:space:]]'),
+    ADD CHECK (category ~ '[^[:space:]]'),
+    ADD CHECK (status IN ('open', 'in_progress', 'waiting', 'resolved', 'closed', 'reopened', 'deleted')),
+    ADD CHECK (revision > 0),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, reporter_id) REFERENCES workspace_members (organization_id, workspace_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, assignee_id) REFERENCES workspace_members (organization_id, workspace_id, id);
+
+CREATE UNIQUE INDEX ON messages (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON messages (organization_id, workspace_id, report_id, id);
+CREATE INDEX ON messages (organization_id, workspace_id, report_id, created_at, id) WHERE deleted_at IS NULL;
+CREATE INDEX ON messages (organization_id, workspace_id, author_id);
+ALTER TABLE messages
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (author_ref ~ '[^[:space:]]'),
+    ADD CHECK (revision > 0),
+    ADD CHECK (author_kind IN ('reporter', 'team', 'agent', 'service', 'system')),
+    ADD CHECK (agent ~ '[^[:space:]]'),
+    ADD CHECK (visibility IN ('public', 'internal')),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, report_id) REFERENCES reports (organization_id, workspace_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, author_id) REFERENCES workspace_members (organization_id, workspace_id, id);
+
+CREATE UNIQUE INDEX ON message_drafts (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON message_drafts (organization_id, workspace_id, report_id, id);
+CREATE INDEX ON message_drafts (organization_id, workspace_id, report_id, state);
+CREATE INDEX ON message_drafts (organization_id, workspace_id, author_id);
+CREATE INDEX ON message_drafts (organization_id, workspace_id, report_id, published_id);
+ALTER TABLE message_drafts
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (state IN ('draft', 'published', 'discarded')),
+    ADD CHECK ((state = 'published') = (published_id IS NOT NULL)),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, report_id) REFERENCES reports (organization_id, workspace_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, author_id) REFERENCES workspace_members (organization_id, workspace_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, report_id, published_id) REFERENCES messages (organization_id, workspace_id, report_id, id);
+
+CREATE UNIQUE INDEX ON uploads (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON uploads (organization_id, workspace_id, nonce_hash);
+CREATE UNIQUE INDEX ON uploads (organization_id, workspace_id, object_id);
+ALTER TABLE uploads
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (owner_ref ~ '[^[:space:]]'),
+    ADD CHECK (nonce_hash ~ '[^[:space:]]'),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, object_id) REFERENCES objects (organization_id, workspace_id, id);
+
+CREATE UNIQUE INDEX ON attachments (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON attachments (organization_id, workspace_id, object_id);
+CREATE INDEX ON attachments (organization_id, workspace_id, report_id);
+CREATE INDEX ON attachments (organization_id, workspace_id, report_id, message_id);
+CREATE INDEX ON attachments (organization_id, workspace_id, report_id, draft_id);
+ALTER TABLE attachments
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (author_ref ~ '[^[:space:]]'),
+    ADD CHECK (revision > 0),
+    ADD CHECK (visibility IN ('public', 'internal')),
+    ADD CHECK (num_nonnulls(message_id, draft_id) <= 1),
+    ADD CHECK (draft_id IS NULL OR visibility = 'internal'),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, report_id) REFERENCES reports (organization_id, workspace_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, object_id) REFERENCES objects (organization_id, workspace_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, report_id, message_id) REFERENCES messages (organization_id, workspace_id, report_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, report_id, draft_id) REFERENCES message_drafts (organization_id, workspace_id, report_id, id);
+
+CREATE UNIQUE INDEX ON read_positions (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON read_positions (organization_id, workspace_id, report_id, viewer_ref);
+ALTER TABLE read_positions
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (viewer_ref ~ '[^[:space:]]'),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, report_id) REFERENCES reports (organization_id, workspace_id, id);
+
+CREATE UNIQUE INDEX ON handoff_notes (organization_id, workspace_id, id);
+CREATE INDEX ON handoff_notes (organization_id, workspace_id, report_id, created_at);
+CREATE INDEX ON handoff_notes (organization_id, workspace_id, author_id);
+ALTER TABLE handoff_notes
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, report_id) REFERENCES reports (organization_id, workspace_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, author_id) REFERENCES workspace_members (organization_id, workspace_id, id);
+
+CREATE UNIQUE INDEX ON report_events (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON report_events (organization_id, workspace_id, sequence);
+CREATE UNIQUE INDEX ON report_events (organization_id, workspace_id, report_id, revision, kind);
+CREATE INDEX ON report_events (organization_id, workspace_id, report_id, message_id);
+ALTER TABLE report_events
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (revision > 0),
+    ADD CHECK (kind IN ('ticket.created', 'ticket.updated', 'ticket.reopened', 'ticket.closed', 'ticket.deleted', 'comment.created', 'comment.updated', 'comment.deleted', 'analysis.requested')),
+    ADD CHECK (actor_ref ~ '[^[:space:]]'),
+    ADD CHECK (sequence > 0),
+    ADD CHECK (jsonb_typeof(payload) = 'object'),
+    ADD CHECK ((kind LIKE 'comment.%') = (message_id IS NOT NULL)),
+    ADD CHECK (kind <> 'comment.deleted' OR payload = '{}'::jsonb),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, report_id) REFERENCES reports (organization_id, workspace_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, report_id, message_id) REFERENCES messages (organization_id, workspace_id, report_id, id);
+
+CREATE UNIQUE INDEX ON report_acceptances (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON report_acceptances (organization_id, workspace_id, receipt_id);
+CREATE INDEX ON report_acceptances (organization_id, workspace_id, report_id);
+ALTER TABLE report_acceptances
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (revision > 0),
+    ADD CHECK (reporter_ref ~ '[^[:space:]]'),
+    ADD CHECK (outcome IN ('resolved', 'unresolved', 'help')),
+    ADD CHECK (comment ~ '[^[:space:]]'),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, report_id) REFERENCES reports (organization_id, workspace_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, receipt_id) REFERENCES operation_receipts (organization_id, workspace_id, id);
+
+CREATE UNIQUE INDEX ON report_holds (organization_id, workspace_id, id);
+CREATE INDEX ON report_holds (organization_id, workspace_id, report_id) WHERE released_at IS NULL;
+CREATE INDEX ON report_holds (organization_id, workspace_id, report_id);
+ALTER TABLE report_holds
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (reason ~ '[^[:space:]]'),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    ADD FOREIGN KEY (organization_id, workspace_id, report_id) REFERENCES reports (organization_id, workspace_id, id);
+
+CREATE UNIQUE INDEX ON rate_limits (organization_id, workspace_id, id);
+CREATE UNIQUE INDEX ON rate_limits (organization_id, workspace_id, subject_hash, action, window_start);
+ALTER TABLE rate_limits
+    ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ADD CHECK (subject_hash ~ '[^[:space:]]'),
+    ADD CHECK (action ~ '[^[:space:]]'),
+    ADD CHECK (count >= 0),
+    ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id);
+
+CREATE FUNCTION scope_id(field text) RETURNS uuid
+LANGUAGE sql STABLE AS $$
+    SELECT nullif(current_setting('app.' || field, true), '')::uuid
+$$;
+
+CREATE FUNCTION is_team_member() RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
+    SELECT EXISTS (
+        SELECT FROM workspace_members w
+        JOIN organization_members o ON (o.organization_id, o.id) = (w.organization_id, w.member_id)
+        JOIN users u ON u.id = o.user_id
+        JOIN member_roles r ON (r.organization_id, r.workspace_id, r.member_id)
+                             = (w.organization_id, w.workspace_id, w.id)
+        WHERE u.id = scope_id('user_id') AND u.disabled_at IS NULL
+          AND o.state = 'active' AND w.state = 'active'
+          AND r.role IN ('workspace_admin', 'developer', 'reviewer', 'viewer')
+    )
+$$;
+
+ALTER TABLE organization_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organization_members FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON organization_members TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL)
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL);
+
+ALTER TABLE workspaces ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workspaces FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON workspaces TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL)
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL);
+
+ALTER TABLE workspace_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workspace_members FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON workspace_members TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE member_roles ENABLE ROW LEVEL SECURITY;
+ALTER TABLE member_roles FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON member_roles TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE api_tokens ENABLE ROW LEVEL SECURITY;
+ALTER TABLE api_tokens FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON api_tokens TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE secrets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE secrets FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON secrets TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL)
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL);
+
+ALTER TABLE retention_defaults ENABLE ROW LEVEL SECURITY;
+ALTER TABLE retention_defaults FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON retention_defaults TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL)
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL);
+
+ALTER TABLE retention_rules ENABLE ROW LEVEL SECURITY;
+ALTER TABLE retention_rules FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON retention_rules TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE objects ENABLE ROW LEVEL SECURITY;
+ALTER TABLE objects FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON objects TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE operation_receipts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE operation_receipts FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON operation_receipts TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE outbox_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE outbox_events FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON outbox_events TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE audit_logs ENABLE ROW LEVEL SECURITY;
+ALTER TABLE audit_logs FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON audit_logs TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND (workspace_id IS NULL OR workspace_id = scope_id('workspace_id')))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND (workspace_id IS NULL OR workspace_id = scope_id('workspace_id')));
+
+ALTER TABLE reports ENABLE ROW LEVEL SECURITY;
+ALTER TABLE reports FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON reports TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE messages ENABLE ROW LEVEL SECURITY;
+ALTER TABLE messages FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON messages TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE message_drafts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE message_drafts FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON message_drafts TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id') AND is_team_member())
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id') AND is_team_member());
+
+ALTER TABLE uploads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE uploads FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON uploads TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE attachments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE attachments FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON attachments TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE read_positions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE read_positions FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON read_positions TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE handoff_notes ENABLE ROW LEVEL SECURITY;
+ALTER TABLE handoff_notes FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON handoff_notes TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id') AND is_team_member())
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id') AND is_team_member());
+
+ALTER TABLE report_events ENABLE ROW LEVEL SECURITY;
+ALTER TABLE report_events FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON report_events TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE report_acceptances ENABLE ROW LEVEL SECURITY;
+ALTER TABLE report_acceptances FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON report_acceptances TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE report_holds ENABLE ROW LEVEL SECURITY;
+ALTER TABLE report_holds FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON report_holds TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE rate_limits ENABLE ROW LEVEL SECURITY;
+ALTER TABLE rate_limits FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON rate_limits TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND workspace_id = scope_id('workspace_id'));
+
+-- Source authorization (including reporter tokens) precedes every operation.
+CREATE POLICY message_visibility ON messages AS RESTRICTIVE TO airedale_app
+    USING (visibility = 'public' OR is_team_member())
+    WITH CHECK (visibility = 'public' OR is_team_member());
+
+CREATE POLICY attachment_visibility ON attachments AS RESTRICTIVE TO airedale_app
+    USING ((visibility = 'public' OR is_team_member()) AND
+           (message_id IS NULL OR EXISTS (
+               SELECT FROM messages m WHERE m.id = attachments.message_id AND m.deleted_at IS NULL
+           )))
+    WITH CHECK ((visibility = 'public' OR is_team_member()) AND
+                (message_id IS NULL OR EXISTS (
+                    SELECT FROM messages m WHERE m.id = attachments.message_id AND m.deleted_at IS NULL
+                )));
+
+-- Keep the comment ID for synchronization, never expose withdrawn text.
+ALTER TABLE messages ADD CHECK (deleted_at IS NULL OR body = '');
+
+CREATE FUNCTION bump_version() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.id <> OLD.id OR NEW.created_at <> OLD.created_at OR
+       (NEW.row_version NOT IN (OLD.row_version, OLD.row_version + 1)) THEN
+        RAISE EXCEPTION 'invalid row identity or version' USING ERRCODE = '23514';
+    END IF;
+    NEW.row_version := OLD.row_version + 1;
+    NEW.updated_at := clock_timestamp();
+    RETURN NEW;
+END
+$$;
+
+ALTER TABLE organizations ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON organizations FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE users ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE identities ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON identities FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE credentials ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON credentials FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE organization_members ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON organization_members FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE workspaces ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON workspaces FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE workspace_members ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON workspace_members FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE member_roles ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON member_roles FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE api_tokens ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON api_tokens FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE secrets ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON secrets FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE retention_defaults ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON retention_defaults FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE retention_rules ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON retention_rules FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE objects ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON objects FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE operation_receipts ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON operation_receipts FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE outbox_events ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON outbox_events FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE reports ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON reports FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE messages ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON messages FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE message_drafts ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON message_drafts FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE uploads ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON uploads FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE attachments ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON attachments FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE read_positions ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON read_positions FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE report_holds ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON report_holds FOR EACH ROW EXECUTE FUNCTION bump_version();
+ALTER TABLE rate_limits ADD CHECK (row_version > 0);
+CREATE TRIGGER version BEFORE UPDATE ON rate_limits FOR EACH ROW EXECUTE FUNCTION bump_version();
+
+-- Serialize cursor allocation through commit. Use READ COMMITTED for fresh snapshots.
+CREATE FUNCTION order_event() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    previous bigint;
+BEGIN
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'event allocation requires read committed';
+    END IF;
+    PERFORM FROM workspaces WHERE organization_id = NEW.organization_id AND id = NEW.workspace_id
+        FOR NO KEY UPDATE;
+    SELECT coalesce(max(sequence), 0) INTO previous FROM report_events
+        WHERE organization_id = NEW.organization_id AND workspace_id = NEW.workspace_id;
+    IF NEW.sequence IS NULL THEN
+        NEW.sequence := previous + 1;
+    ELSIF NEW.sequence <= previous THEN
+        RAISE EXCEPTION 'stale event sequence' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER assign_sequence BEFORE INSERT ON report_events FOR EACH ROW EXECUTE FUNCTION order_event();
+
+CREATE FUNCTION guard_revision() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.revision <= OLD.revision THEN
+        RAISE EXCEPTION 'revision must advance' USING ERRCODE = '23514';
+    END IF;
+    IF TG_TABLE_NAME = 'attachments' THEN
+        IF NEW.author_ref <> OLD.author_ref OR NEW.object_id <> OLD.object_id OR NEW.report_id <> OLD.report_id THEN
+            RAISE EXCEPTION 'attachment ownership is fixed' USING ERRCODE = '23514';
+        END IF;
+    ELSIF OLD.deleted_at IS NOT NULL OR NEW.report_id <> OLD.report_id OR NEW.author_ref <> OLD.author_ref THEN
+        RAISE EXCEPTION 'invalid message change' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER revision BEFORE UPDATE ON messages FOR EACH ROW EXECUTE FUNCTION guard_revision();
+CREATE TRIGGER revision BEFORE UPDATE ON attachments FOR EACH ROW EXECUTE FUNCTION guard_revision();
+
+-- A delivery or retry must present the current lease in its UPDATE predicate.
+-- No expired holder may finish, and no completed row can be recycled.
+CREATE FUNCTION guard_delivery() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.delivered_at IS NOT NULL OR NEW.attempts < OLD.attempts THEN
+        RAISE EXCEPTION 'invalid delivery transition' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.lease_token = OLD.lease_token + 1 THEN
+        IF OLD.lease_until > clock_timestamp() OR NEW.lease_until IS NULL OR
+           NEW.lease_until <= clock_timestamp() OR NEW.delivered_at IS NOT NULL THEN
+            RAISE EXCEPTION 'invalid lease acquisition' USING ERRCODE = '23514';
+        END IF;
+    ELSIF NEW.lease_token <> OLD.lease_token OR OLD.lease_until IS NULL OR
+          OLD.lease_until <= clock_timestamp() THEN
+        RAISE EXCEPTION 'invalid or expired lease' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER delivery BEFORE UPDATE ON outbox_events FOR EACH ROW EXECUTE FUNCTION guard_delivery();
+
+CREATE FUNCTION guard_claim() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.claimed_at IS NOT NULL OR NEW.claimed_at IS NULL OR OLD.expires_at <= clock_timestamp() THEN
+        RAISE EXCEPTION 'invalid upload claim' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER single_claim BEFORE UPDATE ON uploads FOR EACH ROW EXECUTE FUNCTION guard_claim();
+
+CREATE FUNCTION claim_upload() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    UPDATE uploads SET claimed_at = clock_timestamp()
+    WHERE organization_id = NEW.organization_id AND workspace_id = NEW.workspace_id
+      AND object_id = NEW.object_id AND owner_ref = NEW.author_ref
+      AND claimed_at IS NULL AND expires_at > clock_timestamp();
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'upload unavailable' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER claim BEFORE INSERT ON attachments FOR EACH ROW EXECUTE FUNCTION claim_upload();
+
+REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION scope_id(text), is_team_member() TO airedale_app;
+GRANT SELECT, INSERT ON
+    organizations,
+    users,
+    identities,
+    credentials,
+    organization_members,
+    workspaces,
+    workspace_members,
+    member_roles,
+    api_tokens,
+    retention_defaults,
+    retention_rules,
+    objects,
+    operation_receipts,
+    outbox_events,
+    audit_logs,
+    system_audit,
+    reports,
+    messages,
+    message_drafts,
+    uploads,
+    attachments,
+    read_positions,
+    handoff_notes,
+    report_events,
+    report_acceptances,
+    report_holds,
+    rate_limits
+TO airedale_app;
+GRANT UPDATE ON
+    organizations,
+    users,
+    identities,
+    credentials,
+    organization_members,
+    workspaces,
+    workspace_members,
+    api_tokens,
+    retention_defaults,
+    retention_rules,
+    operation_receipts,
+    reports,
+    messages,
+    message_drafts,
+    attachments,
+    read_positions,
+    report_holds,
+    rate_limits
+TO airedale_app;
+GRANT UPDATE (claimed_at) ON uploads TO airedale_app;
+GRANT DELETE ON member_roles, rate_limits TO airedale_app;
+GRANT UPDATE (state, expires_at, deleted_at) ON objects TO airedale_app;
+GRANT UPDATE (available_at, attempts, lease_until, lease_token, delivered_at) ON outbox_events TO airedale_app;

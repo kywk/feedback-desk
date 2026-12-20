@@ -84,7 +84,6 @@ func (x session) resolve(i Input, a Access, invite bool) (Resolution, []v.Cleara
 			return r, nil, e
 		}
 		check := Check{PlanID: p.Plan, EnvironmentID: p.Env, State: "blocked"}
-		stamp = append(stamp, p, d)
 		// A new round for the same release can have an identical projection.
 		// Bind its receipt and generation too, scoped to this visible pair.
 		var revision string
@@ -93,6 +92,13 @@ func (x session) resolve(i Input, a Access, invite bool) (Resolution, []v.Cleara
  and o.action='verification' and o.target_ref=$2 and o.result->>'PlanID'=$3 and o.result->>'EnvironmentID'=$4
  order by w.sequence desc limit 1),'')`, i.RunID, i.TicketID, p.Plan, p.Env).Scan(&revision); e != nil {
 			return r, nil, e
+		}
+		stamp = append(stamp, p)
+		// First inspect can mint local proofs for an already stored shared
+		// release. Until this ticket records a round, those proofs are not
+		// a verification snapshot and must not invalidate its own If-Match.
+		if revision != "" {
+			stamp = append(stamp, d)
 		}
 		stamp = append(stamp, revision)
 		if x.Gate != nil {

@@ -67,9 +67,13 @@ func (e *Engine) deploy(ctx context.Context, tx pgx.Tx, s platform.Scope, a snap
 				return "", nil, err
 			}
 		}
+		// V1 stores one immutable release per repair/environment. Its first
+		// proof is not authority for another ticket. The recipient's proof
+		// was checked above and remains part of Validate and the digest.
 		var key string
-		err := tx.QueryRow(ctx, `select id::text from deployments where repair_id=$1 and environment_id=$2 and release_ref=$3 and commit_ref=$4 and deployed_at=$5 and proof_id=$6
- and not exists(select from deployments where repair_id=$1 and environment_id=$2 and deployed_at>=$5 and release_ref<>$3)`, d.RepairID, a.EnvironmentID, d.ReleaseRef, d.CommitRef, d.DeployedAt, d.ProofID).Scan(&key)
+		err := tx.QueryRow(ctx, `select id::text from deployments where repair_id=$1 and environment_id=$2 and release_ref=$3 and commit_ref=$4 and deployed_at=$5
+ and (proof_id=$6 or not exists(select from evidence where id=deployments.proof_id and ticket_id=$7))
+ and not exists(select from deployments where repair_id=$1 and environment_id=$2 and deployed_at>=$5 and release_ref<>$3)`, d.RepairID, a.EnvironmentID, d.ReleaseRef, d.CommitRef, d.DeployedAt, d.ProofID, a.TicketID).Scan(&key)
 		if err != nil {
 			return "", nil, ErrBlocked
 		}

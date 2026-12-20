@@ -60,6 +60,16 @@ python3 -IB "$tool" check "$sha" "$folder"
 | V23 | local synthetic sites ai authorized-corgi authorized-whippet authorized-api authorized-airedale | `make bootstrap OFFLINE=1 && make build && make verify && make e2e`，逐列重跑 V01～22 | make e2e 只有 R3 CLI。按下節串案，附同版逐站時間線、失敗與獨立複驗。 |
 | V24 | local contract authorized-corgi | `git rev-parse HEAD`、`git diff --check`，核對 `dist/v1/$sha/linux-arm64/manifest.json` 及 V21～23 | 重核新裝、同版復工、異地隔離還原、Corgi 實機，逐檔與映像摘要、相依清單、退役與遮密審閱、四類手冊、獨立 QA 結論及 PM 決議。 |
 
+## 隔離執行順序
+
+下列入口使用同一份乾淨候選版，分別產生測試資源。執行前清除外部服務設定並備妥各組映像。保留成功與失敗的卷及去敏索引。若執行器遇錯停止，記下未跑的組別，另以單組命令完成。每組的通過僅涵蓋該組實際斷言。
+
+- V05～V10 依[核心服務](../../tests/e2e/v1/corepg/README.md)分組操作，另跑 [R3 CLI](../../tests/e2e/README.md) 與 [API 及附件](../../deploy/acceptance/airedale/README.md)。
+- V11～V16 依[來源及 AI](../../tests/e2e/v1/aipg/README.md)執行 r5、r6、r7。直接套用 SQL 的測例另列，驗庫以 Flyway 及 dbcheck 為準。
+- V17～V20 執行[修復、逐庫交付與邀驗](../../tests/e2e/v1/fixpg/README.md)的 all 組，再依矩陣補隔離 Runner 與介面操作。
+- V21～V22 參閱[實際部署](../../scripts/release/LOCAL.md)、[分區取件](../../scripts/release/dmz.md)、[受控服務](../deployment/scoped.md)、[分站觀測](../../deploy/v1/RENDER.md)及[復原](../deployment/recovery.md)。以三站各自的保存測例驗證[報案](../../services/airedale/internal/retention/README.md)、[接單](../../services/collie/internal/retention/README.md)及[接收端](../../services/webhook-receiver/internal/retention/README.md)。
+- V23～V24 以[凍結程序](../../deploy/release/README.md)核對產物後，使用本頁開頭的索引對應各環境及同版證據。實站需受控授權與實際送達收據。
+
 ## 串案與維運操作
 
 1. V05 的 `fresh` 先用 `fresh=r11-$(openssl rand -hex 12)` 產生，確認專案全新。依 [R2](../../deploy/r2/README.md) 記下本輪完整容器 ID，最後用 `docker stop "$cid"` 逐一停機留卷。V21 依 [LOCAL](../../scripts/release/LOCAL.md) 各記新 run ID，依序 `scripts/release/local.sh stop "$run_id"`、`scripts/release/local.sh up "$run_id"`，比對卷 ID、V1、合成資料與 ready。故障限新副本。結束再 stop，核對零運行、卷仍在。另跑 `python3 -I scripts/release/dmz.py "$release_dir"`、`python3 -I scripts/release/scoped.py "$release_dir"`。依[維運](../deployment/operations.md)驗 init、bootstrap、recover-account、普通帳號拒絕及請求稽核。回查[併發缺口](../tracking/devlog/R10-v21-qa.md)與[心跳缺口](../deployment/scoped.md)，ready 或 pending 不等於全通。

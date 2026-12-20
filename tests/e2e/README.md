@@ -1,6 +1,6 @@
 # R3 端對端驗收
 
-從根目錄執行 `make e2e`，只跑本波可獨立驗證的主流程。後續波次在 Makefile 末尾新增獨立的 phony 目標，再加入 e2e 的相依清單。單跑本卡可用 `make e2e-r3`。
+從根目錄執行 `make e2e`，只跑本波可獨立驗證的主流程。全系統驗收另依[同版矩陣](../../docs/testing/README.md)執行三組 PostgreSQL、瀏覽器、部署、復原與受控實站測試。單跑本卡可用 `make e2e-r3`。
 
 需本機 Docker、Bash、Node 22.23.x、pnpm 11.25.0、Go 1.27.4 以上的 1.27 版，並預備 Go 模組快取與本機映像 `postgres:16.11-alpine`、`flyway/flyway:13.13.0`。乾淨工作樹先跑 `pnpm install --offline --frozen-lockfile`。缺映像或 Go 模組時停止。
 

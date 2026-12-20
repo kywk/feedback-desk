@@ -1,0 +1,215 @@
+{
+  "valid": {
+    "execution": {
+      "workspaceId": "01900000-0000-7000-8000-000000000001",
+      "ticketId": "01900000-0000-7000-8000-000000000002",
+      "versionId": "01900000-0000-7000-8000-000000000003",
+      "sourceRevision": "s2",
+      "runId": "01900000-0000-7000-8000-000000000004",
+      "planId": "01900000-0000-7000-8000-000000000005",
+      "planDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "policyId": "01900000-0000-7000-8000-000000000006",
+      "writerEpoch": 1,
+      "targetId": "01900000-0000-7000-8000-000000000007",
+      "target": {
+        "repositoryId": "01900000-0000-7000-8000-000000000008",
+        "baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "allowedPaths": [
+          "src/filter.go"
+        ],
+        "ruleVersion": 2,
+        "deployOrder": 0
+      },
+      "approvalId": "01900000-0000-7000-8000-000000000009",
+      "repairId": "01900000-0000-7000-8000-000000000010",
+      "taskId": "01900000-0000-7000-8000-000000000011",
+      "risk": "R3",
+      "request": {
+        "version": "1",
+        "attemptId": "01900000-0000-7000-8000-000000000012",
+        "number": 1,
+        "baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "allowedPaths": [
+          "src/filter.go"
+        ],
+        "patchDigest": "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "checks": [
+          "unit",
+          "regression"
+        ],
+        "deadline": "2030-01-01T00:30:00Z",
+        "network": "none"
+      },
+      "baseBranch": "main"
+    },
+    "output": {
+      "version": "1",
+      "attemptId": "01900000-0000-7000-8000-000000000012",
+      "baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "passed",
+      "changedPaths": [
+        "src/filter.go"
+      ],
+      "diffDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "reportDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "passedChecks": [
+        "unit",
+        "regression"
+      ],
+      "elapsedMs": 1234,
+      "reclaimed": true
+    },
+    "stopped": {
+      "version": "1",
+      "attemptId": "01900000-0000-7000-8000-000000000012",
+      "baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "status": "cancelled",
+      "changedPaths": [],
+      "passedChecks": [],
+      "elapsedMs": 100,
+      "reclaimed": true
+    },
+    "review": {
+      "repairId": "01900000-0000-7000-8000-000000000010",
+      "attemptId": "01900000-0000-7000-8000-000000000012",
+      "taskId": "01900000-0000-7000-8000-000000000013",
+      "diffDigest": "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "reportDigest": "sha256:dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "verdict": "pass",
+      "findings": []
+    },
+    "lookup": {
+      "operationId": "01900000-0000-7000-8000-000000000014",
+      "requestDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "repositoryId": "01900000-0000-7000-8000-000000000008",
+      "branch": "repair/01900000-0000-7000-8000-000000000010",
+      "baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "commit": "ffffffffffffffffffffffffffffffffffffffff",
+      "baseBranch": "main"
+    },
+    "unknown": {
+      "lookup": {
+        "operationId": "01900000-0000-7000-8000-000000000014",
+        "requestDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "repositoryId": "01900000-0000-7000-8000-000000000008",
+        "branch": "repair/01900000-0000-7000-8000-000000000010",
+        "baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "commit": "ffffffffffffffffffffffffffffffffffffffff",
+        "baseBranch": "main"
+      },
+      "state": "reconciling"
+    },
+    "recorded": {
+      "lookup": {
+        "operationId": "01900000-0000-7000-8000-000000000014",
+        "requestDigest": "sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "repositoryId": "01900000-0000-7000-8000-000000000008",
+        "branch": "repair/01900000-0000-7000-8000-000000000010",
+        "baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "commit": "ffffffffffffffffffffffffffffffffffffffff",
+        "baseBranch": "main"
+      },
+      "state": "recorded",
+      "mrRef": "mr-42"
+    },
+    "second": {
+      "workspaceId": "01900000-0000-7000-8000-000000000001",
+      "ticketId": "01900000-0000-7000-8000-000000000002",
+      "versionId": "01900000-0000-7000-8000-000000000003",
+      "sourceRevision": "s2",
+      "runId": "01900000-0000-7000-8000-000000000004",
+      "planId": "01900000-0000-7000-8000-000000000005",
+      "planDigest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "policyId": "01900000-0000-7000-8000-000000000006",
+      "writerEpoch": 1,
+      "targetId": "01900000-0000-7000-8000-000000000017",
+      "target": {
+        "repositoryId": "01900000-0000-7000-8000-000000000018",
+        "baseCommit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "allowedPaths": [
+          "lib/check.go"
+        ],
+        "ruleVersion": 2,
+        "deployOrder": 1
+      },
+      "approvalId": "01900000-0000-7000-8000-000000000019",
+      "repairId": "01900000-0000-7000-8000-000000000020",
+      "taskId": "01900000-0000-7000-8000-000000000021",
+      "risk": "R3",
+      "request": {
+        "version": "1",
+        "attemptId": "01900000-0000-7000-8000-000000000022",
+        "number": 1,
+        "baseCommit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "allowedPaths": [
+          "lib/check.go"
+        ],
+        "patchDigest": "sha256:9999999999999999999999999999999999999999999999999999999999999999",
+        "checks": [
+          "unit",
+          "regression"
+        ],
+        "deadline": "2030-01-01T00:30:00Z",
+        "network": "none"
+      },
+      "baseBranch": "main"
+    }
+  },
+  "invalid": [
+    ["execution.approvalId", null],
+    ["execution.risk", "R0"],
+    ["execution.risk", "R4"],
+    ["execution.request.number", 4],
+    ["execution.request.network", "host"],
+    ["execution.request.shell", "run"],
+    ["execution.request.deadline", "2030-01-01T00:30:01Z"],
+    [
+      "execution.request.allowedPaths",
+      [
+        "src/other.go"
+      ]
+    ],
+    ["execution.target.ruleVersion", 0],
+    ["output.attemptId", "01900000-0000-7000-8000-000000000015"],
+    [
+      "output.changedPaths",
+      [
+        "../filter.go"
+      ]
+    ],
+    [
+      "output.changedPaths",
+      [
+        "private.go"
+      ]
+    ],
+    [
+      "output.passedChecks",
+      [
+        "unit"
+      ]
+    ],
+    ["output.reclaimed", false],
+    ["output.baseCommit", "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"],
+    ["output.reportDigest", null],
+    ["stopped.diffDigest", "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"],
+    ["review.taskId", "01900000-0000-7000-8000-000000000011"],
+    ["review.diffDigest", "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+    ["review.reportDigest", "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+    ["review.verdict", "changes_requested"],
+    ["review.repairId", "01900000-0000-7000-8000-000000000011"],
+    ["lookup.repositoryId", "01900000-0000-7000-8000-000000000009"],
+    ["lookup.branch", "main"],
+    ["unknown.mrRef", "mr-42"],
+    ["unknown.lookup.operationId", "01900000-0000-7000-8000-000000000015"],
+    ["recorded.lookup.commit", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"],
+    ["recorded.lookup.requestDigest", "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"],
+    ["recorded.mrRef", null],
+    ["recorded.state", "merged"],
+    ["second.planDigest", "sha256:1111111111111111111111111111111111111111111111111111111111111111"],
+    ["second.approvalId", "01900000-0000-7000-8000-000000000009"],
+    ["second.target.repositoryId", "01900000-0000-7000-8000-000000000008"],
+    ["second.target.deployOrder", 0],
+    ["lookup.baseBranch", "other"]
+  ]
+}

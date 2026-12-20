@@ -131,7 +131,7 @@ func (g *api) evaluate(r record, id string, h native.Hint) (source.Change, bool,
 	if !number(d.Editor) || strings.HasSuffix(c.Kind, ".created") && d.Editor != author {
 		return c, false, source.Hidden
 	}
-	if d.Echo || author == g.ServiceID || d.Editor == g.ServiceID || strings.Contains(body, marker) || !r.snap.Writable() || h.OccurredAt.Before(b.Enabled) || c.SourceRevision != r.snap.Version {
+	if !d.Trigger || d.Echo || author == g.ServiceID || d.Editor == g.ServiceID || strings.Contains(body, marker) || !r.snap.Writable() || h.OccurredAt.Before(b.Enabled) || c.SourceRevision != r.snap.Version {
 		return c, false, nil
 	}
 	match, e := g.matches(r)

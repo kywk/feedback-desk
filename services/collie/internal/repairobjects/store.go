@@ -1,4 +1,4 @@
-// Package repairobjects stores local repair evidence on a dedicated worker.
+// Package repairobjects seals repair artifacts on a dedicated worker.
 // Callers authorize execution or review before accessing these objects.
 package repairobjects
 
@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"syscall"
 
+	"collie/internal/objectstore"
 	"collie/internal/repair"
 	"collie/internal/repairsandbox"
 	"collie/internal/source"
@@ -22,11 +23,11 @@ import (
 )
 
 const limit = 2 << 20
-const bucket = "repair-local"
 
 type Store struct {
-	scope source.Scope
-	root  string
+	scope        source.Scope
+	root, bucket string
+	remote       *objectstore.Store
 }
 
 func valid(id string) bool {
@@ -44,7 +45,15 @@ func New(scope source.Scope, root string) (*Store, error) {
 	if e != nil || !filepath.IsAbs(root) || real != root || !owned(root, os.ModeDir|0700) || scope.Pool == nil || !valid(scope.Org) || !valid(scope.Workspace) || !valid(scope.User) {
 		return nil, repair.ErrStopped
 	}
-	return &Store{scope, root}, nil
+	remote, err := objectstore.Open(objectstore.Artifacts)
+	if err != nil {
+		return nil, repair.ErrStopped
+	}
+	bucket := "repair-local"
+	if remote != nil {
+		bucket = objectstore.Artifacts
+	}
+	return &Store{scope: scope, root: root, bucket: bucket, remote: remote}, nil
 }
 
 func read(ctx context.Context, path string) ([]byte, error) {
@@ -115,21 +124,27 @@ func (s *Store) Seal(ctx context.Context, x repair.Execution, kind string, b []b
 		return "", e
 	}
 	id := u.String()
-	f, e := os.OpenFile(filepath.Join(s.root, id), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0400)
-	if e != nil {
-		return "", e
-	}
-	if _, e = f.Write(b); e == nil {
-		e = f.Sync()
-	}
-	closeErr := f.Close()
-	if e != nil || closeErr != nil {
-		return "", repair.ErrStopped
+	if s.remote != nil {
+		if s.remote.Put(ctx, s.key(x, kind), b, digest(b)) != nil {
+			return "", repair.ErrStopped
+		}
+	} else {
+		f, e := os.OpenFile(filepath.Join(s.root, id), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0400)
+		if e != nil {
+			return "", e
+		}
+		if _, e = f.Write(b); e == nil {
+			e = f.Sync()
+		}
+		closeErr := f.Close()
+		if e != nil || closeErr != nil {
+			return "", repair.ErrStopped
+		}
 	}
 	// Never overwrite or unlink on ambiguous commit. Retain for reconciliation.
 	e = s.scope.Within(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `insert into objects(id,organization_id,workspace_id,bucket,object_key,digest,mime,filename,bytes,state)
- values($1,scope_id('app.organization_id'),scope_id('app.workspace_id'),$2,$3,$4,'text/plain',$5,$6,'available')`, id, bucket, s.key(x, kind), digest(b), kind, len(b))
+ values($1,scope_id('app.organization_id'),scope_id('app.workspace_id'),$2,$3,$4,'text/plain',$5,$6,'available')`, id, s.bucket, s.key(x, kind), digest(b), kind, len(b))
 		return err
 	})
 	if e != nil {
@@ -151,10 +166,13 @@ func (s *Store) readObject(ctx context.Context, x repair.Execution, id, expected
 	e := s.scope.Within(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `select object_key,filename,digest,bytes from objects
  where id=$1 and bucket=$2 and state='available' and deleted_at is null
- and (expires_at is null or expires_at>clock_timestamp())`, id, bucket).Scan(&key, &kind, &want, &size)
+ and (expires_at is null or expires_at>clock_timestamp())`, id, s.bucket).Scan(&key, &kind, &want, &size)
 	})
 	if e != nil || kind != "diff" && kind != "report" || expected != "" && kind != expected || key != s.key(x, kind) {
 		return nil, repair.ErrStopped
+	}
+	if s.remote != nil {
+		return s.remote.Read(ctx, key, size, want)
 	}
 	b, e := read(ctx, filepath.Join(s.root, id))
 	if e != nil || int64(len(b)) != size || digest(b) != want {

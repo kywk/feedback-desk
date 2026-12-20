@@ -3,6 +3,7 @@ package ticket
 import (
 	"collie/internal/cases"
 	"collie/internal/identity"
+	"collie/internal/objectstore"
 	"collie/internal/source"
 	"collie/internal/workbench"
 	"context"
@@ -40,6 +41,7 @@ type Config struct {
 	Reviews           ReviewPort
 	Reader            source.Reader
 	Origin, UploadDir string
+	evidence          *objectstore.Store
 }
 type request struct {
 	context.Context
@@ -58,6 +60,11 @@ type request struct {
 const root = "/api/v1/workspaces/{workspaceId}"
 
 func Register(m *http.ServeMux, p *pgxpool.Pool, c Config) {
+	evidence, err := objectstore.Open(objectstore.Evidence)
+	if err != nil {
+		c.UploadDir = "" // Never fall back to disk on invalid S3 configuration.
+	}
+	c.evidence = evidence
 	u, e := url.Parse(c.Origin)
 	if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || c.Origin != "https://"+u.Host {
 		c.Origin = ""

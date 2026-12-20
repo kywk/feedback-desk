@@ -19,6 +19,7 @@ class ScopeTest(unittest.TestCase):
         r.services = render.LAYOUT["services"]
         r.sites = {"airedale", "collie"}
         r.scenario = {"nativeIngress": "direct"}
+        r.metrics_enabled = False
         r.state = {"endpoints": {}}
         binary = r.private / "stub"
         binary.touch(mode=0o755)
@@ -59,6 +60,7 @@ class ScopeTest(unittest.TestCase):
         for name, expected in fields.items():
             with self.subTest(service=name):
                 initial, _ = self.application(name)
+                self.assertNotIn("METRICS_ADDR", initial)
                 self.assertFalse(set(inputs).difference({"DATABASE_URL", "COLLIE_PUBLIC_ORIGIN"}) & initial.keys())
                 render.write_env(self.run_config.env / (name + ".env"), inputs)
                 if name.startswith("collie-") and name != "collie-vault":
@@ -71,6 +73,16 @@ class ScopeTest(unittest.TestCase):
                     for key in files:
                         self.assertEqual(values[key], inputs[key])
                         self.assertIn(render.bind(self.run_config.config / render.RETENTION_FILES[key], inputs[key]), mounts)
+
+        for enabled in (True, False):
+            self.run_config.metrics_enabled = enabled
+            for name in fields:
+                with self.subTest(service=name, metrics_enabled=enabled):
+                    values, _ = self.application(name)
+                    if enabled and name in {"airedale-api", "collie-management", "receiver"}:
+                        self.assertEqual(values["METRICS_ADDR"], "127.0.0.1:9464")
+                    else:
+                        self.assertNotIn("METRICS_ADDR", values)
 
     def test_reject_unsafe_inputs(self):
         r = self.run_config

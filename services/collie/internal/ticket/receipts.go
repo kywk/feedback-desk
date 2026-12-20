@@ -32,7 +32,16 @@ func (s *request) receipts() (obj, error) {
 		if e = s.load(tid); e != nil {
 			return nil, e
 		}
-		if one(str(out, "action"), "controlTicket cancelTask") && !s.staff || out["action"] == "acceptTicket" && !s.reporter() {
+		if out["action"] == "controlTicket" {
+			var review bool
+			if e = s.row("select coalesce(result#>>'{request,action}' in ('approve','reject'),false) from operation_receipts where id=$1", s.id).Scan(&review); e != nil {
+				return nil, e
+			}
+			if review && !s.reviewer || !review && !s.staff {
+				return nil, hidden
+			}
+		}
+		if out["action"] == "cancelTask" && !s.staff || out["action"] == "acceptTicket" && !s.reporter() {
 			return nil, hidden
 		}
 		if !s.team && out["action"] == "postMessage" {

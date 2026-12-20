@@ -35,11 +35,13 @@ const (
 )
 
 type Config struct {
+	Reviews           ReviewPort
 	Reader            source.Reader
 	Origin, UploadDir string
 }
 type request struct {
 	context.Context
+	reviewer bool
 	Config
 	tx                                                                               pgx.Tx
 	r                                                                                *http.Request
@@ -205,11 +207,12 @@ func (s *request) authorize(a identity.Principal) error {
 		s.staff = s.admin || slices.Contains(roles, "developer")
 		s.team = s.staff || slices.Contains(roles, "viewer") || slices.Contains(roles, "reviewer")
 		s.canPost = (s.staff || slices.Contains(roles, "reporter")) && (a.Kind == "session" || slices.Contains(a.Scopes, "tickets:write"))
+		s.reviewer = human && a.Kind == "session" && slices.Contains(roles, "reviewer")
 		s.manage = s.admin && a.Kind == "session"
 		if strings.Contains(s.action, "Source") && s.action != "listVisibleSources" && !s.manage {
 			return denied
 		}
-		if s.write && !s.canPost {
+		if s.write && !s.canPost && !(s.action == "controlTicket" && s.reviewer) {
 			return denied
 		}
 		return nil
@@ -264,7 +267,7 @@ func (s *request) run(p *pgxpool.Pool, a identity.Principal) (obj, error) {
 			return nil, e
 		}
 	}
-	if one(s.action, "cancelTask controlTicket") && !s.staff {
+	if one(s.action, "cancelTask controlTicket") && !s.staff && !(s.action == "controlTicket" && s.reviewer) {
 		return nil, denied
 	}
 	if s.action == "acceptTicket" && !s.reporter() {
@@ -330,6 +333,15 @@ func (s *request) mutate() (obj, error) {
 		}
 	} else if n, e := io.Copy(io.Discard, io.LimitReader(r.Body, 1)); n != 0 || e != nil {
 		return nil, bad
+	}
+	if s.action == "controlTicket" {
+		if one(str(s.in, "action"), "approve reject") {
+			if !s.reviewer || s.Reviews == nil {
+				return nil, denied
+			}
+		} else if !s.staff {
+			return nil, denied
+		}
 	}
 	if !strings.HasPrefix(s.action, "create") {
 		s.match = r.Header.Get("If-Match")

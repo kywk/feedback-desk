@@ -34,6 +34,10 @@ addr=$(docker port "$cid" 5432/tcp)
 export COLLIE_DATABASE_URL="postgres://collie_app:$pw@$addr/collie?sslmode=disable"
 export T09_FRESH="$cid" T09_URL="$COLLIE_DATABASE_URL"
 export GOPROXY=off
+if [ "${1:-}" = review ]; then
+ T19_FRESH="$cid" T19_URL="$COLLIE_DATABASE_URL" go test -count=1 -v -run '^TestT19$' ./internal/workflow
+ exit 0
+fi
 if [ "${1:-}" = control ]; then
  go test -count=1 -v ./internal/ticket ./internal/workbench
  exit 0

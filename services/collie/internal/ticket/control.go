@@ -3,6 +3,7 @@ package ticket
 import (
 	"collie/internal/queue"
 	"slices"
+	"strings"
 )
 
 func (s *request) reporter() bool {
@@ -16,13 +17,20 @@ func (s *request) reporter() bool {
 func (s *request) allowed() []string {
 	builtin := s.binding.kind == "builtin"
 	if one(str(s.detail, "status"), "closed cancelled") {
-		if builtin {
+		if builtin && s.staff {
 			return []string{"reopen"}
 		}
 		return []string{}
 	}
 	c := str(s.detail, "control")
-	actions := []string{"assign", "cancel"}
+	actions := []string{}
+	if c == "active" && str(s.detail, "progress") == "approval" && s.reviewer && s.Reviews != nil && s.Reviews.CanReview(s, s.access()) {
+		actions = append(actions, "approve", "reject")
+	}
+	if !s.staff || !s.canPost {
+		return actions
+	}
+	actions = append(actions, "assign", "cancel")
 	if builtin {
 		actions = append(actions, "close")
 	}
@@ -100,7 +108,14 @@ func (s *request) control() (obj, error) {
 				return nil, bad
 			}
 		case "approve", "reject":
-			return nil, denied
+			if !fields(m, "action planId planRevision policyRevision reason", "") || !valid(str(m, "planId")) || strings.TrimSpace(reason) == "" || strings.TrimSpace(str(m, "planRevision")) == "" || strings.TrimSpace(str(m, "policyRevision")) == "" {
+				return nil, bad
+			}
+			if !s.reviewer || s.Reviews == nil {
+				return nil, denied
+			}
+			err := s.Reviews.Decide(s, s.access(), ReviewRequest{Action: action, PlanID: str(m, "planId"), PlanRevision: str(m, "planRevision"), PolicyRevision: str(m, "policyRevision"), Reason: reason})
+			return s.receipt("recorded"), err
 		default:
 			return nil, bad
 		}

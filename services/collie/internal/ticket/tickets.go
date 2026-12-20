@@ -153,7 +153,7 @@ func (s *request) load(id string) error {
 	}
 	s.detail = d
 	s.binding = b
-	if s.staff && s.canPost {
+	if s.action != "controlTicket" && (s.staff && s.canPost || s.reviewer) {
 		d["allowedActions"] = s.allowed()
 	}
 	if s.action == "readTicket" {

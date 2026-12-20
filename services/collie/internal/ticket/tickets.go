@@ -1,6 +1,7 @@
 package ticket
 
 import (
+	"collie/internal/source"
 	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5"
@@ -144,6 +145,7 @@ func (s *request) load(id string) error {
 		if r.Version != d["sourceRevision"] || r.ReporterRef != d["reporterRef"] {
 			return hidden
 		}
+		s.sourceETag = r.ETag
 		d["externalId"] = ext
 		if s.write && !r.Writable() {
 			return conflict
@@ -256,11 +258,11 @@ func (s *request) message() (obj, error) {
 	}
 	if external {
 		// T10 rechecks binding epoch, actor and revisions before delivery.
-		if s.detail["control"] != "active" {
+		if s.detail["control"] != "active" || (s.binding.kind == "airedale" && !source.StrongETag(s.sourceETag)) {
 			return nil, conflict
 		}
 		e = s.exec(`insert into outbox_events(id,organization_id,workspace_id,event_key,topic,payload,available_at,attempts,lease_token)
- select $1,$2,$3,$4,'ticket.comment',jsonb_build_object('operationId',$4::text,'ticketId',$5::text,'commentId',$6::text,'connectionId',id,'writerEpoch',writer_epoch,'sourceRevision',$7::text,'inputRevision',$8::text,'version',$9::text,'actorRef',$10::text),now(),0,0 from source_bindings where id=$11`, newID(), s.org, s.ws, s.op, s.tid, comment, s.detail["sourceRevision"], s.detail["inputRevision"], s.detail["version"], s.user, s.binding.id)
+ select $1,$2,$3,$4,'ticket.comment',jsonb_build_object('operationId',$4::text,'ticketId',$5::text,'commentId',$6::text,'connectionId',id,'writerEpoch',writer_epoch,'sourceRevision',$7::text,'inputRevision',$8::text,'version',$9::text,'actorRef',$10::text,'sourceETag',$12::text),now(),0,0 from source_bindings where id=$11`, newID(), s.org, s.ws, s.op, s.tid, comment, s.detail["sourceRevision"], s.detail["inputRevision"], s.detail["version"], s.user, s.binding.id, s.sourceETag)
 		return s.receipt("accepted"), e
 	}
 	// Internal discussion is not effective input. Immutable approvals stay

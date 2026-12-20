@@ -41,13 +41,13 @@ type Config struct {
 type request struct {
 	context.Context
 	Config
-	tx                                                                   pgx.Tx
-	r                                                                    *http.Request
-	org, ws, user, member, action, id, tid, op, key, digest, etag, match string
-	admin, team, staff, write, canPost, manage                           bool
-	in, detail, task, event                                              obj
-	binding                                                              binding
-	content                                                              []byte
+	tx                                                                               pgx.Tx
+	r                                                                                *http.Request
+	org, ws, user, member, action, id, tid, op, key, digest, etag, match, sourceETag string
+	admin, team, staff, write, canPost, manage                                       bool
+	in, detail, task, event                                                          obj
+	binding                                                                          binding
+	content                                                                          []byte
 }
 
 const root = "/api/v1/workspaces/{workspaceId}"

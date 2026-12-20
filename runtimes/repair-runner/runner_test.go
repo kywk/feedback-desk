@@ -11,6 +11,7 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -208,4 +209,24 @@ func TestStrict(t *testing.T) {
 			t.Fatal("weak report")
 		}
 	}
+}
+
+func TestSignalAtDeadline(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		deadline := time.Now().Add(4 * time.Second)
+		cancel()
+		if out := run(ctx, "", Request{Deadline: deadline}); out.Status != "cancelled" {
+			t.Fatalf("got %s before deadline", out.Status)
+		}
+
+		time.Sleep(4 * time.Second)
+		// SIGTERM won the race with the runner's deadline timer.
+		atDeadline, signal := context.WithCancel(t.Context())
+		signal()
+		out := run(atDeadline, "", Request{Deadline: deadline})
+		if out.Status != "timed_out" {
+			t.Fatalf("got %s at deadline", out.Status)
+		}
+	})
 }

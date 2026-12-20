@@ -2,7 +2,7 @@
 
 [產品範圍](../requirements/product.md) · [Q1～Q73](../requirements/workspace-refactor.md) · [ADR 0019](../adr/0019-release-boundaries.md) · [驗收矩陣](acceptance-matrix.md) · [目前交接](handoff/current.md)
 
-最新進度見 [R5 驗收紀錄](devlog/R5.md) 與[交接](handoff/current.md)。完成四種來源的隔離回歸。Airedale 與 Collie 共用儲存庫，各自建置與部署。V1.0 包含全部 Q1～Q63。
+最新進度見 [R6 驗收紀錄](devlog/R6.md) 與[交接](handoff/current.md)。完成 V13 本機驗證，V14 待實機。Airedale 與 Collie 共用儲存庫，各自建置與部署。V1.0 包含全部 Q1～Q63。
 
 | 批次 | 交付 | 前置 | 驗收 |
 | --- | --- | --- | --- |

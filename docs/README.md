@@ -1,6 +1,6 @@
 # Airedale × Collie｜V1.0 開工入口
 
-**[R5](tracking/devlog/R5.md) 完成四種來源的隔離回歸。** Airedale 支援報案、交接及驗收，Collie 支援接單、人工控制、Jira 與 GitLab 原生來源和 DMZ 中繼。詳見[目前交接](tracking/handoff/current.md)。隔離測試請使用新卷。
+**[R6](tracking/devlog/R6.md) 完成 V13 本機驗證，V14 待實機。** Airedale 支援報案與交接，Collie 支援原生接單、人工控制、代管模型、外部配對與 Corgi 合成流程。詳見[目前交接](tracking/handoff/current.md)。隔離測試請使用新卷。
 
 | 想了解 | 閱讀順序 |
 | --- | --- |

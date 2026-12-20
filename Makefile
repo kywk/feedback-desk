@@ -81,3 +81,11 @@ verify: lint
 	node contracts/verify.cjs
 	$(MAKE) check-generated
 	$(MAKE) test
+
+.PHONY: e2e e2e-r3
+e2e: e2e-r3
+
+e2e-r3:
+	@node -e 'if (!/^22\.23\./.test(process.versions.node)) throw Error("需要 Node 22.23.x")'
+	npm_config_offline=true $(MAKE) build-airedale-cli
+	GO="$(GO)" bash tests/e2e/r3.sh

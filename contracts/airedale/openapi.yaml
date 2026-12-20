@@ -1,14 +1,72 @@
 openapi: 3.1.0
 info:
-  title: airedale R0 核心契約
-  version: 1.0.0
+  title: Airedale 原單與人工處理 API
+  version: 1.1.0
+  description: |
+    專案即工作區。每次依用途、即時成員與原單可見性取交集，先驗權再查收據。
+    寫入鍵依工作區、主體、操作、目標隔離並綁定內容與版本。同鍵重送回原收據，異內容或已領取明文回 409。
+    憑證不記錄、不快取。禁止用網址傳送。公開階段僅可暫存上傳及建立一單。
+    ticketToken 作為 Bearer，只可讀本單公開資料、補件上傳、管理本人留言、標讀及驗收，禁止列舉或換取登入。
+    巡檢僅走 inspection 路徑。來源服務限授權原單、公開留言與附件及變更串流。撤權即停止讀寫。
+    附件限同區本人原子認領一次。公開報案換證時移轉本人暫存身分，禁止將草稿附件直接掛至公開留言。
+    單下寫入使用 readTicket 的強 ETag，涵蓋子資源。其他既有資源取單筆 GET，缺版本 428、過期 412。
+    version 為來源修訂。編輯收回推進修訂及 updatedAt，不改狀態及 latestActivityAt。
+    草稿與交接註記限團隊，禁止外洩至客戶或來源串流。發布時原子轉移附件，捨棄或收回後下載回 404。
+    接手投影 manual_takeover，結案、接手或失權阻擋舊寫入。團隊請求確認須發布留言並維持 waiting。
+    報案人 resolved 直接完成，unresolved 重開，help 轉人工。完成後禁止重複請求確認。
+    列表每頁重新驗權，nextCursor 為 null 表結束。變更串流使用非空續讀游標。錯誤依 contracts/README.md。
 security:
   - bearer: []
 paths:
   /api/v1/workspaces/{workspaceId}/tickets:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: listTickets
+      summary: 清單與看板共用，逐單驗權後分頁，只計可見附件與留言
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/statusFilter"
+        - $ref: "#/components/parameters/keyword"
+        - $ref: "#/components/parameters/assigneeId"
+        - $ref: "#/components/parameters/unread"
+        - $ref: "#/components/parameters/replyNeeded"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketRowPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: createTicket
-      summary: 建立原單
+      summary: 登入或具報案授權者建立原單，公開報案階段限走 createPublicTicket
       parameters:
         - name: workspaceId
           in: path
@@ -86,6 +144,18 @@ paths:
                   type: string
                   minLength: 1
                   pattern: \S
+                reporterName:
+                  type: string
+                  minLength: 1
+                  pattern: \S
+                category:
+                  type: string
+                  minLength: 1
+                  pattern: \S
+                pageUrl:
+                  type: string
+                  format: uri
+                  pattern: ^https?://
                 issueType:
                   type: string
                   minLength: 1
@@ -129,6 +199,100 @@ paths:
               description: 送出後一直轉圈
               issueType: bug
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}:
+    patch:
+      tags:
+        - AiredaleR3
+      operationId: updateTicket
+      summary: 本人或獲授權團隊更新原單，保留最初原文
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Report"
+      responses:
+        "200":
+          description: 同步完成，state 為 recorded
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+    delete:
+      tags:
+        - AiredaleR3
+      operationId: deleteTicket
+      summary: 管理員軟刪並保留同步標記
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 同步完成，state 為 recorded
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
     get:
       operationId: readTicket
       summary: 讀取授權工單
@@ -193,6 +357,92 @@ paths:
                     pattern: \S
                     minLength: 1
                     description: 限來源範圍的報案人參照，不含存取權杖
+                  issueType:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  priority:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  labels:
+                    type: array
+                    items:
+                      type: string
+                      minLength: 1
+                      pattern: \S
+                  environment:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                        minLength: 1
+                        pattern: \S
+                      version:
+                        type: string
+                        minLength: 1
+                        pattern: \S
+                    required:
+                      - name
+                      - version
+                    additionalProperties: false
+                  attachmentIds:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
+                  reporterName:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  category:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  pageUrl:
+                    type: string
+                    format: uri
+                    pattern: ^https?://
+                  status:
+                    type: string
+                    enum:
+                      - open
+                      - in_progress
+                      - waiting
+                      - resolved
+                      - closed
+                      - reopened
+                  unread:
+                    type: boolean
+                  replyNeeded:
+                    type: boolean
+                  latestActivityAt:
+                    type: string
+                    format: date-time
+                  createdAt:
+                    type: string
+                    format: date-time
+                  updatedAt:
+                    type: string
+                    format: date-time
+                  shared:
+                    type: boolean
+                  attachmentCount:
+                    type: integer
+                    minimum: 0
+                  messageCount:
+                    type: integer
+                    minimum: 0
+                  assigneeId:
+                    type: string
+                    format: uuid
+                  assigneeName:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  completedAt:
+                    type: string
+                    format: date-time
                 required:
                   - ticketId
                   - displayKey
@@ -237,9 +487,50 @@ paths:
                   - requestId
                 additionalProperties: false
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/messages:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: listMessages
+      summary: 排除已收回、未發布及無權內容，不混入狀態紀錄
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessagePage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: postMessage
-      summary: 新增留言或內部討論
+      summary: 新增留言或內部討論，internal 限團隊，公開留言不可引用私有附件
       parameters:
         - name: workspaceId
           in: path
@@ -340,9 +631,50 @@ paths:
                 - visibility
               additionalProperties: false
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/acceptance:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: listAcceptances
+      summary: 原單驗收紀錄
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptancePage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
     post:
       operationId: acceptTicket
-      summary: 回報驗收結果
+      summary: 限原單報案人回報驗收結果
       parameters:
         - name: workspaceId
           in: path
@@ -440,7 +772,7 @@ paths:
   /api/v1/workspaces/{workspaceId}/changes:
     get:
       operationId: readChanges
-      summary: 取回來源變更
+      summary: 限授權來源依序續讀，排除內部內容與草稿
       parameters:
         - name: workspaceId
           in: path
@@ -555,6 +887,1554 @@ paths:
                   - message
                   - requestId
                 additionalProperties: false
+  /api/v1/auth/local:
+    post:
+      tags:
+        - AiredaleR3
+      operationId: login
+      summary: 本機帳號登入，操作鍵依登入交易隔離
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Login"
+      responses:
+        "200":
+          description: 僅首次顯示，禁止記錄或快取
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Credential"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/auth/session:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: readSession
+      summary: 讀取本人工作階段
+      parameters: []
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+    delete:
+      tags:
+        - AiredaleR3
+      operationId: logout
+      summary: 立即撤銷目前工作階段
+      parameters:
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 同步完成，state 為 recorded
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: listProjects
+      summary: 列出本人獲授權的專案
+      parameters:
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProjectPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/organizations/{organizationId}/workspaces:
+    post:
+      tags:
+        - AiredaleR3
+      operationId: createProject
+      summary: 組織管理員建立專案
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectInput"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: readProject
+      summary: 讀取專案與本人角色
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+    put:
+      tags:
+        - AiredaleR3
+      operationId: updateProject
+      summary: 管理員設定專案與公開入口
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProjectInput"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/members:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: listMembers
+      summary: 團隊查詢可指派成員
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/members/{memberId}:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: readMember
+      summary: 管理員讀取本組織成員及版本
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/memberId"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+    put:
+      tags:
+        - AiredaleR3
+      operationId: setMember
+      summary: 管理員授權或停用成員，保留最後管理員
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/memberId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Membership"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tokens:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: listTokens
+      summary: 列出本人或獲准管理的服務權杖
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+    post:
+      tags:
+        - AiredaleR3
+      operationId: issueToken
+      summary: 互動登入者為本人簽發，服務成員限管理員指定
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenInput"
+      responses:
+        "200":
+          description: 僅首次顯示，禁止記錄或快取
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedToken"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tokens/{tokenId}:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: readToken
+      summary: 讀取權杖中繼資料
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/tokenId"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Token"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+    delete:
+      tags:
+        - AiredaleR3
+      operationId: revokeToken
+      summary: 立即撤權並阻擋舊寫入
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/tokenId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 同步完成，state 為 recorded
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/public/sessions:
+    post:
+      tags:
+        - AiredaleR3
+      operationId: startPublicReport
+      summary: 限開放專案，限流簽發短效單次報案與暫存上傳 Bearer
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      responses:
+        "200":
+          description: 僅首次顯示，禁止記錄或快取
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Credential"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/public/tickets:
+    post:
+      tags:
+        - AiredaleR3
+      operationId: createPublicTicket
+      summary: 限公開報案階段，原子認領本人附件並換發單案 Bearer
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Report"
+      responses:
+        "200":
+          description: 僅首次顯示，禁止記錄或快取
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublicReceipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/read-position:
+    put:
+      tags:
+        - AiredaleR3
+      operationId: markRead
+      summary: 只推進本人已讀至已取得的活動時間
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReadPosition"
+      responses:
+        "200":
+          description: 同步完成，state 為 recorded
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/actions:
+    post:
+      tags:
+        - AiredaleR3
+      operationId: actOnTicket
+      summary: 團隊指派、交接、接手、交回、分享、請求確認或重開，結案限報案人或管理員
+      description: |
+        claim 只認領無負責人的原單，assign 與 handoff 限同專案有效團隊成員，交接註記只進團隊紀錄。
+        takeover 與 release 獨立控制人工接手，不因認領或指派自動改變。重開不沿用舊授權。
+        share 僅允許授權範圍內分享，不開放匿名查詢。
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TicketAction"
+      responses:
+        "200":
+          description: 同步完成，state 為 recorded
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/handoffs:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: listHandoffs
+      summary: 限團隊查閱交接紀錄
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HandoffPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/messages/{commentId}:
+    patch:
+      tags:
+        - AiredaleR3
+      operationId: editMessage
+      summary: 團隊管理團隊留言，客戶限本人
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/commentId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EditMessage"
+      responses:
+        "200":
+          description: 同步完成，state 為 recorded
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+    delete:
+      tags:
+        - AiredaleR3
+      operationId: withdrawMessage
+      summary: 同編輯權限，交易內同步封鎖附件
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/commentId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 同步完成，state 為 recorded
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/attachments:
+    post:
+      tags:
+        - AiredaleR3
+      operationId: startUpload
+      summary: 限本人暫存，回傳短效上傳授權與初始 ETag
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadInput"
+      responses:
+        "200":
+          description: 僅首次顯示，禁止記錄或快取
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Upload"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/attachments/{attachmentId}:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: readUpload
+      summary: 上傳者查詢處理狀態與版本
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/attachmentId"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadState"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/attachments/{attachmentId}/content:
+    put:
+      tags:
+        - AiredaleR3
+      operationId: uploadContent
+      summary: 上傳者出示限次授權並傳送原始位元組，回傳新版 ETag
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/attachmentId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+        - $ref: "#/components/parameters/Upload-Token"
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadState"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/attachments/{attachmentId}/complete:
+    post:
+      tags:
+        - AiredaleR3
+      operationId: completeUpload
+      summary: 核對大小、類型與 SHA-256，僅 available 可認領
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/attachmentId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteUpload"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadState"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/attachments:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: listAttachments
+      summary: 逐次驗權，排除收回附件及未獲授權的草稿
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AttachmentPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/attachments/{attachmentId}:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: downloadAttachment
+      summary: 每次核對原單、父留言或草稿可見性，失效回 404
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/attachmentId"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/drafts:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: listDrafts
+      summary: 團隊審閱待發布草稿
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DraftPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+    post:
+      tags:
+        - AiredaleR3
+      operationId: createDraft
+      summary: 團隊建立私有草稿，附件一併隔離
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DraftInput"
+      responses:
+        "200":
+          description: 同步完成，state 為 recorded
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/drafts/{draftId}:
+    put:
+      tags:
+        - AiredaleR3
+      operationId: updateDraft
+      summary: 團隊編輯未發布草稿與附件
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/draftId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DraftInput"
+      responses:
+        "200":
+          description: 同步完成，state 為 recorded
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/drafts/{draftId}/actions:
+    post:
+      tags:
+        - AiredaleR3
+      operationId: actOnDraft
+      summary: 團隊限一次發布成公開留言或捨棄並封鎖附件
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/draftId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DraftAction"
+      responses:
+        "200":
+          description: 同步完成，state 為 recorded
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/inspection/tickets:
+    get:
+      tags:
+        - AiredaleR3
+      operationId: inspectTickets
+      summary: 限 inspection:read，逐單驗權並稽核，不含本文
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InspectionPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/inspection/tickets/{ticketId}/actions:
+    post:
+      tags:
+        - AiredaleR3
+      operationId: inspectTicketAction
+      summary: 限 inspection:reply 管理留言或 inspection:confirm 請求確認，使用巡檢列 etag 並稽核
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InspectionAction"
+      responses:
+        "200":
+          description: 同步完成，state 為 recorded
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /mcp:
+    post:
+      tags:
+        - AiredaleR3
+      operationId: reportMcp
+      summary: 僅 Airedale mcp 範圍，工具另驗對應操作權，留言固定公開，文字結果為對應 API JSON，讀單附 etag
+      parameters: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/McpRequest"
+      responses:
+        "200":
+          description: 授權結果
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                type: string
+                enum:
+                  - no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/McpResponse"
+        "202":
+          description: 僅 initialized 通知，無本文
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
 components:
   securitySchemes:
     bearer:
@@ -568,3 +2448,2145 @@ components:
       type: apiKey
       in: header
       name: X-Gitlab-Token
+  parameters:
+    cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        pattern: \S
+    limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    Idempotency-Key:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        pattern: \S
+    If-Match:
+      name: If-Match
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: ^"[^"\s]+"$
+    organizationId:
+      name: organizationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    workspaceId:
+      name: workspaceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    memberId:
+      name: memberId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    tokenId:
+      name: tokenId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    statusFilter:
+      name: status
+      in: query
+      required: false
+      schema:
+        type: string
+        enum:
+          - open
+          - in_progress
+          - waiting
+          - resolved
+          - closed
+          - reopened
+    keyword:
+      name: keyword
+      in: query
+      required: false
+      schema:
+        type: string
+        minLength: 1
+        pattern: \S
+    assigneeId:
+      name: assigneeId
+      in: query
+      required: false
+      schema:
+        type: string
+        format: uuid
+    unread:
+      name: unread
+      in: query
+      required: false
+      schema:
+        type: boolean
+    replyNeeded:
+      name: replyNeeded
+      in: query
+      required: false
+      schema:
+        type: boolean
+    ticketId:
+      name: ticketId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    commentId:
+      name: commentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    attachmentId:
+      name: attachmentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    Upload-Token:
+      name: Upload-Token
+      in: header
+      required: true
+      schema:
+        type: string
+        minLength: 1
+        pattern: \S
+    draftId:
+      name: draftId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+  responses:
+    Error400:
+      description: 格式錯誤或重複鍵
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error401:
+      description: 未驗證、憑證失效或用途不符
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error403:
+      description: 已知資源無操作權
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error404:
+      description: 不存在、不可見或已收回
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error409:
+      description: 操作鍵內容不同、已領取憑證或狀態衝突
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error412:
+      description: 版本過期
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error413:
+      description: 超出上傳限制
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error422:
+      description: 語意、內容或摘要不符
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error428:
+      description: 缺少 If-Match
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+    Error429:
+      description: 限流
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 0
+    Error503:
+      description: 暫時無法服務
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+            minimum: 0
+  schemas:
+    Error:
+      type: object
+      properties:
+        code:
+          type: string
+          minLength: 1
+          pattern: \S
+        message:
+          type: string
+          minLength: 1
+          pattern: \S
+        requestId:
+          type: string
+          minLength: 1
+          pattern: \S
+      required:
+        - code
+        - message
+        - requestId
+      additionalProperties: false
+    Receipt:
+      type: object
+      properties:
+        operationId:
+          type: string
+          format: uuid
+        resourceId:
+          type: string
+          format: uuid
+        state:
+          enum:
+            - accepted
+            - recorded
+            - reconciling
+      required:
+        - operationId
+        - resourceId
+        - state
+      additionalProperties: false
+    Login:
+      type: object
+      properties:
+        login:
+          type: string
+          minLength: 1
+          pattern: \S
+        password:
+          type: string
+          minLength: 1
+          pattern: \S
+          writeOnly: true
+      required:
+        - login
+        - password
+      additionalProperties: false
+    Session:
+      type: object
+      properties:
+        userId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+          minLength: 1
+          pattern: \S
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - userId
+        - displayName
+        - expiresAt
+      additionalProperties: false
+    Credential:
+      type: object
+      properties:
+        accessToken:
+          type: string
+          minLength: 1
+          pattern: \S
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - accessToken
+        - expiresAt
+      additionalProperties: false
+    ProjectInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          pattern: \S
+        slug:
+          type: string
+          minLength: 1
+          pattern: \S
+        keyPrefix:
+          type: string
+          minLength: 1
+          pattern: \S
+        publicReporting:
+          type: boolean
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+            - suspended
+      required:
+        - name
+        - slug
+        - keyPrefix
+        - publicReporting
+        - state
+      additionalProperties: false
+    Project:
+      type: object
+      properties:
+        workspaceId:
+          type: string
+          format: uuid
+        organizationId:
+          type: string
+          format: uuid
+        name:
+          type: string
+          minLength: 1
+          pattern: \S
+        slug:
+          type: string
+          minLength: 1
+          pattern: \S
+        keyPrefix:
+          type: string
+          minLength: 1
+          pattern: \S
+        publicReporting:
+          type: boolean
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+            - suspended
+        roles:
+          type: array
+          items:
+            type: string
+            enum:
+              - workspace_admin
+              - developer
+              - reviewer
+              - viewer
+              - reporter
+          minItems: 1
+          uniqueItems: true
+      required:
+        - workspaceId
+        - organizationId
+        - name
+        - slug
+        - keyPrefix
+        - publicReporting
+        - state
+      additionalProperties: false
+    Member:
+      type: object
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        displayName:
+          type: string
+          minLength: 1
+          pattern: \S
+        roles:
+          type: array
+          items:
+            type: string
+            enum:
+              - workspace_admin
+              - developer
+              - reviewer
+              - viewer
+              - reporter
+          minItems: 1
+          uniqueItems: true
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+            - suspended
+      required:
+        - memberId
+        - displayName
+        - roles
+        - state
+      additionalProperties: false
+    Membership:
+      type: object
+      properties:
+        roles:
+          type: array
+          items:
+            type: string
+            enum:
+              - workspace_admin
+              - developer
+              - reviewer
+              - viewer
+              - reporter
+          minItems: 1
+          uniqueItems: true
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+            - suspended
+      required:
+        - roles
+        - state
+      additionalProperties: false
+    TokenInput:
+      oneOf:
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - api
+                - cli
+            scopes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - tickets:read
+                  - tickets:write
+                  - messages:write
+                  - attachments:write
+                  - mcp
+              minItems: 1
+              uniqueItems: true
+            expiresAt:
+              type: string
+              format: date-time
+          required:
+            - kind
+            - scopes
+            - expiresAt
+          additionalProperties: false
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - inspection
+            scopes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - inspection:read
+                  - inspection:reply
+                  - inspection:confirm
+              minItems: 1
+              uniqueItems: true
+            expiresAt:
+              type: string
+              format: date-time
+          required:
+            - kind
+            - scopes
+            - expiresAt
+          additionalProperties: false
+        - type: object
+          properties:
+            kind:
+              type: string
+              enum:
+                - service
+            memberId:
+              type: string
+              format: uuid
+            scopes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - changes:read
+                  - tickets:read
+                  - messages:write
+              minItems: 1
+              uniqueItems: true
+            expiresAt:
+              type: string
+              format: date-time
+          required:
+            - kind
+            - memberId
+            - scopes
+            - expiresAt
+          additionalProperties: false
+    Token:
+      type: object
+      properties:
+        tokenId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        grant:
+          oneOf:
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - api
+                    - cli
+                scopes:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - tickets:read
+                      - tickets:write
+                      - messages:write
+                      - attachments:write
+                      - mcp
+                  minItems: 1
+                  uniqueItems: true
+                expiresAt:
+                  type: string
+                  format: date-time
+              required:
+                - kind
+                - scopes
+                - expiresAt
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - inspection
+                scopes:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - inspection:read
+                      - inspection:reply
+                      - inspection:confirm
+                  minItems: 1
+                  uniqueItems: true
+                expiresAt:
+                  type: string
+                  format: date-time
+              required:
+                - kind
+                - scopes
+                - expiresAt
+              additionalProperties: false
+            - type: object
+              properties:
+                kind:
+                  type: string
+                  enum:
+                    - service
+                memberId:
+                  type: string
+                  format: uuid
+                scopes:
+                  type: array
+                  items:
+                    type: string
+                    enum:
+                      - changes:read
+                      - tickets:read
+                      - messages:write
+                  minItems: 1
+                  uniqueItems: true
+                expiresAt:
+                  type: string
+                  format: date-time
+              required:
+                - kind
+                - memberId
+                - scopes
+                - expiresAt
+              additionalProperties: false
+        createdAt:
+          type: string
+          format: date-time
+        revokedAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+      required:
+        - tokenId
+        - memberId
+        - grant
+        - createdAt
+      additionalProperties: false
+    IssuedToken:
+      type: object
+      properties:
+        tokenId:
+          type: string
+          format: uuid
+        accessToken:
+          type: string
+          minLength: 1
+          pattern: \S
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - tokenId
+        - accessToken
+        - expiresAt
+      additionalProperties: false
+    Report:
+      type: object
+      properties:
+        summary:
+          type: string
+          minLength: 1
+          pattern: \S
+        description:
+          type: string
+          minLength: 1
+          pattern: \S
+        issueType:
+          type: string
+          minLength: 1
+          pattern: \S
+        priority:
+          type: string
+          minLength: 1
+          pattern: \S
+        labels:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            pattern: \S
+        environment:
+          type: object
+          properties:
+            name:
+              type: string
+              minLength: 1
+              pattern: \S
+            version:
+              type: string
+              minLength: 1
+              pattern: \S
+          required:
+            - name
+            - version
+          additionalProperties: false
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        reporterName:
+          type: string
+          minLength: 1
+          pattern: \S
+        category:
+          type: string
+          minLength: 1
+          pattern: \S
+        pageUrl:
+          type: string
+          format: uri
+          pattern: ^https?://
+      required:
+        - summary
+        - description
+      additionalProperties: false
+    PublicReceipt:
+      type: object
+      properties:
+        ticketId:
+          type: string
+          format: uuid
+        displayKey:
+          type: string
+          minLength: 1
+          pattern: \S
+        ticketToken:
+          type: string
+          minLength: 1
+          pattern: \S
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - ticketId
+        - displayKey
+        - ticketToken
+        - expiresAt
+      additionalProperties: false
+    TicketRow:
+      type: object
+      properties:
+        ticketId:
+          type: string
+          format: uuid
+        displayKey:
+          type: string
+          minLength: 1
+          pattern: \S
+        summary:
+          type: string
+          minLength: 1
+          pattern: \S
+        description:
+          type: string
+          minLength: 1
+          pattern: \S
+        sourceState:
+          type: string
+          minLength: 1
+          pattern: \S
+        progress:
+          type: string
+          minLength: 1
+          pattern: \S
+        version:
+          type: string
+          minLength: 1
+          pattern: \S
+        control:
+          enum:
+            - active
+            - paused
+            - blocked
+            - manual_takeover
+            - cancelled
+            - reconciling
+        reporterRef:
+          type: string
+          pattern: \S
+          minLength: 1
+          description: 限來源範圍的報案人參照，不含存取權杖
+        status:
+          type: string
+          enum:
+            - open
+            - in_progress
+            - waiting
+            - resolved
+            - closed
+            - reopened
+        unread:
+          type: boolean
+        replyNeeded:
+          type: boolean
+        latestActivityAt:
+          type: string
+          format: date-time
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        shared:
+          type: boolean
+        attachmentCount:
+          type: integer
+          minimum: 0
+        messageCount:
+          type: integer
+          minimum: 0
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        issueType:
+          type: string
+          minLength: 1
+          pattern: \S
+        priority:
+          type: string
+          minLength: 1
+          pattern: \S
+        labels:
+          type: array
+          items:
+            type: string
+            minLength: 1
+            pattern: \S
+        environment:
+          type: object
+          properties:
+            name:
+              type: string
+              minLength: 1
+              pattern: \S
+            version:
+              type: string
+              minLength: 1
+              pattern: \S
+          required:
+            - name
+            - version
+          additionalProperties: false
+        reporterName:
+          type: string
+          minLength: 1
+          pattern: \S
+        category:
+          type: string
+          minLength: 1
+          pattern: \S
+        pageUrl:
+          type: string
+          format: uri
+          pattern: ^https?://
+        assigneeId:
+          type: string
+          format: uuid
+        assigneeName:
+          type: string
+          minLength: 1
+          pattern: \S
+        completedAt:
+          type: string
+          format: date-time
+      required:
+        - ticketId
+        - displayKey
+        - summary
+        - description
+        - sourceState
+        - progress
+        - version
+        - control
+        - reporterRef
+        - status
+        - unread
+        - replyNeeded
+        - latestActivityAt
+        - createdAt
+        - updatedAt
+        - shared
+        - attachmentCount
+        - messageCount
+        - attachmentIds
+      additionalProperties: false
+    Message:
+      type: object
+      properties:
+        commentId:
+          type: string
+          format: uuid
+        revision:
+          type: string
+          minLength: 1
+          pattern: \S
+        authorRef:
+          type: string
+          minLength: 1
+          pattern: \S
+        authorName:
+          type: string
+          minLength: 1
+          pattern: \S
+        occurredAt:
+          type: string
+          format: date-time
+        authorKind:
+          type: string
+          enum:
+            - reporter
+            - team
+            - agent
+            - service
+            - system
+        visibility:
+          type: string
+          enum:
+            - public
+            - internal
+        body:
+          type: string
+          minLength: 1
+          pattern: \S
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+        operationId:
+          type: string
+          format: uuid
+      required:
+        - commentId
+        - revision
+        - authorRef
+        - authorName
+        - occurredAt
+        - authorKind
+        - visibility
+        - body
+        - attachmentIds
+      additionalProperties: false
+    EditMessage:
+      type: object
+      properties:
+        body:
+          type: string
+          minLength: 1
+          pattern: \S
+      required:
+        - body
+      additionalProperties: false
+    UploadInput:
+      type: object
+      properties:
+        name:
+          type: string
+          minLength: 1
+          pattern: \S
+        size:
+          type: integer
+          minimum: 1
+        mediaType:
+          type: string
+          minLength: 1
+          pattern: \S
+        digest:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+      required:
+        - name
+        - size
+        - mediaType
+        - digest
+      additionalProperties: false
+    Upload:
+      type: object
+      properties:
+        attachmentId:
+          type: string
+          format: uuid
+        uploadToken:
+          type: string
+          minLength: 1
+          pattern: \S
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - attachmentId
+        - uploadToken
+        - expiresAt
+      additionalProperties: false
+    UploadState:
+      type: object
+      properties:
+        attachmentId:
+          type: string
+          format: uuid
+        state:
+          type: string
+          enum:
+            - pending
+            - available
+            - quarantined
+            - failed
+        expiresAt:
+          type: string
+          format: date-time
+      required:
+        - attachmentId
+        - state
+        - expiresAt
+      additionalProperties: false
+    CompleteUpload:
+      type: object
+      properties:
+        digest:
+          type: string
+          pattern: ^[a-f0-9]{64}$
+      required:
+        - digest
+      additionalProperties: false
+    Attachment:
+      type: object
+      properties:
+        attachmentId:
+          type: string
+          format: uuid
+        revision:
+          type: string
+          minLength: 1
+          pattern: \S
+        name:
+          type: string
+          minLength: 1
+          pattern: \S
+        mediaType:
+          type: string
+          minLength: 1
+          pattern: \S
+        size:
+          type: integer
+          minimum: 0
+        authorRef:
+          type: string
+          minLength: 1
+          pattern: \S
+        visibility:
+          type: string
+          enum:
+            - public
+            - internal
+        commentId:
+          type: string
+          format: uuid
+        draftId:
+          type: string
+          format: uuid
+        caption:
+          type: string
+          minLength: 1
+          pattern: \S
+      required:
+        - attachmentId
+        - revision
+        - name
+        - mediaType
+        - size
+        - authorRef
+        - visibility
+      additionalProperties: false
+      not:
+        required:
+          - commentId
+          - draftId
+      if:
+        required:
+          - draftId
+      then:
+        properties:
+          visibility:
+            type: string
+            enum:
+              - internal
+    DraftInput:
+      type: object
+      properties:
+        body:
+          type: string
+          minLength: 1
+          pattern: \S
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+      required:
+        - body
+        - attachmentIds
+      additionalProperties: false
+    Draft:
+      type: object
+      properties:
+        draftId:
+          type: string
+          format: uuid
+        body:
+          type: string
+          minLength: 1
+          pattern: \S
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+        authorRef:
+          type: string
+          minLength: 1
+          pattern: \S
+        authorName:
+          type: string
+          minLength: 1
+          pattern: \S
+        occurredAt:
+          type: string
+          format: date-time
+        revision:
+          type: string
+          minLength: 1
+          pattern: \S
+        state:
+          type: string
+          enum:
+            - draft
+      required:
+        - draftId
+        - body
+        - attachmentIds
+        - authorRef
+        - authorName
+        - occurredAt
+        - revision
+        - state
+      additionalProperties: false
+    DraftAction:
+      type: object
+      properties:
+        action:
+          type: string
+          enum:
+            - publish
+            - discard
+      required:
+        - action
+      additionalProperties: false
+    ReadPosition:
+      type: object
+      properties:
+        through:
+          type: string
+          format: date-time
+      required:
+        - through
+      additionalProperties: false
+    Handoff:
+      type: object
+      properties:
+        handoffId:
+          type: string
+          format: uuid
+        authorRef:
+          type: string
+          minLength: 1
+          pattern: \S
+        authorName:
+          type: string
+          minLength: 1
+          pattern: \S
+        occurredAt:
+          type: string
+          format: date-time
+        body:
+          type: string
+          minLength: 1
+          pattern: \S
+        assigneeId:
+          type: string
+          format: uuid
+      required:
+        - handoffId
+        - authorRef
+        - authorName
+        - occurredAt
+        - body
+      additionalProperties: false
+    TicketAction:
+      oneOf:
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - assign
+            assigneeId:
+              type: string
+              format: uuid
+          required:
+            - action
+            - assigneeId
+          additionalProperties: false
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - claim
+          required:
+            - action
+          additionalProperties: false
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - handoff
+            assigneeId:
+              type: string
+              format: uuid
+            body:
+              type: string
+              minLength: 1
+              pattern: \S
+          required:
+            - action
+            - assigneeId
+            - body
+          additionalProperties: false
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - takeover
+          required:
+            - action
+          additionalProperties: false
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - release
+          required:
+            - action
+          additionalProperties: false
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - request_confirmation
+            body:
+              type: string
+              minLength: 1
+              pattern: \S
+          required:
+            - action
+            - body
+          additionalProperties: false
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - close
+          required:
+            - action
+          additionalProperties: false
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - reopen
+          required:
+            - action
+          additionalProperties: false
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - share
+            shared:
+              type: boolean
+          required:
+            - action
+            - shared
+          additionalProperties: false
+    Acceptance:
+      type: object
+      properties:
+        outcome:
+          type: string
+          enum:
+            - resolved
+            - unresolved
+            - help
+        reporterRef:
+          type: string
+          minLength: 1
+          pattern: \S
+        revision:
+          type: string
+          minLength: 1
+          pattern: \S
+        occurredAt:
+          type: string
+          format: date-time
+        comment:
+          type: string
+          minLength: 1
+          pattern: \S
+      required:
+        - outcome
+        - reporterRef
+        - revision
+        - occurredAt
+      additionalProperties: false
+    Inspection:
+      type: object
+      properties:
+        ticketId:
+          type: string
+          format: uuid
+        displayKey:
+          type: string
+          minLength: 1
+          pattern: \S
+        status:
+          type: string
+          enum:
+            - open
+            - in_progress
+            - waiting
+            - resolved
+            - closed
+            - reopened
+        replyNeeded:
+          type: boolean
+        latestActivityAt:
+          type: string
+          format: date-time
+        etag:
+          type: string
+          pattern: ^"[^"\s]+"$
+      required:
+        - ticketId
+        - displayKey
+        - status
+        - replyNeeded
+        - latestActivityAt
+        - etag
+      additionalProperties: false
+    InspectionAction:
+      oneOf:
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - reply
+            body:
+              type: string
+              minLength: 1
+              pattern: \S
+          required:
+            - action
+            - body
+          additionalProperties: false
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - edit
+            commentId:
+              type: string
+              format: uuid
+            body:
+              type: string
+              minLength: 1
+              pattern: \S
+          required:
+            - action
+            - commentId
+            - body
+          additionalProperties: false
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - withdraw
+            commentId:
+              type: string
+              format: uuid
+          required:
+            - action
+            - commentId
+          additionalProperties: false
+        - type: object
+          properties:
+            action:
+              type: string
+              enum:
+                - request_confirmation
+            body:
+              type: string
+              minLength: 1
+              pattern: \S
+          required:
+            - action
+            - body
+          additionalProperties: false
+    ProjectPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Project"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    MemberPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    TokenPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Token"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    TicketRowPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TicketRow"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    HandoffPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Handoff"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    AcceptancePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Acceptance"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    MessagePage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    AttachmentPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Attachment"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    DraftPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Draft"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    InspectionPage:
+      type: object
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Inspection"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+      required:
+        - items
+        - nextCursor
+      additionalProperties: false
+    McpRequest:
+      oneOf:
+        - type: object
+          properties:
+            jsonrpc:
+              type: string
+              enum:
+                - "2.0"
+            id:
+              type:
+                - string
+                - integer
+            method:
+              type: string
+              enum:
+                - initialize
+            params:
+              type: object
+              properties:
+                protocolVersion:
+                  type: string
+                  enum:
+                    - 2025-06-18
+                clientInfo:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                      pattern: \S
+                    version:
+                      type: string
+                      minLength: 1
+                      pattern: \S
+                  required:
+                    - name
+                    - version
+                  additionalProperties: false
+                capabilities:
+                  type: object
+              required:
+                - protocolVersion
+                - clientInfo
+                - capabilities
+              additionalProperties: false
+          required:
+            - jsonrpc
+            - id
+            - method
+            - params
+          additionalProperties: false
+        - type: object
+          properties:
+            jsonrpc:
+              type: string
+              enum:
+                - "2.0"
+            method:
+              type: string
+              enum:
+                - notifications/initialized
+            params:
+              type: object
+              additionalProperties: false
+          required:
+            - jsonrpc
+            - method
+          additionalProperties: false
+        - type: object
+          properties:
+            jsonrpc:
+              type: string
+              enum:
+                - "2.0"
+            id:
+              type:
+                - string
+                - integer
+            method:
+              type: string
+              enum:
+                - tools/list
+          required:
+            - jsonrpc
+            - id
+            - method
+          additionalProperties: false
+        - type: object
+          properties:
+            jsonrpc:
+              type: string
+              enum:
+                - "2.0"
+            id:
+              type:
+                - string
+                - integer
+            method:
+              type: string
+              enum:
+                - tools/call
+            params:
+              oneOf:
+                - type: object
+                  properties:
+                    name:
+                      type: string
+                      enum:
+                        - create_ticket
+                    arguments:
+                      type: object
+                      properties:
+                        workspaceId:
+                          type: string
+                          format: uuid
+                        idempotencyKey:
+                          type: string
+                          minLength: 1
+                          pattern: \S
+                        report:
+                          $ref: "#/components/schemas/Report"
+                      required:
+                        - workspaceId
+                        - idempotencyKey
+                        - report
+                      additionalProperties: false
+                  required:
+                    - name
+                    - arguments
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    name:
+                      type: string
+                      enum:
+                        - read_ticket
+                    arguments:
+                      type: object
+                      properties:
+                        workspaceId:
+                          type: string
+                          format: uuid
+                        ticketId:
+                          type: string
+                          format: uuid
+                      required:
+                        - workspaceId
+                        - ticketId
+                      additionalProperties: false
+                  required:
+                    - name
+                    - arguments
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    name:
+                      type: string
+                      enum:
+                        - list_messages
+                    arguments:
+                      type: object
+                      properties:
+                        workspaceId:
+                          type: string
+                          format: uuid
+                        ticketId:
+                          type: string
+                          format: uuid
+                        cursor:
+                          type: string
+                          minLength: 1
+                          pattern: \S
+                        limit:
+                          type: integer
+                          minimum: 1
+                          maximum: 100
+                      required:
+                        - workspaceId
+                        - ticketId
+                      additionalProperties: false
+                  required:
+                    - name
+                    - arguments
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    name:
+                      type: string
+                      enum:
+                        - post_message
+                    arguments:
+                      type: object
+                      properties:
+                        workspaceId:
+                          type: string
+                          format: uuid
+                        ticketId:
+                          type: string
+                          format: uuid
+                        idempotencyKey:
+                          type: string
+                          minLength: 1
+                          pattern: \S
+                        ifMatch:
+                          type: string
+                          pattern: ^"[^"\s]+"$
+                        body:
+                          type: string
+                          minLength: 1
+                          pattern: \S
+                        attachmentIds:
+                          type: array
+                          items:
+                            type: string
+                            format: uuid
+                          uniqueItems: true
+                      required:
+                        - workspaceId
+                        - ticketId
+                        - idempotencyKey
+                        - ifMatch
+                        - body
+                      additionalProperties: false
+                  required:
+                    - name
+                    - arguments
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    name:
+                      type: string
+                      enum:
+                        - edit_message
+                    arguments:
+                      type: object
+                      properties:
+                        workspaceId:
+                          type: string
+                          format: uuid
+                        ticketId:
+                          type: string
+                          format: uuid
+                        idempotencyKey:
+                          type: string
+                          minLength: 1
+                          pattern: \S
+                        ifMatch:
+                          type: string
+                          pattern: ^"[^"\s]+"$
+                        commentId:
+                          type: string
+                          format: uuid
+                        body:
+                          type: string
+                          minLength: 1
+                          pattern: \S
+                      required:
+                        - workspaceId
+                        - ticketId
+                        - idempotencyKey
+                        - ifMatch
+                        - commentId
+                        - body
+                      additionalProperties: false
+                  required:
+                    - name
+                    - arguments
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    name:
+                      type: string
+                      enum:
+                        - withdraw_message
+                    arguments:
+                      type: object
+                      properties:
+                        workspaceId:
+                          type: string
+                          format: uuid
+                        ticketId:
+                          type: string
+                          format: uuid
+                        idempotencyKey:
+                          type: string
+                          minLength: 1
+                          pattern: \S
+                        ifMatch:
+                          type: string
+                          pattern: ^"[^"\s]+"$
+                        commentId:
+                          type: string
+                          format: uuid
+                      required:
+                        - workspaceId
+                        - ticketId
+                        - idempotencyKey
+                        - ifMatch
+                        - commentId
+                      additionalProperties: false
+                  required:
+                    - name
+                    - arguments
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    name:
+                      type: string
+                      enum:
+                        - request_confirmation
+                    arguments:
+                      type: object
+                      properties:
+                        workspaceId:
+                          type: string
+                          format: uuid
+                        ticketId:
+                          type: string
+                          format: uuid
+                        idempotencyKey:
+                          type: string
+                          minLength: 1
+                          pattern: \S
+                        ifMatch:
+                          type: string
+                          pattern: ^"[^"\s]+"$
+                        body:
+                          type: string
+                          minLength: 1
+                          pattern: \S
+                      required:
+                        - workspaceId
+                        - ticketId
+                        - idempotencyKey
+                        - ifMatch
+                        - body
+                      additionalProperties: false
+                  required:
+                    - name
+                    - arguments
+                  additionalProperties: false
+                - type: object
+                  properties:
+                    name:
+                      type: string
+                      enum:
+                        - accept_ticket
+                    arguments:
+                      type: object
+                      properties:
+                        workspaceId:
+                          type: string
+                          format: uuid
+                        ticketId:
+                          type: string
+                          format: uuid
+                        idempotencyKey:
+                          type: string
+                          minLength: 1
+                          pattern: \S
+                        ifMatch:
+                          type: string
+                          pattern: ^"[^"\s]+"$
+                        acceptance:
+                          type: object
+                          properties:
+                            outcome:
+                              enum:
+                                - resolved
+                                - unresolved
+                                - help
+                            comment:
+                              type: string
+                              minLength: 1
+                              pattern: \S
+                          required:
+                            - outcome
+                          additionalProperties: false
+                      required:
+                        - workspaceId
+                        - ticketId
+                        - idempotencyKey
+                        - ifMatch
+                        - acceptance
+                      additionalProperties: false
+                  required:
+                    - name
+                    - arguments
+                  additionalProperties: false
+          required:
+            - jsonrpc
+            - id
+            - method
+            - params
+          additionalProperties: false
+    McpResponse:
+      oneOf:
+        - type: object
+          properties:
+            jsonrpc:
+              type: string
+              enum:
+                - "2.0"
+            id:
+              type:
+                - string
+                - integer
+            result:
+              type: object
+              properties:
+                protocolVersion:
+                  type: string
+                  enum:
+                    - 2025-06-18
+                serverInfo:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                      minLength: 1
+                      pattern: \S
+                    version:
+                      type: string
+                      minLength: 1
+                      pattern: \S
+                  required:
+                    - name
+                    - version
+                  additionalProperties: false
+                capabilities:
+                  type: object
+                  properties:
+                    tools:
+                      type: object
+                      additionalProperties: false
+                  required:
+                    - tools
+                  additionalProperties: false
+              required:
+                - protocolVersion
+                - serverInfo
+                - capabilities
+              additionalProperties: false
+          required:
+            - jsonrpc
+            - id
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            jsonrpc:
+              type: string
+              enum:
+                - "2.0"
+            id:
+              type:
+                - string
+                - integer
+            result:
+              type: object
+              properties:
+                tools:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                        enum:
+                          - create_ticket
+                          - read_ticket
+                          - list_messages
+                          - post_message
+                          - edit_message
+                          - withdraw_message
+                          - request_confirmation
+                          - accept_ticket
+                      inputSchema:
+                        type: object
+                    required:
+                      - name
+                      - inputSchema
+                    additionalProperties: false
+              required:
+                - tools
+              additionalProperties: false
+          required:
+            - jsonrpc
+            - id
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            jsonrpc:
+              type: string
+              enum:
+                - "2.0"
+            id:
+              type:
+                - string
+                - integer
+            result:
+              type: object
+              properties:
+                content:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      type:
+                        type: string
+                        enum:
+                          - text
+                      text:
+                        type: string
+                        minLength: 1
+                        pattern: \S
+                    required:
+                      - type
+                      - text
+                    additionalProperties: false
+                isError:
+                  type: boolean
+              required:
+                - content
+                - isError
+              additionalProperties: false
+          required:
+            - jsonrpc
+            - id
+            - result
+          additionalProperties: false
+        - type: object
+          properties:
+            jsonrpc:
+              type: string
+              enum:
+                - "2.0"
+            id:
+              type:
+                - string
+                - integer
+            error:
+              type: object
+              properties:
+                code:
+                  type: integer
+                message:
+                  type: string
+                  minLength: 1
+                  pattern: \S
+              required:
+                - code
+                - message
+              additionalProperties: false
+          required:
+            - jsonrpc
+            - id
+            - error
+          additionalProperties: false

@@ -1,0 +1,26 @@
+# Airedale T06～T08 串接
+
+從 services/airedale 執行。先用專用 Flyway 建立空庫 V1，透過受控環境提供 airedale_app 的 DATABASE_URL。預設讀 db/manifest.json，可用 DB_MANIFEST 指定受信任版本。兩個入口都先驗庫。
+
+- `go run ./cmd/airedale bootstrap` 只收標準輸入 JSON。必填 organization、project、slug、keyPrefix、admin。admin 含 login、displayName、password（至少 12 位元組）。可選 publicReporting 與 members 陣列，成員格式同 admin，服務成員只填 displayName 與 service=true。已有帳號或組織即拒絕。只輸出組織、工作區與組織成員 ID，順序為管理員再接 members。
+- `go run ./cmd/airedale` 預設監聽 127.0.0.1:8080，可設 AIREDALE_ADDR。GET /readyz 驗庫。外層須保護傳輸及停用憑證和本文記錄。
+- `sh internal/api/test.sh` 用本機映像新建斷網容器執行 TestV07。成功停止，保留容器與卷。失敗保留現場。
+
+依根目錄 contracts/airedale/openapi.yaml 1.1.0 呼叫。寫入帶 Idempotency-Key，更新與刪除帶單筆 GET 的 If-Match。登入 session 有效 12 小時。公開 sessions 每個專案每個直連 IP 每分鐘 20 次，15 分鐘內換取 30 天限單憑證。憑證只回一次。清單與看板共用 listTickets，登入送單以 resourceId 查詳情。
+
+專案、成員與權杖管理限 session。新增授權時先用組織成員 ID 讀取候選人，再 PUT 並保存回傳的工作區 memberId。初始一般與服務成員皆為 reporter。管理員須先授予服務成員團隊角色，才可為其簽發 service。changes 只接受具 changes:read 的 service。變更成員授權會撤銷既有權杖。
+
+## T08 人工處理、巡檢與 MCP
+
+- 指派、認領、交接、分享、接手、交回、請求確認與重開限開發者或管理員。結案限管理員或登入的原報案人。指派只改追蹤責任，分享不擴張查讀範圍。交接歷史限團隊，V1 未保存每筆交接的接任者，請從原單讀目前 assigneeId。
+- 請求確認會發布公開留言並進入 waiting。原報案人或限單憑證可送驗收，resolved 完成、unresolved 重開、help 轉人工。actions 和驗收使用 tickets:write，歷史使用 tickets:read。
+- R4 以 service 的 changes:read 續讀變更，tickets:read 讀原單、驗收與公開對話附件，messages:write 回寫公開留言。用該服務讀單的 ETag 及穩定操作鍵送件。接手或完成拒寫，交回及重開後須重新讀單與驗權。
+- 巡檢只用 inspection 權杖。inspection:read 取得摘要列及 etag，inspection:reply 管理團隊公開留言，inspection:confirm 請求確認。寫入使用該列 etag 作為 If-Match。
+- POST /mcp 使用 api 或 cli 權杖，同時要求 mcp 與工具對應的業務 scope。工具參數內帶 workspaceId，寫入帶 idempotencyKey，更新另帶 read_ticket 回傳的 etag 作為 ifMatch。tools.json 取自 OpenAPI McpRequest 的 tools/call 各組 name、arguments，將 arguments 展開引用後作為 inputSchema。
+- sh internal/api/test.sh 的 TestV07 包含 T08 與 V08 報案 MCP 測試，使用合成帳號與本機 HTTP，不啟動 Collie 或外部代理。
+
+## T07 留言與附件
+
+- 以環境變數 AIREDALE_S3_ENDPOINT、AIREDALE_S3_REGION、AIREDALE_S3_BUCKET、AIREDALE_S3_ACCESS_KEY、AIREDALE_S3_SECRET_KEY 指定私有桶與專用讀寫身分。採 path-style、SigV4、HTTPS，僅 127.0.0.1 允許 HTTP。禁止公開讀取。測試自建容器內 HTTP 替身，檢查路徑、簽署標頭與內容摘要，未驗雲端身分及簽章。
+- 單檔上限 32 MiB，暫存 15 分鐘。startUpload 取得 ETag 與一次性 Upload-Token。uploadContent 帶兩者，以 application/octet-stream 傳原始內容。completeUpload 帶新版 ETag 與 SHA-256，服務回讀並核對大小、摘要與 Go DetectContentType 辨識的 MIME。僅 available 可認領。每次下載重新驗權，禁止轉址。捨棄或移除草稿附件只封鎖讀取並標記待清除。
+- 單下寫入帶 readTicket 的 ETag。markRead 以 latestActivityAt 或可見活動時間推進個人位置。管理員、開發者與審閱者可協作草稿及團隊留言，viewer 僅能檢視團隊對話及草稿。發布收據的 resourceId 為新留言 ID。來源服務僅見公開內容，可用 operationId 辨識回聲。

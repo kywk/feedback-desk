@@ -2,6 +2,7 @@
 import { createApp, h } from 'vue'
 import { authenticate, beginOidc, consumeCallback, type Schema } from './api.ts'
 import { createAccess } from './access.ts'
+import RetentionPanel from './retention/RetentionPanel.ts'
 import { Administration } from './admin.ts'
 import { Workbench, readiness } from './workbench.ts'
 import '@airedale/ui/style.css'
@@ -100,6 +101,9 @@ function workspacePanel(user: Schema['Principal']) {
       h('strong', '我的工作區角色'),
       h('div', current.roles.map(role => roles[role]).filter(Boolean).join('、') || '未授予工作區角色'),
     ]),
+    current?.roles.includes('workspace_admin') && !view.busy && h(RetentionPanel, {
+      key: 'retention:' + current.workspaceId, workspaceId: current.workspaceId, token: client.retentionToken(), onDenied: denied,
+    }),
     current && !current.roles.length && readiness(current),
     current && current.roles.length > 0 && !view.busy && h(Workbench, {
       key: current.workspaceId, client, space: current, denied,

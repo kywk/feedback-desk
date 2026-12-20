@@ -184,6 +184,7 @@ export function sessionApi(session: Schema['Session']) {
       return change(ticket(id, tid) + '/messages', tag, input, key)
     },
     userId: session.userId,
+    retentionToken: () => session.accessToken,
     agents: (id: string) => agentApi(spacePath(id), request, headers, strongTag, segment),
     events: (id: string, tid: string) => list<Schema['TicketEvent']>(ticket(id, tid) + '/events'),
     jobs: (id: string, tid: string) => list<Schema['TicketJob']>(ticket(id, tid) + '/jobs'),

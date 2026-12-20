@@ -150,16 +150,28 @@ func tickets(q *request) {
 		}
 	}
 	args := append(q.visibility(), q.cursor(), v.Get("status"), v.Get("keyword"), strings.ToLower(v.Get("assigneeId")), v.Get("unread"), v.Get("replyNeeded"), q.limit+1)
-	q.page(collect[object](q, projection+`id::text>$5 AND ($6='' OR status=$6)
+	items := collect[object](q, projection+`id::text>$5 AND ($6='' OR status=$6)
  AND strpos(lower(title||' '||description||' '||display_key),lower($7))>0 AND ($8='' OR assignee_id::text=$8)
- AND ($9='' OR unread::text=$9) AND ($10='' OR reply::text=$10) ORDER BY id LIMIT $11`, args...), "ticketId")
+ AND ($9='' OR unread::text=$9) AND ($10='' OR reply::text=$10) ORDER BY id LIMIT $11`, args...)
+	for _, item := range items {
+		q.presentReporter(item)
+	}
+	q.page(items, "ticketId")
+}
+
+// Only the reporter's own interactive session sees its session identity.
+// Keep member references for authorization, storage and source clients.
+func (q *request) presentReporter(item object) {
+	if q.kind == "session" && item["reporterRef"] == q.member {
+		item["reporterRef"] = q.user
+	}
 }
 
 func (q *request) readTicket(tid string) object {
 	m := q.one(projection+"id=$5", append(q.visibility(), tid)...)
 	var version int64
 	check(q.row("SELECT row_version FROM reports WHERE id=$1", tid).Scan(&version))
-	q.tag(m, version)
+	q.tag(m, version, q.kind == "session" && m["reporterRef"] == q.member)
 	return m
 }
 
@@ -168,6 +180,7 @@ func detail(q *request) {
 	if q.op == "readTicket" {
 		q.authorize("tickets:read")
 		q.output = q.readTicket(tid)
+		q.presentReporter(q.output)
 		return
 	}
 	q.authorize("tickets:write")

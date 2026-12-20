@@ -33,6 +33,7 @@ func history(q *request) {
 	q.page(items, "id")
 	for _, m := range items {
 		delete(m, "id")
+		q.presentReporter(m)
 	}
 }
 
@@ -102,7 +103,7 @@ func (q *request) transition() {
 	case "reopen":
 		status, manual, kind = "reopened", false, "ticket.reopened"
 	case "resolved", "unresolved", "help":
-		require(status == "waiting", 409)
+		require(action == "resolved" || status == "waiting", 409)
 		switch action {
 		case "resolved":
 			status, manual, kind = "resolved", false, "ticket.closed"

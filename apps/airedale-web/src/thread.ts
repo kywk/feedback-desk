@@ -6,6 +6,17 @@ import { button, date, type View } from './tickets.ts'
 type Mode = '公開留言' | '內部討論' | '內部草稿' | '編輯留言'
 type Run = (action: () => Promise<void>) => void
 
+// Mark only a successfully loaded conversation. Rebuild all write handlers
+// against the fresh ticket, without acknowledging any intervening activity.
+export async function openThread(current: Case, build: (ticket: Case) => ReturnType<typeof thread>,
+  active: () => boolean) {
+  const value = await build(current)
+  if (!active() || !current.markRead) return { current, value }
+  await current.markRead()
+  const updated = await current.reload()
+  return { current: updated, value: await build(updated) }
+}
+
 export async function thread(current: Case, team: boolean, viewer: string, run: Run,
   reload: () => Promise<void>, fail: (error: unknown) => void, previous: string[]) {
   const { messages, drafts } = await current.conversation(team)

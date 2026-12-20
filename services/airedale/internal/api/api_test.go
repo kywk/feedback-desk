@@ -159,6 +159,21 @@ func TestV07(t *testing.T) {
 		call(want, "PUT", path, admin, "", tag, object{"roles": []string{role}, "state": state})
 	}
 	set("admin", "viewer", "active", 409)
+	user := get("/auth/session", alice)["userId"]
+	memberPath := w + "/members/" + byName["alice"]
+	get(memberPath, admin)
+	call(200, "PUT", memberPath, admin, "", tag, object{"roles": []string{"reporter", "developer"}, "state": "active"})
+	if get(mine, alice)["reporterRef"] != user || get(mine, admin)["reporterRef"] != byName["alice"] {
+		t.Fatal("session reporter identity")
+	}
+	for _, item := range get(list, alice)["items"].([]any) {
+		row := item.(object)
+		if (row["ticketId"] == receipt["resourceId"]) != (row["reporterRef"] == user) {
+			t.Fatal("mixed role list ownership")
+		}
+	}
+	call(403, "POST", path+"/acceptance", alice, "", "", object{"outcome": "resolved"})
+	set("alice", "reporter", "active", 200)
 	set("source", "viewer", "active", 200)
 	grant := object{"memberId": byName["source"], "kind": "service", "scopes": []string{"changes:read", "tickets:read", "messages:write"}, "expiresAt": time.Now().Add(time.Hour)}
 	key = id()
@@ -183,6 +198,31 @@ func TestV07(t *testing.T) {
 	}
 	testConversation(t, server, &tag, call, w, path, admin, single, source, alice)
 	testWorkflow(t, &tag, call, w, path, admin, single, source, alice, byName)
+	direct := list + "/" + call(202, "POST", list, alice, "", "", input)["resourceId"].(string)
+	get(direct, admin)
+	call(202, "POST", direct+"/messages", admin, "", tag, object{"visibility": "public", "body": "reply"})
+	unread := get(direct, alice)
+	stale := tag
+	call(200, "PUT", direct+"/read-position", alice, "", stale, object{"through": unread["latestActivityAt"]})
+	if unread["unread"] != true || get(direct, alice)["unread"] != false || stale == tag {
+		t.Fatal("read position must change strong version")
+	}
+	fresh := tag
+	message := object{"visibility": "public", "body": "thanks"}
+	call(412, "POST", direct+"/messages", alice, "", stale, message)
+	call(202, "POST", direct+"/messages", alice, "", fresh, message)
+	for _, outcome := range []string{"help", "unresolved", "resolved"} {
+		get(direct, alice)
+		want := 409
+		if outcome == "resolved" {
+			want = 202
+		}
+		call(want, "POST", direct+"/acceptance", alice, "", tag, object{"outcome": outcome})
+	}
+	if get(direct, alice)["status"] != "resolved" {
+		t.Fatal("direct completion")
+	}
+	call(409, "POST", direct+"/acceptance", alice, "", tag, object{"outcome": "resolved"})
 	get(w+"/tokens", admin)
 	tok := w + "/tokens/" + issued["tokenId"].(string)
 	get(tok, admin)

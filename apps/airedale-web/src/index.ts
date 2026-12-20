@@ -2,7 +2,7 @@ import { createApp, h, nextTick, ref, shallowRef } from 'vue'
 import { album, ApiError, login, readTicket, submission, uuid, type Project, type Row, type Ticket } from './api'
 import { button, collection, date, detail, type View } from './tickets'
 import { picker, RowAlbum } from './media'
-import { thread } from './thread'
+import { openThread, thread } from './thread'
 import { choices, workflow } from './workflow'
 import './style.css'
 
@@ -44,7 +44,7 @@ createApp({
 
     const notice = ref('')
     const actions = workflow(run,
-      ticket => choices(ticket, projects.value.find(p => p.workspaceId === project.value)?.roles ?? [], !auth.value),
+      ticket => choices(ticket, projects.value.find(p => p.workspaceId === project.value)?.roles ?? [], !auth.value, auth.value?.session.userId),
       async ticket => {
         if (selected.value?.data === ticket) return selected.value
         if (!auth.value || !rows.value.some(row => row === ticket)) throw new ApiError(403)
@@ -175,14 +175,18 @@ createApp({
       if (project.value) rows.value = await account.list(project.value)
     }
 
-    async function load(current: Awaited<ReturnType<typeof readTicket>>, previous?: string[]) {
+    async function load(current: Awaited<ReturnType<typeof readTicket>>, previous?: string[], mark = false) {
       selected.value = current
       conversation.value = undefined
       updateRow(current.data)
       try {
-        const value = await thread(current, team(), auth.value?.session.userId ?? current.data.reporterRef,
+        const build = (ticket: typeof current) => thread(ticket, team(), auth.value?.session.userId ?? ticket.data.reporterRef,
           run, reload, mediaError, previous ?? current.data.attachmentIds ?? [])
-        if (selected.value === current) conversation.value = value
+        const opened = await openThread(current, build, () => mark && selected.value === current)
+        if (selected.value !== current) return
+        selected.value = opened.current
+        updateRow(opened.current.data)
+        conversation.value = opened.value
       } catch (e) {
         if (!(e instanceof ApiError && e.status === 404)) throw e
         // T06 can serve the ticket before child routes are registered. Revalidate access first.
@@ -211,7 +215,7 @@ createApp({
         const list = rows.value
         const before = rows.value.find(row => row.ticketId === id)
         const current = await readTicket(project.value, id, token)
-        if (rows.value === list && (auth.value?.token === token || !auth.value)) await load(current, before?.attachmentIds)
+        if (rows.value === list && (auth.value?.token === token || !auth.value)) await load(current, before?.attachmentIds, true)
       })
     }
 
@@ -232,13 +236,7 @@ createApp({
     function markRead() {
       const current = selected.value
       if (!current?.markRead) return
-      run(async () => {
-        await current.markRead!()
-        if (selected.value !== current) return
-        const data = { ...current.data, unread: false }
-        selected.value = { ...current, data, markRead: undefined }
-        rows.value = rows.value.map(row => row.ticketId === data.ticketId ? { ...row, unread: false } : row)
-      })
+      run(() => load(current, conversation.value?.ids, true))
     }
 
     function submit(event: Event) {

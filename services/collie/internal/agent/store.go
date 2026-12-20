@@ -196,8 +196,8 @@ func (s Store) Dispatch(ctx context.Context, scope platform.Scope, r Request, ro
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,instance_id,lease_token,lease_until,state,started_at,receipt_id)
- values($1,$2,$3,$4,$5,$6,nullif($7,'')::uuid,$8,$9,$10,clock_timestamp(),$11)`, t.Attempt, org, ws, t.Task, t.Number, t.Route.Definition, t.Route.Instance, t.Lease, t.Until, t.State, t.ReceiptID)
+		_, err = tx.Exec(ctx, `insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,instance_id,lease_token,lease_until,state,started_at,receipt_id,tokens,cost,currency)
+ values($1,$2,$3,$4,$5,$6,nullif($7,'')::uuid,$8,$9,$10,clock_timestamp(),$11,$12,$13::bigint/100000000::numeric,$14)`, t.Attempt, org, ws, t.Task, t.Number, t.Route.Definition, t.Route.Instance, t.Lease, t.Until, t.State, t.ReceiptID, t.Tokens, t.Cost, t.Currency)
 		return err
 	})
 	if err != nil {

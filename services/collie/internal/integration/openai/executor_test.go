@@ -73,7 +73,7 @@ func TestHosted(t *testing.T) {
 		t.Run(mode, func(t *testing.T) { hosted(t, mode) })
 	}
 }
-func hosted(t *testing.T, mode string) {
+func hostedSeed(t *testing.T) (*pgx.Conn, platform.Scope, agent.Request, agent.Route) {
 	db := database(t)
 	ctx := context.Background()
 	id := func() string { return uuid.Must(uuid.NewV7()).String() }
@@ -95,28 +95,44 @@ func hosted(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	binding, connection, grant, provider, instruction := id(), id(), id(), id(), id()
-	seed("source_bindings", "kind,sync_mode,trigger_mode,filters,allowed_actions,enabled_at,writer_epoch", binding+"|'builtin','builtin','manual','{}','{}',now(),1")
+	seed("source_bindings", "kind,sync_mode,trigger_mode,filters,allowed_actions,enabled_at,writer_epoch", binding+"|'builtin','builtin','manual','{}','{read}',now(),1")
 	seed("tickets", "binding_id,instance_key,external_id,display_key,reporter_ref,status,phase,control,current_revision", ticket+"|'"+binding+"','a','a','a','a','open','triage','active',42")
 	seed("ticket_versions", "ticket_id,revision,source_revision,input_digest,title,description,labels,snapshot", version+"|'"+ticket+"',42,'42','digest','test','','{}','{}'")
 	seed("policies", "version,max_risk,max_parallel,enabled,token_budget", policy+"|1,1,1,true,10")
 	seed("instructions", "role,version,body,knowledge_refs,allowed_tools,allowed_commands", instruction+"|'pm',1,'test','{guide}','{read}','{}'")
-	_, err = db.Exec(ctx, "insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'managed','test','synthetic','test',true,'healthy')", connection, org)
+	_, err = db.Exec(ctx, "insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'llm','test','synthetic','test',true,'healthy')", connection, org)
 	if err != nil {
 		t.Fatal(err)
 	}
-	seed("connection_grants", "connection_id,resource_ref,actions", grant+"|'"+connection+"','test','{dispatch}'")
+	seed("connection_grants", "connection_id,resource_ref,actions", grant+"|'"+connection+"','test','{invoke}'")
 	seed("ai_providers", "grant_id,kind,enabled,config", provider+"|'"+grant+"','managed',true,'{}'")
 	seed("agent_definitions", "provider_id,role,name,version,target,capabilities,params,instruction_id", def+"|'"+provider+"','pm','test',1,'test','{text,read}','{}','"+instruction+"'")
 	seed("role_routes", "role,priority,definition_id,enabled", id()+"|'pm',0,'"+def+"',true")
-	seed("work_items", "stage,dedup_key,state,priority,available_at,attempts,lease_owner,lease_until,lease_token,writer_epoch", work+"|'triage','test','leased',1,now(),1,'worker',now()+interval '10 minutes',1,1")
+	run, member, wm := id(), id(), id()
+	if _, err = db.Exec(ctx, "insert into users(id,kind,display_name,platform_admin) values($1,'service','test',false)", scope.UserID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = db.Exec(ctx, "insert into organization_members(id,organization_id,user_id,role,state) values($1,$2,$3,'member','active')", member, org, scope.UserID); err != nil {
+		t.Fatal(err)
+	}
+	seed("workspace_members", "member_id,state", wm+"|'"+member+"','active'")
+	seed("member_roles", "member_id,role", id()+"|'"+wm+"','developer'")
+	seed("workflow_runs", "ticket_id,version_id,policy_id,round,trigger_ref,state", run+"|'"+ticket+"','"+version+"','"+policy+"',1,'test','running'")
+	seed("work_items", "run_id,stage,dedup_key,state,priority,available_at,attempts,lease_owner,lease_until,lease_token,writer_epoch", work+"|'"+run+"','triage','test','leased',1,now(),1,'worker',now()+interval '10 minutes',1,1")
 	if _, err = db.Exec(ctx, "set role collie_app"); err != nil {
 		t.Fatal(err)
 	}
-	j := Journal(t.TempDir())
-	s := agent.Store{DB: db, Auth: synthetic{j}}
 	r := agent.Request{WriterEpoch: 1, WorkLease: 1, Task: task, Work: work, Version: version, Policy: policy, Key: "key", Authorization: "digest", Phase: "triage", Required: []string{"text", "read"}, Deadline: time.Now().Add(time.Minute), MaxTokens: 10, MaxCost: 12, Currency: "USD"}
 	r.Input = []byte(fmt.Sprintf(`{"schema_version":"1.0","role":"pm","ticket_ref":"%s","input_revision":"42","summary":"test","evidence_refs":[],"task_ref":"%s","attempt_ref":"%s","policy_revision":"1","instruction_revision":"1"}`, ticket, task, attempt))
 	route := agent.Route{Source: "managed", Protocol: "responses", Definition: def}
+	return db, scope, r, route
+}
+func hosted(t *testing.T, mode string) {
+	db, scope, r, route := hostedSeed(t)
+	ctx := context.Background()
+	task, work := r.Task, r.Work
+	j := Journal(t.TempDir())
+	s := agent.Store{DB: db, Auth: synthetic{j}}
 	chat := mode == "chat_completions"
 	if chat {
 		route.Protocol = mode
@@ -134,7 +150,7 @@ func hosted(t *testing.T, mode string) {
 		n := count.Add(1)
 		raw, _ := io.ReadAll(req.Body)
 		body := string(raw)
-		if !strings.Contains(body, "pinned") || !strings.Contains(body, "scoped") || strings.Contains(body, work) || strings.Contains(body, "synthetic-key") || req.Header.Get("Authorization") != "Bearer synthetic-key" || n == 1 && req.Header.Get("Idempotency-Key") != attempt {
+		if !strings.Contains(body, "pinned") || !strings.Contains(body, "scoped") || strings.Contains(body, work) || strings.Contains(body, "synthetic-key") || req.Header.Get("Authorization") != "Bearer synthetic-key" || n == 1 && req.Header.Get("Idempotency-Key") != a.Attempt {
 			t.Error("projection")
 		}
 		if mode == "interrupt" {

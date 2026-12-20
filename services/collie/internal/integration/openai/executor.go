@@ -226,14 +226,29 @@ func (x *Executor) Lookup(ctx context.Context, h agent.Handle) (agent.Event, err
 	return e, nil
 }
 
+func (x *Executor) cancelIntent() agent.Event {
+	intent := x.event("cancel")
+	intent.OperationKey = "cancel/" + intent.Attempt
+	return intent
+}
+
+// Revocation can block both unknown and found events. Persist only the
+// independently authorized stop intent. A later pass must prove release.
+func (x *Executor) reconcileEvent(ctx context.Context, e agent.Event) (agent.Task, error) {
+	t, err := x.apply(ctx, e)
+	if errors.Is(err, agent.ErrDenied) {
+		return x.apply(ctx, x.cancelIntent())
+	}
+	return t, err
+}
+
 // Cancel persists intent before interrupting local work. A broken HTTP
 // connection alone is never a stop or release acknowledgement.
 func (x *Executor) Cancel(ctx context.Context, h agent.Handle) (agent.Event, error) {
 	if !x.check(h) {
 		return agent.Event{}, agent.ErrDenied
 	}
-	intent := x.event("cancel")
-	intent.OperationKey = "cancel/" + h.Attempt
+	intent := x.cancelIntent()
 	t, err := x.apply(ctx, intent)
 	if err != nil {
 		return agent.Event{}, err
@@ -288,9 +303,8 @@ func (x *Executor) Reconcile(ctx context.Context) (agent.Task, error) {
 			return t, err
 		}
 		return x.apply(ctx, e)
-	case "reconciling":
 	default:
-		t, err = x.apply(ctx, x.event("unknown"))
+		t, err = x.reconcileEvent(ctx, x.event("unknown"))
 		if err != nil || t.State != "reconciling" {
 			return t, err
 		}
@@ -299,5 +313,5 @@ func (x *Executor) Reconcile(ctx context.Context) (agent.Task, error) {
 	if err != nil || e.Action == "unknown" {
 		return t, err
 	}
-	return x.apply(ctx, e)
+	return x.reconcileEvent(ctx, e)
 }

@@ -24,6 +24,33 @@ python3 -I deploy/v1/render.py <runId> storage
 - worker 分析設定使用 `/run/v1/config/collie-analysis.json`、journal 使用 `/run/v1/journal`。修復設定使用 `/run/v1/config/collie-repair.json`、可信執行目錄使用 `/run/v1/runner`。runtime、runner 與 observability 依 layout 明確啟用，runtime-edge 共用 worker 網路命名空間。telemetry 為觀測選配所需的私有外部網路。Prometheus 先提供自身探針，應用指標待整合。Bridge 與 repair-runner 由專屬執行節點配置。
 - Vault 使用獨立程序 UID 與共用 socket 群組，主金鑰及 MAC 的私有設定在 `private/config/collie-vault.json`。外部秘密版本的受控掛載目錄為 `private/config/vault-external/`，容器內為 `/run/v1/vault-external`。外部版本檔使用專屬 Vault 身分可讀的權限。
 
+## 重新產生時保留的受控設定
+
+只從同一 run 的 `private/env/{service}.env` 讀取，每行一個 `KEY=value`。目錄限本人 0700，檔案限本人 0600，禁止連結。用受控私檔寫入，勿將憑證放入命令列、日誌或輸出展開的 Compose 設定。移除選配鍵後重新產生並重建對應容器。未列入的鍵不沿用，資料庫、Vault、S3、TLS、站台 origin 與路由由部署契約產生。維運帳密及救援檔只交給受控維運入口。
+
+下表鍵名省略 `COLLIE_` 前綴。Vault 不沿用任何選配鍵。
+
+| 服務 | 保留鍵 |
+| --- | --- |
+| management、worker、native、repair | `ORG_ID`、`WORKSPACE_ID`、`WORKER_USER`，逐服務指定授權身分 |
+| management、worker | `NATIVE_CONFIG`、`RESOLUTION_DIR`、`RESOLUTION_VERIFY_KEY` |
+| management、worker、repair | `REPOSITORY_ROOT` |
+| management | `CONNECTION_ENDPOINTS`（逗號分隔的完整 HTTPS 位址，含埠及路徑，未設定全部拒絕）、`EXTERNAL_VERIFIER_KEY`（無填充 base64url Ed25519 公鑰，缺少時拒絕驗證）、`NATIVE_GRANTS` |
+| management | `OIDC_PROVIDER_ID`、`OIDC_ISSUER`、`OIDC_CLIENT_ID`、`OIDC_CLIENT_SECRET`、`OIDC_REDIRECT_URL` |
+| management | `SOURCE_VERIFY_KEY`、`AIREDALE_LOOKUPS`、`REVIEW_PROOFS`、`DEPLOYMENT_SOURCES`、`WHIPPET_ORIGIN` |
+| worker | `BINDING_ID`、`ANALYSIS_CONFIG` |
+| repair | `REPOSITORY_MIRRORS`、`REPAIR_MODE`、`REPAIR_CONFIG` |
+
+保留外部設定不會新增對外網路、主機目錄掛載或服務授權。所需資料須已在容器內可讀。native 的 `COLLIE_NATIVE_CONFIG` 固定由 layout 指定。
+
+### 三站保存政策
+
+排程預設關閉。以下檔案鍵只接受 `/run/v1/config/` 加指定檔名，從本次 `private/config/` 同名私檔唯讀掛載至指定服務。缺檔、非私檔或路徑不符時停止產生。以新檔替換後須重建容器才會讀到新檔。
+
+- airedale-api 同時指定 `AIREDALE_RETENTION_WORKSPACE_ID` 及 `AIREDALE_RETENTION_SESSION_FILE`（`airedale-retention.session`），每小時重驗本站管理員 session 及政策。
+- collie-management 指定 `COLLIE_RETENTION_INTERVAL`（至少一分鐘）、`COLLIE_RETENTION_USER` 及組織、工作區。排程身分獨立於 worker。
+- receiver 的 `RECEIVER_RETENTION_ADDR` 限容器回環，需 `RECEIVER_RETENTION_CA`（`receiver-retention-ca.crt`）及 `RECEIVER_RETENTION_GRANTS`（`receiver-retention-grants.json`）驗證用戶端憑證與路由授權。另設 `RECEIVER_RETENTION_SCHEDULE=true` 才啟動排程，不發布管理埠。
+
 ## S3 私有資料
 
 - 伺服器根身分檔為 `private/secrets/{service}-root-user.txt`、`{service}-root-password.txt`，由該 S3 程序及受控 storage 初始化工作使用。

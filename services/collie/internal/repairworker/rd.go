@@ -162,7 +162,7 @@ func (w *worker) live(ctx context.Context, t agent.Task, action string) error {
 	if err := w.store.Queue.Validate(ctx, w.job); err != nil {
 		return err
 	}
-	e, err := w.fetch(ctx, w.cfg.Plan)
+	e, err := w.store.Fetch(ctx, w.cfg.Plan)
 	if err != nil || e.Revision != w.job.Revision {
 		return agent.ErrDenied
 	}

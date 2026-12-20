@@ -4,7 +4,7 @@
 
 ## V1.0 開發預覽
 
-從新工作樹使用 Node 22.23.x、pnpm 11.25.0、Go 1.27.4 與 Make。兩站及 CLI 目前只顯示公開契約中的合成範例，不會送出工單。
+從新工作樹使用 Node 22.23.x、pnpm 11.25.0、Go 1.27.4 與 Make。Collie 網站已接上管理 API 的登入與工作區切換。Airedale 網站和兩套 CLI 仍顯示合成範例。
 
 ```sh
 make bootstrap
@@ -14,6 +14,12 @@ node apps/collie-cli/dist/index.js
 ```
 
 單站使用 `make build-airedale-web` 或 `make build-collie-web`，各自輸出到專案內的 dist。修改契約後執行 `make generate` 並核對差異，以 `make check-generated` 判定過期。整合使用 `make verify`。
+
+### R2 本機驗證
+
+初次安裝先讀[三庫隔離部署](deploy/r2/README.md)，以全新專案執行 `make db-init R2_PROJECT=local-v1`。僅驗 Collie 可加 `SERVICE=collie`。同一工作樹、專案名及私有狀態用於同版復工。缺少歷史、版本不符或權限異常時保留現場，不可重製指紋來略過檢查。
+
+從 services/collie 執行[管理員初始化](services/collie/internal/identity/README.md)，再啟動[管理服務](services/collie/internal/workspace/README.md)。只有[憑證程序](services/collie/internal/secrets/README.md)可以使用獨立的 collie_vault 帳號。將建置後的 Collie 靜態網站與 /api/v1 放在同源 HTTPS 入口。開發環境的 /preview.html 僅供檢查 R1 合成範例。完整測試範圍見 [R2 紀錄](docs/tracking/devlog/R2.md)。
 
 ## 重構前版本
 

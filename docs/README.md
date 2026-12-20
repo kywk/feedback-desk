@@ -1,6 +1,6 @@
 # Airedale × Collie｜V1.0 開工入口
 
-**目前完成 R0 規格及 R1 工具鏈。** 新網站與 CLI 只預覽合成範例。下一批依 [R2 開工順序](tracking/handoff/r2-start.md)實作，請勿把規劃命令用在既有資料卷。
+**[R2 三庫與工作區](tracking/devlog/R2.md)已完成本機驗收。** Collie 管理網站可登入及切換工作區。Airedale 網站與兩套 CLI 仍為合成預覽。依[目前交接](tracking/handoff/current.md)續接 R3、R4、R6。請勿對既有資料卷執行初始化。
 
 | 想了解 | 閱讀順序 |
 | --- | --- |

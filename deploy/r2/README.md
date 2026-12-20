@@ -8,7 +8,7 @@ make db-init SERVICE=collie R2_PROJECT=qa-v05
 make db-init SERVICE=webhook-receiver R2_PROJECT=qa-v05
 ```
 
-`SERVICE` 預設為 `all`，也可選擇 `airedale`、`collie`、`webhook-receiver`。Receiver 的資料庫名稱為 `receiver`。各服務獨立使用 PostgreSQL 16.11、Flyway 13.13.0、Compose 專案、網路及具識別的外部命名卷。連接埠由 Docker 動態配置於 loopback。
+`SERVICE` 預設為 `all`，也可選擇 `airedale`、`collie`、`webhook-receiver`。Receiver 的資料庫名稱為 `receiver`。各服務獨立使用 PostgreSQL 16.11、Flyway 13.13.0、Compose 專案、網路及具識別的外部命名卷。連接埠由 Docker 動態配置於 loopback。停止再啟動容器時，主機埠可能改變。用 docker port 查詢目前的 5432/tcp 對應，若有變更，以更新的連線設定重新啟動本機程序。
 
 `R2_PROJECT` 預設為 `dev`。各工作樹首次使用指定名稱時產生隨機 Compose 專案識別和三組本機密碼，私有狀態保存在 Git 忽略的 `.feedback-desk/r2/<R2_PROJECT>/<資料庫>/`。`credentials` 檔依序保存實際 Compose 專案名、管理、遷移及應用密碼。Collie 另產生獨立的第四組密碼，保存在第五行並經 `R2_VAULT_PASSWORD` 提供給 PostgreSQL 初始化。執行時顯示專案與卷名，請保留私有狀態以便復工。檢查 Compose 設定一律使用 `config --quiet`，避免展開密碼。
 

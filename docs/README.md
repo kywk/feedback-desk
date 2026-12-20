@@ -1,6 +1,6 @@
 # Airedale × Collie｜V1.0 開工入口
 
-**[R2 三庫與工作區](tracking/devlog/R2.md)已完成本機驗收。** Collie 管理網站可登入及切換工作區。Airedale 網站與兩套 CLI 仍為合成預覽。依[目前交接](tracking/handoff/current.md)續接 R3、R4、R6。請勿對既有資料卷執行初始化。
+**[R3](tracking/devlog/R3.md) 完成 V07、V08 本機驗收。** Airedale 網站與 CLI 可使用本機 API 報案、補件及驗收。Collie 已接上工作區管理。 詳見[目前交接](tracking/handoff/current.md)。隔離測試請使用新卷。
 
 | 想了解 | 閱讀順序 |
 | --- | --- |

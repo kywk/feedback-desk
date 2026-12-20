@@ -4,16 +4,20 @@
 
 ## V1.0 開發預覽
 
-從新工作樹使用 Node 22.23.x、pnpm 11.25.0、Go 1.27.4 與 Make。Collie 網站已接上管理 API 的登入與工作區切換。Airedale 網站和兩套 CLI 仍顯示合成範例。
+從新工作樹使用 Node 22.23.x、pnpm 11.25.0、Go 1.27.4 與 Make。Airedale 網站與 CLI 可使用本機 API 報案、補件及驗收。Collie 已接上工作區管理。
 
 ```sh
 make bootstrap
 make build
-node apps/airedale-cli/dist/index.js
-node apps/collie-cli/dist/index.js
+node apps/airedale-cli/dist/index.js help
+node apps/collie-cli/dist/index.js help
 ```
 
 單站使用 `make build-airedale-web` 或 `make build-collie-web`，各自輸出到專案內的 dist。修改契約後執行 `make generate` 並核對差異，以 `make check-generated` 判定過期。整合使用 `make verify`。
+
+### R3 隔離驗收
+
+請先備妥[驗收映像與工具](deploy/acceptance/airedale/README.md)。在儲存庫根目錄執行 `python3 -I deploy/acceptance/airedale/run.py`，會建立全新 PostgreSQL、MinIO 與 Airedale，檢查附件、留言及權限，結束後停止容器並保留卷。另執行 [`make e2e`](tests/e2e/README.md) 驗證 CLI、拒權、交接與驗收。兩個入口皆只使用合成資料。
 
 ### R2 本機驗證
 

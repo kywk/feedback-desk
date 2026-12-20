@@ -16,7 +16,8 @@ case "$1" in
         ;;
     vault)
         # A stale socket requires operator verification. Keep it on failure.
-        test ! -e "$COLLIE_VAULT_SOCKET" && test ! -L "$COLLIE_VAULT_SOCKET"
+        test ! -e "$COLLIE_VAULT_SOCKET"
+        test ! -L "$COLLIE_VAULT_SOCKET"
         install -m 0600 -o v1vault -g v1shared /run/v1/bootstrap/vault.json "$COLLIE_VAULT_CONFIG"
         install -m 0500 -o v1vault -g v1shared /run/v1/start.sh /run/v1/config/start.sh
         chown v1vault:v1shared /run/v1/config /run/v1/vault
@@ -24,7 +25,8 @@ case "$1" in
         exec su -p -s /bin/sh -c 'exec /bin/sh /run/v1/config/start.sh vault-run' -- v1vault
         ;;
     vault-run)
-        test ! -e "$COLLIE_VAULT_SOCKET" && test ! -L "$COLLIE_VAULT_SOCKET"
+        test ! -e "$COLLIE_VAULT_SOCKET"
+        test ! -L "$COLLIE_VAULT_SOCKET"
         /opt/v1/bin/collie-vault &
         child=$!
         socket_id=""

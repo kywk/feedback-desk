@@ -167,6 +167,7 @@ def cert_pair(directory, ca_dir, name, aliases=(), minio=False):
             extensions = tmp / "extensions"
             names = [name, *aliases, "localhost"]
             extensions.write_text(
+                "authorityKeyIdentifier=keyid:always,issuer\n"
                 "basicConstraints=critical,CA:FALSE\n"
                 "keyUsage=critical,digitalSignature,keyEncipherment\n"
                 "extendedKeyUsage=serverAuth\nsubjectAltName="
@@ -183,7 +184,7 @@ def cert_pair(directory, ca_dir, name, aliases=(), minio=False):
     private_file(key)
     for hostname in (name, *aliases, "localhost"):
         openssl("verify", "-CAfile", ca_dir / "ca.crt", "-verify_hostname", hostname, cert)
-    openssl("verify", "-CAfile", ca_dir / "ca.crt", "-verify_ip", "127.0.0.1", cert)
+    openssl("verify", "-x509_strict", "-CAfile", ca_dir / "ca.crt", "-verify_ip", "127.0.0.1", cert)
     require(openssl("x509", "-in", cert, "-pubkey", "-noout") ==
             openssl("pkey", "-in", key, "-pubout"), "TLS certificate/key mismatch")
     if minio:
@@ -197,6 +198,7 @@ def ca_pair(directory, run_id):
             tmp = Path(tmp)
             openssl("req", "-x509", "-newkey", "rsa:3072", "-nodes", "-sha256", "-days", "3650",
                     "-subj", f"/CN=airedale-v1-{run_id}", "-set_serial", "0x" + secrets.token_hex(16),
+                    "-addext", "subjectKeyIdentifier=hash",
                     "-addext", "basicConstraints=critical,CA:TRUE",
                     "-addext", "keyUsage=critical,keyCertSign,cRLSign",
                     "-keyout", tmp / "key", "-out", tmp / "cert")
@@ -598,6 +600,9 @@ scrape_configs:
         ]
 
     def application(self, name, spec, service):
+        # The nginx base image defaults to SIGQUIT. Go services and the
+        # Vault supervisor need SIGTERM, while nginx keeps its own default.
+        service["stop_signal"] = "SIGTERM"
         db, role = spec["database"], spec["role"]
         login = LAYOUT["databases"][db]["roles"][role]
         secret = quote(password(self.secrets / f"{db}-{role}.txt"), safe="")

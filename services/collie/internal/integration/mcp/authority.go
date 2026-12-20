@@ -51,7 +51,13 @@ func NewAuthority(policy authority.Check, lookup authority.Authenticate) (*autho
 	verify := func(ctx context.Context, tx pgx.Tx, t agent.Task, ref string) (authority.Receipt, error) {
 		p, remote := ctx.Value(identityKey{}).(principal)
 		if !remote && lookup != nil {
-			return lookup(ctx, tx, t, ref)
+			r, err := lookup(ctx, tx, t, ref)
+			// Verify and Apply share this transaction. Any rejected receipt
+			// rolls back the cleanup update together with the task.
+			if err == nil && (r.Status == "cancelled" || r.Status == "failed") {
+				err = recordCleanup(ctx, tx, t, r.Proof, r.Stop, r.Release)
+			}
+			return r, err
 		}
 		ev, ok := ctx.Value(evidenceKey{}).(proof)
 		if !remote || !ok || ev.ref(t.Attempt) != ref || p.instance != t.Route.Instance {

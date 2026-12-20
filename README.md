@@ -1,8 +1,8 @@
 # Airedale
 
-> **V1.0 重構入口**　[規格與架構](docs/README.md) · [交接與下一張卡](docs/tracking/handoff/current.md)。[建置說明](docs/architecture/monorepo.md)。
+> **V1.0 重構入口**　[規格與架構](docs/README.md) · [目前交接](docs/tracking/handoff/current.md)。[建置說明](docs/architecture/monorepo.md)。
 
-## V1.0 開發預覽
+## V1.0 本機開發
 
 從新工作樹使用 Node 22.23.x、pnpm 11.25.0、Go 1.27.4 與 Make。Airedale 管理報案與驗收，Collie 支援接單、分析、隔離修復和部署驗證。兩站可各自啟動，也可使用 DMZ 與整合環境。
 
@@ -17,7 +17,7 @@ node apps/collie-cli/dist/index.js --help
 
 ### V1.0 驗收狀態
 
-目前暫緩簽核。請先讀[候選版決議](docs/tracking/release/RC.md)與[同版驗收入口](docs/testing/README.md)。隔離驗收只使用合成資料與新卷。
+R2～R11 已整合至 `main`，V1.0 暫緩發行簽核。請先讀[候選版決議](docs/tracking/release/RC.md)與[同版驗收入口](docs/testing/README.md)。隔離驗收只使用合成資料與新卷。
 
 ### R3 隔離驗收
 

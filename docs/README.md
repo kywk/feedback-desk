@@ -1,6 +1,6 @@
-# Airedale × Collie｜V1.0 開工入口
+# Airedale × Collie｜V1.0 文件入口
 
-**[R11](tracking/devlog/R11.md) 完成第四輪隔離驗收及缺陷修正，暫緩 V1.0 簽核。** Airedale 管理報案與驗收，Collie 支援接單、分析、隔離修復和部署驗證。兩站可各自啟動，也可使用 DMZ 與整合環境。詳見[目前交接](tracking/handoff/current.md)。隔離測試請使用新卷。
+**[R11](tracking/devlog/R11.md) 已整合至 `main`，V1.0 暫緩發行簽核。** Airedale 管理報案與驗收，Collie 支援接單、分析、隔離修復和部署驗證。兩站可各自啟動，也可使用 DMZ 與整合環境。詳見[目前交接](tracking/handoff/current.md)。隔離測試請使用新卷。
 
 | 想了解 | 閱讀順序 |
 | --- | --- |
@@ -10,7 +10,7 @@
 | 端到端流程 | [工單生命週期](workflows/ticket-lifecycle.md) · [AI 執行](architecture/agent-execution.md) · [派工時序](workflows/agent-dispatch.md) · [修復與驗收](workflows/repair.md) |
 | 跨系統開發 | [OpenAPI、事件與四角色契約](../contracts/README.md) · [Jira](integrations/jira.md) · [GitLab](integrations/gitlab.md) · [MCP](integrations/mcp.md) · [Corgi](integrations/corgi.md) · [Whippet](integrations/whippet.md) |
 | 維運與交付 | [儲存與復原](architecture/storage-operations.md) · [部署與 CLI](deployment/operations.md) · [路線圖及任務卡](tracking/roadmap.md) · [完成標準](requirements/acceptance.md) · [驗收矩陣](tracking/acceptance-matrix.md) |
-| 接續開發 | [交接](tracking/handoff/current.md) · [R0 驗證](tracking/devlog/R0.md) · [R1 工具鏈](tracking/tasks/R1.md) · [歷史封存](history/README.md) |
+| 接續開發 | [交接](tracking/handoff/current.md) · [RC 決議](tracking/release/RC.md) · [逐環境矩陣](tracking/release/RC-matrix.md) · [下一位 PM](tracking/handoff/next-pm.md) · [歷史封存](history/README.md) |
 
 ### 三個交付檢查點
 

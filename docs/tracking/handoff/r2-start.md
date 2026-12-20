@@ -1,5 +1,7 @@
 # R2 開工順序與最小派工內容
 
+> 本文保留當時的派工順序。R2 已整合，後續工作請從[目前交接](current.md)接續。
+
 依[總手冊](dispatch.md)先核對授權、票號、工作樹、父終端與實際基準。以下為本機 R2 分工，對外發布仍以核准的[功能票](tickets.md)為準。R2 負責[三庫設計](../../architecture/database.md)及[工作區設定](../../requirements/workspace.md)，驗收以[原卡](../tasks/R2.md)的 V05、V06 為準。
 
 ## T03 先交付可啟動與可拒絕的三庫

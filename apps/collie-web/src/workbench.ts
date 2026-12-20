@@ -4,6 +4,10 @@ import { useTracking } from './tracking.ts'
 import type { Client, Report, Schema, Input } from './api.ts'
 import { field, form, select, submissionKey, useTask, value } from './forms.ts'
 
+import { analysisView } from './analysis.ts'
+import { AgentSettings } from './agent-settings.ts'
+import type { Analysis } from './agent-api.ts'
+
 const statuses = {
   new: '新進', open: '待處理', in_progress: '處理中', waiting: '等待回覆',
   resolved: '已解決', closed: '已結案', cancelled: '已取消',
@@ -52,12 +56,15 @@ export const Workbench = defineComponent((props: Props) => {
   const reporting = ref(false)
   const filters = shallowRef<Filters>({})
   const tracking = useTracking(client, id, space, run)
+  const analysis = shallowRef<Analysis>()
+  const internal = space.roles.some(r => ['developer', 'reviewer', 'workspace_admin'].includes(r))
   const control = useControl()
   let key = submissionKey()
 
   async function load(query: Filters = {}) {
     filters.value = query
     page.value = undefined
+    analysis.value = undefined
     tracking.reset()
     detail.value = undefined
     messages.value = []
@@ -73,6 +80,7 @@ export const Workbench = defineComponent((props: Props) => {
   onMounted(() => run(start))
 
   async function read(tid: string) {
+    analysis.value = undefined
     tracking.reset()
     detail.value = undefined
     messages.value = []
@@ -150,6 +158,7 @@ export const Workbench = defineComponent((props: Props) => {
     const { item, tag } = current
     const task = tracking.task.value
     run(async () => {
+      if ('action' in input && (input.action === 'approve' || input.action === 'reject')) analysis.value = undefined
       const tid = item.ticketId
       const receipt = 'action' in input
         ? await client.control(id, tid, tag, input, key('control', tid, tag, input))
@@ -165,6 +174,10 @@ export const Workbench = defineComponent((props: Props) => {
 
   function conversation(info: Board, current: NonNullable<typeof detail.value>) {
     const { item } = current
+    const result = analysis.value
+    const review = result?.plan && result.policyRevision ? {
+      planId: result.plan.planId, planRevision: result.plan.planRevision, policyRevision: result.policyRevision,
+    } : undefined
     return h('section', [
       h('div', { class: 'row' }, [
         action('← 返回清單', () => run(() => load(filters.value))),
@@ -176,9 +189,15 @@ export const Workbench = defineComponent((props: Props) => {
         (item.sourceRevision ? ' · 來源修訂 ' + item.sourceRevision : '') +
         (item.inputRevision ? ' · 輸入修訂 ' + item.inputRevision : '')),
       h('p', '控制 ' + item.control + ' · 受派人 ' + (item.assigneeId ?? '尚未指派')),
-      h('div', { class: 'row' }, actions(item, space, info).map(name =>
+      internal && action(result ? '更新內部分析' : '查看內部分析', () => run(async () => {
+        analysis.value = undefined
+        analysis.value = await client.agents(id).analysis(item)
+      })),
+      result && analysisView(result),
+      h('div', { class: 'row' }, actions(item, space, info)
+        .filter(name => review || (name !== 'approve' && name !== 'reject')).map(name =>
         action(control.labels[name], () => { control.selected.value = name }))),
-      control.dialog(item, apply, reason => apply({ reason }), tracking.task.value?.item.taskId),
+      control.dialog(item, apply, reason => apply({ reason }), tracking.task.value?.item.taskId, review),
       canAccept(item, space, client.userId) && acceptance(busy.value, apply),
       h('h3', '對話紀錄'),
       ...messages.value.map(m => h('article', { key: m.commentId }, [
@@ -206,6 +225,7 @@ export const Workbench = defineComponent((props: Props) => {
       ]) : info && detail.value ? conversation(info, detail.value) : [
         h('div', { class: 'row heading' }, [h('h2', '工單清單'),
           info?.capabilities.includes('report') && action('＋ 直接報案', () => { reporting.value = true; message.value = '' }, true)]),
+        info && space.roles.includes('workspace_admin') && h(AgentSettings, { client, id, denied: props.denied }),
         page.value ? list(page.value) : !busy.value && action('重新載入', () => run(start)),
       ],
     ])

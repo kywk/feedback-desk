@@ -230,3 +230,101 @@ func TestSignalAtDeadline(t *testing.T) {
 		}
 	})
 }
+
+func TestCreateTimeout(t *testing.T) {
+	id := strings.Repeat("a", 64)
+	other := strings.Repeat("b", 64)
+	seen := map[string]bool{}
+	for _, tc := range []struct {
+		name              string
+		remove, reclaimed bool
+	}{
+		{"owned", true, true}, {"missing", false, false}, {"multiple", false, false},
+		{"short", false, false}, {"wrongID", false, false}, {"wrongName", false, false},
+		{"wrongLabel", false, false}, {"wrongImage", false, false}, {"volume", false, false},
+		{"started", false, false}, {"running", false, false}, {"unknown", false, false},
+		{"wrongReceipt", true, false}, {"stillPresent", true, false}, {"lost", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var name, label string
+			removed := false
+			docker := func(ctx context.Context, in []byte, args ...string) ([]byte, error) {
+				if in != nil {
+					t.Fatal("unexpected input")
+				}
+				switch strings.Join(args, " ") {
+				case "ps -aq --no-trunc --filter label=" + ownerLabel + "=" + label:
+					switch tc.name {
+					case "missing":
+						return nil, nil
+					case "multiple":
+						return []byte(id + "\n" + other), nil
+					case "short":
+						return []byte(id[:12]), nil
+					}
+					return []byte(id + "\n"), nil
+				case "container inspect --format {{json .}} " + id:
+					body := fmt.Sprintf(`{"Id":"%s","Name":"/%s","Image":"%s","Config":{"Labels":{"%s":"%s"}},"Mounts":[],"State":{"Status":"created","Running":false,"StartedAt":"0001-01-01T00:00:00Z"}}`, id, name, image, ownerLabel, label)
+					switch tc.name {
+					case "wrongID":
+						body = strings.Replace(body, id, other, 1)
+					case "wrongName":
+						body = strings.Replace(body, name, "foreign", 1)
+					case "wrongLabel":
+						body = strings.Replace(body, label, "foreign", 1)
+					case "wrongImage":
+						body = strings.Replace(body, image, "foreign", 1)
+					case "volume":
+						body = strings.Replace(body, "[]", `[{"Type":"volume","Destination":"/tmp"}]`, 1)
+					case "started":
+						body = strings.Replace(body, "0001-", "2026-", 1)
+					case "running":
+						body = strings.Replace(body, "false", "true", 1)
+					case "unknown":
+						return nil, context.DeadlineExceeded
+					}
+					return []byte(body), nil
+				case "rm " + id:
+					if !tc.remove || removed {
+						t.Fatal("unexpected removal")
+					}
+					removed = true
+					if tc.name == "wrongReceipt" {
+						return []byte(other), nil
+					}
+					return []byte(id + "\n"), nil
+				case "ps -aq --no-trunc --filter id=" + id:
+					if !removed || tc.name == "wrongReceipt" {
+						t.Fatal("unexpected verification")
+					}
+					if tc.name == "stillPresent" {
+						return []byte(id), nil
+					}
+					if tc.name == "lost" {
+						return nil, context.DeadlineExceeded
+					}
+					return nil, nil
+				default:
+					if args[0] != "create" || name != "" {
+						t.Fatal("unexpected command", args[0])
+					}
+					var ok bool
+					name, ok = strings.CutPrefix(args[1], "--name=")
+					if !ok || name == "" || seen[name] {
+						t.Fatal("invalid name")
+					}
+					label, ok = strings.CutPrefix(args[2], "--label="+ownerLabel+"=")
+					if !ok || label == "" || seen[label] {
+						t.Fatal("invalid label")
+					}
+					seen[name], seen[label] = true, true
+					return nil, context.DeadlineExceeded
+				}
+			}
+			report, passed, reclaimed := runSandbox(context.Background(), snapshot{}, docker)
+			if report != nil || passed != nil || reclaimed != tc.reclaimed || removed != tc.remove {
+				t.Fatalf("removed=%t reclaimed=%t", removed, reclaimed)
+			}
+		})
+	}
+}

@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"os/exec"
@@ -55,6 +56,10 @@ func (b *bounded) Write(p []byte) (int, error) {
 	return b.data.Write(p)
 }
 
+type dockerCommand func(context.Context, []byte, ...string) ([]byte, error)
+
+const ownerLabel = "collie.repair.create"
+
 func sandbox(ctx context.Context, tmp string, s snapshot) (report []byte, passed []string, reclaimed bool) {
 	docker := func(c context.Context, in []byte, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(c, "/usr/local/bin/docker", append([]string{"--host=unix:///var/run/docker.sock", "--config=" + tmp}, args...)...)
@@ -66,6 +71,10 @@ func sandbox(ctx context.Context, tmp string, s snapshot) (report []byte, passed
 		e := cmd.Run()
 		return stdout.data.Bytes(), e
 	}
+	return runSandbox(ctx, s, docker)
+}
+
+func runSandbox(ctx context.Context, s snapshot, docker dockerCommand) (report []byte, passed []string, reclaimed bool) {
 	var in bytes.Buffer
 	for name, b := range s.files {
 		fmt.Fprintf(&in, "%s %d\n", name, len(b))
@@ -81,27 +90,38 @@ func sandbox(ctx context.Context, tmp string, s snapshot) (report []byte, passed
 	if ctx.Err() != nil {
 		return nil, nil, true
 	}
+	name, owner := "repair-"+rand.Text(), rand.Text()
 	create, stop := context.WithTimeout(context.Background(), 10*time.Second)
 	defer stop()
-	raw, e := docker(create, nil, "create", "-i", "--pull=never", "--network=none", "--cgroupns=private", "--ipc=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
+	raw, e := docker(create, nil, "create", "--name="+name, "--label="+ownerLabel+"="+owner, "-i", "--pull=never", "--network=none", "--cgroupns=private", "--ipc=none", "--read-only", "--cap-drop=ALL", "--security-opt=no-new-privileges",
 		"--user=65534:65534", "--cpus=1", "--memory=768m", "--memory-swap=768m", "--pids-limit=96", "--ulimit=nofile=512:512", "--log-driver=none",
 		"--tmpfs=/tmp:rw,nosuid,nodev,exec,size=384m,mode=1777", "--workdir=/tmp",
 		"-e", "HOME=/tmp", "-e", "GOCACHE=/tmp/cache", "-e", "GO111MODULE=off", "-e", "CGO_ENABLED=0", "-e", "GOPROXY=off", "-e", "GOTOOLCHAIN=local", "-e", "GOSUMDB=off",
 		"--entrypoint=/usr/bin/perl", image, "-e", bootstrap, "^("+strings.Join(unit, "|")+")$", "^TestRegression$")
 	id := strings.TrimSpace(string(raw))
-	if e != nil || !match("^[a-f0-9]{64}$", id) {
-		return nil, nil, false
-	}
+	created := e == nil && match("^[a-f0-9]{64}$", id)
 	defer func() {
 		cleanup, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		defer cancel()
-		removed, e := docker(cleanup, nil, "rm", "-f", "-v", id)
+		args := []string{"rm", "-f", "-v", id}
+		if !created {
+			id = pendingContainer(cleanup, docker, name, owner, id)
+			if id == "" {
+				return
+			}
+			// Never force a stop or remove volumes on the recovery path.
+			args = []string{"rm", id}
+		}
+		removed, e := docker(cleanup, nil, args...)
 		if e != nil || strings.TrimSpace(string(removed)) != id {
 			return
 		}
 		left, e := docker(cleanup, nil, "ps", "-aq", "--no-trunc", "--filter", "id="+id)
 		reclaimed = e == nil && len(left) == 0
 	}()
+	if !created {
+		return nil, nil, false
+	}
 	// Check the actual container before sending source, including any
 	// implicit volumes or mounts injected by the local engine.
 	config, err := docker(ctx, nil, "inspect", "--format", "{{json .Mounts}}", id)
@@ -133,6 +153,41 @@ func sandbox(ctx context.Context, tmp string, s snapshot) (report []byte, passed
 	}
 	report, passed = verify(log, unit, string(state) == "exited 0 false\n")
 	return
+}
+
+// A failed create can leave a container even when stdout is empty.
+// Require a unique match and independently verify it by full ID.
+func pendingContainer(ctx context.Context, docker dockerCommand, name, owner, stdout string) string {
+	raw, err := docker(ctx, nil, "ps", "-aq", "--no-trunc", "--filter", "label="+ownerLabel+"="+owner)
+	id := strings.TrimSpace(string(raw))
+	if err != nil || !match("^[a-f0-9]{64}$", id) || (stdout != "" && stdout != id) {
+		return ""
+	}
+	raw, err = docker(ctx, nil, "container", "inspect", "--format", "{{json .}}", id)
+	var c struct {
+		ID, Name, Image string
+		Config          struct {
+			Labels  map[string]string
+			Volumes map[string]any
+		}
+		Mounts []struct{ Type, Destination string }
+		State  struct {
+			Status, StartedAt string
+			Running           *bool
+		}
+	}
+	if err != nil || json.Unmarshal(raw, &c) != nil || c.ID != id || c.Name != "/"+name ||
+		c.Config.Labels[ownerLabel] != owner || c.Image != image || len(c.Config.Volumes) != 0 ||
+		c.State.Status != "created" || c.State.Running == nil || *c.State.Running ||
+		c.State.StartedAt != "0001-01-01T00:00:00Z" || c.Mounts == nil {
+		return ""
+	}
+	for _, m := range c.Mounts {
+		if m.Type != "tmpfs" || m.Destination != "/tmp" {
+			return ""
+		}
+	}
+	return id
 }
 
 // Require completed test events, including all expected top-level names.

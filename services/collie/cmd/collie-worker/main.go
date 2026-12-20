@@ -1,5 +1,5 @@
 // collie-worker drains the V1 comment outbox and optionally consumes a
-// configured source changes page. Analysis execution belongs to R7.
+// configured source changes page. Analysis is opt-in.
 package main
 
 import (
@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"collie/internal/analysisworker"
 	"collie/internal/intake"
 	"collie/internal/integration/airedale"
 	"collie/internal/queue"
@@ -50,11 +51,36 @@ func main() {
 		}
 	}
 	adapter := airedale.Reader{Origin: required("COLLIE_AIREDALE_ORIGIN"), TokenDir: required("COLLIE_AIREDALE_TOKEN_DIR")}
-	q := queue.Store{Scope: scope, TTL: 30 * time.Second, MaxAttempts: 5}
+	q := queue.Store{Scope: scope, Reader: adapter, Limit: 1, TTL: 30 * time.Second, MaxAttempts: 5}
 	sync := intake.Sync{Scope: scope, Reader: adapter, Binding: os.Getenv("COLLIE_BINDING_ID")}
+	path := os.Getenv("COLLIE_ANALYSIS_CONFIG")
+	if path != "" {
+		worker, err := analysisworker.New(ctx, q, adapter, path)
+		if err != nil {
+			log.Fatal("invalid analysis configuration or principal")
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			runSources(ctx, sync, nil, adapter)
+		}()
+		err = worker.Run(ctx)
+		cancel()
+		<-done
+		if err != nil && !errors.Is(err, context.Canceled) {
+			log.Fatal("analysis worker stopped")
+		}
+		return
+	}
+	runSources(ctx, sync, &q, adapter)
+}
+
+func runSources(ctx context.Context, sync intake.Sync, q *queue.Store, adapter airedale.Reader) {
 	for ctx.Err() == nil {
-		if err := q.Deliver(ctx, adapter); err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			log.Print("comment delivery pending or blocked")
+		if q != nil {
+			if err := q.Deliver(ctx, adapter); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+				log.Print("comment delivery pending or blocked")
+			}
 		}
 		if sync.Binding != "" {
 			if err := sync.Due(ctx); err != nil {

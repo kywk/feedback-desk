@@ -34,6 +34,17 @@ check snapshot
 check verify
 if check snapshot; then exit 1; fi
 DBCHECK_TEST=1 go test -count=1 ./...
+reject_snapshot() {
+  echo "$1" | sql collie
+  # A changed fingerprint alone must not account for rejection.
+  if "$tmp/check" snapshot collie "$tmp/unsafe.json" 2>"$tmp/error"; then echo "unexpected snapshot: $1"; exit 1; fi
+  grep -Fx 'unsafe database identity, privileges or schema' "$tmp/error"
+  echo "$2" | sql collie
+  check verify
+}
+reject_snapshot 'GRANT DELETE ON secrets TO collie_app' 'REVOKE DELETE ON secrets FROM collie_app'
+reject_snapshot 'GRANT SELECT(ciphertext) ON secrets TO collie_app' 'REVOKE SELECT(ciphertext) ON secrets FROM collie_app'
+reject_snapshot 'ALTER TABLE secrets NO FORCE ROW LEVEL SECURITY' 'ALTER TABLE secrets FORCE ROW LEVEL SECURITY'
 reject() {
   echo "$1" | sql collie
   if check verify; then echo "unexpected pass: $1"; exit 1; fi

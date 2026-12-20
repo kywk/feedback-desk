@@ -31,7 +31,13 @@ SELECT current_database()=$1::text AND current_user=session_user
      OR has_any_column_privilege(oid,'REFERENCES,SELECT WITH GRANT OPTION,INSERT WITH GRANT OPTION,UPDATE WITH GRANT OPTION')))
  AND EXISTS (SELECT FROM business)
  AND NOT EXISTS (SELECT FROM business b WHERE
-     NOT (has_any_column_privilege(oid,'SELECT,INSERT,UPDATE') OR has_table_privilege(oid,'DELETE'))
+     -- Only the credential processor may access secrets, even a single column.
+     CASE WHEN $1 IN ('airedale','collie') AND b.relname='secrets' THEN
+         has_table_privilege(b.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+         OR has_any_column_privilege(b.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+     ELSE
+         NOT (has_any_column_privilege(b.oid,'SELECT,INSERT,UPDATE') OR has_table_privilege(b.oid,'DELETE'))
+     END
      OR ($1='collie' AND EXISTS (SELECT FROM pg_attribute WHERE attrelid=b.oid AND attname='organization_id' AND NOT attisdropped)
          AND NOT (relrowsecurity AND relforcerowsecurity
              AND EXISTS (SELECT FROM pg_policy WHERE polrelid=b.oid AND polqual IS NOT NULL)

@@ -111,3 +111,13 @@ e2e-r3:
 	@node -e 'if (!/^22\.23\./.test(process.versions.node)) throw Error("需要 Node 22.23.x")'
 	npm_config_offline=true $(MAKE) build-airedale-cli
 	GO="$(GO)" bash tests/e2e/r3.sh
+
+local_up := up-airedale up-collie up-dmz up-all
+RELEASE_DIR ?= dist/v1/$(shell git rev-parse HEAD)/linux-arm64
+
+.PHONY: $(local_up)
+$(local_up): export LOCAL_RELEASE_DIR = $(RELEASE_DIR)
+$(local_up): up-%:
+	@set -e; run_id=$$(scripts/release/local.sh new "$*" "$$LOCAL_RELEASE_DIR"); \
+		printf 'Run ID=%s\n' "$$run_id"; \
+		scripts/release/local.sh up "$$run_id"

@@ -21,9 +21,9 @@
 
 `infra` 歸集 DB 與 S3 供分段啟動。各組合的服務集合取其 Profiles 聯集，編排器逐階段對明確服務名執行 Compose，僅啟用該組合的資料庫、卷、網路與 gateway listener。`runtime`、`runner`、`observability` 是須明確啟用的 Collie 選配（觀測可供各組合使用）。`runtime` 由 `collie-worker` 的回環 8087 配合 `runtime-edge` 8088 轉接獲准的 `/mcp`、`/bridge`、`/bridge/report`。Bridge 於專屬節點主動 TLS 領件，修復交由核准嘗試的一次性 `collie-repair` 及隔離執行節點的 `repair-runner`。執行器監督權限僅配置於專屬節點，沙箱無 DB、密鑰、網路及主機 Docker socket。
 
-- 每個 run 使用獨立 Compose 專案、內部 bridge 網路、識別標籤及具名外部卷。DB 各在自己的 `*-data` 網路（5432），API 各在自己的 data 與 edge 網路（HTTP 8080）。私有 S3 於各自 data 網路（TLS 9000），9001 管理介面停用外露。所有對主機的發布均由 Docker 動態配置於 `127.0.0.1`。DB、S3、內部 API、Worker、Vault、Runner 及觀測端點均留在隔離網路或私有 socket。
+- 每個 run 使用獨立 Compose 專案、內部 bridge 網路、識別標籤及具名外部卷。DB 各在自己的 `*-data` 網路（5432），API 各在自己的 data 與 edge 網路（HTTP 8080）。私有 S3 於各自 data 網路（TLS 9000），9001 管理介面停用外露。Gateway 與 Receiver 各有獨立的 `gateway-publish`、`receiver-publish` bridge，停用 IP masquerade，所有對主機的發布均由 Docker 動態配置於 `127.0.0.1`。兩個發布網路各限其對應服務。DB、S3、內部 API、Worker、Vault、Runner 及觀測端點均留在隔離網路或私有 socket。
 - Gateway 依 listener 提供各自 SPA 根路徑、`/api/v1/` 和 `/readyz`，Airedale 另有 `/mcp`。直接 Webhook 模式只將兩條原生 `/webhooks/` 路徑轉至 `collie-native` TLS 8443。兩站使用獨立 origin，整合時 Collie 經 `https://gateway:8443` 讀 Airedale 原單，使用逐工作區授權的來源服務權杖。
-- DMZ 的 Receiver 僅連 `receiver-data`、`dmz-edge`。Collie 與 Receiver 無共用網路。`dmz-egress` 為固定目的地 TLS 轉接，只在 `collie-edge` 介面監聽 8443→Receiver、9443→合成來源替身。關閉 IP forwarding，封鎖 DMZ 側新連線與往內網的轉送。內網 `collie-native` 使用 receiver 模式，經 `https://dmz-egress:8443` 主動領取及 ACK；Receiver 不持 Collie 連線資訊。合成來源在 `dmz-edge` 投遞 `/webhooks/{jira,gitlab}/{connectionId}`，Collie 須重讀權威來源後提交收件收據才 ACK。取件、Webhook 驗證、Receiver 維運憑證各自分離。
+- DMZ 的 Receiver 僅連 `receiver-data`、`dmz-edge` 及專屬回環發布網路 `receiver-publish`。Collie 與 Receiver 無共用網路。`dmz-egress` 為固定目的地 TLS 轉接，只在 `collie-edge` 介面監聽 8443→Receiver、9443→合成來源替身。關閉 IP forwarding，封鎖 DMZ 側新連線與往內網的轉送。內網 `collie-native` 使用 receiver 模式，經 `https://dmz-egress:8443` 主動領取及 ACK；Receiver 不持 Collie 連線資訊。合成來源在 `dmz-edge` 投遞 `/webhooks/{jira,gitlab}/{connectionId}`，Collie 須重讀權威來源後提交收件收據才 ACK。取件、Webhook 驗證、Receiver 維運憑證各自分離。
 - 每個 run 自建 TLS CA、服務憑證與信任鏈，涵蓋實際 Docker DNS、轉接名稱及回環主機。只連當次合成端點，清除繼承的外部代理與服務目標，封鎖外網、主機網路、既有卷及真實外送。
 
 ## 生命週期與健康

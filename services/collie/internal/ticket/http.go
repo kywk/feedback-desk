@@ -45,7 +45,7 @@ type request struct {
 	r                                                                    *http.Request
 	org, ws, user, member, action, id, tid, op, key, digest, etag, match string
 	admin, team, staff, write, canPost, manage                           bool
-	in, detail                                                           obj
+	in, detail, task, event                                              obj
 	binding                                                              binding
 	content                                                              []byte
 }
@@ -59,6 +59,12 @@ func Register(m *http.ServeMux, p *pgxpool.Pool, c Config) {
 	}
 	const t = "/tickets/{ticketId}"
 	for route, action := range map[string]string{
+		"GET " + t + "/events":                                     "listTicketEvents",
+		"GET " + t + "/jobs":                                       "listTicketJobs",
+		"POST " + t + "/actions":                                   "controlTicket",
+		"POST " + t + "/acceptance":                                "acceptTicket",
+		"GET /tasks/{taskId}":                                      "readTask",
+		"POST /tasks/{taskId}/cancel":                              "cancelTask",
 		"GET /tickets":                                             "listTickets",
 		"POST /tickets":                                            "createTicket",
 		"GET " + t:                                                 "readTicket",
@@ -106,7 +112,7 @@ func Register(m *http.ServeMux, p *pgxpool.Pool, c Config) {
 				w.Write(s.content)
 				return
 			}
-			if action == "createTicket" || action == "postMessage" {
+			if one(action, "createTicket postMessage controlTicket acceptTicket cancelTask") {
 				w.WriteHeader(202)
 			}
 			json.NewEncoder(w).Encode(out)
@@ -183,7 +189,7 @@ func (s *request) authorize(a identity.Principal) error {
 		if a.Kind == "session" {
 			e = s.row("select true from credentials where id=$1 and user_id=$2 and kind='session' and revoked_at is null and expires_at>clock_timestamp() for share", a.CredentialID, s.user).Scan(&live)
 		} else {
-			e = s.row("select true from api_tokens where id=$1 and member_id=$2 and revoked_at is null and expires_at>clock_timestamp() for share", a.CredentialID, s.member).Scan(&live)
+			e = s.row("select true,scopes from api_tokens where id=$1 and member_id=$2 and revoked_at is null and expires_at>clock_timestamp() for share", a.CredentialID, s.member).Scan(&live, &a.Scopes)
 		}
 		if e != nil {
 			return e
@@ -219,7 +225,7 @@ func (s *request) run(p *pgxpool.Pool, a identity.Principal) (obj, error) {
 	if !valid(s.ws) {
 		return nil, bad
 	}
-	for _, k := range []string{"ticketId", "operationId", "connectionId", "attachmentId"} {
+	for _, k := range []string{"taskId", "ticketId", "operationId", "connectionId", "attachmentId"} {
 		if id := r.PathValue(k); id != "" {
 			if !valid(id) {
 				return nil, bad
@@ -248,10 +254,21 @@ func (s *request) run(p *pgxpool.Pool, a identity.Principal) (obj, error) {
 	if e = s.authorize(a); e != nil {
 		return nil, e
 	}
+	if one(s.action, "readTask cancelTask") {
+		if e = s.loadTask(); e != nil {
+			return nil, e
+		}
+	}
 	if s.tid != "" {
 		if e = s.load(s.tid); e != nil {
 			return nil, e
 		}
+	}
+	if one(s.action, "cancelTask controlTicket") && !s.staff {
+		return nil, denied
+	}
+	if s.action == "acceptTicket" && !s.reporter() {
+		return nil, denied
 	}
 	var out obj
 	if !s.write {
@@ -279,6 +296,12 @@ func (s *request) run(p *pgxpool.Pool, a identity.Principal) (obj, error) {
 }
 func (s *request) read() (obj, error) {
 	switch s.action {
+	case "readTask":
+		s.etag = fmt.Sprintf("%q", s.task["version"])
+		delete(s.task, "version")
+		return s.task, nil
+	case "listTicketEvents", "listTicketJobs":
+		return s.track()
 	case "readTicket":
 		return s.detail, nil
 	case "listTickets":
@@ -376,6 +399,8 @@ func (s *request) mutate() (obj, error) {
 	switch s.action {
 	case "createTicket":
 		out, e = s.create()
+	case "controlTicket", "acceptTicket", "cancelTask":
+		out, e = s.control()
 	case "postMessage":
 		out, e = s.message()
 	case "createAttachment", "completeAttachment":
@@ -387,8 +412,8 @@ func (s *request) mutate() (obj, error) {
 		return nil, e
 	}
 	state := "recorded"
-	if out["state"] == "accepted" {
-		state = "accepted"
+	if one(str(out, "state"), "accepted reconciling") {
+		state = str(out, "state")
 	}
 	result := obj{"resourceId": s.id, "response": out}
 	if s.action == "createAttachment" {
@@ -396,6 +421,11 @@ func (s *request) mutate() (obj, error) {
 	}
 	if s.tid != "" {
 		result["ticketId"] = s.tid
+	}
+	if s.tid != "" {
+		if e = s.recordEvent(result); e != nil {
+			return nil, e
+		}
 	}
 	if s.action == "importSource" {
 		result["range"] = s.in

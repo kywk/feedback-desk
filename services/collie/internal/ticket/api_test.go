@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -70,7 +71,7 @@ func TestFreshV09(t *testing.T) {
 	exec("select set_config('app.organization_id',$1,true),set_config('app.workspace_id',$2,true)", org, ws)
 	exec("select set_config('app.user_id',$1,true)", newID())
 	exec("insert into workspaces(id,organization_id,slug,name,state,key_prefix,next_number,public_reporting) values($1,$2,'demo','demo','active','DEMO',1,false)", ws, org)
-	var cli string
+	var cli, admin string
 	for _, role := range []string{"admin", "reporter", "other"} {
 		u, om, wm := newID(), newID(), newID()
 		exec("select set_config('app.user_id',$1,true)", u)
@@ -89,6 +90,7 @@ func TestFreshV09(t *testing.T) {
 		}
 		exec("insert into member_roles(id,organization_id,workspace_id,member_id,role) values($1,$2,$3,$4,$5)", newID(), org, ws, wm, role)
 		if role == "admin" {
+			admin = u
 			exec("insert into external_accounts(id,organization_id,workspace_id,member_id,instance_key,external_user_id,verified_at) values($1,$2,$3,$4,'site','verified',now())", newID(), org, ws, wm)
 		}
 	}
@@ -234,4 +236,155 @@ func TestFreshV09(t *testing.T) {
 	call("PUT", sp, body, "", str(get(sp), "etag"), 200)
 	call("DELETE", sp, "", "", str(get(sp), "etag"), 200)
 	call("GET", ep, "", "", "", 404)
+	actor = "reporter"
+	for _, suffix := range []string{"/events", "/jobs", "/receipts"} {
+		call("GET", path+suffix, "", "", "", 404)
+	}
+	action := func(body, key string, want int) obj {
+		t.Helper()
+		return call("POST", path+"/actions", body, key, str(get(path), "etag"), want)
+	}
+	takeover := `{"action":"takeover"}`
+	action(takeover, "forbidden", 403)
+	actor = "admin"
+	call("POST", path+"/acceptance", `{"outcome":"resolved"}`, "deny", str(get(path), "etag"), 403)
+	events := get(path + "/events")["items"].([]any)
+	if len(events) != 3 || events[1].(obj)["inputRevision"] != "i2" || events[1].(obj)["commentId"] == nil {
+		t.Fatalf("events %v", events)
+	}
+	action(`{"action":"pause"}`, "pause", 202)
+	giveBack := `{"action":"return_ai"}`
+	action(giveBack, "no-policy", 409)
+	fixture := func(fn func()) {
+		t.Helper()
+		tx, e = p.Begin(ctx)
+		if e != nil {
+			t.Fatal(e)
+		}
+		defer tx.Rollback(ctx)
+		exec("select set_config('app.organization_id',$1,true),set_config('app.workspace_id',$2,true),set_config('app.user_id',$3,true)", org, ws, admin)
+		fn()
+		if e = tx.Commit(ctx); e != nil {
+			t.Fatal(e)
+		}
+	}
+	policy, ai, grant, provider, instruction, def := newID(), newID(), newID(), newID(), newID(), newID()
+	fixture(func() {
+		exec("insert into policies(id,organization_id,workspace_id,version,max_risk,max_parallel,enabled) values($1,$2,$3,1,1,1,true)", policy, org, ws)
+		exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'managed','fake','https://fake.invalid','fake',true,'healthy')", ai, org)
+		exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'fake','{invoke}')", grant, org, ws, ai)
+		exec("insert into ai_providers(id,organization_id,workspace_id,grant_id,kind,enabled,config) values($1,$2,$3,$4,'managed',true,'{}')", provider, org, ws, grant)
+		exec("insert into instructions values($1,now(),$2,$3,'pm',1,'demo','{}','{}','{}')", instruction, org, ws)
+		exec("insert into agent_definitions(id,organization_id,workspace_id,provider_id,role,name,version,target,capabilities,params,instruction_id) values($1,$2,$3,$4,'pm','fake',1,'fake','{}','{}',$5)", def, org, ws, provider, instruction)
+		exec("insert into role_routes(id,organization_id,workspace_id,role,priority,definition_id,enabled) values($1,$2,$3,'pm',1,$4,true)", newID(), org, ws, def)
+	})
+	receipt := action(giveBack, "return", 202)
+	oid := str(receipt, "operationId")
+	job := str(get("/operations/"+oid), "jobId")
+	task := newID()
+	fixture(func() {
+		exec("update work_items set state='leased',lease_owner='fake',lease_until=now()+interval '1 minute',lease_token=1 where id=$1", job)
+		exec(`insert into agent_tasks(id,organization_id,workspace_id,work_id,role,input_version_id,policy_id,operation_key,authorization_digest,input,state,deadline)
+ select $1,r.organization_id,r.workspace_id,w.id,'pm',r.version_id,r.policy_id,'fake','fake','{}','running',now()+interval '1 minute'
+ from workflow_runs r join work_items w on w.run_id=r.id where w.id=$2`, task, job)
+	})
+	writer := Writer{TicketID: str(first, "resourceId"), JobID: job, Owner: "fake", Token: 1, Epoch: 1}
+	fixture(func() {
+		if err := tx.QueryRow(ctx, "select input_version_id::text from agent_tasks where id=$1", task).Scan(&writer.InputID); err != nil {
+			t.Fatal(err)
+		}
+	})
+	checkWrite := func(allow bool) {
+		t.Helper()
+		fixture(func() {
+			err := writer.CheckWrite(ctx, tx)
+			if allow && err != nil || !allow && !errors.Is(err, pgx.ErrNoRows) {
+				t.Fatalf("allow=%t, err=%v", allow, err)
+			}
+		})
+	}
+	checkWrite(true)
+	writer.Epoch++
+	checkWrite(false)
+	writer.Epoch--
+	tp := "/tasks/" + task
+	cancel := `{"reason":"stop"}`
+	actor = "reporter"
+	call("POST", tp+"/cancel", cancel, "deny", str(get(tp), "etag"), 403)
+	actor = "admin"
+	action(fmt.Sprintf(`{"action":"assign","userId":%q}`, admin), "assign", 202)
+	jobs := get(path + "/jobs?state=leased&eventId=" + oid)["items"].([]any)
+	if len(jobs) != 1 || jobs[0].(obj)["leaseToken"] != nil || jobs[0].(obj)["taskId"] != task {
+		t.Fatal(jobs)
+	}
+	checkWrite(true)
+	old := str(get(path), "etag")
+	action(takeover, "take", 202)
+	checkWrite(false)
+	call("POST", path+"/actions", takeover, "take", old, 202)
+	call("POST", path+"/actions", takeover, "late", old, 412)
+	if get(tp)["state"] != "cancelling" || get(path)["control"] != "manual_takeover" {
+		t.Fatal("takeover")
+	}
+	fixture(func() {
+		var fenced bool
+		if err := tx.QueryRow(ctx, `select state='cancelled' and writer_epoch>1 and lease_token>1 and lease_until is null from work_items where id=$1`, job).Scan(&fenced); err != nil || !fenced {
+			t.Fatal("lease not fenced", err)
+		}
+		exec("update agent_tasks set state='cancelled',cancelled_at=now() where id=$1", task)
+	})
+	action(giveBack, "again", 202)
+	checkWrite(false)
+	fixture(func() {
+		task = newID()
+		exec(`insert into agent_tasks(id,organization_id,workspace_id,work_id,role,input_version_id,policy_id,operation_key,authorization_digest,input,state,deadline)
+ select $1,r.organization_id,r.workspace_id,w.id,'pm',r.version_id,r.policy_id,'fake2','fake','{}','running',now()+interval '1 minute'
+ from workflow_runs r join work_items w on w.run_id=r.id where w.state='pending'`, task)
+	})
+	tp = "/tasks/" + task
+	tag := str(get(tp), "etag")
+	call("POST", tp+"/cancel", cancel, "stop", tag, 202)
+	call("POST", tp+"/cancel", cancel, "stop", tag, 202)
+	call("POST", tp+"/cancel", cancel, "stale", tag, 412)
+	if get(tp)["state"] != "cancelling" {
+		t.Fatal("cancel")
+	}
+	action(`{"action":"close","reason":"done"}`, "close", 202)
+	call("POST", path+"/messages", msg, "late", str(get(path), "etag"), 409)
+	action(`{"action":"reopen","reason":"more"}`, "reopen", 202)
+	fixture(func() {
+		exec("update agent_tasks set state='cancelled',cancelled_at=now() where id=$1", task)
+	})
+	start := func(key string) {
+		t.Helper()
+		op := action(`{"action":"analyze"}`, key, 202)
+		writer.JobID = str(get("/operations/"+str(op, "operationId")), "jobId")
+		fixture(func() {
+			exec("update work_items set state='leased',lease_owner='fake',lease_until=now()+interval '1 minute',lease_token=1 where id=$1", writer.JobID)
+			if err := tx.QueryRow(ctx, "select version_id::text from workflow_runs where trigger_ref=$1", op["operationId"]).Scan(&writer.InputID); err != nil {
+				t.Fatal(err)
+			}
+		})
+		checkWrite(true)
+	}
+	start("supplement")
+	call("POST", path+"/messages", msg, "supplement", str(get(path), "etag"), 202)
+	checkWrite(false)
+	start("closing")
+	action(`{"action":"close","reason":"closed"}`, "close2", 202)
+	checkWrite(false)
+	action(`{"action":"reopen","reason":"again"}`, "reopen2", 202)
+	checkWrite(false)
+	start("expiry")
+	fixture(func() {
+		exec("update work_items set lease_until=clock_timestamp()+interval '100 milliseconds' where id=$1", writer.JobID)
+		exec("select pg_sleep(0.12)")
+	})
+	checkWrite(false)
+	actor = "reporter"
+	call("POST", path+"/acceptance", `{"outcome":"help","comment":"help"}`, "help", str(get(path), "etag"), 202)
+	call("POST", path+"/acceptance", `{"outcome":"resolved"}`, "done", str(get(path), "etag"), 202)
+	if get(path)["status"] != "closed" {
+		t.Fatal("acceptance")
+	}
 }

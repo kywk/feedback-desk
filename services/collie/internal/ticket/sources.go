@@ -56,6 +56,15 @@ func (s *request) active(id string) (binding, error) {
 	if !b.enabled || !b.authorized || b.kind != "builtin" && b.actor == "" {
 		return b, hidden
 	}
+	if b.kind != "builtin" {
+		var ok bool
+		if e = s.row(`select true from connection_grants g join connections c on c.id=g.connection_id
+ where g.id=$1 and c.id=$2 and c.enabled and g.revoked_at is null and c.kind=$3 and c.instance_key=$4 and c.endpoint=$5
+ and (c.private_workspace_id is null or c.private_workspace_id=g.workspace_id)
+ and 'read'=any(g.actions) and $6::text[] <@ g.actions for share of g,c`, b.grant, b.connection, b.kind, b.instance, b.endpoint, b.actions).Scan(&ok); e != nil {
+			return b, e
+		}
+	}
 	return b, nil
 }
 func (s *request) remote(b binding, id string) (source.Snapshot, error) {
@@ -233,12 +242,18 @@ func (s *request) changeSource() (obj, error) {
 }
 func (s *request) workbench() (obj, error) {
 	var ai, repo, sync bool
-	e := s.row(`select exists(select from role_routes r join agent_definitions d on d.id=r.definition_id join ai_providers p on p.id=d.provider_id join connection_grants g on g.id=p.grant_id join connections c on c.id=g.connection_id where r.role='pm' and r.enabled and p.enabled and c.enabled and g.revoked_at is null and 'invoke'=any(g.actions)),
+	e := s.row(`select exists(select from role_routes r join agent_definitions d on d.id=r.definition_id join ai_providers p on p.id=d.provider_id join connection_grants g on g.id=p.grant_id join connections c on c.id=g.connection_id where r.role='pm' and d.role=r.role and (c.private_workspace_id is null or c.private_workspace_id=r.workspace_id) and r.enabled and p.enabled and c.enabled and g.revoked_at is null and 'invoke'=any(g.actions) for share of r,p,g,c),
  exists(select from repositories),exists(select from source_bindings b join connection_grants g on g.id=b.grant_id where b.enabled_at is not null and g.revoked_at is null and 'sync'=any(g.actions))`).Scan(&ai, &repo, &sync)
 	caps := []string{}
 	missing := []string{}
 	if s.canPost {
 		caps = append(caps, "report", "comment")
+	}
+	if s.staff && s.canPost {
+		caps = append(caps, "assign", "takeover")
+		if ai {
+			caps = append(caps, "analyze")
+		}
 	}
 	if s.manage {
 		caps = append(caps, "manage_sources")

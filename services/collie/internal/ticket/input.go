@@ -86,6 +86,9 @@ func queryOK(action, k, v string) bool {
 	if strings.HasPrefix(action, "list") && one(k, "cursor limit") {
 		return true
 	}
+	if action == "listTicketJobs" {
+		return k == "eventId" || k == "state" && one(v, "pending leased completed failed cancelled reconciling quarantined")
+	}
 	if action == "listTicketReceipts" {
 		return k == "operationId" && valid(v)
 	}

@@ -12,7 +12,7 @@ func invisible(e error) bool {
 
 const receiptsSQL = `select jsonb_strip_nulls(jsonb_build_object('operationId',r.id,'resourceId',r.target_ref,
  'ticketId',r.result->>'ticketId','actorRef',r.actor_ref,'action',r.action,'state',r.state,
- 'updatedAt',r.updated_at,'checkedAt',r.checked_at,'externalRef',r.external_ref,
+ 'eventId',r.result->>'eventId','jobId',r.result->>'jobId','updatedAt',r.updated_at,'checkedAt',r.checked_at,'externalRef',r.external_ref,
  'outboxId',o.id,'deliveryAttempts',o.attempts,'deliveredAt',o.delivered_at))
  from operation_receipts r left join outbox_events o on o.event_key=r.id::text `
 
@@ -24,13 +24,16 @@ func (s *request) receipts() (obj, error) {
 		return s.objects(receiptsSQL+`where r.result->>'ticketId'=$1 and ($2::text='' or r.id::text=$2) order by r.created_at desc,r.id`, "operationId", s.tid, s.r.URL.Query().Get("operationId"))
 	}
 	var out obj
-	e := s.row(receiptsSQL+`where r.id=$1 and r.actor_ref=$2 and r.action in ('createTicket','postMessage','createAttachment','completeAttachment','createSource','updateSource','deleteSource','importSource')`, s.id, s.user).Scan(&out)
+	e := s.row(receiptsSQL+`where r.id=$1 and r.actor_ref=$2 and r.action in ('controlTicket','acceptTicket','cancelTask','createTicket','postMessage','createAttachment','completeAttachment','createSource','updateSource','deleteSource','importSource')`, s.id, s.user).Scan(&out)
 	if e != nil {
 		return nil, e
 	}
 	if tid := str(out, "ticketId"); tid != "" {
 		if e = s.load(tid); e != nil {
 			return nil, e
+		}
+		if one(str(out, "action"), "controlTicket cancelTask") && !s.staff || out["action"] == "acceptTicket" && !s.reporter() {
+			return nil, hidden
 		}
 		if !s.team && out["action"] == "postMessage" {
 			var ok bool

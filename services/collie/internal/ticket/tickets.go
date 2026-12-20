@@ -151,6 +151,9 @@ func (s *request) load(id string) error {
 	}
 	s.detail = d
 	s.binding = b
+	if s.staff && s.canPost {
+		d["allowedActions"] = s.allowed()
+	}
 	if s.action == "readTicket" {
 		s.etag = fmt.Sprintf("%q", d["version"])
 		delete(d, "component")
@@ -242,6 +245,7 @@ func (s *request) message() (obj, error) {
 	external := s.binding.kind != "builtin" && vis == "public"
 
 	comment := newID()
+	s.event = obj{"commentId": comment}
 	e := s.exec(`insert into ticket_comments(id,organization_id,workspace_id,ticket_id,comment_ref,author_ref,visibility,revision,body)
  values($1,$2,$3,$4,$5,$6,$7,'v1',$8)`, comment, s.org, s.ws, s.tid, s.op, s.user, vis, m["body"])
 	if e != nil {
@@ -262,15 +266,21 @@ func (s *request) message() (obj, error) {
 	// Internal discussion is not effective input. Immutable approvals stay
 	// associated with the previous version when a public supplement arrives.
 	if vis == "public" {
-		e = s.exec(`insert into ticket_versions(id,organization_id,workspace_id,ticket_id,revision,source_revision,input_digest,title,description,issue_type,priority,labels,environment_name,environment_version,snapshot)
- select $1,v.organization_id,v.workspace_id,t.id,v.revision+1,'v'||(v.revision+1),$2,v.title,v.description,v.issue_type,v.priority,v.labels,v.environment_name,v.environment_version,v.snapshot||jsonb_build_object('commentId',$3::text)
- from tickets t join ticket_versions v on v.ticket_id=t.id and v.revision=t.current_revision where t.id=$4`, newID(), hash([]any{s.tid, s.detail["inputRevision"], m}), comment, s.tid)
-		if e != nil {
+		if e = s.stop("input_changed", ""); e != nil {
 			return nil, e
 		}
+		return s.receipt("recorded"), s.advanceInput(comment, "commentId")
 	}
-	e = s.exec(`update tickets set current_revision=current_revision+$2 where id=$1`, s.tid, map[string]int{"public": 1}[vis])
-	return s.receipt("recorded"), e
+	return s.receipt("recorded"), s.exec("update tickets set current_revision=current_revision where id=$1", s.tid)
+}
+func (s *request) advanceInput(ref, key string) error {
+	e := s.exec(`insert into ticket_versions(id,organization_id,workspace_id,ticket_id,revision,source_revision,input_digest,title,description,issue_type,priority,labels,environment_name,environment_version,snapshot)
+ select $1,v.organization_id,v.workspace_id,t.id,v.revision+1,case when t.instance_key='builtin' then 'v'||(v.revision+1) else v.source_revision end,$2,v.title,v.description,v.issue_type,v.priority,v.labels,v.environment_name,v.environment_version,v.snapshot||jsonb_build_object($5::text,$3::text)
+ from tickets t join ticket_versions v on v.ticket_id=t.id and v.revision=t.current_revision where t.id=$4`, newID(), hash([]any{s.tid, s.detail["inputRevision"], s.in, ref}), ref, s.tid, key)
+	if e != nil {
+		return e
+	}
+	return s.exec("update tickets set current_revision=current_revision+1 where id=$1", s.tid)
 }
 func (s *request) objects(sql, key string, args ...any) (obj, error) {
 	rows, e := s.tx.Query(s, sql, args...)

@@ -45,7 +45,11 @@ func TestV07(t *testing.T) {
 		if body != nil {
 			json.NewEncoder(&buf).Encode(body)
 		}
-		r, err := http.NewRequest(method, server.URL+"/api/v1"+path, &buf)
+		url := server.URL + "/api/v1" + path
+		if path == "/mcp" {
+			url = server.URL + path
+		}
+		r, err := http.NewRequest(method, url, &buf)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -55,7 +59,7 @@ func TestV07(t *testing.T) {
 		if key == "" {
 			key = id()
 		}
-		if method != "GET" {
+		if method != "GET" && path != "/mcp" {
 			r.Header.Set("Idempotency-Key", key)
 		}
 		if match != "" {
@@ -69,6 +73,12 @@ func TestV07(t *testing.T) {
 		tag = res.Header.Get("ETag")
 		if res.StatusCode != want || res.Header.Get("Cache-Control") != "no-store" || method == "GET" && want == 200 && tag == "" {
 			t.Fatalf("%s %s got %d want %d", method, path, res.StatusCode, want)
+		}
+		if path == "/mcp" && want == 202 {
+			if res.ContentLength != 0 {
+				t.Fatal("notification body")
+			}
+			return nil
 		}
 		var out object
 		if err = json.NewDecoder(res.Body).Decode(&out); err != nil {
@@ -150,7 +160,7 @@ func TestV07(t *testing.T) {
 	}
 	set("admin", "viewer", "active", 409)
 	set("source", "viewer", "active", 200)
-	grant := object{"memberId": byName["source"], "kind": "service", "scopes": []string{"changes:read", "tickets:read"}, "expiresAt": time.Now().Add(time.Hour)}
+	grant := object{"memberId": byName["source"], "kind": "service", "scopes": []string{"changes:read", "tickets:read", "messages:write"}, "expiresAt": time.Now().Add(time.Hour)}
 	key = id()
 	issued := call(200, "POST", w+"/tokens", admin, key, "", grant)
 	call(409, "POST", w+"/tokens", admin, key, "", grant)
@@ -172,6 +182,7 @@ func TestV07(t *testing.T) {
 		t.Fatal("tombstone")
 	}
 	testConversation(t, server, &tag, call, w, path, admin, single, source, alice)
+	testWorkflow(t, &tag, call, w, path, admin, single, source, alice, byName)
 	get(w+"/tokens", admin)
 	tok := w + "/tokens/" + issued["tokenId"].(string)
 	get(tok, admin)

@@ -24,6 +24,7 @@ import (
 
 type object = map[string]any
 type request struct {
+	rpcID                            any
 	binary                           []byte
 	ctx                              context.Context
 	tx                               pgx.Tx
@@ -56,6 +57,10 @@ func New(ctx context.Context, p *pgxpool.Pool) (http.Handler, error) {
 					w.Header().Set("Retry-After", "60")
 				}
 				q.output = object{"requestId": q.trace, "code": strconv.Itoa(q.status), "message": http.StatusText(q.status)}
+				if q.rpcID != nil && (q.status == 409 || q.status == 412 || q.status == 422 || q.status == 428) {
+					q.output = object{"jsonrpc": "2.0", "id": q.rpcID, "error": object{"code": -32000 - q.status, "message": http.StatusText(q.status)}}
+					q.status = 200
+				}
 			} else if q.op == "downloadAttachment" {
 				w.Header().Set("Content-Type", "application/octet-stream")
 				w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -70,7 +75,9 @@ func New(ctx context.Context, p *pgxpool.Pool) (http.Handler, error) {
 				w.Header().Set("ETag", q.etag)
 			}
 			w.WriteHeader(q.status)
-			json.NewEncoder(w).Encode(q.output)
+			if q.output != nil {
+				json.NewEncoder(w).Encode(q.output)
+			}
 		})
 	}
 	registerAuth(route)
@@ -78,6 +85,7 @@ func New(ctx context.Context, p *pgxpool.Pool) (http.Handler, error) {
 	registerTickets(route)
 	registerConversation(route)
 	registerUploads(route)
+	registerWorkflow(route)
 	return mux, nil
 }
 
@@ -198,7 +206,7 @@ func (q *request) parse(w http.ResponseWriter) {
 	q.key = r.Header.Get("Idempotency-Key")
 	q.match = r.Header.Get("If-Match")
 	require(q.match == "" || strongTag.MatchString(q.match), 400)
-	if r.Method != "GET" {
+	if r.Method != "GET" && q.op != "reportMcp" {
 		require(strings.TrimSpace(q.key) != "", 400)
 	}
 	query, e := url.ParseQuery(r.URL.RawQuery)
@@ -211,9 +219,9 @@ func (q *request) parse(w http.ResponseWriter) {
 			n, e := strconv.Atoi(v[0])
 			require(e == nil && n >= 1 && n <= 100, 400)
 			q.limit = n
-			require(strings.HasPrefix(q.op, "list"), 400)
+			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets", 400)
 		case "cursor":
-			require(strings.HasPrefix(q.op, "list") || q.op == "readChanges", 400)
+			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges", 400)
 		case "keyword", "status", "assigneeId", "unread", "replyNeeded":
 			require(q.op == "listTickets", 400)
 		default:
@@ -230,7 +238,7 @@ func (q *request) parse(w http.ResponseWriter) {
 	b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	require(e == nil && utf8.Valid(b), 400)
 	switch q.op {
-	case "postMessage", "editMessage", "createDraft", "updateDraft", "actOnDraft", "markRead", "startUpload", "completeUpload", "login", "createProject", "updateProject", "setMember", "issueToken", "createTicket", "updateTicket", "createPublicTicket":
+	case "reportMcp", "actOnTicket", "acceptTicket", "inspectTicketAction", "postMessage", "editMessage", "createDraft", "updateDraft", "actOnDraft", "markRead", "startUpload", "completeUpload", "login", "createProject", "updateProject", "setMember", "issueToken", "createTicket", "updateTicket", "createPublicTicket":
 		dec := json.NewDecoder(bytes.NewReader(b))
 		q.input = readObject(dec, 0)
 		_, e = dec.Token()
@@ -243,7 +251,7 @@ func (q *request) parse(w http.ResponseWriter) {
 // The contract has nested objects and string arrays only.
 func readObject(d *json.Decoder, depth int) object {
 	t, e := d.Token()
-	require(depth < 4 && e == nil && t == json.Delim('{'), 400)
+	require(depth < 6 && e == nil && t == json.Delim('{'), 400)
 	m := object{}
 	for d.More() {
 		key, e := d.Token()
@@ -251,9 +259,13 @@ func readObject(d *json.Decoder, depth int) object {
 		require(e == nil && ok && m[k] == nil, 400)
 		var raw json.RawMessage
 		require(d.Decode(&raw) == nil, 400)
-		if k == "size" {
+		if k == "capabilities" && depth == 1 && raw[0] == '{' {
+			m[k] = object{}
+			continue
+		}
+		if k == "size" || k == "limit" || (k == "id" && raw[0] != '"') {
 			n, err := strconv.ParseInt(string(raw), 10, 64)
-			require(err == nil && n > 0, 400)
+			require(err == nil && (n > 0 || k == "id"), 400)
 			m[k] = n
 			continue
 		}
@@ -293,13 +305,13 @@ func fields(m object, required, optional string) {
 		case "roles", "scopes", "labels", "attachmentIds":
 			_, ok := v.([]string)
 			require(ok, 400)
-		case "size":
+		case "size", "limit":
 			_, ok := v.(int64)
 			require(ok, 400)
-		case "environment":
+		case "environment", "params", "arguments", "report", "acceptance", "clientInfo", "capabilities":
 			_, ok := v.(object)
 			require(ok, 400)
-		case "publicReporting":
+		case "shared", "publicReporting":
 			_, ok := v.(bool)
 			require(ok, 400)
 		default:

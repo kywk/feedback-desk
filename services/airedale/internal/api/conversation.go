@@ -29,6 +29,10 @@ func conversation(q *request) {
 	} else {
 		q.authorize("messages:write")
 	}
+	q.converse(tid, read)
+}
+
+func (q *request) converse(tid string, read bool) {
 	current := q.readTicket(tid)
 	if read {
 		q.etag = ""
@@ -54,6 +58,9 @@ func conversation(q *request) {
 		}
 		var author, kind string
 		check(q.row("SELECT author_ref,author_kind,visibility FROM messages WHERE report_id=$1 AND id=$2", tid, mid).Scan(&author, &kind, &visibility))
+		if q.kind == "inspection" || q.rpcID != nil {
+			require(visibility == "public", 403)
+		}
 		require(teamWriter && kind == "team" || !q.team() && author == q.actor && (kind == "reporter" || kind == "service"), 403)
 	default:
 		require(teamWriter, 403)
@@ -70,10 +77,22 @@ func conversation(q *request) {
 	if q.kind == "service" {
 		require(current["control"] == "active", 409)
 	}
-	if q.replay(tid + mid + did) {
+	target := tid + mid + did
+	operation := q.op
+	if q.kind == "inspection" {
+		// All inspection actions share one ticket-level key and audit operation.
+		q.op = "inspectTicketAction"
+		target = tid
+		q.input["action"] = operation
+		if mid != "" {
+			q.input["commentId"] = mid
+		}
+	}
+	if q.replay(target) {
 		q.etag = ""
 		return
 	}
+	q.op = operation
 	q.precondition()
 	if q.op == "markRead" {
 		through, err := time.Parse(time.RFC3339Nano, q.input["through"].(string))
@@ -176,13 +195,13 @@ func (q *request) children(tid string) {
 	switch q.op {
 	case "listMessages":
 		q.page(collect[object](q, `SELECT jsonb_strip_nulls(jsonb_build_object('operationId',
- (SELECT op.id FROM operation_receipts op WHERE op.actor_ref=m.author_ref AND op.action IN ('postMessage','actOnDraft') AND op.result->>'resourceId'=m.id::text LIMIT 1),
+ (SELECT op.id FROM operation_receipts op WHERE op.actor_ref=m.author_ref AND op.action IN ('postMessage','actOnDraft','inspectTicketAction') AND op.result->>'resourceId'=m.id::text LIMIT 1),
  'commentId',m.id,'authorRef',m.author_ref,
  'authorName',coalesce(u.display_name,r.reporter_name,'報案人'),'revision',m.revision::text,'occurredAt',m.created_at,
  'authorKind',m.author_kind,'visibility',m.visibility,'body',m.body,'attachmentIds',
  ARRAY(SELECT a.id FROM attachments a JOIN objects o ON o.id=a.object_id WHERE a.message_id=m.id AND o.deleted_at IS NULL AND o.state='available' ORDER BY a.id)))
  FROM messages m JOIN reports r ON r.id=m.report_id `+authorJoin+`
- WHERE m.report_id=$1 AND m.id::text>$2 AND m.deleted_at IS NULL AND ($4 OR m.visibility='public') ORDER BY m.id LIMIT $3`, append(args, q.team())...), "commentId")
+ WHERE m.report_id=$1 AND m.id::text>$2 AND m.deleted_at IS NULL AND ($4 OR m.visibility='public') ORDER BY m.id LIMIT $3`, append(args, q.team() && q.rpcID == nil)...), "commentId")
 	case "listDrafts":
 		require(q.team(), 403)
 		q.page(collect[object](q, `SELECT jsonb_build_object('draftId',m.id,'authorRef',m.author_id,

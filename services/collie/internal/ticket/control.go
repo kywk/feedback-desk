@@ -92,7 +92,7 @@ func (s *request) control() (obj, error) {
 		if s.binding.kind != "builtin" || one(state, "closed cancelled") {
 			return nil, conflict
 		}
-		action = outcome
+		return s.receipt("recorded"), nil
 	} else {
 		switch action {
 		case "assign":
@@ -143,23 +143,31 @@ func (s *request) control() (obj, error) {
 		c, phase = "manual_takeover", "handoff"
 	case "cancel":
 		state, c, phase = "cancelled", "cancelled", "completed"
-	case "close", "resolved":
+	case "close":
 		state, c, phase = "closed", "cancelled", "completed"
 	case "reopen":
 		state, c, phase = "open", "active", "intake"
-	case "unresolved", "help":
-		state, phase = "open", "handoff"
 	}
 	if e := s.stop(action, ""); e != nil {
 		return nil, e
 	}
-	if action == "reopen" || action == "unresolved" || action == "help" {
+	if action == "reopen" {
 		if e := s.advanceInput(s.op, "inputRef"); e != nil {
 			return nil, e
 		}
 	}
-	return s.receipt("recorded"), s.exec(`update tickets set status=$2,control=$3,phase=$4,
- closed_at=case when $2 in ('closed','cancelled') then clock_timestamp() end where id=$1`, s.tid, state, c, phase)
+	if err := s.exec(`update tickets set status=$2,control=$3,phase=$4,
+ closed_at=case when $2 in ('closed','cancelled') then clock_timestamp() end where id=$1`, s.tid, state, c, phase); err != nil {
+		return nil, err
+	}
+	if action == "reopen" {
+		sc, err := s.scope()
+		if err != nil {
+			return nil, err
+		}
+		return s.receipt("recorded"), reopen(s, s.tx, sc, s.Lifecycle, s.tid)
+	}
+	return s.receipt("recorded"), nil
 }
 
 // Re-evaluation always starts a fresh run. Never resume a stopped lease.

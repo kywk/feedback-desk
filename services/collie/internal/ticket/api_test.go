@@ -1,8 +1,11 @@
 package ticket
 
 import (
+	"collie/internal/cases"
+	"collie/internal/platform"
 	"collie/internal/queue"
 	"collie/internal/source"
+	v "collie/internal/verification"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -104,7 +107,18 @@ func TestFreshV09(t *testing.T) {
 	mux := http.NewServeMux()
 	f := &fake{}
 	origin := "https://local.invalid"
-	Register(mux, p, Config{Reader: f, Origin: origin, UploadDir: t.TempDir()})
+	var compared cases.Comparison
+	lifecycle := &cases.Store{
+		Access: func(context.Context, pgx.Tx, platform.Scope, cases.Input) cases.Access {
+			return cases.Access{Read: true, Operate: true, Revision: "grant"}
+		},
+		Current: func(context.Context, pgx.Tx, platform.Scope, v.Clearance) bool { return true },
+		Analyze: func(_ context.Context, _ pgx.Tx, _ platform.Scope, c cases.Comparison) bool {
+			compared = c
+			return c.Decision == "resolved" || c.Decision == "unresolved"
+		},
+	}
+	Register(mux, p, Config{Lifecycle: lifecycle, Reader: f, Origin: origin, UploadDir: t.TempDir()})
 	actor := "reporter"
 	base := origin + "/api/v1/workspaces/" + ws
 	call := func(method, path, body, key, match string, want int) obj {
@@ -397,17 +411,57 @@ func TestFreshV09(t *testing.T) {
 	})
 	checkWrite(false)
 	actor = "reporter"
-	call("POST", path+"/acceptance", `{"outcome":"help","comment":"help"}`, "help", str(get(path), "etag"), 202)
-	call("POST", path+"/acceptance", `{"outcome":"resolved"}`, "done", str(get(path), "etag"), 202)
-	if get(path)["status"] != "closed" {
-		t.Fatal("acceptance")
+	tag = str(get(path), "etag")
+	accept := func(outcome string, want int) obj {
+		return call("POST", path+"/acceptance", `{"outcome":"`+outcome+`"}`, "done", tag, want)
 	}
+	accept("resolved", 409)
+	inviteRound := func(ticketID, version string) {
+		fixture(func() {
+			plan, env, invite := newID(), newID(), newID()
+			var run, sourceRev string
+			if err := tx.QueryRow(ctx, `select r.id::text,v.source_revision from workflow_runs r join ticket_versions v on v.id=r.version_id where v.id=$1`, version).Scan(&run, &sourceRev); err != nil {
+				t.Fatal(err)
+			}
+			exec("update workflow_runs set state='running' where id=$1", run)
+			exec("update tickets set phase='acceptance' where id=$1", ticketID)
+			exec("insert into environments(id,organization_id,workspace_id,name,deployment_source) values($1,$2,$3,$4,'fake')", env, org, ws, env)
+			exec(`insert into repair_plans(id,organization_id,workspace_id,run_id,version,digest,risk,scope,strategy,acceptance,verification) values($1,$2,$3,$4,1,'plan',1,'demo','demo','demo','demo')`, plan, org, ws, run)
+			proof := v.Clearance{Subject: v.Subject{TicketID: ticketID, VersionID: version, SourceRevision: sourceRev, RunID: run, PlanID: plan, EnvironmentID: env, PlanDigest: "plan"}, EvidenceDigest: "proof", DeploymentDigest: "deploy", VerificationIDs: []string{newID()}}
+			exec(`insert into operation_receipts(id,organization_id,workspace_id,actor_ref,operation_key,action,target_ref,request_digest,state,result,external_ref)
+ values($1,$2,$3,$4,$5,'case.invite',$6,'digest','recorded',$7,'confirmed')`, invite, org, ws, admin, newID(), ticketID, obj{"Clearance": proof, "Invitation": cases.Invitation{Version: "v2"}})
+			exec(`insert into workflow_events(id,organization_id,workspace_id,run_id,sequence,stage,actor_ref,reason,receipt_id) values($1,$2,$3,$4,2,'acceptance',$5,'invite',$6)`, newID(), org, ws, run, admin, invite)
+		})
+		tag = str(get("/tickets/"+ticketID), "etag")
+	}
+	inviteRound(writer.TicketID, writer.InputID)
+	lifecycle.Current = func(context.Context, pgx.Tx, platform.Scope, v.Clearance) bool { return false }
+	accept("resolved", 412)
+	lifecycle.Current = func(context.Context, pgx.Tx, platform.Scope, v.Clearance) bool { return true }
+	done := accept("resolved", 202)
+	if accept("resolved", 202)["operationId"] != done["operationId"] || get(path)["status"] != "closed" {
+		t.Fatal("acceptance replay")
+	}
+	accept("help", 409)
 	actor = "admin"
 	q.Reader = f
 	back := call("POST", ep+"/actions", giveBack, "return-external", str(get(ep), "etag"), 202)
 	externalJob := claim(str(get("/operations/"+str(back, "operationId")), "jobId"))
 	writer = asWriter(externalJob)
 	checkWrite(true)
+	fixture(func() {
+		sc, err := (&request{org: org, ws: ws, user: admin}).scope()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = ExternalReopen(ctx, tx, sc, lifecycle, writer.TicketID, "missing"); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal("missing source event", err)
+		}
+		response := cases.Response{TicketID: writer.TicketID, VersionID: writer.InputID, ReporterRef: "verified", SourceRevision: "r2", ReceiptID: newID(), Outcome: "resolved"}
+		if err = ExternalAccept(ctx, tx, sc, lifecycle, "missing", response); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal("missing source receipt", err)
+		}
+	})
 	call("POST", ep+"/actions", `{"action":"cancel","reason":"stop"}`, "cancel-external", str(get(ep), "etag"), 202)
 	checkWrite(false)
 	if q.Complete(ctx, externalJob, nil) == nil {
@@ -415,4 +469,48 @@ func TestFreshV09(t *testing.T) {
 	}
 	call("DELETE", sp, "", "", str(get(sp), "etag"), 200)
 	call("GET", ep, "", "", "", 404)
+
+	action(`{"action":"reopen","reason":"regression"}`, "regression", 202)
+	if compared.Decision != "resolved" || compared.EvidenceDigest != "proof" || compared.NewInput == compared.PreviousInput || get(path)["progress"] != "triage" {
+		t.Fatal("reanalysis")
+	}
+	actor = "reporter"
+	version := compared.NewVersionID
+	inviteRound(str(first, "resourceId"), version)
+	again := call("POST", path+"/acceptance", `{"outcome":"unresolved","comment":"still broken"}`, "again", tag, 202)
+	if compared.Decision != "unresolved" || compared.NewVersionID == version || get(path)["progress"] != "triage" || again["state"] != "recorded" {
+		t.Fatal("unresolved")
+	}
+	if file := os.Getenv("T22_JOB_FILE"); file != "" {
+		fixture(func() {
+			var work string
+			if err := tx.QueryRow(ctx, `select id::text from work_items where dedup_key=$1`, "ticket:"+compared.NewVersionID+":analyze").Scan(&work); err != nil {
+				t.Fatal(err)
+			}
+			f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if _, err := fmt.Fprintln(f, org, ws, admin, work, compared.NewVersionID); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+
+	other := str(call("POST", "/tickets", `{"summary":"another","description":"private"}`, "other", "", 202), "resourceId")
+	var input string
+	fixture(func() {
+		if err := tx.QueryRow(ctx, "select id::text from ticket_versions where ticket_id=$1", other).Scan(&input); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := queue.ScheduleAnalysis(ctx, tx, input, newID()); err != nil {
+			t.Fatal(err)
+		}
+	})
+	inviteRound(other, input)
+	call("POST", "/tickets/"+other+"/acceptance", `{"outcome":"help"}`, "human", tag, 202)
+	if get("/tickets/" + other)["control"] != "manual_takeover" || get(path)["progress"] != "triage" {
+		t.Fatal("help isolation")
+	}
 }

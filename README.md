@@ -4,7 +4,7 @@
 
 ## V1.0 開發預覽
 
-從新工作樹使用 Node 22.23.x、pnpm 11.25.0、Go 1.27.4 與 Make。Airedale 網站與 CLI 可使用本機 API 報案、補件及驗收。Collie 已接上工作區管理。
+從新工作樹使用 Node 22.23.x、pnpm 11.25.0、Go 1.27.4 與 Make。Airedale 與 Collie 可各自建單，分別透過網站及 CLI 補件、追蹤和人工交接。
 
 ```sh
 make bootstrap

@@ -60,6 +60,7 @@ type Delivery struct {
 	token    string
 	roots    *x509.CertPool
 	gate     Gate
+	session  *repair.GitSession
 	snapshot func(context.Context) (Snapshot, error)
 	mu       sync.Mutex
 	prepared repair.Lookup
@@ -138,6 +139,13 @@ func New(b Binding, e repair.Execution, o repair.Output, token string, roots *x5
 func hash(data []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(data)) }
 func (d *Delivery) intent(commit string) repair.Lookup {
 	l := repair.Lookup{OperationID: d.b.OperationID, RepositoryID: d.b.RepositoryID, BaseBranch: d.b.BaseBranch, Branch: "repair/" + d.e.RepairID, BaseCommit: d.o.BaseCommit, Commit: commit}
+	if d.session != nil {
+		intent, err := d.session.Intent(l)
+		if err != nil {
+			return repair.Lookup{}
+		}
+		return intent
+	}
 	raw, _ := json.Marshal([]any{"R8/1", d.b, d.e.VersionID, d.e.PlanDigest, d.e.TargetID, d.e.Target, d.e.RepairID, d.e.ApprovalID, d.o, l})
 	l.RequestDigest = hash(raw)
 	return l

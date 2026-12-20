@@ -12,3 +12,31 @@
 ## 驗證
 
 根目錄執行 `unset GOROOT; GOPROXY=off go test -count=1 ./services/collie/internal/git`。測試只用回送 TLS、合成資料與新建暫存裸庫的 git receive-pack。未驗實站、真實憑證或上層交易。
+
+## T21 多庫 worker 組裝
+
+在可信 review worker 內組裝。store 已配置同一 scope 的 Queue、Agents、Fetch 與 Executor。authorize 必須在交易內重驗政策、獨立審查、工具、外送和平台條件能力。每庫由可信設定提供 GitLab instance_key、HTTPS origin、專案數字 ID、完整路徑和專案憑證。連線端點用 origin，resource_ref 用相對路徑或完整 locator，兩者須與庫設定一致。
+
+```go
+objects, err := repairobjects.New(store.Queue.Scope, archiveRoot)
+if err != nil { return err }
+router, err := git.NewRouter(objects, map[string]git.Project{
+    apiRepoID: {
+        GitDestination: repair.GitDestination{Instance: apiInstance, Origin: apiOrigin,
+            ProjectID: apiProjectID, ProjectPath: apiPath},
+        Token: apiToken,
+    },
+    webRepoID: {
+        GitDestination: repair.GitDestination{Instance: webInstance, Origin: webOrigin,
+            ProjectID: webProjectID, ProjectPath: webPath},
+        Token: webToken,
+    },
+})
+if err != nil { return err }
+worker := repair.Delivery{Store: store, Reviewer: reviewer, Authorize: authorize, Git: router}
+return worker.ProcessReview(ctx, key, claimedReviewJob)
+```
+
+ProcessReview 逐庫 Bind。組內順序、實例、目的專案及原始證據納入意圖驗證。每次 Gate 先取得最新證據，再於 RLS 交易核對審查、授權與收據。repair.mr 的 Outbox 由此 worker 專用，推送前以 attempts 從 0 改為 1 原子核銷，禁止通用投遞器重送。若回傳 repair.ErrReconciling，保留原有效租約，使用同一 key、job 與目的設定再次呼叫 ProcessReview。既有意圖只查回，失租交人工。不可直接呼叫未綁定 Router 的三個 Git 方法。
+
+從 services/collie 執行 `sh internal/git/test-worker.sh`。使用快取映像、新 PostgreSQL、Flyway V1、真實佇列與物件封存、兩個本機 TLS 替身及 Git 裸庫。RD、Runner、審查與外部授權證據為合成替身。首庫建立 MR 後斷線，重建 Router 查回才交付第二庫。成功移除本次容器，失敗保留現場。

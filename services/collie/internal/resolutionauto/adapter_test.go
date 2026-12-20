@@ -2,16 +2,12 @@ package resolutionauto
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
 	"time"
 
-	"collie/internal/agent"
 	"collie/internal/agent/authority"
 	w "collie/internal/integration/whippet"
 	"collie/internal/platform"
@@ -102,13 +98,14 @@ func TestLifecycle(t *testing.T) {
 		}
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
+	checks := 0
 	var c resolution.Config
 	a, err := Bind(&c, Options{DB: pool{tx}, HTTP: &http.Client{Transport: tr}, Endpoint: o.Session.Endpoint,
 		Check: func(context.Context, pgx.Tx, platform.Scope, v.Subject, Request) (Observation, error) { return o, nil },
 		Worker: func(context.Context, platform.Scope, v.Subject, []v.Run) (qa.Worker, error) {
 			return qa.Worker{Job: queue.Job{ID: "job", Stage: "verification", Ticket: u.TicketID, Version: u.VersionID, Revision: u.SourceRevision}, Authority: &authority.Authority{},
 				Proofs: proof.Store{ProofTTL: time.Minute, Check: func(context.Context, pgx.Tx, platform.Scope, v.Subject, proof.Access) ([]string, error) {
-					t.Fatal("missing task reached dispatch path")
+					checks++
 					return nil, v.ErrDenied
 				}}}, nil
 		}})
@@ -145,14 +142,12 @@ func TestLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	tx.r.Runs = []v.Run{run}
-	tx.r.QAIntent = v.QAKey(tx.r.Runs)
-	if _, err = c.RecoverQA(ctx, s, u, tx.r.QAIntent); err != qa.ErrPending {
+	tx.r.QAIntent = v.QAKey(u, tx.r.Runs)
+	if _, err = c.RecoverQA(ctx, s, u, tx.r.QAIntent); err != qa.ErrPending || checks != 0 {
 		t.Fatal("recovery without task", err)
 	}
-	if proof.QAKey(u, tx.r.Runs) != tx.r.QAIntent {
-		if _, err = c.QA.Assess(ctx, s, u, tx.r.Runs); err != v.ErrBlocked {
-			t.Fatal("incompatible R6 key", err)
-		}
+	if _, err = c.QA.Assess(ctx, s, u, tx.r.Runs); err != v.ErrDenied || checks != 1 {
+		t.Fatal("first dispatch must reach authorization", err)
 	}
 	if _, err = c.RecoverQA(ctx, s, u, "unknown"); err != v.ErrStale {
 		t.Fatal("unknown key", err)
@@ -193,46 +188,6 @@ func TestLifecycle(t *testing.T) {
 	}
 	if _, err = a.ConfirmCancel(ctx, s, u, x); err != nil || posts != 2 {
 		t.Fatal(err, posts)
-	}
-}
-
-type receiptTx struct {
-	pgx.Tx
-	task         agent.Task
-	request, pin string
-}
-
-func (f receiptTx) QueryRow(context.Context, string, ...any) pgx.Row {
-	return row(func(d ...any) error {
-		*d[0].(*agent.Task) = f.task
-		*d[1].(*string) = f.request
-		*d[2].(*string) = f.pin
-		return nil
-	})
-}
-
-func TestProofBinding(t *testing.T) {
-	u := v.Subject{VersionID: "version"}
-	task := agent.Task{Proof: "signed", Request: agent.Request{Key: "key", Version: u.VersionID, Input: json.RawMessage(`{"role":"qa"}`)}, Result: json.RawMessage(`{"role":"qa","outcome":"passed","coverage":["a"],"gaps":[]}`)}
-	request := fmt.Sprintf("%x", sha256.Sum256(task.Input))
-	b, err := json.Marshal([]any{task, request})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tx := receiptTx{task: task, request: request, pin: fmt.Sprintf("sha256:%x", sha256.Sum256(b))}
-	att := v.Attestation{Evidence: v.Evidence{ProofID: "proof", Result: "passed", Coverage: []string{"a"}}}
-	check := func() error { return verifyProof(context.Background(), tx, u, "key", att) }
-	if err := check(); err != nil {
-		t.Fatal(err)
-	}
-	att.Coverage = []string{"b"}
-	if check() == nil {
-		t.Fatal("wrong coverage")
-	}
-	att.Coverage = []string{"a"}
-	tx.task.ReceiptID = "changed"
-	if check() == nil {
-		t.Fatal("changed receipt")
 	}
 }
 

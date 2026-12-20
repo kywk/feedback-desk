@@ -2,22 +2,17 @@ package verification
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"slices"
 	"time"
 
-	"collie/internal/agent"
 	"collie/internal/platform"
 	"github.com/jackc/pgx/v5"
 )
 
-// QAKey is the R6 task operation key. Assess must recover this task on retry.
-func QAKey(runs []Run) string { return "verification.qa/" + digest(runs) }
-
 func checkQA(ctx context.Context, tx pgx.Tx, a snapshot, r round) error {
 	refs, _ := r.refs()
-	if r.QAIntent != QAKey(r.Runs) || len(r.Runs) != len(a.Published) || !same(refs, r.RunRefs) {
+	if r.QAIntent != QAKey(a.Subject, r.Runs) || len(r.Runs) != len(a.Published) || !slices.Equal(refs, r.RunRefs) {
 		return ErrBlocked
 	}
 	for i, x := range r.Runs {
@@ -33,32 +28,15 @@ func checkQA(ctx context.Context, tx pgx.Tx, a snapshot, r round) error {
 			return err
 		}
 	}
-	var task agent.Task
-	err := tx.QueryRow(ctx, `select o.result from agent_tasks t join agent_attempts b on b.task_id=t.id
- join operation_receipts o on o.id=b.receipt_id join work_items w on w.id=t.work_id
- where t.id=$1 and o.id=$2 and t.input_version_id=$3 and t.policy_id=$4 and w.run_id=$5 and t.operation_key=$6
- and t.role='qa' and t.state='completed' and t.cancelled_at is null and b.state='completed'
- and b.number=(select max(number) from agent_attempts where task_id=t.id)
- and o.action='agent.dispatch' and o.actor_ref='agent' and o.operation_key=b.id::text and o.target_ref=t.id::text
- and o.state='recorded' and o.checked_at is not null and o.result->'Result'=b.output
- and w.stage='verification' and w.state in ('leased','completed') and o.result->>'Work'=w.id::text
- and b.output->>'schema_version'='1.0' and b.output->>'task_ref'=t.id::text and b.output->>'attempt_ref'=b.id::text
- and b.output->>'summary' ~ '\S' and b.output->>'input_revision' ~ '\S' and b.output->>'policy_revision' ~ '\S'
- and b.output->>'instruction_revision' ~ '\S' and jsonb_typeof(b.output->'gaps')='array'
- and o.result->>'Attempt'=b.id::text and o.result->'Input'=t.input for share of t,b,o,w`, r.TaskID, r.ReceiptID, a.VersionID, a.Policy, a.RunID, QAKey(r.Runs)).Scan(&task)
+	rec, err := VerifyQAProof(ctx, tx, a.Subject, r.Runs, Attestation{r.Evidence, r.Actor, r.ExecutedAt})
 	if err != nil {
 		return err
 	}
-	var out struct {
-		Role, Outcome  string
-		Coverage, Gaps []string
-		Refs           []string `json:"run_refs"`
-		Proofs         []string `json:"evidence_refs"`
-	}
-	if task.Key != r.QAIntent || task.Version != a.VersionID || task.Policy != a.Policy || task.Task != r.TaskID || task.ReceiptID != r.ReceiptID || task.State != "completed" || task.Proof == "" || json.Unmarshal(task.Result, &out) != nil || out.Role != "qa" || out.Outcome != r.Result || !same(out.Refs, refs) || !slices.Contains(out.Proofs, r.ProofID) || !slices.Equal(out.Gaps, r.Gaps) || !slices.Equal(out.Coverage, r.Coverage) {
+	if rec.Task.Policy != a.Policy || rec.Task.Task != r.TaskID || rec.Task.ReceiptID != r.ReceiptID ||
+		!same(rec.Criteria, a.Conditions) || len(r.Gaps) != 0 {
 		return ErrBlocked
 	}
-	if r.State == "passed" && (len(r.Gaps) != 0 || !same(r.Coverage, a.Conditions) || r.Result != "passed") {
+	if r.State == "passed" && (!same(r.Coverage, a.Conditions) || r.Result != "passed") {
 		return ErrBlocked
 	}
 	return nil
@@ -124,6 +102,9 @@ func (e *Engine) Resume(ctx context.Context, s platform.Scope, u Subject, key st
 		})
 	}
 	recovering := r.QAIntent != ""
+	if recovering && r.QAIntent != QAKey(u, r.Runs) {
+		return v, ErrStale
+	}
 	if !recovering {
 		for i, x := range r.Runs {
 			var start bool
@@ -191,7 +172,7 @@ func (e *Engine) Resume(ctx context.Context, s platform.Scope, u Subject, key st
 		if err := e.Validate(ctx, tx, s, u, ds, r.Runs, Attestation{}); err != nil {
 			return err
 		}
-		r.QAIntent = QAKey(r.Runs)
+		r.QAIntent = QAKey(a.Subject, r.Runs)
 		return save(ctx, tx, r, "reconciling")
 	}); err != nil {
 		return v, err

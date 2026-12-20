@@ -49,7 +49,7 @@ func distinct(values []string) bool {
 func input(q v.Subject, runs []v.Run, criteria []string, task, revision, policy, instruction string) (json.RawMessage, error) {
 	var refs, tests, ops []string
 	for _, r := range runs {
-		if r.State != "passed" && r.State != "failed" || !pin.MatchString(r.DeploymentDigest) || r.DeploymentDigest != runs[0].DeploymentDigest ||
+		if !distinct(r.ArtifactRefs) || r.State != "passed" && r.State != "failed" || !pin.MatchString(r.DeploymentDigest) || r.DeploymentDigest != runs[0].DeploymentDigest ||
 			r.GrantID != runs[0].GrantID || r.ProjectRef != runs[0].ProjectRef || r.TestPlanRef != runs[0].TestPlanRef {
 			return nil, proof.ErrBlocked
 		}
@@ -78,7 +78,7 @@ func input(q v.Subject, runs []v.Run, criteria []string, task, revision, policy,
 	if err != nil {
 		return nil, err
 	}
-	return proof.QAInput(raw)
+	return v.QAInput(raw)
 }
 
 // prepare only plans a dispatch when the original key is absent. A concurrent
@@ -86,7 +86,7 @@ func input(q v.Subject, runs []v.Run, criteria []string, task, revision, policy,
 func (w Worker) prepare(ctx context.Context, s platform.Scope, q v.Subject, runs []v.Run) (string, agent.Request, error) {
 	j := w.Job
 	var id string
-	r := agent.Request{Work: j.ID, WorkLease: j.Token, WriterEpoch: j.Epoch, Phase: j.Stage, Version: j.Version, Key: proof.QAKey(q, runs),
+	r := agent.Request{Work: j.ID, WorkLease: j.Token, WriterEpoch: j.Epoch, Phase: j.Stage, Version: j.Version, Key: v.QAKey(q, runs),
 		Deadline: w.Deadline.UTC().Truncate(time.Microsecond), Required: []string{"text"}, Currency: w.Currency, MaxTokens: w.MaxTokens, MaxCost: w.MaxCost}
 	if w.Authority == nil || w.Proofs.DB == nil || j.Stage != "verification" || j.ID == "" || j.Ticket != q.TicketID || j.Version != q.VersionID || j.Revision != q.SourceRevision || len(runs) == 0 {
 		return "", r, agent.ErrDenied
@@ -257,7 +257,7 @@ func (w Worker) Stop(ctx context.Context, s platform.Scope, q v.Subject, runs []
 	}
 	store := w.store()
 	var t agent.Task
-	key := proof.QAKey(q, runs)
+	key := v.QAKey(q, runs)
 	err := platform.WithScope(ctx, w.Proofs.DB, s, func(tx pgx.Tx) error {
 		var state, reason, id string
 		err := tx.QueryRow(ctx, `select t.id::text,t.state,coalesce(t.reason,'superseded'),o.result

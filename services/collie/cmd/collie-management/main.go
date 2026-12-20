@@ -16,6 +16,7 @@ import (
 	"collie/internal/platform"
 	"collie/internal/repository"
 	"collie/internal/resolution"
+	"collie/internal/resolutionconfig"
 	"collie/internal/secrets"
 	"collie/internal/source"
 	"collie/internal/template"
@@ -52,7 +53,8 @@ func main() {
 		}
 		job, stop := context.WithTimeout(context.Background(), 5*time.Minute)
 		defer stop()
-		if runWorker(job, pool, resolution.ConfigFromEnv(reader), os.Args[1:]) != nil {
+		cfg, err := resolutionconfig.FromEnv(pool, reader)
+		if err != nil || runConfigured(job, pool, cfg, os.Args[1:]) != nil {
 			log.Fatal("R9 operation incomplete")
 		}
 		return
@@ -77,7 +79,11 @@ func managementMux(ctx context.Context, pool *pgxpool.Pool, manifest string) (*h
 	if err != nil {
 		return nil, err
 	}
-	return managementRoutes(pool, reader), nil
+	mux := managementRoutes(pool, reader)
+	if mux == nil {
+		return nil, source.Hidden
+	}
+	return mux, nil
 }
 func airedaleReader() airedale.Reader {
 	return airedale.Reader{Origin: os.Getenv("COLLIE_AIREDALE_ORIGIN"), TokenDir: os.Getenv("COLLIE_AIREDALE_TOKEN_DIR")}
@@ -96,6 +102,10 @@ func sourceReader(pool *pgxpool.Pool) (source.Reader, error) {
 }
 
 func managementRoutes(pool *pgxpool.Pool, reader source.Reader) *http.ServeMux {
+	r, err := resolutionconfig.FromEnv(pool, reader)
+	if err != nil {
+		return nil
+	}
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", platform.Readiness(pool))
 	identity.Register(mux, pool)
@@ -113,7 +123,7 @@ func managementRoutes(pool *pgxpool.Pool, reader source.Reader) *http.ServeMux {
 		}
 	}
 	if pool != nil {
-		cfg.Lifecycle = resolution.Register(mux, pool, resolution.ConfigFromEnv(reader))
+		cfg.Lifecycle = resolution.Register(mux, pool, r)
 	}
 	ticket.Register(mux, pool, cfg)
 	analysisapi.Register(mux, pool, cfg)

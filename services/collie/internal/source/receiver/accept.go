@@ -36,7 +36,7 @@ func access(ctx context.Context, s intake.Sync, ext string) (b source.Binding, e
 // Fence the gap between Resolve and Receive's first observation. Receive
 // itself checks again between its observation and final transaction.
 type reader struct {
-	source.Reader
+	native.Adapter
 	s intake.Sync
 	b source.Binding
 }
@@ -49,8 +49,16 @@ func (r reader) Read(ctx context.Context, ref source.Reference) (source.Snapshot
 	if ref != r.b.Reference || !reflect.DeepEqual(b, r.b) {
 		return source.Snapshot{}, intake.Conflict
 	}
-	return r.Reader.Read(ctx, ref)
+	return r.Adapter.Read(ctx, ref)
 }
+func (r reader) MatchesQuery(ctx context.Context, b source.Binding, s source.Snapshot, q string) (bool, error) {
+	m, ok := r.Adapter.(intake.QueryMatcher)
+	if !ok || !reflect.DeepEqual(b, r.b) {
+		return false, source.Hidden
+	}
+	return m.MatchesQuery(ctx, b, s, q)
+}
+
 func Accept(ctx context.Context, s intake.Sync, a native.Adapter, event string, h native.Hint) (intake.Result, error) {
 	return accept(ctx, s, a, event, h, nil)
 }

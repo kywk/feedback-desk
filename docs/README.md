@@ -1,6 +1,6 @@
 # Airedale × Collie｜V1.0 開工入口
 
-**[R9](tracking/devlog/R9.md) 完成 V19、V20 隔離回歸，外部實站待驗。** Airedale 管理報案與驗收，Collie 支援來源接單、分析、整組核准、隔離修復、逐庫審查、共用案例及部署驗證。詳見[目前交接](tracking/handoff/current.md)。隔離測試請使用新卷。
+**[R10](tracking/devlog/R10.md) 完成 V21、V22 隔離驗收，外部實站待驗。** Airedale 管理報案與驗收，Collie 支援接單、分析、隔離修復和部署驗證。兩站可各自啟動，也可使用 DMZ 與整合環境。詳見[目前交接](tracking/handoff/current.md)。隔離測試請使用新卷。
 
 | 想了解 | 閱讀順序 |
 | --- | --- |

@@ -145,7 +145,7 @@ func (s *request) load(id string) error {
 			return hidden
 		}
 		d["externalId"] = ext
-		if s.write && (r.Control != "active" || one(r.Status, "closed cancelled")) {
+		if s.write && !r.Writable() {
 			return conflict
 		}
 	}

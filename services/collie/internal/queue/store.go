@@ -27,23 +27,71 @@ type Job struct {
 	Until                                       time.Time
 }
 
+// Match management lock order before taking any ticket, run or lease locks.
+func (s Store) workerTx(ctx context.Context, f func(pgx.Tx) error) error {
+	return s.Within(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, "select id from workspaces where id=$1 for share", s.Workspace); err != nil {
+			return err
+		}
+		return f(tx)
+	})
+}
+
 func newID() string { return uuid.Must(uuid.NewV7()).String() }
 
-// Schedule is also usable in the transaction that advances the input.
+// Schedule attaches a subsequent stage to the active run for this input.
 // UUIDs are immutable. A stage is unique for an effective ticket version.
 func Schedule(ctx context.Context, tx pgx.Tx, version, stage string, priority int, delay time.Duration) (string, error) {
+	var run string
+	err := tx.QueryRow(ctx, `select r.id::text from workflow_runs r join policies p on p.id=r.policy_id where r.version_id=$1 and r.state in ('pending','running') and p.enabled order by r.round desc limit 1 for share`, version).Scan(&run)
+	if err != nil {
+		return "", err
+	}
+	id, err := schedule(ctx, tx, version, stage, priority, delay, run)
+	if errors.Is(err, pgx.ErrNoRows) {
+		err = tx.QueryRow(ctx, "select id::text from work_items where dedup_key='ticket:'||$1::text||':'||$2", version, stage).Scan(&id)
+	}
+	return id, err
+}
+
+// ScheduleAnalysis runs under the caller's workspace write lock. With no
+// enabled policy, ingestion stays manual and creates no executable work.
+func ScheduleAnalysis(ctx context.Context, tx pgx.Tx, version, trigger string) (string, error) {
+	var policy, ticket, job string
+	err := tx.QueryRow(ctx, `select p.id::text,t.id::text from policies p cross join tickets t
+ join ticket_versions v on v.ticket_id=t.id and v.revision=t.current_revision
+ where p.enabled and v.id=$1 and t.control='active' and t.closed_at is null and t.deleted_at is null for share of p,t`, version).Scan(&policy, &ticket)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	err = tx.QueryRow(ctx, "select id::text from work_items where dedup_key='ticket:'||$1::text||':analyze'", version).Scan(&job)
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return job, err
+	}
+	run := newID()
+	_, err = tx.Exec(ctx, `insert into workflow_runs(id,organization_id,workspace_id,ticket_id,version_id,policy_id,round,trigger_ref,state)
+ select $1,t.organization_id,t.workspace_id,t.id,$2,$3,
+ coalesce((select max(round) from workflow_runs where ticket_id=t.id),0)+1,$4,'pending'
+ from tickets t where t.id=$5`, run, version, policy, trigger, ticket)
+	if err != nil {
+		return "", err
+	}
+	return schedule(ctx, tx, version, "analyze", 0, 0, run)
+}
+
+func schedule(ctx context.Context, tx pgx.Tx, version, stage string, priority int, delay time.Duration, run string) (string, error) {
 	if strings.TrimSpace(stage) == "" || priority < 0 || delay < 0 {
 		return "", ErrFenced
 	}
 	var id string
-	err := tx.QueryRow(ctx, `insert into work_items(id,organization_id,workspace_id,stage,dedup_key,state,priority,available_at,attempts,lease_token,writer_epoch)
- select $1,t.organization_id,t.workspace_id,$2,'ticket:'||v.id||':'||$2,'pending',$3,clock_timestamp()+$4::bigint*interval '1 microsecond',0,0,b.writer_epoch
+	err := tx.QueryRow(ctx, `insert into work_items(id,organization_id,workspace_id,run_id,stage,dedup_key,state,priority,available_at,attempts,lease_token,writer_epoch)
+ select $1,t.organization_id,t.workspace_id,$6,$2,'ticket:'||v.id||':'||$2,'pending',$3,clock_timestamp()+$4::bigint*interval '1 microsecond',0,0,b.writer_epoch
  from tickets t join ticket_versions v on v.ticket_id=t.id and v.revision=t.current_revision join source_bindings b on b.id=t.binding_id
  where v.id=$5 and t.control='active' and t.status not in ('closed','cancelled') and t.deleted_at is null and b.enabled_at is not null
- on conflict(organization_id,workspace_id,dedup_key) do nothing returning id::text`, newID(), stage, priority, delay.Microseconds(), version).Scan(&id)
-	if errors.Is(err, pgx.ErrNoRows) {
-		err = tx.QueryRow(ctx, "select id::text from work_items where dedup_key='ticket:'||$1::text||':'||$2", version, stage).Scan(&id)
-	}
+ on conflict(organization_id,workspace_id,dedup_key) do nothing returning id::text`, newID(), stage, priority, delay.Microseconds(), version, run).Scan(&id)
 	return id, err
 }
 
@@ -51,7 +99,9 @@ const currentJob = ` from work_items j join ticket_versions v on j.dedup_key='ti
  join tickets t on t.id=v.ticket_id and t.current_revision=v.revision
  join source_bindings b on b.id=t.binding_id and b.writer_epoch=j.writer_epoch
  where t.control='active' and t.status not in ('closed','cancelled') and t.deleted_at is null and t.closed_at is null
- and b.enabled_at is not null and not b.filters?'_deleted' `
+ and b.enabled_at is not null and not b.filters?'_deleted'
+ and exists(select from workflow_runs r join policies p on p.id=r.policy_id
+ where r.id=j.run_id and r.version_id=v.id and r.ticket_id=t.id and r.state in ('pending','running') and p.enabled for share of r,p) `
 
 func (s Store) Claim(ctx context.Context, owner string) (Job, error) {
 	var j Job
@@ -60,7 +110,7 @@ func (s Store) Claim(ctx context.Context, owner string) (Job, error) {
 	}
 	// Commit expiry even if no job is available.
 	found := false
-	err := s.Within(ctx, func(tx pgx.Tx) error {
+	err := s.workerTx(ctx, func(tx pgx.Tx) error {
 		if _, e := tx.Exec(ctx, "select pg_advisory_xact_lock(hashtextextended($1,0))", s.Workspace); e != nil {
 			return e
 		}
@@ -154,14 +204,14 @@ func (s Store) Validate(ctx context.Context, j Job) error {
 }
 func (s Store) guarded(ctx context.Context, j Job, f func(pgx.Tx) error) error {
 	var before src.Binding
-	err := s.Within(ctx, func(tx pgx.Tx) error { var e error; before, e = s.check(ctx, tx, j); return e })
+	err := s.workerTx(ctx, func(tx pgx.Tx) error { var e error; before, e = s.check(ctx, tx, j); return e })
 	if err != nil {
 		return err
 	}
 	if err = live(ctx, s.Reader, before, j.Revision); err != nil {
 		return err
 	}
-	return s.Within(ctx, func(tx pgx.Tx) error {
+	return s.workerTx(ctx, func(tx pgx.Tx) error {
 		b, e := s.check(ctx, tx, j)
 		if e != nil {
 			return e
@@ -202,7 +252,7 @@ func (s Store) Heartbeat(ctx context.Context, j Job) error {
 	})
 }
 func (s Store) Fail(ctx context.Context, j Job, uncertain bool) error {
-	return s.Within(ctx, func(tx pgx.Tx) error {
+	return s.workerTx(ctx, func(tx pgx.Tx) error {
 		if _, e := s.check(ctx, tx, j); e != nil {
 			return e
 		}
@@ -220,7 +270,7 @@ func (s Store) Fail(ctx context.Context, j Job, uncertain bool) error {
 // It confers no lease. The caller must verify the external effect before Resolve.
 func (s Store) Recovery(ctx context.Context) (Job, error) {
 	var j Job
-	err := s.Within(ctx, func(tx pgx.Tx) error {
+	err := s.workerTx(ctx, func(tx pgx.Tx) error {
 		e := tx.QueryRow(ctx, `select j.id::text,t.id::text,v.id::text,j.stage,v.source_revision,j.writer_epoch,j.lease_token,j.attempts`+currentJob+`
  and j.state='reconciling' order by j.updated_at,j.id limit 1`).Scan(&j.ID, &j.Ticket, &j.Version, &j.Stage, &j.Revision, &j.Epoch, &j.Token, &j.Attempts)
 		if e != nil {
@@ -239,14 +289,14 @@ func (s Store) Recovery(ctx context.Context) (Job, error) {
 func (s Store) Resolve(ctx context.Context, j Job, recorded bool) error {
 	j.Owner = ""
 	var before src.Binding
-	err := s.Within(ctx, func(tx pgx.Tx) error { var e error; before, e = s.inspect(ctx, tx, j); return e })
+	err := s.workerTx(ctx, func(tx pgx.Tx) error { var e error; before, e = s.inspect(ctx, tx, j); return e })
 	if err != nil {
 		return err
 	}
 	if err = live(ctx, s.Reader, before, j.Revision); err != nil {
 		return err
 	}
-	return s.Within(ctx, func(tx pgx.Tx) error {
+	return s.workerTx(ctx, func(tx pgx.Tx) error {
 		b, e := s.inspect(ctx, tx, j)
 		if e != nil {
 			return e
@@ -263,7 +313,31 @@ func (s Store) Resolve(ctx context.Context, j Job, recorded bool) error {
 // CancelVersion must run in the same transaction as local takeover or closure.
 // In-flight effects remain visible for reconciliation.
 func CancelVersion(ctx context.Context, tx pgx.Tx, version string) error {
-	_, e := tx.Exec(ctx, `update work_items set state=case when state='leased' then 'reconciling' else 'cancelled' end,lease_owner=null,lease_until=null,last_error='superseded'
- where dedup_key='ticket:'||$1::text||':'||stage and state in ('pending','leased')`, version)
-	return e
+	return StopVersion(ctx, tx, version, "input_changed")
+}
+
+// StopVersion invalidates both scheduling paths and never declares an
+// unconfirmed remote operation successful or safe to retry.
+func StopVersion(ctx context.Context, tx pgx.Tx, version, reason string) error {
+	_, err := tx.Exec(ctx, `update work_items set state='cancelled',
+ lease_owner=null,lease_until=null,lease_token=lease_token+1,writer_epoch=writer_epoch+1,last_error='superseded'
+ where dedup_key='ticket:'||$1::text||':'||stage and state in ('pending','leased','failed','quarantined')`, version)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `update agent_tasks set state='cancelling',reason=$2 where input_version_id=$1
+ and state not in ('completed','failed','cancelled','cancelling')`, version, reason)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `update workflow_runs set state='cancelled',stopped_at=clock_timestamp()
+ where version_id=$1 and state not in ('cancelled','completed','failed')`, version)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `update operation_receipts r set state='failed',checked_at=now()
+ from outbox_events o,ticket_versions v where v.id=$1 and o.topic='ticket.comment'
+ and o.payload->>'ticketId'=v.ticket_id::text and o.payload->>'inputRevision'='i'||v.revision
+ and o.event_key=r.id::text and r.action='postMessage' and r.state='accepted' and o.delivered_at is null`, version)
+	return err
 }

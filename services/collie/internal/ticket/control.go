@@ -1,8 +1,7 @@
 package ticket
 
 import (
-	"errors"
-	"github.com/jackc/pgx/v5"
+	"collie/internal/queue"
 	"slices"
 )
 
@@ -43,23 +42,18 @@ func (s *request) allowed() []string {
 // Revoke the lease even when its holder has not acknowledged cancellation.
 // A single task cancellation fences its work item, not unrelated jobs.
 func (s *request) stop(reason, task string) error {
-	if e := s.exec(`update work_items w set state='cancelled',lease_owner=null,lease_until=null,
- lease_token=lease_token+1,writer_epoch=writer_epoch+1
- from workflow_runs r where r.id=w.run_id and r.ticket_id=$1
- and ($2::text='' or w.id=(select work_id from agent_tasks where id::text=$2))
- and w.state in ('pending','leased','failed','reconciling','quarantined')`, s.tid, task); e != nil {
+	if task == "" {
+		version, e := s.currentVersion()
+		if e != nil {
+			return e
+		}
+		return queue.StopVersion(s, s.tx, version, reason)
+	}
+	if e := s.exec(`update work_items set state='cancelled',lease_owner=null,lease_until=null,lease_token=lease_token+1,writer_epoch=writer_epoch+1
+ where id=(select work_id from agent_tasks where id=$1) and state in ('pending','leased','failed','reconciling','quarantined')`, task); e != nil {
 		return e
 	}
-	if e := s.exec(`update agent_tasks a set state='cancelling',reason=$3
- from ticket_versions v where v.id=a.input_version_id and v.ticket_id=$1
- and ($2::text='' or a.id::text=$2) and a.state not in ('completed','failed','cancelled','cancelling')`, s.tid, task, reason); e != nil {
-		return e
-	}
-	if task != "" {
-		return nil
-	}
-	return s.exec(`update workflow_runs set state='cancelled',stopped_at=clock_timestamp()
- where ticket_id=$1 and state not in ('cancelled','completed','failed')`, s.tid)
+	return s.exec(`update agent_tasks set state='cancelling',reason=$2 where id=$1`, task, reason)
 }
 
 func (s *request) control() (obj, error) {
@@ -155,14 +149,6 @@ func (s *request) control() (obj, error) {
 
 // Re-evaluation always starts a fresh run. Never resume a stopped lease.
 func (s *request) evaluate(action string) (obj, error) {
-	var policy string
-	e := s.row(`select id::text from policies where enabled order by version desc limit 1 for share`).Scan(&policy)
-	if errors.Is(e, pgx.ErrNoRows) {
-		return nil, conflict
-	}
-	if e != nil {
-		return nil, e
-	}
 	wb, e := s.workbench()
 	if e != nil {
 		return nil, e
@@ -170,15 +156,22 @@ func (s *request) evaluate(action string) (obj, error) {
 	if wb["aiConfigured"] != true {
 		return nil, conflict
 	}
-	var busy bool
+	var busy, previous bool
 	if e = s.row(`select exists(select from workflow_runs where ticket_id=$1 and state in ('pending','running','waiting_input','reconciling'))
- or exists(select from agent_tasks a join ticket_versions v on v.id=a.input_version_id where v.ticket_id=$1 and a.state='cancelling')`, s.tid).Scan(&busy); e != nil {
+ or exists(select from agent_tasks a join ticket_versions v on v.id=a.input_version_id where v.ticket_id=$1 and a.state='cancelling'),
+ exists(select from workflow_runs r join ticket_versions v on v.id=r.version_id join tickets t on t.id=v.ticket_id
+ where t.id=$1 and v.revision=t.current_revision)`, s.tid).Scan(&busy, &previous); e != nil {
 		return nil, e
 	}
 	if busy {
 		return nil, conflict
 	}
-	if action == "return_ai" {
+	if previous && action == "analyze" {
+		if e = s.stop(action, ""); e != nil {
+			return nil, e
+		}
+	}
+	if action == "return_ai" || previous {
 		if e = s.advanceInput(s.op, "inputRef"); e != nil {
 			return nil, e
 		}
@@ -186,15 +179,23 @@ func (s *request) evaluate(action string) (obj, error) {
 	if e = s.exec("update tickets set control='active',phase='triage' where id=$1", s.tid); e != nil {
 		return nil, e
 	}
-	job := newID()
+	version, e := s.currentVersion()
+	if e != nil {
+		return nil, e
+	}
+	job, e := queue.ScheduleAnalysis(s, s.tx, version, s.op)
+	if e != nil {
+		return nil, e
+	}
+	if job == "" {
+		return nil, conflict
+	}
 	s.event = obj{"jobId": job}
-	return s.receipt("accepted"), s.exec(`with run as (
- insert into workflow_runs(id,organization_id,workspace_id,ticket_id,version_id,policy_id,round,trigger_ref,state)
- select $1,t.organization_id,t.workspace_id,t.id,v.id,$2,
- coalesce((select max(round) from workflow_runs where ticket_id=t.id),0)+1,$3,'pending'
- from tickets t join ticket_versions v on v.ticket_id=t.id and v.revision=t.current_revision where t.id=$4
- returning *)
- insert into work_items(id,organization_id,workspace_id,run_id,stage,dedup_key,state,priority,available_at,attempts,lease_token,writer_epoch)
- select $5,r.organization_id,r.workspace_id,r.id,'analyze',r.version_id::text||':analyze','pending',0,clock_timestamp(),0,0,b.writer_epoch
- from run r join tickets t on t.id=r.ticket_id join source_bindings b on b.id=t.binding_id`, newID(), policy, s.op, s.tid, job)
+	return s.receipt("accepted"), nil
+}
+
+func (s *request) currentVersion() (string, error) {
+	var version string
+	err := s.row(`select v.id::text from tickets t join ticket_versions v on v.ticket_id=t.id and v.revision=t.current_revision where t.id=$1`, s.tid).Scan(&version)
+	return version, err
 }

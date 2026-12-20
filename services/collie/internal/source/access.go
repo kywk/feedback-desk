@@ -71,7 +71,7 @@ func (s Scope) Access(ctx context.Context, tx pgx.Tx, id, external, action strin
 	}
 	err = tx.QueryRow(ctx, `select c.id::text,c.endpoint,c.instance_key,g.resource_ref,a.external_user_id
  from connection_grants g join connections c on c.id=g.connection_id join external_accounts a on a.instance_key=c.instance_key
- where g.id=$1 and c.kind=$2 and c.enabled and g.revoked_at is null and (select allowed_actions from source_bindings where id=$3)<@g.actions
+ where g.id=$1 and (c.private_workspace_id is null or c.private_workspace_id=g.workspace_id) and c.kind=$2 and c.enabled and g.revoked_at is null and (select allowed_actions from source_bindings where id=$3)<@g.actions
  and a.member_id=$4 and a.verified_at is not null for share`, grant, b.Kind, id, member).Scan(&b.Connection, &b.Endpoint, &b.Instance, &b.Project, &b.Actor)
 	return b, deny(err)
 }

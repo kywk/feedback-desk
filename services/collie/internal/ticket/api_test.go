@@ -1,6 +1,7 @@
 package ticket
 
 import (
+	"collie/internal/queue"
 	"collie/internal/source"
 	"context"
 	"crypto/sha256"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 type fake struct{ hidden bool }
@@ -213,7 +215,7 @@ func TestFreshV09(t *testing.T) {
 		t.Fatal("external dedup")
 	}
 	ep := "/tickets/" + str(ref, "resourceId")
-	call("POST", ep+"/messages", msg, "send", str(get(ep), "etag"), 202)
+	oldSend := call("POST", ep+"/messages", msg, "send", str(get(ep), "etag"), 202)
 	cursor := str(get("/tickets?limit=1"), "nextCursor")
 	if cursor == "" {
 		t.Fatal("pagination")
@@ -230,12 +232,14 @@ func TestFreshV09(t *testing.T) {
 		t.Fatal("filtered list")
 	}
 	f.hidden = false
+	call("POST", ep+"/actions", `{"action":"takeover"}`, "take-external", str(get(ep), "etag"), 202)
+	if get("/operations/" + str(oldSend, "operationId"))["state"] != "failed" {
+		t.Fatal("stale outbox")
+	}
 	off := strings.Replace(body, "true", "false", 1)
 	call("PUT", sp, off, "", str(get(sp), "etag"), 200)
 	call("GET", ep, "", "", "", 404)
 	call("PUT", sp, body, "", str(get(sp), "etag"), 200)
-	call("DELETE", sp, "", "", str(get(sp), "etag"), 200)
-	call("GET", ep, "", "", "", 404)
 	actor = "reporter"
 	for _, suffix := range []string{"/events", "/jobs", "/receipts"} {
 		call("GET", path+suffix, "", "", "", 404)
@@ -281,19 +285,26 @@ func TestFreshV09(t *testing.T) {
 	receipt := action(giveBack, "return", 202)
 	oid := str(receipt, "operationId")
 	job := str(get("/operations/"+oid), "jobId")
+	q := queue.Store{Scope: source.Scope{Pool: p, Org: org, Workspace: ws, User: admin}, TTL: time.Minute, Limit: 1, MaxAttempts: 2}
+	claim := func(job string) queue.Job {
+		t.Helper()
+		j, err := q.Claim(ctx, "fake")
+		if err != nil || j.ID != job {
+			t.Fatalf("claim %s: %v %v", job, j, err)
+		}
+		return j
+	}
+	firstJob := claim(job)
 	task := newID()
 	fixture(func() {
-		exec("update work_items set state='leased',lease_owner='fake',lease_until=now()+interval '1 minute',lease_token=1 where id=$1", job)
 		exec(`insert into agent_tasks(id,organization_id,workspace_id,work_id,role,input_version_id,policy_id,operation_key,authorization_digest,input,state,deadline)
  select $1,r.organization_id,r.workspace_id,w.id,'pm',r.version_id,r.policy_id,'fake','fake','{}','running',now()+interval '1 minute'
  from workflow_runs r join work_items w on w.run_id=r.id where w.id=$2`, task, job)
 	})
-	writer := Writer{TicketID: str(first, "resourceId"), JobID: job, Owner: "fake", Token: 1, Epoch: 1}
-	fixture(func() {
-		if err := tx.QueryRow(ctx, "select input_version_id::text from agent_tasks where id=$1", task).Scan(&writer.InputID); err != nil {
-			t.Fatal(err)
-		}
-	})
+	asWriter := func(j queue.Job) Writer {
+		return Writer{TicketID: j.Ticket, InputID: j.Version, JobID: j.ID, Owner: j.Owner, Token: j.Token, Epoch: j.Epoch}
+	}
+	writer := asWriter(firstJob)
 	checkWrite := func(allow bool) {
 		t.Helper()
 		fixture(func() {
@@ -333,19 +344,29 @@ func TestFreshV09(t *testing.T) {
 		}
 		exec("update agent_tasks set state='cancelled',cancelled_at=now() where id=$1", task)
 	})
-	action(giveBack, "again", 202)
+	returned := action(giveBack, "again", 202)
+	next := claim(str(get("/operations/"+str(returned, "operationId")), "jobId"))
+	if next.Version == firstJob.Version || q.Complete(ctx, firstJob, nil) == nil {
+		t.Fatal("old job revived")
+	}
 	checkWrite(false)
+	writer = asWriter(next)
+	checkWrite(true)
 	fixture(func() {
 		task = newID()
 		exec(`insert into agent_tasks(id,organization_id,workspace_id,work_id,role,input_version_id,policy_id,operation_key,authorization_digest,input,state,deadline)
  select $1,r.organization_id,r.workspace_id,w.id,'pm',r.version_id,r.policy_id,'fake2','fake','{}','running',now()+interval '1 minute'
- from workflow_runs r join work_items w on w.run_id=r.id where w.state='pending'`, task)
+ from workflow_runs r join work_items w on w.run_id=r.id where w.id=$2`, task, next.ID)
 	})
 	tp = "/tasks/" + task
 	tag := str(get(tp), "etag")
 	call("POST", tp+"/cancel", cancel, "stop", tag, 202)
 	call("POST", tp+"/cancel", cancel, "stop", tag, 202)
 	call("POST", tp+"/cancel", cancel, "stale", tag, 412)
+	checkWrite(false)
+	if q.Validate(ctx, next) == nil {
+		t.Fatal("cancelled job")
+	}
 	if get(tp)["state"] != "cancelling" {
 		t.Fatal("cancel")
 	}
@@ -358,13 +379,7 @@ func TestFreshV09(t *testing.T) {
 	start := func(key string) {
 		t.Helper()
 		op := action(`{"action":"analyze"}`, key, 202)
-		writer.JobID = str(get("/operations/"+str(op, "operationId")), "jobId")
-		fixture(func() {
-			exec("update work_items set state='leased',lease_owner='fake',lease_until=now()+interval '1 minute',lease_token=1 where id=$1", writer.JobID)
-			if err := tx.QueryRow(ctx, "select version_id::text from workflow_runs where trigger_ref=$1", op["operationId"]).Scan(&writer.InputID); err != nil {
-				t.Fatal(err)
-			}
-		})
+		writer = asWriter(claim(str(get("/operations/"+str(op, "operationId")), "jobId")))
 		checkWrite(true)
 	}
 	start("supplement")
@@ -387,4 +402,17 @@ func TestFreshV09(t *testing.T) {
 	if get(path)["status"] != "closed" {
 		t.Fatal("acceptance")
 	}
+	actor = "admin"
+	q.Reader = f
+	back := call("POST", ep+"/actions", giveBack, "return-external", str(get(ep), "etag"), 202)
+	externalJob := claim(str(get("/operations/"+str(back, "operationId")), "jobId"))
+	writer = asWriter(externalJob)
+	checkWrite(true)
+	call("POST", ep+"/actions", `{"action":"cancel","reason":"stop"}`, "cancel-external", str(get(ep), "etag"), 202)
+	checkWrite(false)
+	if q.Complete(ctx, externalJob, nil) == nil {
+		t.Fatal("cancelled ticket")
+	}
+	call("DELETE", sp, "", "", str(get(sp), "etag"), 200)
+	call("GET", ep, "", "", "", 404)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -64,6 +65,7 @@ func TestFreshWorker(t *testing.T) {
 	run("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'airedale','demo','https://test.invalid','site',true,'healthy')", conn, org)
 	run("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,$5,'{read,sync,comment,webhook}')", g, org, ws, conn, project)
 	run("insert into source_bindings(id,organization_id,workspace_id,grant_id,kind,sync_mode,trigger_mode,filters,allowed_actions,enabled_at,writer_epoch) values($1,$2,$3,$4,'airedale','hybrid','automatic','{}','{read,sync,comment,webhook}',now()-interval '1 hour',1)", b, org, ws, g)
+	run("insert into policies(id,organization_id,workspace_id,version,max_risk,max_parallel,enabled) values($1,$2,$3,1,1,1,true)", id(), org, ws)
 	a := Reader{Origin: "https://test.invalid", TokenDir: t.TempDir()}
 	dir := filepath.Join(a.TokenDir, conn)
 	must(os.Mkdir(dir, 0700))
@@ -169,6 +171,27 @@ func TestFreshWorker(t *testing.T) {
 	if j.ID != first.Job {
 		t.Fatal("backoff")
 	}
+	write := func(j queue.Job) error {
+		return scope.Within(ctx, func(tx pgx.Tx) error {
+			return (ticket.Writer{TicketID: j.Ticket, InputID: j.Version, JobID: j.ID, Owner: j.Owner, Token: j.Token, Epoch: j.Epoch}).CheckWrite(ctx, tx)
+		})
+	}
+	must(write(j))
+	for _, field := range []struct{ deny, restore string }{
+		{"update external_accounts set verified_at=null", "update external_accounts set verified_at=now()"},
+		{"update policies set enabled=false", "update policies set enabled=true"},
+	} {
+		run(field.deny)
+		if !errors.Is(write(j), pgx.ErrNoRows) || q.Validate(ctx, j) == nil {
+			t.Fatal(field.deny)
+		}
+		run(field.restore)
+	}
+	run("update connection_grants set revoked_at=now()")
+	if !errors.Is(write(j), pgx.ErrNoRows) || q.Validate(ctx, j) == nil {
+		t.Fatal("revoked writer")
+	}
+	run("update connection_grants set revoked_at=null")
 	must(q.Complete(ctx, j, nil))
 	run("update work_items set available_at=now() where id=$1", x.j.ID)
 	j, e = q.Claim(ctx, "b")
@@ -210,15 +233,37 @@ func TestFreshWorker(t *testing.T) {
 	run("insert into credentials(id,user_id,kind,digest,expires_at) values($1,$2,'session',$3,now()+interval '5 minutes')", id(), u, base64.RawURLEncoding.EncodeToString(sum[:]))
 	mux := http.NewServeMux()
 	ticket.Register(mux, p, ticket.Config{Reader: a, Origin: "https://local.invalid", UploadDir: t.TempDir()})
-	req := httptest.NewRequest("POST", "/api/v1/workspaces/"+ws+"/tickets/"+first.Ticket+"/messages", strings.NewReader(`{"body":"hello","visibility":"public"}`))
-	req.Header.Set("Authorization", "Bearer admin")
-	req.Header.Set("Idempotency-Key", "send")
-	req.Header.Set("If-Match", `"v1"`)
-	w := httptest.NewRecorder()
-	mux.ServeHTTP(w, req)
-	if w.Code != 202 {
-		t.Fatal(w.Code, w.Body.String())
+	request := func(method, path, body, key, etag string, want int) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(method, "/api/v1/workspaces/"+ws+"/tickets/"+first.Ticket+path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer admin")
+		req.Header.Set("Idempotency-Key", key)
+		req.Header.Set("If-Match", etag)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatal(w.Code, w.Body.String())
+		}
+		var response map[string]any
+		must(json.Unmarshal(w.Body.Bytes(), &response))
+		return response
 	}
+	jobs := request("GET", "/jobs?eventId=first", "", "", "", 200)["items"].([]any)
+	found := false
+	for _, item := range jobs {
+		row := item.(map[string]any)
+		if row["jobId"] == first.Job && row["operationId"] == first.Receipt {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("missing source job")
+	}
+	send := func(key string) any {
+		version := request("GET", "", "", "", "", 200)["version"].(string)
+		return request("POST", "/messages", `{"body":"hello","visibility":"public"}`, key, fmt.Sprintf("%q", version), 202)["operationId"]
+	}
+	send("send")
 	if e = q.Deliver(ctx, a); !errors.Is(e, source.Unknown) {
 		t.Fatal("lost response", e)
 	}
@@ -227,9 +272,18 @@ func TestFreshWorker(t *testing.T) {
 	restart := queue.Store{Scope: scope, TTL: 10 * time.Second, MaxAttempts: 2}
 	must(restart.Deliver(ctx, a))
 	assert("select count(*)=1 from operation_receipts r join outbox_events o on r.id::text=o.event_key where r.state='recorded' and r.external_ref=$1 and o.delivered_at is not null and attempts=2", remote)
+	revoked := send("revoked")
+	run("update connection_grants set revoked_at=now()")
+	if !errors.Is(q.Deliver(ctx, a), source.Hidden) || posts != 2 {
+		t.Fatal("revoked delivery")
+	}
+	assert("select state='failed' from operation_receipts where id=$1", revoked)
+	run("update connection_grants set revoked_at=null")
+	stale := send("stale")
 	schedule("fence", 1, 0)
 	j, e = q.Claim(ctx, "a")
 	must(e)
+	must(write(j))
 	run("update tickets set control='manual_takeover'")
 	if q.Complete(ctx, j, nil) == nil {
 		t.Fatal("takeover")
@@ -245,11 +299,16 @@ func TestFreshWorker(t *testing.T) {
 	c.SourceRevision = version
 	next, e := sync.Receive(ctx, intake.Push, c, true)
 	must(e)
-	if next.Version == first.Version || q.Complete(ctx, j, nil) == nil {
+	assert("select state='failed' from operation_receipts where id=$1", stale)
+	if !errors.Is(q.Deliver(ctx, a), pgx.ErrNoRows) || posts != 2 {
+		t.Fatal("stale delivery")
+	}
+	if next.Version == first.Version || q.Complete(ctx, j, nil) == nil || !errors.Is(write(j), pgx.ErrNoRows) {
 		t.Fatal("revision")
 	}
 	j, e = q.Claim(ctx, "a")
 	must(e)
+	must(write(j))
 	status = "closed"
 	version = "v3"
 	c.EventID = "close"
@@ -257,7 +316,7 @@ func TestFreshWorker(t *testing.T) {
 	c.Kind = "ticket.closed"
 	_, e = sync.Receive(ctx, intake.Push, c, true)
 	must(e)
-	if q.Complete(ctx, j, nil) == nil {
+	if q.Complete(ctx, j, nil) == nil || !errors.Is(write(j), pgx.ErrNoRows) {
 		t.Fatal("closed")
 	}
 	assert("select status='closed' and current_revision=3 from tickets where id=$1", first.Ticket)
@@ -276,4 +335,12 @@ func TestFreshWorker(t *testing.T) {
 	must(sync.Pull(ctx, op))
 	assert("select state='recorded' from operation_receipts where id=$1", op)
 	assert("select state='processed' and not exists(select from work_items j where j.dedup_key='ticket:'||e.version_id||':'||j.stage) from ticket_events e where event_id='past'")
+	run("update policies set enabled=false")
+	ext = id()
+	c = source.Change{EventID: "manual", TicketID: ext, SourceRevision: version, Kind: "ticket.created", OccurredAt: time.Now()}
+	manual, e := sync.Receive(ctx, intake.Push, c, true)
+	must(e)
+	if manual.Ticket == "" || manual.Job != "" {
+		t.Fatal("manual intake without policy")
+	}
 }

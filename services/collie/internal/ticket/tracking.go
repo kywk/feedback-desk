@@ -46,7 +46,7 @@ func (s *request) track() (obj, error) {
  'eventId',e.event_id,'connectionId',e.binding_id,'kind',e.kind,'occurredAt',e.occurred_at,
  'sourceRevision',v.source_revision,'inputRevision','i'||v.revision,
  'actorRef',coalesce(r.actor_ref,'source'),'operationId',r.id,
- 'commentId',case when e.kind like 'comment.%' then coalesce(r.result#>>'{event,commentId}',c.id::text,e.event_id) end,
+ 'commentId',case when e.kind like 'comment.%' then coalesce(r.result#>>'{event,commentId}',r.result->>'commentId',c.id::text,e.event_id) end,
  'version',coalesce(r.result#>>'{event,version}','v'||v.revision),
  'progress',coalesce(r.result#>>'{event,progress}',e.state),
  'control',coalesce(r.result#>>'{event,control}',v.snapshot->>'control','blocked')))
@@ -57,14 +57,14 @@ func (s *request) track() (obj, error) {
 	}
 	q := s.r.URL.Query()
 	return s.objects(`select jsonb_strip_nulls(jsonb_build_object(
- 'jobId',w.id,'eventId',r.trigger_ref,'inputRevision','i'||v.revision,
+ 'jobId',w.id,'eventId',coalesce(o.result->>'eventId',r.trigger_ref),'inputRevision','i'||v.revision,
  'stage',w.stage,'state',w.state,'priority',w.priority,'attempts',w.attempts,
  'availableAt',w.available_at,'leaseUntil',w.lease_until,
  'taskId',(select id from agent_tasks where work_id=w.id and input_version_id=v.id order by created_at desc,id desc limit 1),
  'operationId',o.id,'errorCode',case when w.last_error is not null then 'work_failed' end))
  from work_items w join workflow_runs r on r.id=w.run_id join ticket_versions v on v.id=r.version_id
  left join operation_receipts o on o.id::text=r.trigger_ref and o.result->>'ticketId'=r.ticket_id::text
- where r.ticket_id=$1 and ($2='' or w.state=$2) and ($3='' or r.trigger_ref=$3)
+ where r.ticket_id=$1 and ($2='' or w.state=$2) and ($3='' or coalesce(o.result->>'eventId',r.trigger_ref)=$3)
  order by w.created_at desc,w.id`, "jobId", s.tid, q.Get("state"), q.Get("eventId"))
 }
 

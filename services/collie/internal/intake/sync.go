@@ -115,7 +115,7 @@ func (s Sync) receive(ctx context.Context, ch Channel, c source.Change, authoriz
 			}
 			trigger := old.Trigger == "automatic" || old.Trigger == "label" && slices.Contains(r.Labels, old.Value) || old.Trigger == "command" && c.Kind == "analysis.requested"
 			if imp == "" && authorized && trigger && c.SourceRevision == r.Version && r.Writable() && (old.Control == "" || old.Control == "active") && !c.OccurredAt.Before(old.Enabled) && !strings.HasSuffix(c.Kind, ".deleted") && c.Kind != "ticket.closed" {
-				out.Job, e = queue.Schedule(ctx, tx, out.Version, "analyze", 0, 0)
+				out.Job, e = queue.ScheduleAnalysis(ctx, tx, out.Version, out.Receipt)
 				if e != nil {
 					return e
 				}
@@ -182,7 +182,7 @@ func (s Sync) advance(ctx context.Context, tx pgx.Tx, out *Result, o observation
 	if r.Labels == nil {
 		r.Labels = []string{}
 	}
-	m := map[string]any{"summary": r.Summary, "description": r.Description, "sourceState": r.SourceState, "labels": r.Labels, "environment": r.Environment}
+	m := map[string]any{"summary": r.Summary, "description": r.Description, "sourceState": r.SourceState, "control": r.Control, "labels": r.Labels, "environment": r.Environment}
 	if r.Component != "" {
 		m["component"] = r.Component
 	}

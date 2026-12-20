@@ -21,7 +21,7 @@ func (s Store) take(ctx context.Context, kind string) (delivery, error) {
 	if s.TTL <= 0 || s.MaxAttempts < 1 {
 		return d, ErrFenced
 	}
-	e := s.Within(ctx, func(tx pgx.Tx) error {
+	e := s.workerTx(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `with candidate as (
  select o.id,r.actor_ref,r.state from outbox_events o join operation_receipts r on r.id::text=o.event_key
  join source_bindings b on b.id::text=o.payload->>'connectionId' and b.kind=$2
@@ -80,7 +80,7 @@ func (s Store) Deliver(ctx context.Context, w src.Writer) error {
 	}
 	s.User = d.user
 	var msg src.Comment
-	e = s.Within(ctx, func(tx pgx.Tx) error { var err error; msg, err = s.message(ctx, tx, d); return err })
+	e = s.workerTx(ctx, func(tx pgx.Tx) error { var err error; msg, err = s.message(ctx, tx, d); return err })
 	if e == nil {
 		var snap src.Snapshot
 		snap, e = w.Read(ctx, msg.Reference)
@@ -88,7 +88,7 @@ func (s Store) Deliver(ctx context.Context, w src.Writer) error {
 			e = ErrFenced
 		}
 		if e == nil {
-			e = s.Within(ctx, func(tx pgx.Tx) error {
+			e = s.workerTx(ctx, func(tx pgx.Tx) error {
 				current, err := s.message(ctx, tx, d)
 				if err != nil {
 					return err
@@ -120,7 +120,7 @@ func (s Store) Deliver(ctx context.Context, w src.Writer) error {
 	if e != nil || ref == "" {
 		return s.settle(ctx, d, src.Unknown)
 	}
-	return s.Within(ctx, func(tx pgx.Tx) error {
+	return s.workerTx(ctx, func(tx pgx.Tx) error {
 		current, err := s.message(ctx, tx, d)
 		if err != nil {
 			return err
@@ -138,7 +138,7 @@ func (s Store) settle(ctx context.Context, d delivery, cause error) error {
 	} else if d.attempts >= s.MaxAttempts || errors.Is(cause, src.Hidden) || errors.Is(cause, ErrFenced) {
 		state = "failed"
 	}
-	if e := s.Within(ctx, func(tx pgx.Tx) error { return d.record(ctx, tx, state, "") }); e != nil {
+	if e := s.workerTx(ctx, func(tx pgx.Tx) error { return d.record(ctx, tx, state, "") }); e != nil {
 		return e
 	}
 	return cause
@@ -152,6 +152,6 @@ func (d delivery) record(ctx context.Context, tx pgx.Tx, state, ref string) erro
 	if tag.RowsAffected() != 1 {
 		return ErrFenced
 	}
-	_, e = tx.Exec(ctx, `update operation_receipts set state=$2,external_ref=nullif($3,''),checked_at=now() where id=$1`, d.operation, state, ref)
+	_, e = tx.Exec(ctx, `update operation_receipts set state=$2,external_ref=nullif($3,''),checked_at=now() where id=$1 and state in ('accepted','reconciling')`, d.operation, state, ref)
 	return e
 }

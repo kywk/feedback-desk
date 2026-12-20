@@ -76,7 +76,7 @@ func (s *request) remote(b binding, id string) (source.Snapshot, error) {
 	ref := source.Reference{Kind: b.kind, Connection: b.connection, Endpoint: b.endpoint, Project: b.project, Actor: b.actor, ExternalID: id}
 	var r source.Snapshot
 	var e error
-	if s.write && one(b.kind, "jira gitlab") {
+	if one(b.kind, "jira gitlab") {
 		scope := source.Scope{Pool: s.pool, Org: s.org, Workspace: s.ws, User: s.user}
 		r, e = scope.ReadInTx(s, s.tx, s.Reader, ref)
 	} else {

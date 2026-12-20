@@ -39,6 +39,9 @@ function verifyWave(file, fixtures) {
 const r3 = verifyWave('airedale/verify.cjs', ['airedale/examples.yaml'])
 const r5 = verifyWave('integrations/verify-r5.cjs', ['integrations/examples.yaml'])
 verifyWave('agents/verify-r6.cjs', ['agents/operations.json','agents/r6.examples.json','agents/receipt.schema.json'])
+require('./agents/r6-admin.verify.cjs')
+require('./agents/verify-r7.cjs')
+require('./agents/r8.verify.cjs')
 
 ajv.addKeyword('components')
 let n = 0

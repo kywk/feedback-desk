@@ -14,6 +14,7 @@ import (
 	"collie/internal/analysisworker"
 	"collie/internal/intake"
 	"collie/internal/integration/airedale"
+	"collie/internal/native"
 	"collie/internal/queue"
 	"collie/internal/source"
 	"dbcheck"
@@ -62,6 +63,13 @@ func main() {
 	}
 	path := os.Getenv("COLLIE_ANALYSIS_CONFIG")
 	if path != "" {
+		if file := os.Getenv("COLLIE_NATIVE_CONFIG"); file != "" {
+			reader, err := native.New(scope, file, writer)
+			if err != nil {
+				log.Fatal("invalid native configuration")
+			}
+			q.Reader = reader.Analysis()
+		}
 		worker, err := analysisworker.New(ctx, q, writer, path)
 		if err != nil {
 			log.Fatal("invalid analysis configuration or principal")

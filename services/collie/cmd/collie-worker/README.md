@@ -41,3 +41,11 @@ RD 只收到摘要、契約識別碼及通過檢查的證據 ID。R6 事件缺�
 
 先備妥工作區核准指引，再由管理 API 建立提供者和角色定義。外部實例由管理 API 發碼，透過 /api/v1/agent-pairings/exchange 一次兌換，與 MCP task_pair 分開。外部獨立查回與停止證明尚未接入。未證實停止與回收時不重送。整合後在 services/collie 執行
 `unset GOROOT; go test ./cmd/collie-worker ./internal/analysisworker`。
+
+## Jira 與 GitLab 分析
+
+管理端與分析端共用 [collie-native 設定](../collie-native/README.md) 的 COLLIE_NATIVE_CONFIG、COLLIE_ORG_ID、COLLIE_WORKSPACE_ID、COLLIE_WORKER_USER。每份設定限一個工作區。管理端另保留 COLLIE_NATIVE_GRANTS，讀原單時須配置登入人員本人的 Delegates 項目，並通過工作區及來源驗權。分析端只用 ServiceActor，COLLIE_ANALYSIS_CONFIG 的 Binding 指向該來源綁定。更換設定或 writer_epoch 後同步重啟。
+
+每個分析程序只領該 Binding 的 analyze、triage、analysis，工作區共用並行上限。原生同步與原生留言投遞只交給 collie-native，沿用逐筆外送核准及收據對帳。每個工作區同一供應商的綁定應放在同一份完整設定，避免多個原生程序用不完整的路由領取同一供應商的留言。Airedale 同步與留言仍使用原有設定，COLLIE_BINDING_ID 僅供 Airedale 同步。
+
+在 services/collie 執行 `sh internal/native/test-fresh.sh`。使用本機映像、新建無外網 PostgreSQL 與合成來源回應，成功後停止測試容器。

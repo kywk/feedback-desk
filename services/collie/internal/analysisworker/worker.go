@@ -28,7 +28,7 @@ type Worker struct {
 }
 
 func New(ctx context.Context, q queue.Store, writer source.Writer, path string) (*Worker, error) {
-	if q.Pool == nil || (q.Reader == nil) != (writer == nil) || q.TTL < time.Second || q.Limit < 1 || q.MaxAttempts < 1 || !validID(q.Org) || !validID(q.Workspace) || !validID(q.User) {
+	if q.Pool == nil || (writer != nil && (q.Reader == nil || writer.Kind() != "airedale")) || q.TTL < time.Second || q.Limit < 1 || q.MaxAttempts < 1 || !validID(q.Org) || !validID(q.Workspace) || !validID(q.User) {
 		return nil, agent.ErrInvalid
 	}
 	c, err := load(path)
@@ -102,7 +102,7 @@ func (w *Worker) Run(parent context.Context) error {
 		if err := w.engine.Reconcile(ctx); err != nil {
 			log.Print("analysis reconciliation pending")
 		}
-		j, err := w.engine.Queue.Claim(ctx, w.owner)
+		j, err := w.claim(ctx)
 		if err == nil {
 			e := w.engine
 			e.Executor = &executor{Worker: w, job: j}

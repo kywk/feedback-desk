@@ -5,6 +5,7 @@ toolchain go1.27.4
 use (
 	./runtimes/agent-bridge
 	./runtimes/agent-runtime
+	./runtimes/repair-runner
 	./services/airedale
 	./services/collie
 	./services/dbcheck

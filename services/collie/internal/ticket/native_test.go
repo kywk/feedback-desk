@@ -188,12 +188,16 @@ func TestNativeWriteReaderScope(t *testing.T) {
 	if _, err := s.remote(b, "101"); err != nil || tx.begins != 1 {
 		t.Fatalf("expected nested access check, begins=%d err=%v", tx.begins, err)
 	}
+	s.write = false
+	if _, err := s.remote(b, "101"); err != nil || tx.begins != 2 {
+		t.Fatalf("read scope: begins=%d err=%v", tx.begins, err)
+	}
 	pool, org, workspace, user := scope, scope, scope, scope
 	pool.Pool = new(pgxpool.Pool)
 	org.Org, workspace.Workspace, user.User = newID(), newID(), newID()
 	for name, other := range map[string]source.Scope{"pool": pool, "org": org, "workspace": workspace, "user": user} {
 		s.Reader = nativeProbe{other}
-		if _, err := s.remote(b, "101"); err != source.Hidden || tx.begins != 1 {
+		if _, err := s.remote(b, "101"); err != source.Hidden || tx.begins != 2 {
 			t.Fatalf("scope mismatch %s: begins=%d err=%v", name, tx.begins, err)
 		}
 	}

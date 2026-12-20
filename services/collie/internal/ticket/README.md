@@ -23,4 +23,6 @@
 
 - 來源綁定 ID 是 source_bindings.id。外部單分開保存來源版本、有效輸入 iN 與本機強 ETag vN。內部留言只改本機版本。外部公開留言先寫入 ticket.comment，使用操作 UUID 對帳。含附件時整筆拒送。
 - 人工接手、暫停、取消、關單與有效補件在同一交易撤銷舊工作，尚未送出的留言收據轉 failed，結果不明者保留 reconciling。單一任務取消只撤銷對應工作。執行端未確認停止前維持 cancelling，交回會被拒絕。交回成功後用新輸入及新租約重新分析。
-- R5 的 Receiver、Webhook 驗簽、Jira、GitLab 與原生查詢，R7 的實際派工、停止確認、核准、拒絕及人工對帳執行仍未接通。reconcile 目前只記收據。詳見[排程接點](../queue/README.md)。
+- R5 的 Receiver、Webhook 驗簽、Jira、GitLab 與原生查詢，R7 的實際派工、停止確認及人工對帳執行仍未接通。reconcile 目前只記收據。詳見[排程接點](../queue/README.md)。
+
+- [T19 核准與退回](../workflow/README.md)沿用工單控制與收據，需由管理服務注入審查接點。

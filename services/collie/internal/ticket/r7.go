@@ -1,6 +1,7 @@
 package ticket
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -90,4 +91,15 @@ func AnalysisHandler(p *pgxpool.Pool, c Config, next func(*http.Request, Analysi
 		}
 		json.NewEncoder(w).Encode(out)
 	}
+}
+
+// ReviewPort avoids a ticket -> analysis -> ticket dependency.
+type ReviewPort interface {
+	CanReview(context.Context, AnalysisAccess) bool
+	Decide(context.Context, AnalysisAccess, ReviewRequest) error
+}
+type ReviewRequest struct{ Action, PlanID, PlanRevision, PolicyRevision, Reason string }
+
+func (s *request) access() AnalysisAccess {
+	return AnalysisAccess{Tx: s.tx, Org: s.org, Workspace: s.ws, User: s.user, Ticket: str(s.detail, "ticketId"), Input: str(s.detail, "inputRevision"), Source: str(s.detail, "sourceRevision"), Builtin: s.binding.kind == "builtin"}
 }

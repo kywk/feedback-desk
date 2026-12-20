@@ -47,6 +47,9 @@ func (c config) approved(t agent.Task) string {
 	return id
 }
 func (w *worker) check(ctx context.Context, tx pgx.Tx, s platform.Scope, t agent.Task, e agent.Event) (authority.Decision, error) {
+	if w.review != nil {
+		return w.checkReviewer(ctx, tx, s, t, e)
+	}
 	var deny authority.Decision
 	c, j, r := w.cfg, w.job, t.Route
 	if s != w.scope || t.Phase != "repair" || r.Source != "corgi" || r.Protocol != "a2a_1.0" || r.Provider != c.Provider || r.ProviderVersion != c.Version || r.Definition != c.Definition || r.Target != c.Alias || r.Instruction != c.Instruction || r.Instance != "" {
@@ -164,8 +167,10 @@ func (w *worker) live(ctx context.Context, t agent.Task, action string) error {
 		return agent.ErrDenied
 	}
 	return w.store.Queue.Within(ctx, func(tx pgx.Tx) error {
-		if err := w.liveGroup(ctx, tx, w.cfg.approved(t), t.Key, e.Bases); err != nil {
-			return err
+		if w.review == nil {
+			if err := w.liveGroup(ctx, tx, w.cfg.approved(t), t.Key, e.Bases); err != nil {
+				return err
+			}
 		}
 		_, err := w.store.Agents.Auth.Authorize(ctx, tx, w.scope, t, agent.Event{Action: "heartbeat"})
 		return err

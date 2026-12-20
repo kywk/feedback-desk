@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"collie/internal/repair"
@@ -267,4 +268,37 @@ func TestEvidence(t *testing.T) {
 	if _, e := a.Inspect(t.Context(), x); e == nil {
 		t.Fatal("changed original")
 	}
+}
+
+func TestStopResult(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var a attempt
+		deadline := time.Now().Add(4 * time.Second)
+		a.x.Request.Deadline = deadline
+		expired, stop := context.WithDeadline(t.Context(), deadline)
+		defer stop()
+		early, cancel := context.WithDeadline(t.Context(), deadline)
+		cancel()
+		time.Sleep(5 * time.Second) // Both results arrive after cleanup.
+		synctest.Wait()
+		for _, tc := range []struct {
+			ctx          context.Context
+			status, want string
+			reclaimed    bool
+		}{
+			{expired, "cancelled", "timed_out", true},
+			{early, "timed_out", "cancelled", true},
+			{expired, "cancelled", "", false},
+			{expired, "blocked", "", true},
+		} {
+			b, err := json.Marshal(repair.Output{Status: tc.status, Reclaimed: tc.reclaimed, ChangedPaths: []string{}, PassedChecks: []string{}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			o, err := a.result(tc.ctx, b)
+			if o.Status != tc.want || (err != nil) != (tc.want == "") {
+				t.Errorf("%s after %v: got %q, %v, want %q", tc.status, tc.ctx.Err(), o.Status, err, tc.want)
+			}
+		}
+	})
 }

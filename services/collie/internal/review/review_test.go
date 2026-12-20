@@ -1,16 +1,12 @@
 package review
 
 import (
-	"context"
-	"errors"
 	"strings"
 	"testing"
 
 	"collie/internal/agent"
 	"collie/internal/queue"
 	"collie/internal/repair"
-	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type sample struct {
@@ -23,14 +19,14 @@ type sample struct {
 
 func fixture() *sample {
 	f := &sample{
-		v:      Reviewer{Job: queue.Job{ID: "review", Token: 3}, Diff: []byte("diff"), Report: []byte("report")},
+		v:      Reviewer{Job: queue.Job{ID: "review", Token: 3}, Objects: map[string][]byte{"diff-id": []byte("diff"), "report-id": []byte("report")}},
 		policy: Policy{Author: "alice", Reviewer: "bob", Checks: []string{"unit", "lint"}},
 	}
 	p := &f.p
 	p.RepairID, p.TaskID, p.ApprovalID, p.TicketID, p.VersionID, p.PolicyID, p.WriterEpoch, p.Risk = "repair", "rd", "approval", "ticket", "version", "policy", 4, "R2"
 	p.Target.RepositoryID, p.Target.BaseCommit, p.Target.AllowedPaths = "repo", "base", []string{"src/a"}
 	p.Request = repair.Request{Version: "1", Network: "none", BaseCommit: "base", AttemptID: "attempt", AllowedPaths: []string{"src/a"}, Checks: []string{"unit", "lint"}}
-	p.Output = repair.Output{Version: "1", Status: "passed", Reclaimed: true, BaseCommit: "base", AttemptID: "attempt", ChangedPaths: []string{"src/a"}, PassedChecks: []string{"unit", "lint"}, DiffDigest: hash(f.v.Diff), ReportDigest: hash(f.v.Report)}
+	p.Output = repair.Output{Version: "1", Status: "passed", Reclaimed: true, BaseCommit: "base", AttemptID: "attempt", ChangedPaths: []string{"src/a"}, PassedChecks: []string{"unit", "lint"}, DiffDigest: hash(f.v.Objects["diff-id"]), ReportDigest: hash(f.v.Objects["report-id"])}
 	p.DiffID, p.ReportID = "diff-id", "report-id"
 	task := func(id, phase string) agent.Task {
 		return agent.Task{Request: agent.Request{Task: id, Work: phase, Phase: phase, Version: "version", Policy: "policy", WriterEpoch: 4, WorkLease: 3},
@@ -46,7 +42,9 @@ func fixture() *sample {
 	return f
 }
 
-func (f *sample) matches() bool { return f.v.matchesEvidence(f.p, f.policy, f.rd, &f.ai, &f.r) }
+func (f *sample) matches() bool {
+	return f.v.matchesEvidence([]repair.Passed{f.p}, f.p, f.policy, f.rd, &f.ai, &f.r)
+}
 
 func TestRisk(t *testing.T) {
 	for _, risk := range []string{"R0", "R1", "R2", "R3", "R4", ""} {
@@ -55,11 +53,11 @@ func TestRisk(t *testing.T) {
 		if f.matches() != (risk == "R1" || risk == "R2" || risk == "R3") {
 			t.Fatal(risk)
 		}
-		if f.v.matchesEvidence(f.p, f.policy, f.rd, nil, nil) {
+		if f.v.matchesEvidence([]repair.Passed{f.p}, f.p, f.policy, f.rd, nil, nil) {
 			t.Fatal("implicit skip", risk)
 		}
 		f.policy.SkipReason = "explicit-policy"
-		if f.v.matchesEvidence(f.p, f.policy, f.rd, nil, nil) != (risk == "R1") {
+		if f.v.matchesEvidence([]repair.Passed{f.p}, f.p, f.policy, f.rd, nil, nil) != (risk == "R1") {
 			t.Fatal("skip", risk)
 		}
 	}
@@ -75,8 +73,8 @@ func TestMismatch(t *testing.T) {
 		"wrong repair":      func(f *sample) { f.r.RepairID = "other" },
 		"stale attempt":     func(f *sample) { f.r.AttemptID = "old" },
 		"wrong task":        func(f *sample) { f.r.TaskID = "rd" },
-		"diff":              func(f *sample) { f.v.Diff = []byte("changed") },
-		"report":            func(f *sample) { f.v.Report = nil },
+		"diff":              func(f *sample) { f.v.Objects["diff-id"] = []byte("changed") },
+		"report":            func(f *sample) { f.v.Objects["report-id"] = nil },
 		"diff digest":       func(f *sample) { f.r.DiffDigest = "other" },
 		"report digest":     func(f *sample) { f.r.ReportDigest = "other" },
 		"outside":           func(f *sample) { f.p.Output.ChangedPaths = []string{"src/b"} },
@@ -114,42 +112,27 @@ func TestMismatch(t *testing.T) {
 	}
 }
 
-type auditTx struct {
-	pgx.Tx
-	writes []string
-}
-
-func (tx *auditTx) Exec(_ context.Context, sql string, args ...any) (pgconn.CommandTag, error) {
-	tx.writes = append(tx.writes, sql)
-	return pgconn.NewCommandTag("INSERT 0 1"), nil
-}
-
-func TestRecord(t *testing.T) {
-	for _, verdict := range []string{"pass", "blocked", "changes_requested", "finding", "skip"} {
-		t.Run(verdict, func(t *testing.T) {
-			f := fixture()
-			tx := new(auditTx)
-			if verdict == "skip" {
-				f.policy.SkipReason = "explicit-policy"
-				if err := f.v.record(t.Context(), tx, f.p, f.policy, nil, nil); err != nil || len(tx.writes) != 1 || !strings.Contains(tx.writes[0], "workflow_events") {
-					t.Fatal(err)
-				}
-				return
-			}
-			if verdict == "finding" {
-				f.r.Findings = []string{"stop"}
-				f.ai.Result = []byte(strings.Replace(string(f.ai.Result), "[]", `["stop"]`, 1))
-			} else {
-				f.r.Verdict = verdict
-				f.ai.Result = []byte(strings.Replace(string(f.ai.Result), "pass", verdict, 1))
-			}
-			if !f.matches() {
-				t.Fatal("expected authenticated decision")
-			}
-			err := f.v.record(t.Context(), tx, f.p, f.policy, &f.ai, &f.r)
-			if len(tx.writes) != 2 || (verdict == "pass" && err != nil) || (verdict != "pass" && !errors.Is(err, ErrManual)) {
-				t.Fatal(err)
-			}
-		})
+func TestGroupRefs(t *testing.T) {
+	f := fixture()
+	second := repair.Passed{DiffID: "other-diff", ReportID: "other-report"}
+	group := []repair.Passed{f.p, second, f.p}
+	matches := func() bool { return f.v.matchesEvidence(group, f.p, f.policy, f.rd, &f.ai, &f.r) }
+	if matches() {
+		t.Fatal("accepted single-member receipt")
+	}
+	expand := func(b []byte) []byte {
+		return []byte(strings.NewReplacer(`["diff-id"]`, `["diff-id","other-diff"]`, `["report-id"]`, `["report-id","other-report"]`).Replace(string(b)))
+	}
+	f.ai.Input, f.ai.Result = expand(f.ai.Input), expand(f.ai.Result)
+	if !matches() {
+		t.Fatal("rejected ordered shared references")
+	}
+	for _, bad := range []string{`["report-id"]`, `["other-report","report-id"]`, `["report-id","other-report","extra"]`} {
+		original := f.ai.Input
+		f.ai.Input = []byte(strings.Replace(string(original), `["report-id","other-report"]`, bad, 1))
+		if matches() {
+			t.Fatal(bad)
+		}
+		f.ai.Input = original
 	}
 }

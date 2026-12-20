@@ -85,8 +85,25 @@ func (a *Adapter) launch(ctx context.Context, t *attempt) (repair.Output, error)
 	if !cmd.ProcessState.Success() || err != nil && err != ctx.Err() {
 		return repair.Output{}, denied
 	}
-	o, e := t.decode(buf.data.Bytes())
-	if e != nil || (ctx.Err() != nil || !time.Now().Before(r.Deadline)) && o.Status != "cancelled" && o.Status != "timed_out" {
+	return t.result(ctx, buf.data.Bytes())
+}
+
+func (t *attempt) result(ctx context.Context, data []byte) (repair.Output, error) {
+	o, err := t.decode(data)
+	if err != nil {
+		return repair.Output{}, denied
+	}
+	// SIGTERM carries no reason. The supervisor context retains the first
+	// stop cause even if runner cleanup crosses the request deadline.
+	cause := ctx.Err()
+	expired := !time.Now().Before(t.x.Request.Deadline)
+	if o.Status == "cancelled" || o.Status == "timed_out" {
+		if cause == context.Canceled {
+			o.Status = "cancelled"
+		} else if cause == context.DeadlineExceeded || expired {
+			o.Status = "timed_out"
+		}
+	} else if cause != nil || expired {
 		return repair.Output{}, denied
 	}
 	return o, nil

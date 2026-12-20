@@ -15,7 +15,15 @@ func (r *deliveryRun) intent(i int, l Lookup) (Lookup, error) {
 		return Lookup{}, ErrStopped
 	}
 	l.RequestDigest = ""
-	l.RequestDigest = fingerprint([]any{r.Queue.Org, r.Queue.Workspace, r.Queue.User, r.key, r.instances, r.items, i, l})
+	fields := []any{r.Queue.Org, r.Queue.Workspace, r.Queue.User, r.key, r.instances, r.items, i, l}
+	if router, ok := r.Git.(GitRouter); ok {
+		dest := router.Destination(l.RepositoryID)
+		if dest.Instance == "" || dest.Instance != r.instances[i] || dest.ProjectID <= 0 {
+			return Lookup{}, ErrStopped
+		}
+		fields = append(fields, dest)
+	}
+	l.RequestDigest = fingerprint(fields)
 	return l, nil
 }
 
@@ -81,13 +89,31 @@ func (r *deliveryRun) deliver(ctx context.Context, i int) error {
 	if err := r.guardReview(ctx, false, read); err != nil {
 		return err
 	}
+	port := r.Git
+	op := current.Lookup.OperationID
+	if current.State == "" {
+		op = id()
+	}
+	if router, ok := port.(GitRouter); ok && current.State != "recorded" && current.State != "failed" {
+		var err error
+		port, err = router.Bind(GitSession{r, i, op, current.State == ""})
+		if err != nil || port == nil {
+			return ErrStopped
+		}
+	}
 	fresh := false
 	if current.State == "" {
-		prepared, err := r.Git.Prepare(ctx, p.Execution, p.Output)
+		prepared, err := port.Prepare(ctx, p.Execution, p.Output)
 		if err != nil {
 			return err
 		}
-		prepared.OperationID = id()
+		if _, bound := r.Git.(GitRouter); bound {
+			expected, err := r.intent(i, prepared)
+			if err != nil || prepared.OperationID != op || expected != prepared {
+				return ErrStopped
+			}
+		}
+		prepared.OperationID = op
 		l, err := r.intent(i, prepared)
 		if err != nil {
 			return err
@@ -120,7 +146,7 @@ func (r *deliveryRun) deliver(ctx context.Context, i int) error {
 	if err := r.guardReview(ctx, false, read); err != nil {
 		return err
 	}
-	if current.Lookup != original.Lookup {
+	if current.Lookup != original.Lookup || current.Lookup.OperationID != op && fresh {
 		return ErrStopped
 	}
 	if current.State == "recorded" {
@@ -130,9 +156,16 @@ func (r *deliveryRun) deliver(ctx context.Context, i int) error {
 		return ErrStopped
 	}
 	l := current.Lookup
-	call := r.Git.Lookup
+	if router, ok := r.Git.(GitRouter); ok && !fresh && op != l.OperationID {
+		var err error
+		port, err = router.Bind(GitSession{r, i, l.OperationID, false})
+		if err != nil || port == nil {
+			return ErrStopped
+		}
+	}
+	call := port.Lookup
 	if fresh && current.State == "pending" {
-		call = r.Git.Create
+		call = port.Create
 	}
 	result, err := call(ctx, l)
 	if err != nil || !validReceipt(l, result) {
@@ -178,4 +211,111 @@ func (r *deliveryRun) deliver(ctx context.Context, i int) error {
 	default:
 		return ErrReconciling
 	}
+}
+
+// GitRouter binds an isolated adapter per target, including on lookup-only recovery.
+type GitRouter interface {
+	Git
+	Destination(repository string) GitDestination
+	Bind(GitSession) (Git, error)
+}
+
+type GitDestination struct {
+	Instance, Origin, ProjectPath string
+	ProjectID                     int64
+}
+
+type GitSession struct {
+	run       *deliveryRun
+	index     int
+	operation string
+	fresh     bool
+}
+
+func (s GitSession) Target() (org, user, operation string, p Passed, fresh bool) {
+	r := s.run
+	return r.Queue.Org, r.Queue.User, s.operation, r.items[s.index], s.fresh
+}
+
+func (s GitSession) Intent(l Lookup) (Lookup, error) {
+	if l.OperationID != s.operation {
+		return Lookup{}, ErrStopped
+	}
+	return s.run.intent(s.index, l)
+}
+
+// Check repeats the worker's live group checks. Only the original pending
+// writer may spend attempts=0. A failed commit never authorizes network I/O.
+func (s GitSession) Check(ctx context.Context, l Lookup, step string) error {
+	r, i := s.run, s.index
+	return r.guardReview(ctx, false, func(tx pgx.Tx) error {
+		seal := fingerprint([]any{r.items, r.instances, r.waiver, r.Queue.User})
+		var ok bool
+		if r.waiver != "" {
+			if err := tx.QueryRow(ctx, `select true from workflow_events where run_id=$1 and stage='review' and reason=$2
+   and not exists(select from agent_tasks where work_id=$3)`, r.key.Run, "review.waived/"+r.waiver+"/"+seal, r.job.ID).Scan(&ok); err != nil {
+				return err
+			}
+		} else {
+			if err := tx.QueryRow(ctx, `select true from reviews v join agent_tasks t on t.id=v.task_id
+   join agent_attempts a on a.task_id=t.id join operation_receipts o on o.id=a.receipt_id
+   where t.work_id=$1 and t.operation_key=$2 and t.role='reviewer' and t.state='completed' and t.cancelled_at is null
+   and a.state='completed' and a.lease_token=$3 and a.definition_id=$4 and o.state='recorded' and o.action='agent.dispatch'
+   and v.repair_id=$5 and v.diff_digest=$6 and v.verdict='pass' and v.findings='[]'::jsonb for share of t,a,o`,
+				r.job.ID, "review:"+seal, r.job.Token, r.route.Route.Definition, r.items[0].RepairID, r.items[0].Output.DiffDigest).Scan(&ok); err != nil {
+				return err
+			}
+		}
+		for n, p := range r.items {
+			dest := r.Git.(GitRouter).Destination(p.Target.RepositoryID)
+			if dest.Instance == "" || dest.Instance != r.instances[n] || dest.ProjectID <= 0 {
+				return ErrStopped
+			}
+			if err := tx.QueryRow(ctx, `select true from repositories r join connection_grants g on g.id=r.grant_id
+   join connections c on c.id=g.connection_id where r.id=$1 and c.instance_key=$2
+   and r.locator in ($3,$3||'.git') and
+   ((rtrim(c.endpoint,'/')=$4 and g.resource_ref in (r.locator,substring(r.locator from length($4)+2)))
+    or (c.endpoint=r.locator and g.resource_ref=r.locator)) for share of r,g,c`,
+				p.Target.RepositoryID, dest.Instance, dest.Origin+"/"+dest.ProjectPath, dest.Origin).Scan(&ok); err != nil {
+				return err
+			}
+			v, err := r.receipt(ctx, tx, n)
+			if err != nil {
+				return err
+			}
+			if n < i && v.State != "recorded" || n > i && v.State != "" {
+				return ErrStopped
+			}
+			if n != i {
+				continue
+			}
+			if step == "commit" {
+				if !s.fresh || l != (Lookup{}) || v.State != "" {
+					return ErrStopped
+				}
+				continue
+			}
+			if l.OperationID != s.operation || v.Lookup != l || v.State == "failed" || v.State == "recorded" || step != "read" && (!s.fresh || v.State != "pending") {
+				return ErrStopped
+			}
+			if err := tx.QueryRow(ctx, `select true from workflow_events where run_id=$1 and stage='review' and reason=$2`, r.key.Run, "mr.pending/"+s.operation).Scan(&ok); err != nil {
+				return err
+			}
+		}
+		switch step {
+		case "commit", "read":
+			return nil
+		case "mr":
+			return tx.QueryRow(ctx, `select true from outbox_events where event_key=$1 and attempts=1 and delivered_at is null and lease_token=0 and lease_until is null`, s.operation).Scan(&ok)
+		case "push":
+			tag, err := tx.Exec(ctx, `update outbox_events set attempts=attempts+1 where event_key=$1 and topic='repair.mr'
+    and attempts=0 and delivered_at is null and lease_token=0 and lease_until is null and payload=$2`, s.operation, l)
+			if err != nil || tag.RowsAffected() != 1 {
+				return ErrStopped
+			}
+			return nil
+		default:
+			return ErrStopped
+		}
+	})
 }

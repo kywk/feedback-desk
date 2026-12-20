@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"collie/internal/agent"
@@ -29,10 +30,11 @@ import (
 )
 
 type target struct {
-	Directory, Branch, Approval, Summary string
-	DiffRefs                             []string
+	Directory, Locator, Branch, Approval, Summary string
+	DiffRefs                                      []string
 }
 type config struct {
+	ReviewSummary                                                                    string
 	Plan                                                                             repair.Key
 	Binding, Provider, Definition, Instruction, InstructionRevision, Alias, Currency string
 	Origin, Parent, Journal, Key                                                     string
@@ -43,6 +45,8 @@ type config struct {
 	Targets                                                                          map[string]target
 }
 type worker struct {
+	review          *ReviewGates
+	latest          atomic.Pointer[repair.Evidence]
 	cfg             config
 	revision, owner string
 	scope           platform.Scope
@@ -62,7 +66,10 @@ func valid(id string) bool {
 var digest = regexp.MustCompile("^sha256:[0-9a-f]{64}$")
 var segment = regexp.MustCompile("^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,199}$")
 
-func (c config) valid() bool {
+func (c config) valid(review bool) bool {
+	if review && (strings.TrimSpace(c.ReviewSummary) == "" || len([]rune(c.ReviewSummary)) > 2048) {
+		return false
+	}
 	for _, id := range []string{c.Plan.Ticket, c.Plan.Run, c.Plan.Plan, c.Binding, c.Provider, c.Definition, c.Instruction} {
 		if !valid(id) {
 			return false
@@ -75,6 +82,12 @@ func (c config) valid() bool {
 	}
 	seen := map[string]bool{}
 	for id, t := range c.Targets {
+		if review {
+			if !valid(id) || !valid(t.Approval) || strings.TrimSpace(t.Locator) == "" || t.Branch == "" || len(t.DiffRefs) != 0 || t.Summary != "" || t.Directory != "" {
+				return false
+			}
+			continue
+		}
 		if len(t.DiffRefs) == 0 {
 			return false
 		}
@@ -91,17 +104,23 @@ func (c config) valid() bool {
 	return digest.MatchString(c.Plan.Digest) && len(c.Targets) > 0 && len(c.Proofs) > 0 && c.Version > 0 && c.Tokens > 0 && c.Cost > 0 && !c.Deadline.IsZero() && c.InstructionRevision != "" && c.Currency != "" && segment.MatchString(c.Alias) && strings.HasPrefix(c.Origin, "https://") && private(c.Journal, true) && strings.TrimSpace(c.Key) != "" && !strings.ContainsAny(c.Key, "\r\n")
 }
 func Run(ctx context.Context, scope source.Scope, path, mode string, s repair.Sandbox, r repair.Runner) error {
-	if mode != "recover" && (mode != "execute" || s == nil || r == nil) || scope.Pool == nil || !private(path, false) {
+	if mode != "recover" && (mode != "execute" || s == nil || r == nil) {
+		return repair.ErrStopped
+	}
+	return run(ctx, scope, path, mode, s, r, nil)
+}
+func run(ctx context.Context, scope source.Scope, path, mode string, s repair.Sandbox, r repair.Runner, gates *ReviewGates) error {
+	if scope.Pool == nil || !private(path, false) {
 		return repair.ErrStopped
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	w := &worker{revision: fmt.Sprintf("%x", sha256.Sum256(b)), owner: uuid.Must(uuid.NewV7()).String()}
+	w := &worker{review: gates, revision: fmt.Sprintf("%x", sha256.Sum256(b)), owner: uuid.Must(uuid.NewV7()).String()}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
-	if d.Decode(&w.cfg) != nil || d.Decode(new(any)) != io.EOF || !w.cfg.valid() {
+	if d.Decode(&w.cfg) != nil || d.Decode(new(any)) != io.EOF || !w.cfg.valid(gates != nil) {
 		return agent.ErrInvalid
 	}
 	if !valid(scope.Org) || !valid(scope.Workspace) || !valid(scope.User) || w.scope.OrganizationID.Scan(scope.Org) != nil || w.scope.WorkspaceID.Scan(scope.Workspace) != nil || w.scope.UserID.Scan(scope.User) != nil {
@@ -144,6 +163,15 @@ func Run(ctx context.Context, scope source.Scope, path, mode string, s repair.Sa
 	if !time.Now().Before(w.cfg.Deadline) {
 		return agent.ErrDenied
 	}
+	if gates != nil {
+		if state != "running" {
+			return repair.ErrStopped
+		}
+		if err = w.claim(ctx, "review"); err != nil {
+			return err
+		}
+		return w.processReview(ctx)
+	}
 	switch state {
 	case "paused":
 		if err = w.store.Start(ctx, k); err != nil {
@@ -153,7 +181,7 @@ func Run(ctx context.Context, scope source.Scope, path, mode string, s repair.Sa
 	default:
 		return repair.ErrStopped
 	}
-	if err = w.claim(ctx); err != nil {
+	if err = w.claim(ctx, "repair"); err != nil {
 		return err
 	}
 	return w.store.Process(ctx, w.job)
@@ -161,9 +189,9 @@ func Run(ctx context.Context, scope source.Scope, path, mode string, s repair.Sa
 
 // Claim is workspace-wide in R7. Use the same capacity lock and lease
 // counters, narrowing eligibility before the update (including attempt zero).
-func (w *worker) claim(ctx context.Context) error {
+func (w *worker) claim(ctx context.Context, stage string) error {
 	q, k := w.store.Queue, w.cfg.Plan
-	j := queue.Job{Stage: "repair", Ticket: k.Ticket, Owner: w.owner}
+	j := queue.Job{Stage: stage, Ticket: k.Ticket, Owner: w.owner}
 	err := q.Within(ctx, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "select id from workspaces where id=$1 for share", q.Workspace); err != nil {
 			return err
@@ -177,10 +205,10 @@ func (w *worker) claim(ctx context.Context) error {
  join repair_plans p on p.run_id=f.id
  where j.run_id=f.id and f.id=$3 and t.id=$4 and t.binding_id=$5 and p.id=$6 and p.digest=$7
  and p.version=(select max(version) from repair_plans where run_id=f.id)
- and f.state='running' and t.phase='repair' and t.control='active' and t.current_revision=v.revision
- and j.stage='repair' and j.dedup_key='ticket:'||v.id||':repair' and j.state='pending' and j.attempts=0
+ and f.state='running' and t.phase=$9 and t.control='active' and t.current_revision=v.revision
+ and j.stage=$9 and j.dedup_key='ticket:'||v.id||':'||$9 and j.state='pending' and j.attempts=0
  and j.available_at<=clock_timestamp() and (select count(*) from work_items where state='leased' and lease_until>clock_timestamp())<$8
- returning j.id::text,v.id::text,v.source_revision,j.writer_epoch,j.attempts,j.lease_token,j.lease_until`, j.Owner, q.TTL.Microseconds(), k.Run, k.Ticket, w.cfg.Binding, k.Plan, k.Digest, q.Limit).Scan(&j.ID, &j.Version, &j.Revision, &j.Epoch, &j.Attempts, &j.Token, &j.Until)
+ returning j.id::text,v.id::text,v.source_revision,j.writer_epoch,j.attempts,j.lease_token,j.lease_until`, j.Owner, q.TTL.Microseconds(), k.Run, k.Ticket, w.cfg.Binding, k.Plan, k.Digest, q.Limit, stage).Scan(&j.ID, &j.Version, &j.Revision, &j.Epoch, &j.Attempts, &j.Token, &j.Until)
 	})
 	if err == nil {
 		w.job = j

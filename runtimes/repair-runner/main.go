@@ -90,13 +90,17 @@ func run(parent context.Context, root string, r Request) (out Output) {
 	ctx, cancel := context.WithDeadline(parent, r.Deadline)
 	defer cancel()
 	defer func() {
-		out.ElapsedMS = time.Since(start).Milliseconds()
-		if ctx.Err() != nil || !time.Now().Before(r.Deadline) || !out.Reclaimed {
+		now := time.Now()
+		out.ElapsedMS = now.Sub(start).Milliseconds()
+		err := ctx.Err()
+		// The supervisor's deadline SIGTERM may beat our local timer.
+		expired := err == context.DeadlineExceeded || !now.Before(r.Deadline)
+		if expired || err != nil || !out.Reclaimed {
 			out.Status = "blocked"
-			if ctx.Err() == context.Canceled {
-				out.Status = "cancelled"
-			} else if !time.Now().Before(r.Deadline) || ctx.Err() == context.DeadlineExceeded {
+			if expired {
 				out.Status = "timed_out"
+			} else if err == context.Canceled {
+				out.Status = "cancelled"
 			}
 			out.ChangedPaths = []string{}
 			out.PassedChecks = []string{}

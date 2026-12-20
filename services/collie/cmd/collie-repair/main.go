@@ -16,15 +16,20 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Replace both nil ports together when repairsandbox lands.
 func main() {
-	if err := run(nil, nil); err != nil {
+	if err := run(); err != nil {
 		log.Fatal("repair unavailable or requires reconciliation")
 	}
 }
-func run(s repair.Sandbox, r repair.Runner) error {
+func run() error {
+	return runWithReview(repairworker.ReviewGates{})
+}
+func runWithReview(gates repairworker.ReviewGates) error {
 	mode := os.Getenv("COLLIE_REPAIR_MODE")
-	if mode != "recover" && (mode != "execute" || s == nil || r == nil) {
+	if mode == "review" && !gates.Ready() {
+		return repair.ErrStopped
+	}
+	if mode != "review" && mode != "recover" && mode != "execute" {
 		return repair.ErrStopped
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -46,5 +51,16 @@ func run(s repair.Sandbox, r repair.Runner) error {
 		return err
 	}
 	scope := source.Scope{Pool: pool, Org: os.Getenv("COLLIE_ORG_ID"), Workspace: os.Getenv("COLLIE_WORKSPACE_ID"), User: os.Getenv("COLLIE_WORKER_USER")}
-	return repairworker.Run(ctx, scope, os.Getenv("COLLIE_REPAIR_CONFIG"), mode, s, r)
+	config := os.Getenv("COLLIE_REPAIR_CONFIG")
+	if mode == "review" {
+		return repairworker.RunReview(ctx, scope, config, gates)
+	}
+	if mode == "recover" {
+		return repairworker.Run(ctx, scope, config, mode, nil, nil)
+	}
+	a, err := repairworker.NewSandbox(scope, os.Getenv("COLLIE_REPAIR_ROOT"))
+	if err != nil {
+		return err
+	}
+	return repairworker.Run(ctx, scope, config, mode, a, a)
 }

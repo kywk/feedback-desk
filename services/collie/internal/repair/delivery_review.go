@@ -12,12 +12,9 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func (r *deliveryRun) review(ctx context.Context) error {
-	j, x := r.job, r.items[0]
-	var req agent.Request
-	var task agent.Task
-	var diffs, reports []string
-	for _, p := range r.items {
+// ReviewRefs preserves approved order and sends shared objects only once.
+func ReviewRefs(items []Passed) (diffs, reports []string) {
+	for _, p := range items {
 		if !slices.Contains(diffs, p.DiffID) {
 			diffs = append(diffs, p.DiffID)
 		}
@@ -25,6 +22,14 @@ func (r *deliveryRun) review(ctx context.Context) error {
 			reports = append(reports, p.ReportID)
 		}
 	}
+	return diffs, reports
+}
+
+func (r *deliveryRun) review(ctx context.Context) error {
+	j, x := r.job, r.items[0]
+	var req agent.Request
+	var task agent.Task
+	diffs, reports := ReviewRefs(r.items)
 	seal := fingerprint([]any{r.items, r.instances, r.waiver, r.Queue.User})
 	err := r.guardReview(ctx, false, func(tx pgx.Tx) error {
 		if r.waiver != "" {
@@ -112,15 +117,25 @@ func (r *deliveryRun) review(ctx context.Context) error {
 		}
 		if prior {
 			var ok bool
-			return tx.QueryRow(ctx, `select true from reviews where task_id=$1 and repair_id=$2 and diff_digest=$3 and verdict=$4 and findings=$5`, task.Task, x.RepairID, x.Output.DiffDigest, result.Verdict, result.Findings).Scan(&ok)
-		}
-		if _, err := tx.Exec(ctx, `insert into reviews(id,organization_id,workspace_id,repair_id,task_id,diff_digest,verdict,findings)
+			if err := tx.QueryRow(ctx, `select true from reviews where task_id=$1 and repair_id=$2 and diff_digest=$3 and verdict=$4 and findings=$5`, task.Task, x.RepairID, x.Output.DiffDigest, result.Verdict, result.Findings).Scan(&ok); err != nil {
+				return err
+			}
+		} else if _, err := tx.Exec(ctx, `insert into reviews(id,organization_id,workspace_id,repair_id,task_id,diff_digest,verdict,findings)
  values($1,scope_id('app.organization_id'),scope_id('app.workspace_id'),$2,$3,$4,$5,$6)`, id(), x.RepairID, task.Task, x.Output.DiffDigest, result.Verdict, result.Findings); err != nil {
 			return err
 		}
 		for _, p := range r.items {
 			b, _ := json.Marshal(Review{p.RepairID, p.Output.AttemptID, task.Task, p.Output.DiffDigest, p.Output.ReportDigest, result.Verdict, result.Findings})
-			if err := event(ctx, tx, r.key.Run, "review", string(b)); err != nil {
+			if prior {
+				var ok bool
+				if err := tx.QueryRow(ctx, "select count(*)=1 from workflow_events where run_id=$1 and stage='review' and reason=$2 and receipt_id=$3", r.key.Run, string(b), task.ReceiptID).Scan(&ok); err != nil || !ok {
+					return errors.Join(err, ErrStopped)
+				}
+				continue
+			}
+			if _, err := tx.Exec(ctx, `insert into workflow_events(id,organization_id,workspace_id,run_id,sequence,stage,actor_ref,reason,receipt_id)
+ select $1,scope_id('app.organization_id'),scope_id('app.workspace_id'),$2,coalesce(max(sequence),0)+1,
+ 'review',scope_id('app.user_id')::text,$3,$4 from workflow_events where run_id=$2`, id(), r.key.Run, string(b), task.ReceiptID); err != nil {
 				return err
 			}
 		}
@@ -142,13 +157,8 @@ func (r *deliveryRun) runReviewer(ctx context.Context, req agent.Request) (agent
 	}
 	c, cancel := context.WithDeadline(ctx, t.Deadline)
 	defer cancel()
-	if len(t.Route.Commands) != 0 {
+	if len(t.Route.Commands)+len(t.Route.Tools)+len(t.Route.Knowledge) != 0 {
 		return t, ErrStopped
-	}
-	for _, tool := range t.Route.Tools {
-		if tool != "read" {
-			return t, ErrStopped
-		}
 	}
 	external := t.Route.Source == "external"
 	for first := true; ; first = false {

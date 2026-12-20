@@ -15,8 +15,11 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func TestLeaseRecovery(t *testing.T) {
-	if os.Getenv("T20_FRESH") == "" {
+func TestLeaseRecovery(t *testing.T) { testLease(t, "repair") }
+func TestReviewLease(t *testing.T)   { testLease(t, "review") }
+
+func testLease(t *testing.T, stage string) {
+	if os.Getenv("T20_FRESH") == "" || (stage == "review") != (os.Getenv("T21_REVIEW_LEASE") == "1") {
 		t.Skip("requires isolated V1 fixture")
 	}
 	ctx := context.Background()
@@ -64,7 +67,7 @@ func TestLeaseRecovery(t *testing.T) {
 	seed("member_roles", "member_id,role", "$4,'developer'", newID(), wm)
 	binding, tid, version, pol, run := newID(), newID(), newID(), newID(), newID()
 	seed("source_bindings", "kind,sync_mode,trigger_mode,filters,allowed_actions,enabled_at,writer_epoch", "'builtin','builtin','manual','{}','{read}',now(),1", binding)
-	seed("tickets", "binding_id,instance_key,external_id,display_key,reporter_ref,status,phase,control,current_revision", "$4,'builtin','a','a','a','open','repair','active',1", tid, binding)
+	seed("tickets", "binding_id,instance_key,external_id,display_key,reporter_ref,status,phase,control,current_revision", "$4,'builtin','a','a','a','open',$5,'active',1", tid, binding, stage)
 	seed("ticket_versions", "ticket_id,revision,source_revision,input_digest,title,description,labels,snapshot", "$4,1,'s1','digest','test','','{}','{}'", version, tid)
 	seed("policies", "mode,version,max_risk,max_parallel,enabled,token_budget,cost_limit", "'autonomous_repair',1,2,1,true,200,1", pol)
 	seed("workflow_runs", "ticket_id,version_id,policy_id,round,trigger_ref,state", "$4,$5,$6,1,'test','running'", run, tid, version, pol)
@@ -74,7 +77,7 @@ func TestLeaseRecovery(t *testing.T) {
 	if _, e = queue.Schedule(ctx, tx, version, "analysis", 5, 0); e != nil {
 		t.Fatal(e)
 	}
-	job, e := queue.Schedule(ctx, tx, version, "repair", 0, 0)
+	job, e := queue.Schedule(ctx, tx, version, stage, 0, 0)
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -83,14 +86,25 @@ func TestLeaseRecovery(t *testing.T) {
 	}
 	q := queue.Store{Scope: source.Scope{Pool: p, Org: org, Workspace: ws, User: user}, Limit: 1, TTL: time.Second, MaxAttempts: 1}
 	w := worker{owner: newID(), cfg: config{Binding: binding, Plan: repair.Key{Ticket: tid, Run: run, Plan: plan, Digest: "digest"}}, store: repair.Store{Queue: q}}
-	if e = w.claim(ctx); e != nil {
+	if stage == "review" {
+		if e = w.claim(ctx, "repair"); !errors.Is(e, pgx.ErrNoRows) {
+			t.Fatal("wrong stage", e)
+		}
+	}
+	if e = w.claim(ctx, stage); e != nil {
 		t.Fatal(e)
 	}
-	if w.job.ID != job || w.job.Token != 1 || w.job.Attempts != 1 {
+	if w.job.Stage != stage || w.job.ID != job || w.job.Token != 1 || w.job.Attempts != 1 {
 		t.Fatal("unexpected lease")
 	}
 	if e = q.Heartbeat(ctx, w.job); e != nil {
 		t.Fatal(e)
+	}
+	if stage == "review" {
+		if e = w.claim(ctx, "review"); !errors.Is(e, pgx.ErrNoRows) {
+			t.Fatal("duplicate lease", e)
+		}
+		return
 	}
 	if e = w.recover(ctx); !errors.Is(e, pgx.ErrNoRows) {
 		t.Fatal("live lease recovery", e)
@@ -102,7 +116,7 @@ func TestLeaseRecovery(t *testing.T) {
 	if e = w.recover(ctx); e != nil {
 		t.Fatal(e)
 	}
-	if e = w.claim(ctx); !errors.Is(e, pgx.ErrNoRows) {
+	if e = w.claim(ctx, "repair"); !errors.Is(e, pgx.ErrNoRows) {
 		t.Fatal("reclaimed stopped job", e)
 	}
 	if e = q.Within(ctx, func(tx pgx.Tx) error {
@@ -110,5 +124,8 @@ func TestLeaseRecovery(t *testing.T) {
 		return tx.QueryRow(ctx, "select true from tickets t join workflow_runs f on f.ticket_id=t.id where t.id=$1 and t.control='blocked' and t.phase='handoff' and f.state='cancelled'", tid).Scan(&ok)
 	}); e != nil {
 		t.Fatal(e)
+	}
+	if os.Getenv("T20_RUNNER") != "" {
+		t.Run("sandbox", func(t *testing.T) { testSandbox(t, q.Scope) })
 	}
 }

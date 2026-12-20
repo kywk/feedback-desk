@@ -269,7 +269,7 @@ func (f *fixture) Send(_ context.Context, a agent.Assignment) (agent.Event, erro
 	if err := json.Unmarshal(a.Input, &in); err != nil {
 		return agent.Event{}, err
 	}
-	if in["role"] == "rd" && in["stage"] == "analysis" && len(a.Tools) == 1 && a.Tools[0] == "read" {
+	if in["role"] == "rd" && in["stage"] == "analysis" && len(a.Tools) == 0 {
 		delete(in, "ticket_ref")
 		factors := map[string]Factor{}
 		for _, key := range strings.Fields("cause_or_requirement implementation impact scope_and_checks verification") {

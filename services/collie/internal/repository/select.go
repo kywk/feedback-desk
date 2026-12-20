@@ -254,3 +254,52 @@ func covers(patterns []string, file string) bool {
 	}
 	return false
 }
+
+// Visible checks the original RD inputs for staff reads after the worker
+// lease has ended. It cannot authorize dispatch, review or tool execution.
+func Visible(ctx context.Context, tx pgx.Tx, task string, targets []analysis.Target) (bool, error) {
+	var ids []string
+	var active bool
+	err := tx.QueryRow(ctx, `select array(select jsonb_array_elements_text(a.input->'repositories')),
+ w.stopped_at is null and w.state not in ('cancelled','failed') and p.enabled
+ and not exists(select from policies newer where newer.version>p.version)
+ from agent_tasks a join work_items j on j.id=a.work_id join workflow_runs w on w.id=j.run_id
+ join policies p on p.id=w.policy_id where a.id=$1 and a.role='rd' and a.state='completed'`, task).Scan(&ids, &active)
+	if err != nil || !active || len(ids) == 0 {
+		return false, err
+	}
+	for _, id := range ids {
+		rows, err := load(ctx, tx, id)
+		if err != nil {
+			return false, err
+		}
+		if len(rows) != 1 || !valid(&rows[0].Config) {
+			return false, nil
+		}
+		v := rows[0]
+		if _, err = live(ctx, tx, v.Config); errors.Is(err, invalid) {
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
+		for _, rule := range v.Config.Rules {
+			if rule.Action == "read" && rule.Effect == "deny" {
+				return false, nil
+			}
+		}
+		for _, target := range targets {
+			if target.RepositoryID != id {
+				continue
+			}
+			if target.RuleVersion != v.RuleVersion {
+				return false, nil
+			}
+			for _, file := range target.AllowedPaths {
+				if v.Config.Mode == "local" && !local(v.Config.Locator, file) {
+					return false, nil
+				}
+			}
+		}
+	}
+	return true, nil
+}

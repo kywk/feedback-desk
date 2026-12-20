@@ -16,15 +16,16 @@ import (
 )
 
 type Engine struct {
-	Queue        queue.Store
-	Currency     string
-	Instance     string
-	Scope        platform.Scope
-	Agents       agent.Store
-	Executor     agent.Executor
-	Writer       source.Writer
-	Conversation Conversation
-	Decision     Decision
+	Queue                queue.Store
+	Currency             string
+	Instance, RDInstance string
+	Evidence             func(context.Context, pgx.Tx, Run, []string) ([]string, error)
+	Scope                platform.Scope
+	Agents               agent.Store
+	Executor             agent.Executor
+	Writer               source.Writer
+	Conversation         Conversation
+	Decision             Decision
 	// SelectRepositories must return policy-approved read targets in this transaction.
 	SelectRepositories func(context.Context, pgx.Tx, Run) ([]ID, error)
 }
@@ -106,6 +107,19 @@ func (e Engine) process(ctx context.Context, j queue.Job) (bool, error) {
 		req, route, err = e.plan(ctx, tx, r)
 		return err
 	})
+	if errors.Is(err, errNoRepositories) {
+		// R6 RD requires at least one repository. Retain the PM assessment.
+		return false, e.Queue.Complete(ctx, j, func(tx pgx.Tx) error {
+			r, err := e.run(ctx, tx, j)
+			if err != nil {
+				return err
+			}
+			if err = intent(ctx, tx, r, "repositories", ""); err != nil {
+				return err
+			}
+			return intent(ctx, tx, r, "handoff", "")
+		})
+	}
 	if errors.Is(err, errManual) {
 		return false, e.handoff(ctx, j)
 	}

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"collie/internal/repository"
 	"context"
 	"log"
 	"net/http"
@@ -69,6 +70,7 @@ func managementRoutes(pool *pgxpool.Pool) *http.ServeMux {
 	}
 	ticket.Register(mux, pool, cfg)
 	analysisapi.Register(mux, pool, cfg)
+	repository.Register(mux, pool, cfg)
 	workspace.Register(mux, pool)
 	agentadmin.Register(mux, pool)
 	template.Register(mux, pool)

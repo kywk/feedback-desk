@@ -134,6 +134,27 @@ func TestAttest(t *testing.T) {
 	stale := q
 	stale.VersionID = id()
 	reject(stale)
+	owner := u
+	recipient := u
+	recipient.TicketID, recipient.VersionID, recipient.RunID = id(), id(), id()
+	within(func(tx pgx.Tx) {
+		_, err := tx.Exec(ctx, `insert into tickets(id,organization_id,workspace_id,binding_id,instance_key,external_id,display_key,reporter_ref,status,phase,control,current_revision)
+ select $1,organization_id,workspace_id,binding_id,instance_key,'b','b','b','open','deployment','active',1 from tickets where id=$2`, recipient.TicketID, owner.TicketID)
+		must(err)
+		_, err = tx.Exec(ctx, `insert into ticket_versions(id,organization_id,workspace_id,ticket_id,revision,source_revision,input_digest,title,description,labels,snapshot)
+ values($1,$2,$3,$4,1,$5,'digest-b','B','','{}','{}')`, recipient.VersionID, s.OrganizationID, s.WorkspaceID, recipient.TicketID, recipient.SourceRevision)
+		must(err)
+		_, err = tx.Exec(ctx, `insert into workflow_runs(id,organization_id,workspace_id,ticket_id,version_id,policy_id,round,trigger_ref,state)
+ select $1,organization_id,workspace_id,$2,$3,policy_id,1,'test-b','running' from workflow_runs where id=$4`, recipient.RunID, recipient.TicketID, recipient.VersionID, owner.RunID)
+		must(err)
+	})
+	u = recipient
+	btag, _ := call("resolution", "", "", nil, 200)
+	call("case-links", btag, id(), obj{"action": "confirm", "caseId": u.PlanID}, 202)
+	b := q
+	b.Subject, b.OperationKey = recipient, id()
+	approve(b)
+	u = owner
 	approve(q)
 	tag, _ := read("blocked")
 	call("verifications", tag, id(), obj{"mode": "inspect", "planId": u.PlanID, "environmentId": u.EnvironmentID}, 202)
@@ -149,6 +170,45 @@ func TestAttest(t *testing.T) {
 	q.Result = "failed"
 	reject(q)
 	call("verifications", tag, id(), obj{"mode": "manual", "planId": u.PlanID, "environmentId": u.EnvironmentID, "manual": obj{"deploymentDigest": q.DeploymentDigest, "proofId": mid, "executedAt": q.ExecutedAt, "result": "passed", "coverage": q.Coverage}}, 202)
+	tag, check = read("passed")
+	ownerCheck := check
+	u = recipient
+	tag, _ = read("blocked")
+	call("verifications", tag, id(), obj{"mode": "inspect", "planId": u.PlanID, "environmentId": u.EnvironmentID}, 202)
+	tag, check = read("deployed")
+	b.Kind, b.OperationKey, b.Result, b.ExecutedAt = manual, id(), "passed", q.ExecutedAt
+	b.DeploymentDigest = q.DeploymentDigest
+	reject(b)
+	b.DeploymentDigest = check["deploymentDigest"].(string)
+	fields := obj{"deploymentDigest": b.DeploymentDigest, "proofId": mid, "executedAt": b.ExecutedAt, "result": b.Result, "coverage": b.Coverage}
+	bodyB := obj{"mode": "manual", "planId": u.PlanID, "environmentId": u.EnvironmentID, "manual": fields}
+	call("verifications", tag, id(), bodyB, 409)
+	bmid := approve(b)
+	if bmid == mid {
+		t.Fatal("shared manual proof")
+	}
+	fields["proofId"] = bmid
+	call("verifications", tag, id(), bodyB, 202)
+	_, check = read("passed")
+	if check["evidenceDigest"] == ownerCheck["evidenceDigest"] {
+		t.Fatal("shared clearance")
+	}
+	// An expired replacement for one component must block the entire release.
+	within(func(tx pgx.Tx) {
+		reader := checks{Config: c}
+		ds := reader.current(ctx, tx, recipient)
+		if len(ds) != 2 {
+			t.Fatal("expected two recipient proofs")
+		}
+		_, err := tx.Exec(ctx, `insert into evidence(id,organization_id,workspace_id,ticket_id,kind,source_ref,revision,digest,visibility,expires_at)
+ select $1,organization_id,workspace_id,ticket_id,kind,source_ref,revision,digest,visibility,clock_timestamp()
+ from evidence where id=$2`, id(), ds[0].ProofID)
+		must(err)
+		if len(reader.current(ctx, tx, recipient)) != 0 {
+			t.Fatal("fell back to superseded proof")
+		}
+	})
+	u = owner
 	tag, check = read("passed")
 	in := request{Subject: u, OrganizationID: parts[0], WorkspaceID: parts[1], Kind: invitation, OperationKey: id(), Summary: "fixed", Version: "wrong", EvidenceDigest: check["evidenceDigest"].(string), Steps: []string{"refresh"}}
 	reject(in)

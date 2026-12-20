@@ -34,6 +34,7 @@ FLYWAY = "flyway/flyway:13.13.0"
 MINIO = "quay.io/minio/minio:RELEASE.2024-08-29T01-40-52Z"
 LABEL = "io.airedale.acceptance.project"
 REGION = "us-east-1"
+FIXTURES = Path(__file__).resolve().parent
 FORBIDDEN_PREFIXES = ("AIREDALE_", "COLLIE_", "R2_", "PG", "POSTGRES_", "FLYWAY_",
                       "MINIO_", "MC_", "S3_", "AWS_", "DOCKER_", "COMPOSE_")
 MC_SETUP = """umask 077
@@ -294,6 +295,16 @@ class Lab:
             time.sleep(0.5)
         self.ok(label, False)
 
+    def postgres_sql(self, label, data, *, password=None):
+        args = ["exec", "-i"]
+        env = self.env
+        if password is not None:
+            args += ["-e", "AIREDALE_OPS_PASSWORD"]
+            env = dict(env, AIREDALE_OPS_PASSWORD=password)
+        return self.docker(label, *args, self.containers["pg"], "psql", "-X", "--no-password",
+                           "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse",
+                           "-U", "postgres", "-d", "airedale", data=data, env=env)
+
     def postgres(self):
         volume = self.new_volume("pgdata")
         app_password = secrets.token_hex(32)
@@ -301,7 +312,7 @@ class Lab:
         env = self.env_file("postgres.env", {
             "POSTGRES_DB": "airedale", "POSTGRES_USER": "postgres",
             "POSTGRES_PASSWORD": secrets.token_hex(32),
-            "POSTGRES_INITDB_ARGS": "--encoding=UTF8 --locale=C",
+            "POSTGRES_INITDB_ARGS": "--encoding=UTF8 --locale=C --auth-host=scram-sha-256",
             "POSTGRES_HOST_AUTH_METHOD": "scram-sha-256", "TZ": "UTC",
             "R2_MIGRATOR_PASSWORD": migrator_password, "R2_APP_PASSWORD": app_password,
         })
@@ -316,10 +327,13 @@ class Lab:
             "pg_isready", self.docker_args + ["exec", pg, "pg_isready", "-h", "127.0.0.1",
                                              "-U", "postgres", "-d", "airedale"],
             required=False, timeout=10).returncode == 0)
-        preflight = self.docker("empty database preflight", "exec", "-i", pg, "psql", "-X", "--no-password",
-                                "-qAt", "-v", "ON_ERROR_STOP=1", "-U", "postgres", "-d", "airedale",
-                                data=(self.source / "deploy/r2/preflight.sql").read_bytes())
+        preflight = self.postgres_sql("empty database preflight",
+                                      (self.source / "deploy/r2/preflight.sql").read_bytes())
         self.ok("new PostgreSQL 16.11 catalog is empty", preflight == "empty")
+        ops_password = secrets.token_hex(32)
+        self.postgres_sql("provision synthetic account operator", (FIXTURES / "account-ops.sql").read_bytes(),
+                          password=ops_password)
+        self.ok("dedicated account operator and NOLOGIN group created", True)
         fly_env = self.env_file("flyway.env", {
             "FLYWAY_URL": "jdbc:postgresql://127.0.0.1:5432/airedale",
             "FLYWAY_USER": "airedale_migrator", "FLYWAY_PASSWORD": migrator_password,
@@ -345,6 +359,7 @@ class Lab:
         self.command("trusted manifest verify", [str(self.dbcheck_bin), "verify", "airedale", str(self.manifest)],
                      env=dict(self.db_env, TZ="UTC"), cwd=self.service)
         self.ok("app-role history, fingerprint, schema and permissions verified", True)
+        return {"AIREDALE_OPS_USER": "airedale_qa_ops", "AIREDALE_OPS_PASSWORD": ops_password}
 
     def minio(self):
         volume = self.new_volume("objects")
@@ -373,7 +388,7 @@ class Lab:
         return self.docker(label, "exec", "-i", "--env-file", self.mc_env,
                            self.minio_id, "/bin/sh", "-se", data=script.encode())
 
-    def start_api(self):
+    def start_api(self, ops_env):
         accounts = [{"login": "qa-" + name, "displayName": "Synthetic " + name,
                      "password": secrets.token_hex(24)} for name in ("team", "customer-a", "customer-b")]
         setup = {"organization": "Synthetic QA", "project": "Synthetic QA", "slug": self.project,
@@ -382,11 +397,19 @@ class Lab:
         data = json.dumps(setup).encode()
         (self.private / "bootstrap.json").write_bytes(data)
         env = dict(self.db_env, **self.s3_env, TZ="UTC")
+        bootstrap_env = dict(self.db_env, **ops_env, TZ="UTC")
+        denied = self.command("bootstrap without account_ops membership", [str(self.api_bin), "bootstrap"],
+                              cwd=self.service, env=bootstrap_env, data=data, timeout=45, required=False)
+        self.ok("bootstrap refused before direct group grant", denied.returncode == 1 and not denied.stdout
+                and denied.stderr.rstrip().endswith(b"bootstrap refused"))
+        self.postgres_sql("authorize account operator", b"GRANT airedale_account_ops TO airedale_qa_ops;")
         initialized = json.loads(self.command("bootstrap fresh project", [str(self.api_bin), "bootstrap"],
-                                              cwd=self.service, env=env, data=data, timeout=45).stdout)
+                                              cwd=self.service, env=bootstrap_env, data=data, timeout=45).stdout)
         (self.private / "bootstrap-result.json").write_text(json.dumps(initialized) + "\n")
         self.ok("fresh workspace and actors initialized", bool(initialized["workspaceId"])
                 and len(initialized["memberIds"]) == 4)
+        self.ok("bootstrap denial and success audited with operator identity",
+                self.postgres_sql("verify bootstrap audit", (FIXTURES / "bootstrap-audit.sql").read_bytes()) == "t")
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             listener.bind(("127.0.0.1", 0))
             port = listener.getsockname()[1]
@@ -489,9 +512,9 @@ def main():
         lab.build()
         print("建立獨立網路、PG V1 及私有 MinIO 桶", flush=True)
         lab.new_network()
-        lab.postgres()
+        ops_env = lab.postgres()
         lab.minio()
-        port, initialized, accounts = lab.start_api()
+        port, initialized, accounts = lab.start_api(ops_env)
         completed_groups.add("setup")
         lab.phase = "api"
         print("執行附件、留言及權限 API 回歸", flush=True)

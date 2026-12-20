@@ -17,6 +17,7 @@ import (
 	"collie/internal/repository"
 	"collie/internal/resolution"
 	"collie/internal/resolutionconfig"
+	"collie/internal/retention"
 	"collie/internal/secrets"
 	"collie/internal/source"
 	"collie/internal/template"
@@ -68,6 +69,25 @@ func main() {
 		addr = "127.0.0.1:8080"
 	}
 	server := http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	if raw := os.Getenv("COLLIE_RETENTION_INTERVAL"); raw != "" {
+		interval, e := time.ParseDuration(raw)
+		org, ws, user := os.Getenv("COLLIE_ORG_ID"), os.Getenv("COLLIE_WORKSPACE_ID"), os.Getenv("COLLIE_RETENTION_USER")
+		if e != nil || interval < time.Minute || org == "" || ws == "" || user == "" {
+			log.Fatal("invalid retention schedule")
+		}
+		go func() {
+			ticker := time.NewTicker(interval)
+			defer ticker.Stop()
+			for range ticker.C {
+				job, stop := context.WithTimeout(context.Background(), time.Minute)
+				err := retention.RunScheduled(job, pool, org, ws, user)
+				stop()
+				if err != nil {
+					log.Print("retention pass failed")
+				}
+			}
+		}()
+	}
 	log.Fatal(server.ListenAndServe())
 }
 
@@ -130,6 +150,7 @@ func managementRoutes(pool *pgxpool.Pool, reader source.Reader) *http.ServeMux {
 	repository.Register(mux, pool, cfg)
 	workspace.Register(mux, pool)
 	agentadmin.Register(mux, pool)
+	retention.Register(mux, pool)
 	template.Register(mux, pool)
 	workspace.RegisterConnections(mux, pool)
 	secrets.Register(mux, pool)

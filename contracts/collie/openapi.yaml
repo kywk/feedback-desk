@@ -47,6 +47,22 @@ paths:
                   - resourceId
                   - state
                 additionalProperties: false
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
         default:
           description: 拒絕或暫時失敗，詳見契約索引
           content:
@@ -147,6 +163,123 @@ paths:
               summary: 儲存失敗
               description: 送出後一直轉圈
               issueType: bug
+      description: 內建單由本人建立，無 AI 仍受理。外部 connectionId 為工作區綁定，須逐單重讀核對 externalId、sourceRevision 與來源授權。失敗不得另建。重送按工作區、主體、操作及目標查原收據，內容或版本衝突回 409。
+    get:
+      operationId: listTickets
+      tags:
+        - IntakeWorkbench
+      summary: 逐單驗工作區與來源後才篩選分頁。條件取交集，status 為標準化狀態，依 updatedAt 降冪及 ticketId 排序，游標綁定身分、工作區及條件
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+        - name: sourceKind
+          in: query
+          schema:
+            type: string
+            enum:
+              - builtin
+              - airedale
+              - jira
+              - gitlab
+        - name: connectionId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: projectRef
+          in: query
+          schema:
+            type: string
+            pattern: \S
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum:
+              - new
+              - open
+              - in_progress
+              - waiting
+              - resolved
+              - closed
+              - cancelled
+        - name: sourceState
+          in: query
+          schema:
+            type: string
+            pattern: \S
+        - name: control
+          in: query
+          schema:
+            enum:
+              - active
+              - paused
+              - blocked
+              - manual_takeover
+              - cancelled
+              - reconciling
+        - name: progress
+          in: query
+          schema:
+            type: string
+            pattern: \S
+        - name: keyword
+          in: query
+          schema:
+            type: string
+            pattern: \S
+        - name: assigneeId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: issueType
+          in: query
+          schema:
+            type: string
+            pattern: \S
+        - name: label
+          in: query
+          schema:
+            type: string
+            pattern: \S
+        - name: priority
+          in: query
+          schema:
+            type: string
+            pattern: \S
+        - name: component
+          in: query
+          schema:
+            type: string
+            pattern: \S
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketSummaryPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}:
     get:
       operationId: readTicket
@@ -185,7 +318,6 @@ paths:
                     pattern: \S
                   description:
                     type: string
-                    minLength: 1
                     pattern: \S
                   sourceState:
                     type: string
@@ -212,6 +344,93 @@ paths:
                     pattern: \S
                     minLength: 1
                     description: 限來源範圍的報案人參照，不含存取權杖
+                  sourceKind:
+                    type: string
+                    enum:
+                      - builtin
+                      - airedale
+                      - jira
+                      - gitlab
+                  connectionId:
+                    type: string
+                    format: uuid
+                  externalId:
+                    type: string
+                    pattern: \S
+                  sourceRevision:
+                    type: string
+                    pattern: \S
+                  inputRevision:
+                    type: string
+                    pattern: \S
+                  status:
+                    type: string
+                    enum:
+                      - new
+                      - open
+                      - in_progress
+                      - waiting
+                      - resolved
+                      - closed
+                      - cancelled
+                  assigneeId:
+                    type: string
+                    format: uuid
+                  updatedAt:
+                    type: string
+                    format: date-time
+                  allowedActions:
+                    type: array
+                    items:
+                      type: string
+                      enum:
+                        - analyze
+                        - pause
+                        - takeover
+                        - return_ai
+                        - assign
+                        - approve
+                        - reject
+                        - close
+                        - reopen
+                        - cancel
+                        - reconcile
+                    uniqueItems: true
+                    minItems: 0
+                  issueType:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  priority:
+                    type: string
+                    minLength: 1
+                    pattern: \S
+                  labels:
+                    type: array
+                    items:
+                      type: string
+                      minLength: 1
+                      pattern: \S
+                  environment:
+                    type: object
+                    properties:
+                      name:
+                        type: string
+                        minLength: 1
+                        pattern: \S
+                      version:
+                        type: string
+                        minLength: 1
+                        pattern: \S
+                    required:
+                      - name
+                      - version
+                    additionalProperties: false
+                  attachmentIds:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
                 required:
                   - ticketId
                   - displayKey
@@ -228,9 +447,22 @@ paths:
               required: true
               schema:
                 type: string
-                minLength: 1
-                pattern: \S
+                pattern: ^"[^"\s]+"$
               description: 強版本標籤
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
         default:
           description: 拒絕或暫時失敗，詳見契約索引
           content:
@@ -255,6 +487,7 @@ paths:
                   - message
                   - requestId
                 additionalProperties: false
+      description: 本人限自己的單。逐次驗工作區及來源可見性。version 為本地版本，sourceRevision 為原單修訂，inputRevision 為有效輸入。R4 工作台另回列表欄位，外部單才帶 externalId。allowedActions 僅供顯示。
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/messages:
     post:
       operationId: postMessage
@@ -284,8 +517,7 @@ paths:
           required: true
           schema:
             type: string
-            minLength: 1
-            pattern: \S
+            pattern: ^"[^"\s]+"$
       responses:
         "202":
           description: 已持久化受理，不代表後續完成
@@ -310,6 +542,26 @@ paths:
                   - resourceId
                   - state
                 additionalProperties: false
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
         default:
           description: 拒絕或暫時失敗，詳見契約索引
           content:
@@ -358,6 +610,43 @@ paths:
                 - body
                 - visibility
               additionalProperties: false
+      description: 本人可補件，成員依權限回覆。附件須同區、本人且已完成。內部留言無私密通道只留工作台。有效補件作廢舊核准，自身回聲不觸發。
+    get:
+      operationId: listMessages
+      tags:
+        - IntakeWorkbench
+      summary: 每頁重驗，排除收回、未發布及無權讀取的內部留言
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketMessagePage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/acceptance:
     post:
       operationId: acceptTicket
@@ -387,8 +676,7 @@ paths:
           required: true
           schema:
             type: string
-            minLength: 1
-            pattern: \S
+            pattern: ^"[^"\s]+"$
       responses:
         "202":
           description: 已持久化受理，不代表後續完成
@@ -413,6 +701,26 @@ paths:
                   - resourceId
                   - state
                 additionalProperties: false
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
         default:
           description: 拒絕或暫時失敗，詳見契約索引
           content:
@@ -456,6 +764,7 @@ paths:
               required:
                 - outcome
               additionalProperties: false
+      description: 限有權報案人。resolved 依來源權限結案，unresolved 或 help 保留後續處理。外部單以原站狀態為準。
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/actions:
     post:
       operationId: controlTicket
@@ -485,8 +794,7 @@ paths:
           required: true
           schema:
             type: string
-            minLength: 1
-            pattern: \S
+            pattern: ^"[^"\s]+"$
       responses:
         "202":
           description: 已持久化受理，不代表後續完成
@@ -511,6 +819,26 @@ paths:
                   - resourceId
                   - state
                 additionalProperties: false
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
         default:
           description: 拒絕或暫時失敗，詳見契約索引
           content:
@@ -592,6 +920,23 @@ paths:
                     - policyRevision
                     - reason
                   additionalProperties: false
+                - type: object
+                  additionalProperties: false
+                  required:
+                    - action
+                    - reason
+                  properties:
+                    action:
+                      type: string
+                      enum:
+                        - close
+                        - reopen
+                        - cancel
+                        - reconcile
+                    reason:
+                      type: string
+                      pattern: \S
+      description: 開發人員指派不停止 AI。接手、取消或關單立即封鎖舊寫入，任務確認停止前維持 cancelling。交回須重驗來源、輸入與政策。close、reopen 限內建單，重開新輪。reconcile 只對帳。核准或退回限人員審查者，重驗方案、政策、輸入及各庫基底。
   /api/v1/workspaces/{workspaceId}/tasks/{taskId}:
     get:
       operationId: readTask
@@ -648,9 +993,22 @@ paths:
               required: true
               schema:
                 type: string
-                minLength: 1
-                pattern: \S
+                pattern: ^"[^"\s]+"$
               description: 強版本標籤
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
         default:
           description: 拒絕或暫時失敗，詳見契約索引
           content:
@@ -675,6 +1033,7 @@ paths:
                   - message
                   - requestId
                 additionalProperties: false
+      description: 依關聯工單重驗可見性。
   /api/v1/workspaces/{workspaceId}/tasks/{taskId}/cancel:
     post:
       operationId: cancelTask
@@ -704,8 +1063,7 @@ paths:
           required: true
           schema:
             type: string
-            minLength: 1
-            pattern: \S
+            pattern: ^"[^"\s]+"$
       responses:
         "202":
           description: 已持久化受理，不代表後續完成
@@ -730,6 +1088,26 @@ paths:
                   - resourceId
                   - state
                 additionalProperties: false
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
         default:
           description: 拒絕或暫時失敗，詳見契約索引
           content:
@@ -768,6 +1146,687 @@ paths:
               required:
                 - reason
               additionalProperties: false
+      description: 限有權開發人員，取消立即阻擋舊寫入。
+  /api/v1/workspaces/{workspaceId}/sources:
+    get:
+      operationId: listSources
+      tags:
+        - IntakeWorkbench
+      summary: 限管理員，列出本區授權綁定及同步健康
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourcePage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+    post:
+      operationId: createSource
+      tags:
+        - IntakeWorkbench
+      summary: 工作區管理員依連線與專案授權建立外部綁定。回寫與同步不得超過 grant 及即時來源權限。回傳綁定 ID，通知模式附 Webhook URL
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SourceInput"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Source"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/sources/{connectionId}:
+    get:
+      operationId: readSource
+      tags:
+        - IntakeWorkbench
+      summary: 管理員查綁定，未同步省略 lastSyncAt
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/connectionId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Source"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+    put:
+      operationId: updateSource
+      tags:
+        - IntakeWorkbench
+      summary: 管理員變更設定或停用外部綁定。停用、縮權立即阻止舊寫入，禁止替換原站與專案
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/connectionId"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SourceUpdate"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Source"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+    delete:
+      operationId: deleteSource
+      tags:
+        - IntakeWorkbench
+      summary: 管理員撤銷外部綁定並停止工作，保留歷史
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/connectionId"
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/sources/{connectionId}/imports:
+    post:
+      operationId: importSource
+      tags:
+        - IntakeWorkbench
+      summary: 管理員指定外部歷史區間，含起不含迄，僅登記匯入，不觸發分析
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/connectionId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ImportRange"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/workbench:
+    get:
+      operationId: readWorkbench
+      tags:
+        - IntakeWorkbench
+      summary: 目前成員能力及缺項，未設定 AI 仍可人工處理。登入與套用範本沿用 R2
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workbench"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/workbench/sources:
+    get:
+      operationId: listVisibleSources
+      tags:
+        - IntakeWorkbench
+      summary: 僅列本人可見來源供篩選，排除管理設定
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SourceSummaryPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/attachments:
+    get:
+      operationId: listAttachments
+      tags:
+        - IntakeWorkbench
+      summary: 每頁重驗，排除收回內容，草稿限團隊，不含下載網址
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketAttachmentPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/events:
+    get:
+      operationId: listTicketEvents
+      tags:
+        - IntakeWorkbench
+      summary: 限授權團隊，依時間追蹤去重事件、有效版本與操作
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketEventPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/jobs:
+    get:
+      operationId: listTicketJobs
+      tags:
+        - IntakeWorkbench
+      summary: 限授權團隊，查延遲、重試、租約及隔離，不回租約憑證
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+        - name: state
+          in: query
+          schema:
+            type: string
+            enum:
+              - pending
+              - leased
+              - completed
+              - failed
+              - cancelled
+              - reconciling
+              - quarantined
+        - name: eventId
+          in: query
+          schema:
+            type: string
+            pattern: \S
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TicketJobPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/receipts:
+    get:
+      operationId: listTicketReceipts
+      tags:
+        - IntakeWorkbench
+      summary: 限授權團隊，追蹤操作及 Outbox，結果不明先對帳，禁止盲目重送
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/cursor"
+        - name: operationId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationReceiptPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/operations/{operationId}:
+    get:
+      operationId: readOperation
+      tags:
+        - IntakeWorkbench
+      summary: 按操作 ID 查收據。先驗原目標與操作人權限，失權或不可見回 404
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/operationId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OperationReceipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/attachments:
+    post:
+      operationId: createAttachment
+      tags:
+        - IntakeWorkbench
+      summary: 限有上傳權者，回一次性限時 PUT 授權及完成用強 ETag，禁止記錄網址
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadInput"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadGrant"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/attachments/{attachmentId}/complete:
+    post:
+      operationId: completeAttachment
+      tags:
+        - IntakeWorkbench
+      summary: 限原上傳者，以建立時的 ETag 驗內容、大小及摘要，異常 422
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/attachmentId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadComplete"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/attachments/{attachmentId}:
+    get:
+      operationId: downloadAttachment
+      tags:
+        - IntakeWorkbench
+      summary: 重驗原單、留言及附件可見性，收回後 404。限時下載時再次驗權
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/attachmentId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DownloadGrant"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
   /api/v1/auth/local:
     post:
       operationId: loginLocal
@@ -2699,6 +3758,27 @@ paths:
         - WorkspaceAdministration
 components:
   parameters:
+    ticketId:
+      name: ticketId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    operationId:
+      name: operationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    attachmentId:
+      name: attachmentId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
     Idempotency-Key:
       name: Idempotency-Key
       in: header
@@ -2801,6 +3881,32 @@ components:
         format: uuid
         pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
   responses:
+    Error413:
+      description: 附件過大
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - message
+              - requestId
+            properties:
+              code:
+                type: string
+                enum:
+                  - payload_too_large
+              message:
+                type: string
+                pattern: \S
+              requestId:
+                type: string
+                pattern: \S
+          example:
+            code: payload_too_large
+            message: 附件過大
+            requestId: demo-1
     Error400:
       description: 格式錯誤
       content:
@@ -4449,6 +5555,1008 @@ components:
               pattern: \S
             state:
               const: eligible
+    SourceFilters:
+      type: object
+      additionalProperties: false
+      required: []
+      properties:
+        issueTypes:
+          type: array
+          items:
+            type: string
+            pattern: \S
+          uniqueItems: true
+          minItems: 0
+        statuses:
+          type: array
+          items:
+            type: string
+            pattern: \S
+          uniqueItems: true
+          minItems: 0
+        labels:
+          type: array
+          items:
+            type: string
+            pattern: \S
+          uniqueItems: true
+          minItems: 0
+        priorities:
+          type: array
+          items:
+            type: string
+            pattern: \S
+          uniqueItems: true
+          minItems: 0
+        components:
+          type: array
+          items:
+            type: string
+            pattern: \S
+          uniqueItems: true
+          minItems: 0
+        query:
+          type: string
+          pattern: \S
+      description: 省略或空陣列不限制。欄位間取交集，同欄取聯集。原生查詢不得擴大專案或授權範圍。
+    SourceTrigger:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - kind
+          properties:
+            kind:
+              type: string
+              enum:
+                - automatic
+                - manual
+        - type: object
+          additionalProperties: false
+          required:
+            - kind
+            - value
+          properties:
+            kind:
+              type: string
+              enum:
+                - label
+                - command
+            value:
+              type: string
+              pattern: \S
+    SourcePermissions:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - level
+          properties:
+            level:
+              type: string
+              enum:
+                - read
+                - comment
+        - type: object
+          additionalProperties: false
+          required:
+            - level
+            - fields
+          properties:
+            level:
+              type: string
+              enum:
+                - update
+            fields:
+              type: array
+              items:
+                type: string
+                pattern: \S
+              uniqueItems: true
+              minItems: 1
+        - type: object
+          additionalProperties: false
+          required:
+            - level
+            - fields
+            - transitions
+          properties:
+            level:
+              type: string
+              enum:
+                - transition
+            fields:
+              type: array
+              items:
+                type: string
+                pattern: \S
+              uniqueItems: true
+              minItems: 0
+            transitions:
+              type: array
+              items:
+                type: string
+                pattern: \S
+              uniqueItems: true
+              minItems: 1
+      description: read 唯讀，comment 加留言，update 再開放指定欄位，transition 僅允許列出的轉換與欄位。逐次重驗來源權限。
+    SourceInput:
+      type: object
+      additionalProperties: false
+      required:
+        - connectionRef
+        - projectRef
+        - mode
+        - trigger
+        - permissions
+      properties:
+        connectionRef:
+          type: string
+          format: uuid
+          description: R2 組織連線 ID，與 projectRef 一起解析本工作區有效授權
+        projectRef:
+          type: string
+          pattern: \S
+        mode:
+          type: string
+          enum:
+            - webhook
+            - api
+            - hybrid
+        trigger:
+          $ref: "#/components/schemas/SourceTrigger"
+        permissions:
+          $ref: "#/components/schemas/SourcePermissions"
+        filters:
+          $ref: "#/components/schemas/SourceFilters"
+        intervalSeconds:
+          type: integer
+          minimum: 1
+        enabled:
+          type: boolean
+      description: connectionRef 與 projectRef 須精確匹配本區 grant。api 對應輪詢。預設 hybrid、留言，Airedale 預選 automatic，Jira 與 GitLab 預選 label。先篩選再觸發。標籤與指令不能核准或升權。
+    SourceUpdate:
+      type: object
+      additionalProperties: false
+      required:
+        - mode
+        - trigger
+        - permissions
+        - filters
+        - enabled
+      properties:
+        mode:
+          type: string
+          enum:
+            - webhook
+            - api
+            - hybrid
+        trigger:
+          $ref: "#/components/schemas/SourceTrigger"
+        permissions:
+          $ref: "#/components/schemas/SourcePermissions"
+        filters:
+          $ref: "#/components/schemas/SourceFilters"
+        intervalSeconds:
+          type: integer
+          minimum: 1
+        enabled:
+          type: boolean
+    Source:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - connectionId
+            - health
+            - kind
+            - mode
+            - enabled
+          properties:
+            connectionId:
+              type: string
+              format: uuid
+              description: 工作區來源綁定 ID，供外部參照及篩選使用
+            health:
+              type: string
+              enum:
+                - ready
+                - degraded
+                - unavailable
+                - disabled
+                - unknown
+            lastSyncAt:
+              type: string
+              format: date-time
+            kind:
+              const: builtin
+            mode:
+              const: builtin
+            enabled:
+              const: true
+        - type: object
+          additionalProperties: false
+          required:
+            - connectionId
+            - health
+            - kind
+            - grantId
+            - connectionRef
+            - projectRef
+            - mode
+            - trigger
+            - permissions
+            - filters
+            - enabled
+          properties:
+            connectionId:
+              type: string
+              format: uuid
+              description: 工作區來源綁定 ID，供外部參照及篩選使用
+            health:
+              type: string
+              enum:
+                - ready
+                - degraded
+                - unavailable
+                - disabled
+                - unknown
+            lastSyncAt:
+              type: string
+              format: date-time
+            kind:
+              type: string
+              enum:
+                - airedale
+                - jira
+                - gitlab
+            grantId:
+              type: string
+              format: uuid
+            connectionRef:
+              type: string
+              format: uuid
+              description: R2 組織連線 ID，與 projectRef 一起解析本工作區有效授權
+            projectRef:
+              type: string
+              pattern: \S
+            mode:
+              type: string
+              enum:
+                - webhook
+                - api
+                - hybrid
+            trigger:
+              $ref: "#/components/schemas/SourceTrigger"
+            permissions:
+              $ref: "#/components/schemas/SourcePermissions"
+            filters:
+              $ref: "#/components/schemas/SourceFilters"
+            intervalSeconds:
+              type: integer
+              minimum: 1
+            enabled:
+              type: boolean
+            webhookUrl:
+              type: string
+              format: uri
+              pattern: ^https://[^/?#@]+/[^?#]*$
+          if:
+            properties:
+              mode:
+                const: api
+          then:
+            properties:
+              webhookUrl: false
+          else:
+            type: object
+            properties:
+              webhookUrl:
+                type: string
+                pattern: \S
+            required:
+              - webhookUrl
+    SourceSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - connectionId
+        - kind
+        - name
+        - health
+      properties:
+        connectionId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - builtin
+            - airedale
+            - jira
+            - gitlab
+        name:
+          type: string
+          pattern: \S
+        health:
+          type: string
+          enum:
+            - ready
+            - degraded
+            - unavailable
+            - disabled
+            - unknown
+        lastSyncAt:
+          type: string
+          format: date-time
+    Workbench:
+      type: object
+      additionalProperties: false
+      required:
+        - workspaceId
+        - capabilities
+        - missing
+        - aiConfigured
+      properties:
+        workspaceId:
+          type: string
+          format: uuid
+        capabilities:
+          type: array
+          items:
+            type: string
+            enum:
+              - report
+              - sync
+              - comment
+              - assign
+              - takeover
+              - analyze
+              - investigate
+              - repair
+              - test
+              - push
+              - merge_request
+              - manage_sources
+          uniqueItems: true
+          minItems: 0
+        missing:
+          type: array
+          items:
+            type: string
+            enum:
+              - credentials
+              - grants
+              - members
+              - sources
+              - repositories
+              - agents
+              - verification
+              - ai
+              - repository_read
+              - repository_write
+              - git_push
+              - merge_request
+          uniqueItems: true
+          minItems: 0
+        aiConfigured:
+          type: boolean
+    TicketSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - ticketId
+        - displayKey
+        - summary
+        - sourceState
+        - progress
+        - control
+        - version
+        - sourceKind
+        - connectionId
+        - sourceRevision
+        - inputRevision
+        - status
+        - updatedAt
+        - allowedActions
+      properties:
+        ticketId:
+          type: string
+          format: uuid
+        displayKey:
+          type: string
+          pattern: \S
+        summary:
+          type: string
+          pattern: \S
+        sourceState:
+          type: string
+          pattern: \S
+        progress:
+          type: string
+          pattern: \S
+        control:
+          enum:
+            - active
+            - paused
+            - blocked
+            - manual_takeover
+            - cancelled
+            - reconciling
+        version:
+          type: string
+          pattern: \S
+        sourceKind:
+          type: string
+          enum:
+            - builtin
+            - airedale
+            - jira
+            - gitlab
+        connectionId:
+          type: string
+          format: uuid
+        externalId:
+          type: string
+          pattern: \S
+        sourceRevision:
+          type: string
+          pattern: \S
+        inputRevision:
+          type: string
+          pattern: \S
+        status:
+          type: string
+          enum:
+            - new
+            - open
+            - in_progress
+            - waiting
+            - resolved
+            - closed
+            - cancelled
+        assigneeId:
+          type: string
+          format: uuid
+        updatedAt:
+          type: string
+          format: date-time
+        allowedActions:
+          type: array
+          items:
+            type: string
+            enum:
+              - analyze
+              - pause
+              - takeover
+              - return_ai
+              - assign
+              - approve
+              - reject
+              - close
+              - reopen
+              - cancel
+              - reconcile
+          uniqueItems: true
+          minItems: 0
+        issueType:
+          type: string
+          pattern: \S
+        priority:
+          type: string
+          pattern: \S
+        labels:
+          type: array
+          items:
+            type: string
+            pattern: \S
+          uniqueItems: true
+          minItems: 0
+        component:
+          type: string
+          pattern: \S
+      if:
+        properties:
+          sourceKind:
+            const: builtin
+      then:
+        properties:
+          externalId: false
+      else:
+        type: object
+        properties:
+          externalId:
+            type: string
+            pattern: \S
+        required:
+          - externalId
+    TicketMessage:
+      type: object
+      additionalProperties: false
+      required:
+        - commentId
+        - revision
+        - authorRef
+        - visibility
+        - body
+        - attachmentIds
+        - occurredAt
+      properties:
+        commentId:
+          type: string
+          pattern: \S
+        revision:
+          type: string
+          pattern: \S
+        authorRef:
+          type: string
+          pattern: \S
+        visibility:
+          type: string
+          enum:
+            - public
+            - internal
+        body:
+          type: string
+          pattern: \S
+        attachmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+          uniqueItems: true
+          minItems: 0
+        occurredAt:
+          type: string
+          format: date-time
+        operationId:
+          type: string
+          format: uuid
+    TicketAttachment:
+      type: object
+      additionalProperties: false
+      required:
+        - attachmentId
+        - revision
+        - authorRef
+        - visibility
+        - name
+        - mediaType
+        - size
+      properties:
+        attachmentId:
+          type: string
+          format: uuid
+        revision:
+          type: string
+          pattern: \S
+        authorRef:
+          type: string
+          pattern: \S
+        visibility:
+          type: string
+          enum:
+            - public
+            - internal
+        name:
+          type: string
+          pattern: \S
+        mediaType:
+          type: string
+          pattern: \S
+        size:
+          type: integer
+          minimum: 0
+        commentId:
+          type: string
+          pattern: \S
+    UploadInput:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - size
+        - mediaType
+        - digest
+      properties:
+        name:
+          type: string
+          pattern: \S
+        size:
+          type: integer
+          minimum: 0
+        mediaType:
+          type: string
+          pattern: \S
+        digest:
+          type: string
+          pattern: ^sha256:[a-f0-9]{64}$
+    UploadGrant:
+      type: object
+      additionalProperties: false
+      required:
+        - attachmentId
+        - uploadUrl
+        - expiresAt
+      properties:
+        attachmentId:
+          type: string
+          format: uuid
+        uploadUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+        expiresAt:
+          type: string
+          format: date-time
+    UploadComplete:
+      type: object
+      additionalProperties: false
+      required:
+        - digest
+      properties:
+        digest:
+          type: string
+          pattern: ^sha256:[a-f0-9]{64}$
+    DownloadGrant:
+      type: object
+      additionalProperties: false
+      required:
+        - downloadUrl
+        - expiresAt
+      properties:
+        downloadUrl:
+          type: string
+          format: uri
+          pattern: ^https://
+        expiresAt:
+          type: string
+          format: date-time
+    ImportRange:
+      type: object
+      additionalProperties: false
+      required:
+        - from
+        - until
+      properties:
+        from:
+          type: string
+          format: date-time
+        until:
+          type: string
+          format: date-time
+    TicketEvent:
+      type: object
+      additionalProperties: false
+      required:
+        - eventId
+        - connectionId
+        - kind
+        - sourceRevision
+        - inputRevision
+        - version
+        - occurredAt
+        - actorRef
+        - control
+        - progress
+      properties:
+        eventId:
+          type: string
+          pattern: \S
+        connectionId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          pattern: \S
+        sourceRevision:
+          type: string
+          pattern: \S
+        inputRevision:
+          type: string
+          pattern: \S
+        version:
+          type: string
+          pattern: \S
+        occurredAt:
+          type: string
+          format: date-time
+        actorRef:
+          type: string
+          pattern: \S
+        operationId:
+          type: string
+          format: uuid
+        commentId:
+          type: string
+          pattern: \S
+        control:
+          enum:
+            - active
+            - paused
+            - blocked
+            - manual_takeover
+            - cancelled
+            - reconciling
+        progress:
+          type: string
+          pattern: \S
+      description: 依綁定及事件 ID 去重，異內容 409。亂序重讀原單，關單、失權、刪除及輸入過期均阻擋舊寫入。
+      if:
+        properties:
+          kind:
+            type: string
+            pattern: ^comment[.]
+      then:
+        type: object
+        properties:
+          commentId:
+            type: string
+            pattern: \S
+        required:
+          - commentId
+      else:
+        properties:
+          commentId: false
+    TicketJob:
+      type: object
+      additionalProperties: false
+      required:
+        - jobId
+        - eventId
+        - inputRevision
+        - stage
+        - state
+        - priority
+        - attempts
+        - availableAt
+      properties:
+        jobId:
+          type: string
+          format: uuid
+        eventId:
+          type: string
+          pattern: \S
+        inputRevision:
+          type: string
+          pattern: \S
+        stage:
+          type: string
+          pattern: \S
+        state:
+          type: string
+          enum:
+            - pending
+            - leased
+            - completed
+            - failed
+            - cancelled
+            - reconciling
+            - quarantined
+        priority:
+          type: integer
+          minimum: 0
+        attempts:
+          type: integer
+          minimum: 0
+        availableAt:
+          type: string
+          format: date-time
+        leaseUntil:
+          type: string
+          format: date-time
+        taskId:
+          type: string
+          format: uuid
+        operationId:
+          type: string
+          format: uuid
+        errorCode:
+          type: string
+          pattern: \S
+      if:
+        properties:
+          state:
+            const: leased
+      then:
+        type: object
+        properties:
+          leaseUntil:
+            type: string
+            format: date-time
+        required:
+          - leaseUntil
+      else:
+        properties:
+          leaseUntil: false
+      description: 同一原單、有效輸入及階段合併工作。availableAt 含退避，租約依資料庫時間到期即拒寫。結果不明先對帳。
+    OperationReceipt:
+      type: object
+      additionalProperties: false
+      required:
+        - operationId
+        - resourceId
+        - actorRef
+        - action
+        - state
+        - updatedAt
+      properties:
+        operationId:
+          type: string
+          format: uuid
+        resourceId:
+          type: string
+          format: uuid
+        ticketId:
+          type: string
+          format: uuid
+        actorRef:
+          type: string
+          pattern: \S
+        action:
+          type: string
+          pattern: \S
+        state:
+          type: string
+          enum:
+            - pending
+            - accepted
+            - recorded
+            - reconciling
+            - failed
+        updatedAt:
+          type: string
+          format: date-time
+        externalRef:
+          type: string
+          pattern: \S
+        checkedAt:
+          type: string
+          format: date-time
+        eventId:
+          type: string
+          pattern: \S
+        jobId:
+          type: string
+          format: uuid
+        outboxId:
+          type: string
+          format: uuid
+        deliveryAttempts:
+          type: integer
+          minimum: 0
+        deliveredAt:
+          type: string
+          format: date-time
+      description: operationId 對應受理收據，resourceId 指向目標。只回去敏追蹤資料，不回操作鍵、原始請求或外部內容。
+    SourcePage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Source"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    SourceSummaryPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SourceSummary"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    TicketSummaryPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TicketSummary"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    TicketMessagePage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TicketMessage"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    TicketAttachmentPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TicketAttachment"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    TicketEventPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TicketEvent"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    TicketJobPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TicketJob"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    OperationReceiptPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OperationReceipt"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
   securitySchemes:
     bearer:
       type: http

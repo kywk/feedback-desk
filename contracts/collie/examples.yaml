@@ -51,3 +51,97 @@ Secret: { secretId: *sid, provider: builtin, keyVersion: v1 }
 MasterKey: { keyVersion: v1 }
 RotateMasterKey: { targetVersion: v2 }
 Receipt: { resourceId: *wid, operationId: *id, state: recorded }
+
+# R4。組織連線 cid 與工作區綁定 binding 不同。
+SourceFilters: &filters
+  issueTypes: [bug]
+  statuses: [open]
+  labels: [demo]
+  priorities: [high]
+  components: [ui]
+  query: project = DEMO
+SourceTrigger: &trigger { kind: label, value: demo }
+SourcePermissions: &permissions { level: read }
+SourceUpdate: &settings
+  mode: hybrid
+  trigger: *trigger
+  permissions: *permissions
+  filters: *filters
+  intervalSeconds: 300
+  enabled: true
+SourceInput: &bindingInput { <<: *settings, connectionRef: *cid, projectRef: project-a }
+Source: &external
+  <<: *bindingInput
+  connectionId: &binding 01900000-0000-7000-8000-000000000007
+  kind: jira
+  grantId: *id
+  webhookUrl: https://hooks.invalid/webhooks/jira/01900000-0000-7000-8000-000000000007
+  health: ready
+  lastSyncAt: *time
+SourceSummary: { connectionId: *binding, kind: jira, name: Demo, health: ready }
+Workbench: { workspaceId: *wid, capabilities: [report, sync, assign, takeover], missing: [agents], aiConfigured: false }
+TicketSummary: &ticket
+  ticketId: &tid 01900000-0000-7000-8000-000000000008
+  displayKey: DEMO-17
+  summary: 儲存失敗
+  sourceKind: jira
+  connectionId: *binding
+  externalId: '17'
+  sourceRevision: r3
+  inputRevision: i2
+  status: open
+  sourceState: open
+  control: active
+  progress: intake
+  version: v3
+  updatedAt: *time
+  allowedActions: [assign, takeover]
+TicketMessage:
+  commentId: c1
+  revision: r3
+  authorRef: reporter-1
+  visibility: public
+  body: 重試後仍失敗
+  attachmentIds: [&aid 01900000-0000-7000-8000-000000000009]
+  occurredAt: *time
+TicketAttachment: { attachmentId: *aid, revision: r3, name: demo.txt, mediaType: text/plain, size: 10, authorRef: reporter-1, visibility: public, commentId: c1 }
+UploadComplete: &digest { digest: 'sha256:0000000000000000000000000000000000000000000000000000000000000000' }
+UploadInput: { <<: *digest, name: demo.txt, mediaType: text/plain, size: 10 }
+UploadGrant: { attachmentId: *aid, uploadUrl: 'https://upload.invalid/demo', expiresAt: *time }
+DownloadGrant: { downloadUrl: 'https://download.invalid/demo', expiresAt: *time }
+ImportRange: { from: '2029-12-01T00:00:00Z', until: *time }
+TicketEvent:
+  eventId: ev1
+  connectionId: *binding
+  kind: comment.created
+  commentId: c1
+  sourceRevision: r3
+  inputRevision: i2
+  version: v3
+  occurredAt: *time
+  actorRef: reporter-1
+  control: active
+  progress: intake
+TicketJob:
+  jobId: &job 01900000-0000-7000-8000-000000000010
+  eventId: ev1
+  inputRevision: i2
+  stage: sync
+  state: leased
+  priority: 5
+  attempts: 1
+  availableAt: *time
+  leaseUntil: '2030-01-01T00:01:00Z'
+  operationId: &op 01900000-0000-7000-8000-000000000011
+OperationReceipt:
+  operationId: *op
+  ticketId: *tid
+  resourceId: *tid
+  eventId: ev1
+  jobId: *job
+  actorRef: service-1
+  action: sync
+  state: reconciling
+  updatedAt: *time
+  outboxId: 01900000-0000-7000-8000-000000000012
+  deliveryAttempts: 1

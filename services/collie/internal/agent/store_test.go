@@ -202,6 +202,18 @@ func runRecovery(t *testing.T, mode string) {
 			out["next_action"] = "handoff"
 			e.Result, _ = json.Marshal(out)
 			apply("completed", "completed")
+			// Completing a triage task must not admit a different task on its work.
+			otherTask := r
+			otherTask.Task, otherTask.Key = id(), id()
+			input := parse(r.Input)
+			input["task_ref"], input["attempt_ref"] = otherTask.Task, id()
+			otherTask.Input, err = json.Marshal(input)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err = s.Dispatch(ctx, scope, otherTask, route, ""); !errors.Is(err, pgx.ErrNoRows) {
+				t.Fatalf("second triage task: %v", err)
+			}
 			got, err := s.Recover(ctx, scope, task)
 			if err != nil || len(got.Result) == 0 {
 				t.Fatal("missing result", err)

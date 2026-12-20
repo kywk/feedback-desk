@@ -13,4 +13,4 @@
 
 - `sh internal/repair/test-postgres.sh focused` 驗單庫第三次通過、超限、整組漂移、撤權、接手、越界、回收缺證與取消。
 - `sh internal/repair/test-postgres.sh multi` 驗兩庫各有獨立 RD 任務，依序通過後才可排 review。不帶參數執行全部。
-- 基準 916ed8e83320df4ff7aec3ba6fe3bd4ab0f73e82 的 agent.Store.Dispatch 在 internal/agent/store.go:182 排除同 work_id 的另一個任務。第二庫無法取得派送許可。R6 需在保留租約、授權與去重限制下支援同工作依序執行不同目標。禁止以新增工作鍵或重用第一庫任務繞過。
+- 同一筆 repair 工作沿用原租約與 writer epoch。Dispatch 鎖定工作後，依 deployOrder、targetId 核對同一方案的前序庫。每庫須有同租約已完成的 RD 任務、passed 紀錄且進入 reviewing，才能派送下一庫。當前庫須為 pending，單庫輸入與 approval_ref 須符合目標，沿用 `repair:<repairId>` 去重。其他階段仍限每工作一個任務。

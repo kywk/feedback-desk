@@ -179,7 +179,7 @@ func (s Store) Dispatch(ctx context.Context, scope platform.Scope, r Request, ro
 		}
 		t.renew(now)
 		org, ws := scope.OrganizationID, scope.WorkspaceID
-		if err = tx.QueryRow(ctx, `select lease_token from work_items where id=$1 and state='leased' and lease_until>clock_timestamp() and lease_token=$2 and writer_epoch=$3 and not exists(select from agent_tasks where work_id=$1 and id<>$4) for update`, t.Work, t.WorkLease, t.WriterEpoch, t.Task).Scan(&t.Lease); err != nil {
+		if err = lockDispatch(ctx, tx, &t); err != nil {
 			return err
 		}
 		if retry == "" {
@@ -204,6 +204,54 @@ func (s Store) Dispatch(ctx context.Context, scope platform.Scope, r Request, ro
 		return Task{}, err
 	}
 	return t, nil
+}
+
+func lockDispatch(ctx context.Context, tx pgx.Tx, t *Task) error {
+	// Read siblings in a separate statement after acquiring the work lock so
+	// a concurrent dispatch that committed while we waited is visible.
+	if err := tx.QueryRow(ctx, `select lease_token from work_items
+ where id=$1 and state='leased' and lease_until>clock_timestamp()
+ and lease_token=$2 and writer_epoch=$3 and stage=$4 for update`,
+		t.Work, t.WorkLease, t.WriterEpoch, t.Phase).Scan(&t.Lease); err != nil {
+		return err
+	}
+	var ok bool
+	if t.Phase != "repair" {
+		return tx.QueryRow(ctx, `select true where not exists
+ (select from agent_tasks where work_id=$1 and id<>$2)`, t.Work, t.Task).Scan(&ok)
+	}
+
+	// Only a pending, approved RD target can extend this work. Its ordered
+	// predecessors must match the entire set of other tasks on this lease.
+	return tx.QueryRow(ctx, `with current_target as (
+ select x.plan_id,x.deploy_order,x.id
+ from work_items w join workflow_runs f on f.id=w.run_id
+ join repair_plans p on p.run_id=f.id join repair_targets x on x.plan_id=p.id
+ join repair_tasks h on h.target_id=x.id join repair_approvals a on a.target_id=x.id
+ where w.id=$1 and f.version_id=$3 and f.policy_id=$4 and f.state='running' and f.stopped_at is null
+ and p.version=(select max(version) from repair_plans where run_id=f.id)
+ and h.state='pending' and 'repair:'||h.id::text=$5
+ and $6::jsonb->>'role'='rd' and $6::jsonb->>'stage'='repair'
+ and $6::jsonb->'repositories'=jsonb_build_array(x.repo_id)
+ and a.id::text=$6::jsonb->>'approval_ref' and a.decision='approve'
+ and a.ticket_version_id=$3 and a.policy_id=$4 and a.plan_digest=p.digest
+ and (select count(*) from repair_approvals where target_id=x.id)=1
+ for share of h
+), previous as (
+ select x.id from current_target c join repair_targets x on x.plan_id=c.plan_id
+ where (x.deploy_order,x.id)<(c.deploy_order,c.id)
+), siblings as (
+ select id,operation_key,role,state,input_version_id,policy_id from agent_tasks where work_id=$1 and id<>$2
+), passed as (
+ select x.id from previous x join repair_tasks h on h.target_id=x.id
+ join siblings s on s.operation_key='repair:'||h.id::text
+ where h.state='reviewing' and s.role='rd' and s.state='completed' and s.input_version_id=$3 and s.policy_id=$4
+ and exists(select from repair_attempts where repair_id=h.id and task_id=s.id and result='passed')
+ and exists(select from agent_attempts where task_id=s.id and state='completed' and lease_token=$7)
+)
+ select true from current_target where (select count(*) from previous)=(select count(*) from passed)
+ and (select count(*) from siblings)=(select count(*) from passed)`,
+		t.Work, t.Task, t.Version, t.Policy, t.Key, t.Input, t.WorkLease).Scan(&ok)
 }
 
 func sameInput(a, b json.RawMessage) bool {

@@ -1,0 +1,18 @@
+# Airedale T06 串接
+
+從 services/airedale 執行。先用專用 Flyway 建立空庫 V1，透過受控環境提供 airedale_app 的 DATABASE_URL。預設讀 db/manifest.json，可用 DB_MANIFEST 指定受信任版本。兩個入口都先驗庫。
+
+- `go run ./cmd/airedale bootstrap` 只收標準輸入 JSON。必填 organization、project、slug、keyPrefix、admin。admin 含 login、displayName、password（至少 12 位元組）。可選 publicReporting 與 members 陣列，成員格式同 admin，服務成員只填 displayName 與 service=true。已有帳號或組織即拒絕。只輸出組織、工作區與組織成員 ID，順序為管理員再接 members。
+- `go run ./cmd/airedale` 預設監聽 127.0.0.1:8080，可設 AIREDALE_ADDR。GET /readyz 驗庫。外層須保護傳輸及停用憑證和本文記錄。
+- `sh internal/api/test.sh` 用本機映像新建斷網容器執行 TestV07。成功停止，保留容器與卷。失敗保留現場。
+
+依根目錄 contracts/airedale/openapi.yaml 1.1.0 呼叫。寫入帶 Idempotency-Key，更新與刪除帶單筆 GET 的 If-Match。登入 session 有效 12 小時。公開 sessions 每個專案每個直連 IP 每分鐘 20 次，15 分鐘內換取 30 天限單憑證。憑證只回一次。清單與看板共用 listTickets，登入送單以 resourceId 查詳情。
+
+專案、成員與權杖管理限 session。新增授權時先用組織成員 ID 讀取候選人，再 PUT 並保存回傳的工作區 memberId。初始一般與服務成員皆為 reporter。管理員須先授予服務成員團隊角色，才可為其簽發 service。changes 只接受具 changes:read 的 service。變更成員授權會撤銷既有權杖。
+
+## T07、T08
+
+- 在 New 加註冊函式，沿用 routes 與 request。依新操作擴充 parse 的本文、路徑與查詢白名單。二進位內容另設大小限制與回應格式。
+- authorize 驗用途、工作區及即時成員。ticketAccess 只逐項開放限單操作。readTicket 驗單並產生強 ETag。巡檢須另限 inspection 路徑，MCP 仍需檢查每個工具的角色與 scope。
+- 同交易先驗權，再 replay、precondition、執行、record、finish。公開暫存呼叫 publicSession(false)，使用 q.actor 作 owner_ref。建單呼叫 publicSession(true) 並由 claim 以同一 ID 認領。附件下載仍須驗原單、可見性及收回狀態。
+- 子資源異動更新 reports 以推進 row_version。有效公開修訂推進 revision 並呼叫 event。草稿及內部註記不得進來源串流。編輯與收回保留 latest_activity_at。控制操作另驗接手、完成與失權。

@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"collie/internal/cases"
-
 	"collie/internal/platform"
 	"collie/internal/resolutionapi"
 	"collie/internal/source"
@@ -25,6 +24,7 @@ import (
 )
 
 type Config struct {
+	Analyze      func(context.Context, pgx.Tx, platform.Scope, cases.Comparison) bool
 	Reader       func(platform.Scope) source.Reader
 	Sources      map[string]fs.FS
 	Whippet      v.Whippet
@@ -57,8 +57,16 @@ func ConfigFromEnv(reader source.Reader) Config {
 	return c
 }
 
-func Register(m *http.ServeMux, pool *pgxpool.Pool, c Config) {
-	store := &cases.Store{DB: pool, Recheck: resolutionapi.Recheck, Access: access, Observe: c.observe, Approved: approved}
+func Register(m *http.ServeMux, pool *pgxpool.Pool, c Config) cases.Lifecycle {
+	store, engine := compose(pool, c, access)
+	store.Recheck = resolutionapi.Recheck
+	engine.ResolutionETag = store.ResolutionETag
+	resolutionapi.Register(m, resolutionapi.Config{Pool: pool, Reader: c.Reader, Cases: store, Verification: engine, Classify: classify})
+	return c.lifecycle(pool)
+}
+
+func compose(pool *pgxpool.Pool, c Config, check func(context.Context, pgx.Tx, platform.Scope, cases.Input) cases.Access) (*cases.Store, *v.Engine) {
+	store := &cases.Store{DB: pool, Access: check, Observe: c.observe, Approved: approved}
 	engine := &v.Engine{DB: pool, Sharing: store, Authorize: c.authorize, Validate: c.validate, Sources: map[string]v.DeploymentSource{}, Whippet: c.Whippet, QA: c.QA, RecoverQA: c.RecoverQA}
 	p := proof.Store{DB: pool, Sources: c.Sources, ProofTTL: 24 * time.Hour, Check: func(ctx context.Context, tx pgx.Tx, s platform.Scope, u v.Subject, a proof.Access) ([]string, error) {
 		if err := store.CheckShare(ctx, tx, s, u); err != nil {
@@ -74,9 +82,7 @@ func Register(m *http.ServeMux, pool *pgxpool.Pool, c Config) {
 	}
 	store.Status = engine.Status
 	store.Gate = engine
-	// Bind the value receiver only after both status and gate are installed.
-	engine.ResolutionETag = store.ResolutionETag
-	resolutionapi.Register(m, resolutionapi.Config{Pool: pool, Reader: c.Reader, Cases: store, Verification: engine, Classify: classify})
+	return store, engine
 }
 
 func classify(err error) string {
@@ -112,6 +118,9 @@ func access(ctx context.Context, tx pgx.Tx, s platform.Scope, i cases.Input) cas
 	if i.Kind != "builtin" && resolutionapi.Recheck(ctx, tx, s, i.TicketID) != nil {
 		return cases.Access{}
 	}
+	return staffAccess(ctx, tx, s, i)
+}
+func staffAccess(ctx context.Context, tx pgx.Tx, s platform.Scope, i cases.Input) cases.Access {
 	var binding, external, instance string
 	var send bool
 	var row int64

@@ -12,6 +12,7 @@ require (
 	github.com/jackc/pgx/v5 v5.13.0
 	golang.org/x/crypto v0.50.0
 	golang.org/x/oauth2 v0.35.0
+	go.opentelemetry.io/otel/trace v1.29.0
 )
 
 require (

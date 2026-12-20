@@ -1,6 +1,7 @@
 package main
 
 import (
+	"collie/internal/telemetry"
 	"context"
 	"encoding/json"
 	"log"
@@ -69,6 +70,7 @@ func main() {
 		addr = "127.0.0.1:8080"
 	}
 	server := http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	telemetry.Instrument(&server)
 	if raw := os.Getenv("COLLIE_RETENTION_INTERVAL"); raw != "" {
 		interval, e := time.ParseDuration(raw)
 		org, ws, user := os.Getenv("COLLIE_ORG_ID"), os.Getenv("COLLIE_WORKSPACE_ID"), os.Getenv("COLLIE_RETENTION_USER")

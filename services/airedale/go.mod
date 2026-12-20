@@ -6,6 +6,7 @@ require (
 	dbcheck v0.0.0
 	github.com/aws/aws-sdk-go-v2 v1.49.1
 	github.com/jackc/pgx/v5 v5.13.0
+	go.opentelemetry.io/otel/trace v1.29.0
 )
 
 require (

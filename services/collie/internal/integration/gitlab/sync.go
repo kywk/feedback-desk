@@ -134,6 +134,13 @@ func (g *api) evaluate(r record, id string, h native.Hint) (source.Change, bool,
 	if !d.Trigger || d.Echo || author == g.ServiceID || d.Editor == g.ServiceID || strings.Contains(body, marker) || !r.snap.Writable() || h.OccurredAt.Before(b.Enabled) || c.SourceRevision != r.snap.Version {
 		return c, false, nil
 	}
+	// Posting a note can also advance the issue timestamp. The delegated
+	// editor may be human even when Collie posted the note.
+	if c.Kind == "ticket.updated" && slices.ContainsFunc(r.notes, func(n note) bool {
+		return n.Updated.Equal(h.OccurredAt) && (n.Author.ID.String() == g.ServiceID || strings.Contains(n.Body, marker))
+	}) {
+		return c, false, nil
+	}
 	match, e := g.matches(r)
 	if e != nil || !match {
 		return c, false, e

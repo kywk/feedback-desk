@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs'
+import { resolutionPaths } from '../../packages/collie-client/r9.mjs'
 import { parse } from 'yaml'
 
 // Only bundle the selected public operations. Never resolve remote references.
@@ -24,8 +25,16 @@ register('agents/r7.openapi.yaml', [
   'createRepository', 'readRepository', 'replaceRepository',
 ])
 
+registerSpec({ paths: resolutionPaths() }, [
+  'readResolution', 'changeCaseLink', 'verifyDeployment', 'inviteAcceptance',
+])
+
 function register(file, names) {
   const spec = parse(readFileSync('../../contracts/' + file, 'utf8'))
+  registerSpec(spec, names)
+}
+
+function registerSpec(spec, names) {
   const allowed = new Set(names)
 
   function expand(value) {

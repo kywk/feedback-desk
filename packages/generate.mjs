@@ -21,9 +21,19 @@ if (post.operationId !== 'createTicket' || !example) {
   throw new Error('Missing createTicket example')
 }
 
-const hash = createHash('sha256').update(raw).digest('hex')
+const digest = createHash('sha256').update(raw)
+if (service === 'collie') {
+  const { resolutionPaths } = await import('./collie-client/r9.mjs')
+  const paths = resolutionPaths()
+  for (const path of Object.keys(paths)) {
+    if (Object.hasOwn(contract.paths, path)) throw Error('Duplicate Collie path: ' + path)
+  }
+  Object.assign(contract.paths, paths)
+  digest.update(JSON.stringify(paths))
+}
+const hash = digest.digest('hex')
 const types = astToString(await openapiTS(contract))
-const content = `// Generated from contracts/${service}/openapi.yaml. Do not edit.
+const content = `// Generated from contracts/${service}/openapi.yaml${service === 'collie' ? ' and resolved R9 paths' : ''}. Do not edit.
 // SHA-256: ${hash}
 ${types}
 export type CreateTicket = operations['createTicket']['requestBody']['content']['application/json']

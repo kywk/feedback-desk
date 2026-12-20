@@ -1,5 +1,5 @@
-// Generated from contracts/collie/openapi.yaml. Do not edit.
-// SHA-256: f5b45264099ed22a30582321cfed7eb57db0f6bdc1e40df0c31016be681e7b76
+// Generated from contracts/collie/openapi.yaml and resolved R9 paths. Do not edit.
+// SHA-256: 8c7b9f1466316e891ab35a17eadc1fb9f52813962454af623fbe49b21c3c13cf
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -942,6 +942,82 @@ export interface paths {
         put?: never;
         /** 工作區管理員發布純政策範本，同名新增版本 */
         post: operations["createTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        get: operations["readResolution"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/case-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["changeCaseLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["verifyDeployment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["inviteAcceptance"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4872,6 +4948,250 @@ export interface operations {
             422: components["responses"]["Error422"];
             429: components["responses"]["Error429"];
             503: components["responses"]["Error503"];
+        };
+    };
+    readResolution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 工程師依原單授權取得的投影 */
+            200: {
+                headers: {
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        ticketId: string;
+                        cases: {
+                            /** Format: uuid */
+                            caseId: string;
+                            ticketIds: string[];
+                        }[];
+                        checks: {
+                            /** Format: uuid */
+                            planId: string;
+                            /** Format: uuid */
+                            environmentId: string;
+                            /** @enum {unknown} */
+                            state: "blocked" | "deployed" | "verifying" | "failed" | "inconclusive" | "passed";
+                            deploymentDigest?: string;
+                            evidenceDigest?: string;
+                        }[];
+                    };
+                };
+            };
+            /** @description 400 格式、401 未登入、403 無權、404 不可見、409 冪等或狀態衝突、412 過期、422 規則不合法、428 缺條件、429 節流、503 暫不可用 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {unknown} */
+                        code: "invalid_request" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "idempotency_conflict" | "stale_version" | "invalid_input" | "endpoint_denied" | "invalid_scope" | "precondition_required" | "rate_limited" | "unavailable";
+                        message: string;
+                        requestId: string;
+                    };
+                };
+            };
+        };
+    };
+    changeCaseLink: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @constant */
+                    action: "create";
+                    title: string;
+                } | {
+                    /** @enum {unknown} */
+                    action: "confirm" | "release";
+                    /** Format: uuid */
+                    caseId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 持久受理，resourceId 指原單 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                        /** @enum {unknown} */
+                        state: "accepted" | "recorded" | "reconciling";
+                    };
+                };
+            };
+            /** @description 400 格式、401 未登入、403 無權、404 不可見、409 冪等或狀態衝突、412 過期、422 規則不合法、428 缺條件、429 節流、503 暫不可用 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {unknown} */
+                        code: "invalid_request" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "idempotency_conflict" | "stale_version" | "invalid_input" | "endpoint_denied" | "invalid_scope" | "precondition_required" | "rate_limited" | "unavailable";
+                        message: string;
+                        requestId: string;
+                    };
+                };
+            };
+        };
+    };
+    verifyDeployment: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    planId: string;
+                    /** Format: uuid */
+                    environmentId: string;
+                    /** @enum {unknown} */
+                    mode: "inspect" | "whippet" | "manual";
+                    manual?: {
+                        deploymentDigest: string;
+                        /** Format: date-time */
+                        executedAt: string;
+                        coverage: string[];
+                        /** Format: uuid */
+                        proofId: string;
+                        /** @enum {unknown} */
+                        result: "passed" | "failed" | "inconclusive";
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description 持久受理，resourceId 指原單 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                        /** @enum {unknown} */
+                        state: "accepted" | "recorded" | "reconciling";
+                    };
+                };
+            };
+            /** @description 400 格式、401 未登入、403 無權、404 不可見、409 冪等或狀態衝突、412 過期、422 規則不合法、428 缺條件、429 節流、503 暫不可用 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {unknown} */
+                        code: "invalid_request" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "idempotency_conflict" | "stale_version" | "invalid_input" | "endpoint_denied" | "invalid_scope" | "precondition_required" | "rate_limited" | "unavailable";
+                        message: string;
+                        requestId: string;
+                    };
+                };
+            };
+        };
+    };
+    inviteAcceptance: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+                "If-Match": string;
+            };
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    planId: string;
+                    /** Format: uuid */
+                    environmentId: string;
+                    evidenceDigest: string;
+                    summary: string;
+                    version: string;
+                    steps: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description 持久受理，resourceId 指原單 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                        /** @enum {unknown} */
+                        state: "accepted" | "recorded" | "reconciling";
+                    };
+                };
+            };
+            /** @description 400 格式、401 未登入、403 無權、404 不可見、409 冪等或狀態衝突、412 過期、422 規則不合法、428 缺條件、429 節流、503 暫不可用 */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {unknown} */
+                        code: "invalid_request" | "unauthorized" | "forbidden" | "not_found" | "conflict" | "idempotency_conflict" | "stale_version" | "invalid_input" | "endpoint_denied" | "invalid_scope" | "precondition_required" | "rate_limited" | "unavailable";
+                        message: string;
+                        requestId: string;
+                    };
+                };
+            };
         };
     };
 }

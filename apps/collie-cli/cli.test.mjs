@@ -224,3 +224,43 @@ test('R7 政策、程式庫、分析與既有工單動作', async t => {
     await run('controlTicket', { ...ticket, ...key, ...version, body }, 202, receipt)
   }
 })
+
+test('R9 原單投影、案例、部署驗證與邀驗', async t => {
+  const { readFileSync } = await import('node:fs')
+  const { parse } = await import('yaml')
+  const { valid, invalid } = parse(readFileSync('../../contracts/agents/r9.examples.yaml', 'utf8'))
+  const run = await loopback(t)
+  const view = valid.Resolution[0]
+  const target = { workspaceId, ticketId: view.ticketId }
+  const path = base + '/tickets/' + view.ticketId
+  const headers = { ETag: '"snapshot"' }
+  const read = await run('readResolution', target, 200, view, headers)
+  assert.equal(read.method, 'GET')
+  assert.equal(read.url, path + '/resolution')
+  assert.deepEqual(read.result, { status: 200, etag: headers.ETag, data: view })
+  await run('readResolution', target, 200, view, {}, false)
+  await run('readResolution', target, 200, invalid.Resolution[0], headers, false)
+  await run('readResolution', target, 200, { ...view, ticketId }, headers, false)
+
+  const write = { ...target, 'If-Match': read.result.etag }
+  const accepted = { ...receipt, resourceId: view.ticketId }
+  for (const [command, suffix, schema] of [
+    ['changeCaseLink', 'case-links', 'Link'],
+    ['verifyDeployment', 'verifications', 'Verify'],
+    ['inviteAcceptance', 'invitations', 'Invitation'],
+  ]) {
+    for (const body of valid[schema]) {
+      const response = await run(command, { ...write, 'Idempotency-Key': fixtureId(), body }, 202, accepted)
+      assert.equal(response.method, 'POST')
+      assert.equal(response.url, path + '/' + suffix)
+      assert.deepEqual(response.result, { status: 202, data: accepted })
+    }
+    for (const body of invalid[schema]) await run(command, { ...write, ...key, body })
+    const body = valid[schema][0]
+    await run(command, { ...write, body })
+    await run(command, { ...target, ...key, body })
+  }
+  const invite = { ...write, ...key, body: valid.Invitation[0] }
+  await run('inviteAcceptance', invite, 412, { message: token })
+  await run('inviteAcceptance', invite, 202, receipt, {}, false)
+})

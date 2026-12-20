@@ -1,7 +1,26 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { sourceUpdate } from '../src/sources.ts'
+import { sourceTrigger, sourceUpdate } from '../src/sources.ts'
 import { sessionApi } from '../src/api.ts'
+
+test('Airedale 預選自動且省略原生設定，原生來源預選標籤，保留明選與既有觸發', () => {
+  for (const deployment of ['jira_cloud', 'jira_data_center', 'gitlab_com', 'gitlab_self_managed']) {
+    assert.equal(sourceTrigger(deployment, ''), 'label')
+    assert.equal(sourceTrigger(deployment, 'automatic'), 'automatic')
+  }
+  assert.equal(sourceTrigger('airedale', 'manual'), 'manual')
+  assert.equal(sourceTrigger('', 'command'), 'command')
+  const data = new FormData()
+  data.set('mode', 'hybrid')
+  data.set('level', 'comment')
+  data.set('trigger', sourceTrigger('airedale', ''))
+  data.set('value', 'AI')
+  data.set('ingress', 'receiver')
+  data.set('verify', 'ref')
+  const input = sourceUpdate(data, 'airedale')
+  assert.deepEqual(input.trigger, { kind: 'automatic' })
+  assert.equal('native' in input, false)
+})
 
 test('切回 API 不帶入口與密鑰，降權清除欄位與轉換', () => {
   const data = new FormData()

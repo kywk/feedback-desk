@@ -94,13 +94,19 @@ init_database() (
     credentials="$state/credentials"
     fresh=0
     R2_COMPOSE_PROJECT=''
+    R2_VAULT_PASSWORD=''
+    project_pattern="^airedale-r2-$selector-$db-[0-9a-f]{16}$"
 
     mkdir "$lock" || fail "$selector/$db 已鎖定"
     trap '
         status=$?
         rmdir "$lock" || :
         if (( status != 0 )); then
-            printf "保留 R2 現場 %s（%s）\n" "${R2_COMPOSE_PROJECT:-$db}" "$state" >&2
+            preserved_project=$db
+            if [[ "$R2_COMPOSE_PROJECT" =~ $project_pattern ]]; then
+                preserved_project=$R2_COMPOSE_PROJECT
+            fi
+            printf "保留 R2 現場 %s（%s）\n" "$preserved_project" "$state" >&2
         fi
         exit "$status"
     ' EXIT
@@ -116,6 +122,9 @@ init_database() (
             IFS= read -r R2_ADMIN_PASSWORD
             IFS= read -r R2_MIGRATOR_PASSWORD
             IFS= read -r R2_APP_PASSWORD
+            if [[ "$db" == collie ]]; then
+                IFS= read -r R2_VAULT_PASSWORD || fail '舊版或不完整的 Collie 憑證，請使用新的 R2_PROJECT'
+            fi
         } < "$credentials"
     else
         mkdir "$state"
@@ -124,16 +133,29 @@ init_database() (
         R2_ADMIN_PASSWORD=$(openssl rand -hex 32)
         R2_MIGRATOR_PASSWORD=$(openssl rand -hex 32)
         R2_APP_PASSWORD=$(openssl rand -hex 32)
-        printf '%s\n' "$R2_COMPOSE_PROJECT" "$R2_ADMIN_PASSWORD" \
-            "$R2_MIGRATOR_PASSWORD" "$R2_APP_PASSWORD" > "$credentials"
+        if [[ "$db" == collie ]]; then
+            R2_VAULT_PASSWORD=$(openssl rand -hex 32)
+        fi
+        {
+            printf '%s\n' "$R2_COMPOSE_PROJECT" "$R2_ADMIN_PASSWORD" \
+                "$R2_MIGRATOR_PASSWORD" "$R2_APP_PASSWORD"
+            if [[ "$db" == collie ]]; then
+                printf '%s\n' "$R2_VAULT_PASSWORD"
+            fi
+        } > "$credentials"
     fi
-    project_pattern="^airedale-r2-$selector-$db-[0-9a-f]{16}$"
     [[ "$R2_COMPOSE_PROJECT" =~ $project_pattern &&
        "$R2_ADMIN_PASSWORD" =~ ^[0-9a-f]{64}$ &&
        "$R2_MIGRATOR_PASSWORD" =~ ^[0-9a-f]{64}$ &&
        "$R2_APP_PASSWORD" =~ ^[0-9a-f]{64}$ ]] || fail '本機識別或憑證格式錯誤'
+    if [[ "$db" == collie ]]; then
+        [[ "$R2_VAULT_PASSWORD" =~ ^[0-9a-f]{64}$ ]] || fail 'Collie vault 憑證格式錯誤'
+        [[ "$R2_VAULT_PASSWORD" != "$R2_ADMIN_PASSWORD" &&
+           "$R2_VAULT_PASSWORD" != "$R2_MIGRATOR_PASSWORD" &&
+           "$R2_VAULT_PASSWORD" != "$R2_APP_PASSWORD" ]] || fail 'Collie vault 必須使用獨立憑證'
+    fi
 
-    export R2_COMPOSE_PROJECT R2_ADMIN_PASSWORD R2_MIGRATOR_PASSWORD R2_APP_PASSWORD
+    export R2_COMPOSE_PROJECT R2_ADMIN_PASSWORD R2_MIGRATOR_PASSWORD R2_APP_PASSWORD R2_VAULT_PASSWORD
     export R2_DB="$db" R2_MIGRATION_FILE="$root/services/$service/db/migrations/V1__init.sql"
     volume="${R2_COMPOSE_PROJECT}_pgdata"
     network="${R2_COMPOSE_PROJECT}_default"

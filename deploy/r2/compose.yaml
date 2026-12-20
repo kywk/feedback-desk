@@ -10,6 +10,7 @@ services:
       TZ: UTC
       R2_MIGRATOR_PASSWORD: ${R2_MIGRATOR_PASSWORD:?required}
       R2_APP_PASSWORD: ${R2_APP_PASSWORD:?required}
+      R2_VAULT_PASSWORD: ${R2_VAULT_PASSWORD:-}
     labels:
       io.airedale.r2.project: ${R2_COMPOSE_PROJECT:?required}
     volumes:

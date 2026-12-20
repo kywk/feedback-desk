@@ -31,11 +31,35 @@ BASE_ENV = {**PROXY_ENV, "TZ": "UTC"}
 TLS_ENV = {"SSL_CERT_FILE": CA, "SSL_CERT_DIR": "/run/v1/tls/ca-only"}
 TMP = "/tmp:rw,nosuid,nodev,noexec,mode=1777"
 ROOT_CAPS = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+WORKSPACE_FIELDS = {"COLLIE_ORG_ID", "COLLIE_WORKSPACE_ID", "COLLIE_WORKER_USER"}
+REVIEW_FIELDS = WORKSPACE_FIELDS | {
+    "COLLIE_NATIVE_CONFIG", "COLLIE_REPOSITORY_ROOT",
+    "COLLIE_RESOLUTION_DIR", "COLLIE_RESOLUTION_VERIFY_KEY",
+}
 SCOPE_FIELDS = {
-    "COLLIE_ORG_ID", "COLLIE_WORKSPACE_ID", "COLLIE_WORKER_USER", "COLLIE_BINDING_ID",
-    "COLLIE_NATIVE_CONFIG", "COLLIE_NATIVE_GRANTS", "COLLIE_ANALYSIS_CONFIG",
-    "COLLIE_REVIEW_PROOFS", "COLLIE_DEPLOYMENT_SOURCES", "COLLIE_REPOSITORY_ROOT",
-    "COLLIE_REPOSITORY_MIRRORS", "COLLIE_REPAIR_MODE", "COLLIE_REPAIR_CONFIG",
+    "airedale-api": {"AIREDALE_RETENTION_WORKSPACE_ID", "AIREDALE_RETENTION_SESSION_FILE"},
+    "collie-management": REVIEW_FIELDS | {
+        "COLLIE_CONNECTION_ENDPOINTS", "COLLIE_EXTERNAL_VERIFIER_KEY", "COLLIE_NATIVE_GRANTS",
+        "COLLIE_OIDC_PROVIDER_ID", "COLLIE_OIDC_ISSUER", "COLLIE_OIDC_CLIENT_ID",
+        "COLLIE_OIDC_CLIENT_SECRET", "COLLIE_OIDC_REDIRECT_URL",
+        "COLLIE_REVIEW_PROOFS", "COLLIE_DEPLOYMENT_SOURCES", "COLLIE_WHIPPET_ORIGIN",
+        "COLLIE_SOURCE_VERIFY_KEY", "COLLIE_AIREDALE_LOOKUPS",
+        "COLLIE_RETENTION_INTERVAL", "COLLIE_RETENTION_USER",
+    },
+    "collie-worker": REVIEW_FIELDS | {"COLLIE_BINDING_ID", "COLLIE_ANALYSIS_CONFIG"},
+    "collie-native": WORKSPACE_FIELDS,
+    "collie-repair": WORKSPACE_FIELDS | {
+        "COLLIE_REPOSITORY_ROOT", "COLLIE_REPOSITORY_MIRRORS", "COLLIE_REPAIR_MODE", "COLLIE_REPAIR_CONFIG",
+    },
+    "receiver": {
+        "RECEIVER_RETENTION_ADDR", "RECEIVER_RETENTION_CA",
+        "RECEIVER_RETENTION_GRANTS", "RECEIVER_RETENTION_SCHEDULE",
+    },
+}
+RETENTION_FILES = {
+    "AIREDALE_RETENTION_SESSION_FILE": "airedale-retention.session",
+    "RECEIVER_RETENTION_CA": "receiver-retention-ca.crt",
+    "RECEIVER_RETENTION_GRANTS": "receiver-retention-grants.json",
 }
 
 
@@ -145,13 +169,14 @@ def write_env(path, values):
     return write_private(path, "".join(f"{key}={value}\n" for key, value in values.items()).encode())
 
 
-def scoped_env(path):
+def scoped_env(path, name):
+    allowed = SCOPE_FIELDS.get(name, ())
     if not path.exists() and not path.is_symlink():
         return {}
     values = {}
-    for line in private_file(path).read_text().splitlines():
+    for line in private_file(path).read_text().split("\n"):
         key, sep, value = line.partition("=")
-        if sep and key in SCOPE_FIELDS:
+        if sep and key in allowed:
             values[key] = value
     return values
 
@@ -620,7 +645,12 @@ scrape_configs:
         secret = quote(password(self.secrets / f"{db}-{role}.txt"), safe="")
         database_url = f"postgresql://{login}:{secret}@{db}-db:5432/{db}?sslmode=disable"
         path = self.env / f"{name}.env"
-        scope = scoped_env(path) if name in ("collie-management", "collie-worker", "collie-native", "collie-repair") else {}
+        scope = scoped_env(path, name)
+        for key, filename in RETENTION_FILES.items():
+            if scope.get(key):
+                target = "/run/v1/config/" + filename
+                require(scope[key] == target, "invalid retention file path")
+                service["volumes"].append(bind(private_file(self.config / filename), target))
         env = {**scope, **spec.get("env", {})}
         artifact = LAYOUT["release"]["artifacts"][spec["artifact"]]["path"]
         binary = self.release_path(artifact)

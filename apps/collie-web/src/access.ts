@@ -137,5 +137,14 @@ export function createAccess() {
     })
   }
 
-  return { view, login, selectOrg, selectWorkspace, logout, refresh: () => run(() => reload(true)), run }
+  function denied(client: typeof api, org: string, workspace: typeof view.workspace, status: number) {
+    if (!client || api !== client || view.org !== org || view.workspace !== workspace) return
+    if (status === 401) reset('登入已失效，請重新登入。')
+    else {
+      clearSelection()
+      view.message = '存取權已變更，請重新整理權限。'
+    }
+  }
+
+  return { client: () => api, denied, view, login, selectOrg, selectWorkspace, logout, refresh: () => run(() => reload(true)), run }
 }

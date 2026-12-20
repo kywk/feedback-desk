@@ -16,12 +16,12 @@ export class AccessError extends Error {
   }
 }
 
-async function request(path: string, init: RequestInit) {
+async function request(path: string, init: RequestInit, expected = 200) {
   const response = await fetch('/api/v1' + path, {
     signal: AbortSignal.timeout(30000),
     ...init, mode: 'same-origin', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
   })
-  if (response.status !== 200) throw new AccessError(response.status)
+  if (response.status !== expected) throw new AccessError(response.status)
   return response
 }
 
@@ -42,7 +42,7 @@ export function sessionApi(session: Schema['Session']) {
     return (await request(path, { headers })).json()
   }
 
-  async function list<T extends { state: string }>(path: string) {
+  async function list<T>(path: string) {
     const items: T[] = []
     const seen = new Set<string>()
     let cursor: string | null = null
@@ -50,7 +50,7 @@ export function sessionApi(session: Schema['Session']) {
       const page: { items: T[], nextCursor: string | null } = await get(
         path + (cursor ? '?' + new URLSearchParams({ cursor }) : ''),
       )
-      items.push(...page.items.filter(item => item.state === 'active'))
+      items.push(...page.items)
       cursor = page.nextCursor
       if (cursor && seen.has(cursor)) throw new AccessError(503)
       if (cursor) seen.add(cursor)
@@ -58,19 +58,86 @@ export function sessionApi(session: Schema['Session']) {
     return items
   }
 
+  async function post<T>(path: string, body: unknown, key: string, status: number, tag?: string): Promise<T> {
+    return (await request(path, {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { ...headers, 'Content-Type': 'application/json', 'Idempotency-Key': key,
+        ...(tag ? { 'If-Match': tag } : {}) },
+    }, status)).json()
+  }
+
+  const orgPath = (org: string) => '/organizations/' + segment(org)
+  const spacePath = (id: string) => '/workspaces/' + segment(id)
+  const tickets = (id: string) => spacePath(id) + '/tickets'
+  const ticket = (id: string, tid: string) => tickets(id) + '/' + segment(tid)
+
   return {
     async me() {
       const user = await get<Schema['Principal']>('/me')
       if (user.kind !== 'human' || user.userId !== session.userId) throw new AccessError(401)
       return user
     },
-    organizations: () => list<Schema['Organization']>('/organizations'),
+    organizations: async () => (await list<Schema['Organization']>('/organizations')).filter(o => o.state === 'active'),
+    async isAdmin(org: string) {
+      try {
+        const member = await get<Schema['OrganizationMemberView']>(orgPath(org) + '/members/' + segment(session.userId))
+        return member.userId === session.userId && member.state === 'active' &&
+          member.kind === 'human' && member.role === 'organization_admin'
+      } catch (error) {
+        if (error instanceof AccessError && [403, 404].includes(error.status)) return false
+        throw error
+      }
+    },
+    templates: (org: string) => list<Schema['Template']>(orgPath(org) + '/templates'),
+    async create(org: string, input: Schema['WorkspaceInput'], key: string) {
+      const result = await post<Schema['Workspace']>(orgPath(org) + '/workspaces', input, key, 200)
+      if (result.organizationId !== org) throw new AccessError(403)
+      return result
+    },
+    async connections(org: string, id: string) {
+      const rows = await list<Schema['Connection']>(orgPath(org) + '/connections')
+      return rows.filter(c => c.enabled && (!c.privateWorkspaceId || c.privateWorkspaceId === id))
+        .map(({ connectionId, name, kind }) => ({ connectionId, name, kind }))
+    },
+    async grants(id: string) {
+      const rows = await list<Schema['Grant']>(spacePath(id) + '/connection-grants')
+      return rows.filter(row => row.workspaceId === id && !row.revokedAt)
+    },
+    async grant(id: string, input: Schema['GrantInput'], key: string) {
+      const grant = await post<Schema['Grant']>(spacePath(id) + '/connection-grants', input, key, 200)
+      if (grant.workspaceId !== id || grant.connectionId !== input.connectionId) throw new AccessError(403)
+      return grant
+    },
+    async workbench(id: string) {
+      const result = await get<Schema['Workbench']>(spacePath(id) + '/workbench')
+      if (result.workspaceId !== id) throw new AccessError(403)
+      return result
+    },
+    sources: (id: string) => list<Schema['SourceSummary']>(spacePath(id) + '/workbench/sources'),
+    tickets(id: string, filters: NonNullable<operations['listTickets']['parameters']['query']>) {
+      const params = new URLSearchParams()
+      for (const [name, value] of Object.entries(filters)) if (value) params.set(name, String(value))
+      return get<Schema['TicketSummaryPage']>(tickets(id) + (params.size ? '?' + params : ''))
+    },
+    async detail(id: string, tid: string) {
+      const response = await request(ticket(id, tid), { headers })
+      const item: Detail = await response.json()
+      if (item.ticketId !== tid) throw new AccessError(403)
+      return { item, tag: strongTag(response) }
+    },
+    messages: (id: string, tid: string) => list<Schema['TicketMessage']>(ticket(id, tid) + '/messages'),
+    report: (id: string, input: Report, key: string) => post<Receipt>(tickets(id), input, key, 202),
+    supplement(id: string, tid: string, tag: string, body: string, key: string) {
+      if (!validTag.test(tag)) throw new AccessError(428)
+      const input: Input<'postMessage'> = { body, visibility: 'public' }
+      return post<Receipt>(ticket(id, tid) + '/messages', input, key, 202, tag)
+    },
     async workspaces(org: string) {
-      const items = await list<Schema['WorkspaceSummary']>('/organizations/' + encodeURIComponent(org) + '/workspaces')
-      return items.filter(item => item.organizationId === org)
+      const items = await list<Schema['WorkspaceSummary']>(orgPath(org) + '/workspaces')
+      return items.filter(item => item.state === 'active' && item.organizationId === org)
     },
     async workspace(org: string, id: string) {
-      const item = await get<Schema['Workspace']>('/workspaces/' + encodeURIComponent(id))
+      const item = await get<Schema['Workspace']>(spacePath(id))
       if (item.organizationId !== org || item.workspaceId !== id || item.state !== 'active') {
         throw new AccessError(403)
       }
@@ -78,8 +145,7 @@ export function sessionApi(session: Schema['Session']) {
     },
     async logout() {
       const response = await request('/auth/session', { headers })
-      const tag = response.headers.get('ETag')
-      if (!tag || !/^"[^"\s]+"$/.test(tag)) throw new AccessError(428)
+      const tag = strongTag(response)
       await request('/auth/session', { method: 'DELETE', headers: { ...headers, 'If-Match': tag } })
     },
   }
@@ -104,4 +170,22 @@ export function consumeCallback(query: URLSearchParams): Schema['OidcCallback'] 
     throw new AccessError(400)
   }
   return { code, state }
+}
+
+type Input<K extends 'createTicket' | 'postMessage'> = operations[K]['requestBody']['content']['application/json']
+export type Report = Extract<Input<'createTicket'>, { summary: string }>
+export type Detail = operations['readTicket']['responses'][200]['content']['application/json']
+type Receipt = operations['createTicket']['responses'][202]['content']['application/json']
+export type Client = ReturnType<typeof sessionApi>
+
+function segment(value: string) {
+  if (!value || value === '.' || value === '..') throw new AccessError(400)
+  return encodeURIComponent(value)
+}
+
+const validTag = /^"[^"\s]+"$/
+function strongTag(response: Response) {
+  const tag = response.headers.get('ETag')
+  if (!tag || !validTag.test(tag)) throw new AccessError(428)
+  return tag
 }

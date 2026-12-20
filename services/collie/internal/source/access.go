@@ -23,7 +23,12 @@ type readerTx struct {
 // ReadInTx lets synchronous native access checks share the caller's workspace
 // lock. A second connection would wait for the caller to finish the read.
 func (s Scope) ReadInTx(ctx context.Context, tx pgx.Tx, reader Reader, ref Reference) (Snapshot, error) {
-	return reader.Read(context.WithValue(ctx, readerTxKey{}, readerTx{s, tx}), ref)
+	return reader.Read(s.ReaderContext(ctx, tx), ref)
+}
+
+// ReaderContext also scopes synchronous attachment reads to the caller's transaction.
+func (s Scope) ReaderContext(ctx context.Context, tx pgx.Tx) context.Context {
+	return context.WithValue(ctx, readerTxKey{}, readerTx{s, tx})
 }
 
 func (s Scope) Within(ctx context.Context, f func(pgx.Tx) error) error {

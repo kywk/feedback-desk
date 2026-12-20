@@ -203,7 +203,8 @@ func (s *request) attachments() (obj, error) {
 			b := s.binding
 			src := source.Reference{Kind: b.kind, Connection: b.connection, Endpoint: b.endpoint, Project: b.project, Actor: b.actor, ExternalID: str(s.detail, "externalId")}
 			a := objectstore.Attachment{Source: src, TicketRevision: str(s.detail, "sourceRevision"), Ref: ref, Revision: revision, Size: size}
-			s.content, e = objectstore.OnDemand(s, reader, a, func() error {
+			scope := source.Scope{Pool: s.pool, Org: s.org, Workspace: s.ws, User: s.user}
+			s.content, e = objectstore.OnDemand(scope.ReaderContext(s, s.tx), reader, a, func() error {
 				r, err := s.remote(b, src.ExternalID)
 				if err != nil || r.Version != a.TicketRevision || r.ReporterRef != s.detail["reporterRef"] {
 					return hidden

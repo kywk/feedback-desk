@@ -13,6 +13,7 @@ import (
 
 	"collie/internal/integration/gitlab"
 	"collie/internal/integration/jira"
+	"collie/internal/objectstore"
 	"collie/internal/source"
 	route "collie/internal/source/native"
 	"collie/internal/source/worker"
@@ -94,6 +95,19 @@ func (r *Reader) Read(ctx context.Context, ref source.Reference) (source.Snapsho
 		return source.Snapshot{}, source.Hidden
 	}
 	return reader.Read(ctx, ref)
+}
+
+var _ objectstore.ExternalReader = (*Reader)(nil)
+
+func (r *Reader) OpenAttachment(ctx context.Context, a objectstore.Attachment) (io.ReadCloser, string, error) {
+	key := a.Source
+	key.ExternalID = ""
+	t := r.routes[key]
+	reader, ok := t.reader.(objectstore.ExternalReader)
+	if !ok || t.service {
+		return nil, "", source.Hidden
+	}
+	return reader.OpenAttachment(ctx, a)
 }
 
 type access struct {

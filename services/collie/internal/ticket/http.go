@@ -1,6 +1,7 @@
 package ticket
 
 import (
+	"collie/internal/cases"
 	"collie/internal/identity"
 	"collie/internal/source"
 	"collie/internal/workbench"
@@ -35,6 +36,7 @@ const (
 )
 
 type Config struct {
+	Lifecycle         cases.Lifecycle
 	Reviews           ReviewPort
 	Reader            source.Reader
 	Origin, UploadDir string
@@ -126,7 +128,15 @@ func failure(w http.ResponseWriter, e error) {
 	code := status(503)
 	var pe *pgconn.PgError
 	switch {
-	case errors.Is(e, pgx.ErrNoRows), errors.Is(e, source.Hidden):
+	case errors.Is(e, cases.Denied):
+		code = denied
+	case errors.Is(e, cases.Conflict):
+		code = conflict
+	case errors.Is(e, cases.Stale):
+		code = 412
+	case errors.Is(e, cases.Invalid):
+		code = invalid
+	case errors.Is(e, cases.Hidden), errors.Is(e, pgx.ErrNoRows), errors.Is(e, source.Hidden):
 		code = hidden
 	case errors.As(e, &pe) && pe.Code == "23505":
 		code = conflict
@@ -341,7 +351,7 @@ func (s *request) mutate() (obj, error) {
 			if !s.reviewer || s.Reviews == nil {
 				return nil, denied
 			}
-		} else if !s.staff {
+		} else if !s.staff || !s.canPost {
 			return nil, denied
 		}
 	}
@@ -441,6 +451,14 @@ func (s *request) mutate() (obj, error) {
 	if s.tid != "" {
 		result["ticketId"] = s.tid
 	}
+	if s.action == "acceptTicket" {
+		if e = s.insertReceipt(state, result); e != nil {
+			return nil, e
+		}
+		if e = s.accept(); e != nil {
+			return nil, e
+		}
+	}
 	if s.tid != "" {
 		if e = s.recordEvent(result); e != nil {
 			return nil, e
@@ -449,9 +467,14 @@ func (s *request) mutate() (obj, error) {
 	if s.action == "importSource" {
 		result["range"] = s.in
 	}
-	e = s.exec(`insert into operation_receipts(id,organization_id,workspace_id,actor_ref,operation_key,action,target_ref,request_digest,expected_revision,state,result)
+	if s.action == "acceptTicket" {
+		return out, s.exec("update operation_receipts set result=$2 where id=$1", s.op, result)
+	}
+	return out, s.insertReceipt(state, result)
+}
+func (s *request) insertReceipt(state string, result obj) error {
+	return s.exec(`insert into operation_receipts(id,organization_id,workspace_id,actor_ref,operation_key,action,target_ref,request_digest,expected_revision,state,result)
  values($1,$2,$3,$4,$5,$6,$7,$8,nullif($9,''),$10,$11)`, s.op, s.org, s.ws, s.user, s.key, s.action, s.id, s.digest, s.match, state, result)
-	return out, e
 }
 func (s *request) receipt(state string) obj {
 	return obj{"operationId": s.op, "resourceId": s.id, "state": state}

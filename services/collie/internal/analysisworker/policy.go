@@ -111,7 +111,11 @@ func (w *Worker) check(ctx context.Context, tx pgx.Tx, s platform.Scope, t agent
 	if _, err = w.engine.Queue.Access(ctx, tx, c.Binding, external, "read"); err != nil {
 		return deny, agent.ErrDenied
 	}
-	d := authority.Decision{Caller: true, Recovery: true, Source: true, Credential: true, Egress: true, Revision: c.revision}
+	diff, err := w.comparison(ctx, tx, t)
+	if err != nil {
+		return deny, err
+	}
+	d := authority.Decision{Caller: true, Recovery: true, Source: true, Credential: true, Egress: true, Revision: c.revision + diff.revision}
 	if t.Phase == "analysis" {
 		d.Repositories, err = w.repositories(ctx, tx, t, &d.References)
 	}

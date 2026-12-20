@@ -73,7 +73,15 @@ func (s *request) remote(b binding, id string) (source.Snapshot, error) {
 	if s.Reader == nil || b.kind == "builtin" {
 		return source.Snapshot{}, hidden
 	}
-	r, e := s.Reader.Read(s, source.Reference{Kind: b.kind, Connection: b.connection, Endpoint: b.endpoint, Project: b.project, Actor: b.actor, ExternalID: id})
+	ref := source.Reference{Kind: b.kind, Connection: b.connection, Endpoint: b.endpoint, Project: b.project, Actor: b.actor, ExternalID: id}
+	var r source.Snapshot
+	var e error
+	if s.write && one(b.kind, "jira gitlab") {
+		scope := source.Scope{Pool: s.pool, Org: s.org, Workspace: s.ws, User: s.user}
+		r, e = scope.ReadInTx(s, s.tx, s.Reader, ref)
+	} else {
+		r, e = s.Reader.Read(s, ref)
+	}
 	if e != nil {
 		return r, e
 	}

@@ -124,7 +124,9 @@ func (p policy) trigger(ctx context.Context, b source.Binding, c source.Change, 
  join organization_members m on m.id=w.member_id join users u on u.id=m.user_id join member_roles r on r.member_id=w.id
  where a.instance_key=$1 and a.external_user_id=$2 and a.verified_at is not null and w.state='active' and m.state='active'
  and u.disabled_at is null and (r.role='developer' or r.role='admin' and u.kind='human'))
- and not exists(select from operation_receipts where action='postMessage' and external_ref=$3 and $3::text<>'')`, b.Instance, editor, c.CommentID).Scan(&allowed)
+ and not exists(select from tickets t join operation_receipts op on op.result->>'ticketId'=t.id::text
+ where t.instance_key=$1 and t.binding_id=$4 and t.external_id=$5
+ and op.action='postMessage' and op.state='recorded' and op.external_ref=$3 and $3::text<>'')`, b.Instance, editor, c.CommentID, p.Binding, c.TicketID).Scan(&allowed)
 	})
 	return allowed, e
 }

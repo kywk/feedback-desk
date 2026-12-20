@@ -44,20 +44,15 @@ func id(m object, k string) string {
 	}
 	return ""
 }
-func parseTime(v any) time.Time {
-	if n, ok := v.(json.Number); ok {
-		if ms, e := n.Int64(); e == nil && ms > 0 {
-			return time.UnixMilli(ms).UTC()
-		}
-	}
+func parseTime(v any, alternate string) time.Time {
 	s, _ := v.(string)
-	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05-0700", "2006-01-02 15:04:05 UTC"} {
-		if t, e := time.Parse(layout, s); e == nil {
-			return t.UTC()
-		}
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		t, _ = time.Parse(alternate, s)
 	}
-	return time.Time{}
+	return t.UTC()
 }
+
 func (r Route) verify(headers http.Header, raw []byte) (string, hint, error) {
 	var h hint
 	jira := r.Provider == "jira"
@@ -84,30 +79,52 @@ func (r Route) verify(headers http.Header, raw []byte) (string, hint, error) {
 	if jira {
 		event = headers.Get("X-Atlassian-Webhook-Identifier")
 		action, _ = m["webhookEvent"].(string)
-		project := sub(sub(issue, "fields"), "project")
+		fields := sub(issue, "fields")
+		project := sub(fields, "project")
 		if id(project, "id") != r.Project && project["key"] != r.Project {
 			return "", h, invalid
 		}
 		if self, ok := issue["self"]; ok && !r.onSite(self) {
 			return "", h, invalid
 		}
-		h.At = parseTime(m["timestamp"])
+		var at any
 		comment := sub(m, "comment")
 		if _, ok := m["comment"]; ok && id(comment, "id") == "" {
 			return "", h, invalid
 		}
 		switch action {
-		case "jira:issue_created", "jira:issue_updated", "jira:issue_deleted":
+		case "jira:issue_created":
+			at = fields["created"]
+		case "jira:issue_updated":
+			at = fields["updated"]
+		case "jira:issue_deleted":
+			// Deletion has only the webhook timestamp.
 		case "comment_created", "comment_updated", "comment_deleted":
 			h.Kind = "comment"
 			h.Comment = id(comment, "id")
-			if h.At.IsZero() {
-				h.At = parseTime(comment["updated"])
+			at = comment["updated"]
+			if created := comment["created"]; action == "comment_created" && created != nil && created != "" {
+				at = created
 			}
 		default:
 			return "", h, invalid
 		}
-		h.Change = id(sub(m, "changelog"), "id")
+		// Match Jira Verify's source revision, even when delivery was delayed.
+		if at == nil || at == "" {
+			n, ok := m["timestamp"].(json.Number)
+			if !ok {
+				return "", h, invalid
+			}
+			ms, err := n.Int64()
+			if err != nil || ms <= 0 {
+				return "", h, invalid
+			}
+			h.At = time.UnixMilli(ms).UTC()
+		} else {
+			h.At = parseTime(at, "2006-01-02T15:04:05Z0700")
+		}
+		_, verb, _ := strings.Cut(action, "_")
+		h.Change = verb + "-" + h.At.Format(time.RFC3339Nano)
 	} else {
 		event = headers.Get("X-Gitlab-Event-UUID")
 		p := sub(m, "project")
@@ -118,39 +135,40 @@ func (r Route) verify(headers http.Header, raw []byte) (string, hint, error) {
 			return "", h, invalid
 		}
 		a := sub(m, "object_attributes")
-		h.At = parseTime(a["updated_at"])
+		h.At = parseTime(a["updated_at"], "2006-01-02 15:04:05 UTC")
+		var ok bool
+		action, ok = a["action"].(string)
+		if !ok && a["action"] != nil {
+			return "", h, invalid
+		}
 		switch headers.Get("X-Gitlab-Event") {
 		case "Issue Hook":
 			if m["object_kind"] != "issue" {
 				return "", h, invalid
 			}
 			issue = a
-			action, _ = a["action"].(string)
-			switch action {
-			case "open", "update", "close", "reopen":
-			default:
-				return "", h, invalid
-			}
+			h.Change = map[string]string{"open": "ticket.created", "update": "ticket.updated", "close": "ticket.closed", "reopen": "ticket.reopened"}[action]
 		case "Note Hook":
 			if m["object_kind"] != "note" || a["noteable_type"] != "Issue" {
 				return "", h, invalid
 			}
+			if target, exists := a["noteable_id"]; exists && (target == nil || id(a, "noteable_id") != id(issue, "id")) {
+				return "", h, invalid
+			}
+			h.Change = map[string]string{"": "comment.created", "create": "comment.created", "update": "comment.updated"}[action]
 			action = "note"
 			h.Kind = "comment"
 			h.Comment = id(a, "id")
 		default:
 			return "", h, invalid
 		}
-		if id(issue, "iid") == "" {
+		if h.Change == "" || id(issue, "iid") == "" {
 			return "", h, invalid
 		}
 	}
 	h.External = id(issue, "id")
 	if h.External == "" || h.Kind == "comment" && h.Comment == "" || h.At.IsZero() || h.At.Year() > 9999 || len(event) > 256 || strings.ContainsRune(event, 0) {
 		return "", h, invalid
-	}
-	if h.Change == "" {
-		h.Change = action + "@" + h.At.Format(time.RFC3339Nano)
 	}
 	if event == "" {
 		key, _ := json.Marshal([]any{r.Endpoint, r.Project, action, h})

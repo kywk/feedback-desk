@@ -430,3 +430,26 @@ func TestMatchesQuery(t *testing.T) {
 		}
 	}
 }
+
+func TestDelegatedNoteIssueEcho(t *testing.T) {
+	for _, cloud := range []bool{false, true} {
+		f := setup(t, cloud)
+		f.Binding.Trigger = "automatic"
+		f.body = content(source.Comment{Body: "reply", Operation: bindingID})
+		id, h := f.verify(t, "Issue Hook", strings.Replace(issueHook, "reopen", "update", 1))
+		raw, trigger, err := f.Adapter.Resolve(t.Context(), f.Binding, id, h)
+		if err != nil || trigger || len(raw) == 0 {
+			t.Fatalf("issue echo must sync without analysis: trigger=%v err=%v", trigger, err)
+		}
+		ref := f.Binding.Reference
+		ref.ExternalID = ""
+		events, _, err := f.Poll(t.Context(), ref, "")
+		if err != nil || len(events) != 2 || events[0].Authorized || events[1].Authorized {
+			t.Fatalf("poll echo: %+v err=%v", events, err)
+		}
+		f.body = "ordinary note"
+		if _, trigger, err = f.Adapter.Resolve(t.Context(), f.Binding, id, h); err != nil || !trigger {
+			t.Fatalf("ordinary update: trigger=%v err=%v", trigger, err)
+		}
+	}
+}

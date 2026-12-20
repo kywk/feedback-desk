@@ -26,3 +26,13 @@
 - R5 的 Receiver、Webhook 驗簽、Jira、GitLab 與原生查詢，R7 的實際派工、停止確認及人工對帳執行仍未接通。reconcile 目前只記收據。詳見[排程接點](../queue/README.md)。
 
 - [T19 核准與退回](../workflow/README.md)沿用工單控制與收據，需由管理服務注入審查接點。
+
+## R9 1.0.0 原單生命週期
+
+1. 管理端在 Register 前把[已設定的 cases.Store](../cases/README.md) 注入 ticket.Config.Lifecycle。Access 逐單查驗當前身分，Current 重驗原送件授權及有效證據，Analyze 核對回收、AI 與歷史授權。回呼僅查交易內資料及事先取得的可信觀測。未注入時，驗收和已有前輪的重開回 409。從未分析的人工單可重開，不派工。
+2. 內建驗收沿用報案人、寫入權、操作鍵及 If-Match。交易中先寫 recorded 收據，Accept 後補事件快照。重開限原有管理權限，停舊版後以新輸入、最近一輪和該輪邀驗摘要呼叫 Reopen。case.reclaim 由回收端確認停止後以原參數重試 Reopen。
+3. 外部接點尚待來源處理者注入。交易外驗簽、重讀原站、核對報案人及結案結果。交易內鎖工作區、重驗來源與工作區授權、依綁定和事件鍵去重並比對摘要，失敗整筆回滾。驗收在邀驗版本上寫入以 Scope.UserID 為 actor 的本單 acceptTicket recorded 收據，result 含 eventId、versionId、request.outcome 及選填 request.comment，再呼叫 ticket.ExternalAccept。未解決依 case.reopen 取新快照，推進版本後以該筆 Reanalysis 補 NewVersionID 呼叫 Lifecycle.Reopen。
+4. 外部 ticket.reopened 須先停舊輪、寫新版本與 open/active/intake、processed 事件及 intake 格式的 receiveEvent 收據，同交易呼叫 ticket.ExternalReopen。此路徑跳過 intake 的一般排程，已帶 jobId 的收據會被拒絕。重播直接回原收據。
+5. 在 analysisworker.Worker.Run 前設定 AuthorizeComparison，以工作程式身分重驗本單、前輪方案、部署與驗證證據使用權。缺授權拒派。比較摘要綁定派工及採納授權。PM 一般回覆若遇已驗證但仍未解決，或已解決後原症狀重現（標題、描述及環境相同），改走技術分析，其餘比較輪的一般回覆轉人工。保留原追問與人工決策。比較內容只在本機使用，不加入模型輸入、公開回覆或另一份工作。
+
+在 services/collie 執行 `unset GOROOT; sh internal/ticket/test-postgres.sh lifecycle`。全新本機 PostgreSQL 與合成邀驗收據，沿用 TestFreshV09 的授權及控制情境，TestComparison 讀取同庫新工作。來源、授權與 PM 結果為替身，未啟動外部傳輸。

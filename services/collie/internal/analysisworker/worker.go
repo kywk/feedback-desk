@@ -11,8 +11,9 @@ import (
 	"collie/internal/agent"
 	"collie/internal/agent/authority"
 	"collie/internal/analysis"
-	"collie/internal/conversation"
+	"collie/internal/cases"
 	"collie/internal/integration/mcp"
+	"collie/internal/platform"
 	"collie/internal/policy"
 	"collie/internal/queue"
 	"collie/internal/repository"
@@ -22,9 +23,11 @@ import (
 )
 
 type Worker struct {
-	engine analysis.Engine
-	cfg    config
-	owner  string
+	// Set before Run. Recheck history and evidence access for this service identity.
+	AuthorizeComparison func(context.Context, pgx.Tx, platform.Scope, cases.Comparison) bool
+	engine              analysis.Engine
+	cfg                 config
+	owner               string
 }
 
 func New(ctx context.Context, q queue.Store, writer source.Writer, path string) (*Worker, error) {
@@ -35,7 +38,8 @@ func New(ctx context.Context, q queue.Store, writer source.Writer, path string) 
 	if err != nil {
 		return nil, err
 	}
-	w := &Worker{cfg: c, owner: uuid.Must(uuid.NewV7()).String(), engine: analysis.Engine{Queue: q, Currency: c.Currency, Instance: c.Instance, Writer: writer, Conversation: conversation.Service{}}}
+	w := &Worker{cfg: c, owner: uuid.Must(uuid.NewV7()).String(), engine: analysis.Engine{Queue: q, Currency: c.Currency, Instance: c.Instance, Writer: writer}}
+	w.engine.Conversation = review{worker: w}
 	w.engine.SelectRepositories = repository.Select
 	w.engine.Decision = policy.Service{Select: repository.Select, Inspect: w.inspect, Visible: w.visible}
 	if c.RD != nil {

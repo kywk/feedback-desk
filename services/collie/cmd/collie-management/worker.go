@@ -14,6 +14,7 @@ import (
 	"collie/internal/invitation"
 	"collie/internal/platform"
 	"collie/internal/resolution"
+	"collie/internal/resolutionnative"
 	"collie/internal/source"
 	"collie/internal/ticket"
 	"github.com/google/uuid"
@@ -87,6 +88,11 @@ func runWorker(ctx context.Context, pool *pgxpool.Pool, c resolution.Config, arg
 				return nil, source.Unknown
 			}
 			return l.Messages, nil
+		}
+	}
+	if path := os.Getenv("COLLIE_NATIVE_CONFIG"); path != "" {
+		if err := resolutionnative.Attach(&h, pool, s, path); err != nil {
+			return err
 		}
 	}
 	return resolution.Dispatch(ctx, pool, s, h, op)

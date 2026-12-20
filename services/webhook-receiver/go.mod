@@ -5,6 +5,7 @@ go 1.25.0
 require (
 	dbcheck v0.0.0
 	github.com/jackc/pgx/v5 v5.13.0
+	go.opentelemetry.io/otel/trace v1.29.0
 )
 
 require (

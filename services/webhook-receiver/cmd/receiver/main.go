@@ -14,6 +14,7 @@ import (
 	"webhook-receiver/internal/platform"
 	"webhook-receiver/internal/relay"
 	"webhook-receiver/internal/retention"
+	"webhook-receiver/internal/telemetry"
 )
 
 func main() {
@@ -43,6 +44,7 @@ func main() {
 		addr = "127.0.0.1:8443"
 	}
 	srv := http.Server{Addr: addr, Handler: mux, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second}
+	telemetry.Instrument(&srv)
 	if srv.ListenAndServeTLS(os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY")) != nil {
 		log.Fatal("receiver stopped")
 	}

@@ -1,6 +1,6 @@
 # Airedale × Collie｜V1.0 開工入口
 
-**[R8](tracking/devlog/R8.md) 完成 V17 與 V18 隔離驗證，實站待驗。** Airedale 管理報案與驗收，Collie 支援原生來源、人工控制、分析、整組核准、隔離修復與逐庫審查。詳見[目前交接](tracking/handoff/current.md)。隔離測試請使用新卷。
+**[R9](tracking/devlog/R9.md) 完成 V19、V20 隔離回歸，外部實站待驗。** Airedale 管理報案與驗收，Collie 支援來源接單、分析、整組核准、隔離修復、逐庫審查、共用案例及部署驗證。詳見[目前交接](tracking/handoff/current.md)。隔離測試請使用新卷。
 
 | 想了解 | 閱讀順序 |
 | --- | --- |

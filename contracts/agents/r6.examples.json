@@ -1,0 +1,7 @@
+{
+  "positive":{"attemptId":"a","operationKey":"k","externalRef":"e","contextRef":"c","status":"cancelled","proofRef":"p","stopRef":"s","releaseRef":"r"},
+  "negative":[
+    {"attemptId":"a","operationKey":"k","externalRef":"e","contextRef":"c","status":"cancelled","proofRef":"p","stopRef":"s"},
+    {"attemptId":"a","operationKey":"k","externalRef":"e","contextRef":"c","status":"completed","proofRef":"p"}
+  ]
+}

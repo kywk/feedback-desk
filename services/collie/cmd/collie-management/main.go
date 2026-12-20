@@ -1,0 +1,54 @@
+package main
+
+import (
+	"context"
+	"log"
+	"net/http"
+	"os"
+	"time"
+
+	"collie/internal/identity"
+	"collie/internal/platform"
+	"collie/internal/workspace"
+	"dbcheck"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	dsn := os.Getenv("DATABASE_URL")
+	if dsn == "" {
+		log.Fatal("DATABASE_URL required")
+	}
+	pool, err := pgxpool.New(ctx, dsn)
+	if err != nil {
+		log.Fatal("invalid database configuration")
+	}
+	defer pool.Close()
+	manifest := os.Getenv("DB_MANIFEST")
+	if manifest == "" {
+		manifest = "db/manifest.json"
+	}
+	mux, err := managementMux(ctx, pool, manifest)
+	if err != nil {
+		log.Fatal("database verification failed")
+	}
+	addr := os.Getenv("COLLIE_MANAGEMENT_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8080"
+	}
+	server := http.Server{Addr: addr, Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	log.Fatal(server.ListenAndServe())
+}
+
+func managementMux(ctx context.Context, pool *pgxpool.Pool, manifest string) (*http.ServeMux, error) {
+	if err := dbcheck.Verify(ctx, pool, "collie", manifest); err != nil {
+		return nil, err
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /readyz", platform.Readiness(pool))
+	identity.Register(mux, pool)
+	workspace.Register(mux, pool)
+	return mux, nil
+}

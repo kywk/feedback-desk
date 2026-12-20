@@ -8,23 +8,28 @@ clients := --filter @airedale/airedale-client --filter @airedale/collie-client
 single := $(addprefix build-,$(projects))
 go_modules := dbcheck airedale collie webhook-receiver
 go_tests := $(addprefix test-,$(go_modules))
-runtimes := agent-runtime agent-bridge
+collie_commands := collie collie-admin collie-bridge-api collie-management collie-native collie-worker
+collie_builds := $(addprefix build-,$(collie_commands))
+probe_builds := build-airedale-dbprobe build-collie-dbprobe build-webhook-receiver-dbprobe
+service_builds := build-airedale build-webhook-receiver build-dbcheck build-collie-vault \
+                  $(collie_builds) $(probe_builds)
+runtimes := agent-runtime agent-bridge repair-runner
 runtime_builds := $(addprefix build-,$(runtimes))
 runtime_tests := $(addprefix test-,$(runtimes))
 SERVICE ?= all
 R2_PROJECT ?= dev
 
-.PHONY: $(runtime_builds) $(runtime_tests) test-r6-contracts
-.PHONY: bootstrap build build-ts build-collie build-legacy $(single) generate \
+.PHONY: $(runtime_builds) $(runtime_tests) test-r6-contracts test-contracts
+.PHONY: bootstrap build build-ts $(service_builds) build-legacy $(single) generate \
         check-generated check-boundaries lint test $(go_tests) verify db-init db-manifest
 
 bootstrap:
 	@node -e 'if (!/^22\.23\./.test(process.versions.node)) throw Error("需要 Node 22.23.x")'
 	@test "$$(pnpm --version)" = 11.25.0 || { echo '需要 pnpm 11.25.0'; exit 1; }
 	pnpm install --frozen-lockfile
-	@set -e; for module in $(go_modules); do $(GO) -C "services/$$module" mod download; done
+	@set -e; for module in $(addprefix services/,$(go_modules)) $(addprefix runtimes/,$(runtimes)); do $(GO) -C "$$module" mod download; done
 
-build: build-ts build-collie $(runtime_builds) build-legacy
+build: build-ts $(service_builds) $(runtime_builds) build-legacy
 
 build-ts: check-boundaries
 	pnpm -r run build
@@ -33,14 +38,26 @@ build-ts: check-boundaries
 $(single): build-%:
 	pnpm --filter '@airedale/$*...' --fail-if-no-match run build
 
-build-collie:
-	$(GO) -C services/collie build -o dist/collie ./cmd/collie
+build-airedale build-dbcheck: build-%:
+	$(GO) -C services/$* build -o dist/$* ./cmd/$*
+
+build-webhook-receiver:
+	$(GO) -C services/webhook-receiver build -o dist/receiver ./cmd/receiver
+
+$(collie_builds): build-%:
+	$(GO) -C services/collie build -o dist/$* ./cmd/$*
+
+build-collie-vault:
+	$(GO) -C services/collie build -o dist/vault ./internal/secrets/cmd/vault
+
+$(probe_builds): build-%-dbprobe:
+	$(GO) -C services/$* build -o dist/dbprobe ./cmd/dbprobe
 
 build-agent-runtime:
 	$(GO) -C runtimes/agent-runtime build -o dist/agent-runtime.a .
 
-build-agent-bridge:
-	$(GO) -C runtimes/agent-bridge build -o dist/agent-bridge .
+build-agent-bridge build-repair-runner: build-%:
+	$(GO) -C runtimes/$* build -o dist/$* .
 
 build-legacy:
 	pnpm run build
@@ -67,7 +84,10 @@ $(runtime_tests): test-%:
 test-r6-contracts:
 	node contracts/agents/verify-r6.cjs
 
-test: test-r6-contracts $(runtime_tests) $(go_tests)
+test-contracts:
+	node contracts/verify.cjs
+
+test: test-contracts $(runtime_tests) $(go_tests)
 	pnpm -r --if-present run test
 	pnpm test
 
@@ -78,7 +98,6 @@ db-manifest:
 	GO="$(GO)" bash scripts/r2/db-init.sh snapshot "$(SERVICE)"
 
 verify: lint
-	node contracts/verify.cjs
 	$(MAKE) check-generated
 	$(MAKE) test
 

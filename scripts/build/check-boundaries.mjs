@@ -15,7 +15,8 @@ function check(file, specifier, options = {}) {
     const privateRoot = /^(services|runtimes|src\/worker)(\/|$)/;
     if (privateRoot.test(relative('.', target)) ||
         privateRoot.test(path.replace(/^(?:\.{1,2}\/|@[^/]+\/|\/)+/, '')) ||
-        /^(?:@airedale\/)?(?:airedale|collie)\/internal(?:\/|$)/.test(path)) {
+        /^(?:@airedale\/)?(?:airedale|collie|dbcheck|webhook-receiver)\/internal(?:\/|$)/.test(path) ||
+        /^(?:@airedale\/)?(?:agent-runtime|agent-bridge|repair-runner)(?:\/|$)/.test(path)) {
         console.error(`${file} 不得引用後端模組 ${specifier}`);
         process.exitCode = 1;
     }

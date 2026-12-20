@@ -1,4 +1,4 @@
-# Airedale T06 串接
+# Airedale T06、T07 串接
 
 從 services/airedale 執行。先用專用 Flyway 建立空庫 V1，透過受控環境提供 airedale_app 的 DATABASE_URL。預設讀 db/manifest.json，可用 DB_MANIFEST 指定受信任版本。兩個入口都先驗庫。
 
@@ -10,9 +10,15 @@
 
 專案、成員與權杖管理限 session。新增授權時先用組織成員 ID 讀取候選人，再 PUT 並保存回傳的工作區 memberId。初始一般與服務成員皆為 reporter。管理員須先授予服務成員團隊角色，才可為其簽發 service。changes 只接受具 changes:read 的 service。變更成員授權會撤銷既有權杖。
 
-## T07、T08
+## T08 擴充
 
-- 在 New 加註冊函式，沿用 routes 與 request。依新操作擴充 parse 的本文、路徑與查詢白名單。二進位內容另設大小限制與回應格式。
+- 在 New 加註冊函式，沿用 routes 與 request。依新操作擴充 parse 的本文、路徑與查詢白名單。
 - authorize 驗用途、工作區及即時成員。ticketAccess 只逐項開放限單操作。readTicket 驗單並產生強 ETag。巡檢須另限 inspection 路徑，MCP 仍需檢查每個工具的角色與 scope。
-- 同交易先驗權，再 replay、precondition、執行、record、finish。公開暫存呼叫 publicSession(false)，使用 q.actor 作 owner_ref。建單呼叫 publicSession(true) 並由 claim 以同一 ID 認領。附件下載仍須驗原單、可見性及收回狀態。
+- 同交易先驗權，再 replay、precondition、執行、record、finish。附件下載仍須驗原單、可見性及收回狀態。
 - 子資源異動更新 reports 以推進 row_version。有效公開修訂推進 revision 並呼叫 event。草稿及內部註記不得進來源串流。編輯與收回保留 latest_activity_at。控制操作另驗接手、完成與失權。
+
+## T07 留言與附件
+
+- 以環境變數 AIREDALE_S3_ENDPOINT、AIREDALE_S3_REGION、AIREDALE_S3_BUCKET、AIREDALE_S3_ACCESS_KEY、AIREDALE_S3_SECRET_KEY 指定私有桶與專用讀寫身分。採 path-style、SigV4、HTTPS，僅 127.0.0.1 允許 HTTP。禁止公開讀取。測試自建容器內 HTTP 替身，檢查路徑、簽署標頭與內容摘要，未驗雲端身分及簽章。
+- 單檔上限 32 MiB，暫存 15 分鐘。startUpload 取得 ETag 與一次性 Upload-Token。uploadContent 帶兩者，以 application/octet-stream 傳原始內容。completeUpload 帶新版 ETag 與 SHA-256，服務回讀並核對大小、摘要與 Go DetectContentType 辨識的 MIME。僅 available 可認領。每次下載重新驗權，禁止轉址。捨棄或移除草稿附件只封鎖讀取並標記待清除。
+- 單下寫入帶 readTicket 的 ETag。markRead 以 latestActivityAt 或可見活動時間推進個人位置。管理員、開發者與審閱者可協作草稿及團隊留言，viewer 僅能檢視團隊對話及草稿。發布收據的 resourceId 為新留言 ID。來源服務僅見公開內容，可用 operationId 辨識回聲。

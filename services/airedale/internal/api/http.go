@@ -24,6 +24,7 @@ import (
 
 type object = map[string]any
 type request struct {
+	binary                           []byte
 	ctx                              context.Context
 	tx                               pgx.Tx
 	r                                *http.Request
@@ -55,6 +56,13 @@ func New(ctx context.Context, p *pgxpool.Pool) (http.Handler, error) {
 					w.Header().Set("Retry-After", "60")
 				}
 				q.output = object{"requestId": q.trace, "code": strconv.Itoa(q.status), "message": http.StatusText(q.status)}
+			} else if q.op == "downloadAttachment" {
+				w.Header().Set("Content-Type", "application/octet-stream")
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				w.Header().Set("Content-Disposition", "attachment")
+				w.Header().Set("ETag", strconv.Quote(digest(string(q.binary))))
+				w.Write(q.binary)
+				return
 			} else if r.Method == "GET" || q.etag != "" {
 				if q.etag == "" {
 					q.tag(q.output)
@@ -68,6 +76,8 @@ func New(ctx context.Context, p *pgxpool.Pool) (http.Handler, error) {
 	registerAuth(route)
 	registerProjects(route)
 	registerTickets(route)
+	registerConversation(route)
+	registerUploads(route)
 	return mux, nil
 }
 
@@ -175,14 +185,14 @@ var uuid = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-
 func (q *request) parse(w http.ResponseWriter) {
 	r := q.r
 	require(r.Method != "HEAD", 405)
-	for _, k := range []string{"workspaceId", "organizationId", "memberId", "tokenId", "ticketId"} {
+	for _, k := range []string{"workspaceId", "organizationId", "memberId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId"} {
 		if v := r.PathValue(k); v != "" {
 			require(uuid.MatchString(v), 400)
 			r.SetPathValue(k, strings.ToLower(v))
 		}
 	}
 	q.ws = r.PathValue("workspaceId")
-	for _, k := range []string{"Authorization", "Idempotency-Key", "If-Match"} {
+	for _, k := range []string{"Authorization", "Upload-Token", "Idempotency-Key", "If-Match"} {
 		require(len(r.Header.Values(k)) <= 1, 400)
 	}
 	q.key = r.Header.Get("Idempotency-Key")
@@ -210,10 +220,17 @@ func (q *request) parse(w http.ResponseWriter) {
 			require(false, 400)
 		}
 	}
+	if q.op == "uploadContent" {
+		require(r.Header.Get("Content-Type") == "application/octet-stream" && r.Header.Get("Upload-Token") != "", 400)
+		q.binary, e = io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
+		require(e == nil, 413)
+		q.input = object{"digest": digest(string(q.binary))}
+		return
+	}
 	b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	require(e == nil && utf8.Valid(b), 400)
 	switch q.op {
-	case "login", "createProject", "updateProject", "setMember", "issueToken", "createTicket", "updateTicket", "createPublicTicket":
+	case "postMessage", "editMessage", "createDraft", "updateDraft", "actOnDraft", "markRead", "startUpload", "completeUpload", "login", "createProject", "updateProject", "setMember", "issueToken", "createTicket", "updateTicket", "createPublicTicket":
 		dec := json.NewDecoder(bytes.NewReader(b))
 		q.input = readObject(dec, 0)
 		_, e = dec.Token()
@@ -234,6 +251,12 @@ func readObject(d *json.Decoder, depth int) object {
 		require(e == nil && ok && m[k] == nil, 400)
 		var raw json.RawMessage
 		require(d.Decode(&raw) == nil, 400)
+		if k == "size" {
+			n, err := strconv.ParseInt(string(raw), 10, 64)
+			require(err == nil && n > 0, 400)
+			m[k] = n
+			continue
+		}
 		switch raw[0] {
 		case '{':
 			m[k] = readObject(json.NewDecoder(bytes.NewReader(raw)), depth+1)
@@ -269,6 +292,9 @@ func fields(m object, required, optional string) {
 		switch k {
 		case "roles", "scopes", "labels", "attachmentIds":
 			_, ok := v.([]string)
+			require(ok, 400)
+		case "size":
+			_, ok := v.(int64)
 			require(ok, 400)
 		case "environment":
 			_, ok := v.(object)

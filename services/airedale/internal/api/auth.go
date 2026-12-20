@@ -203,7 +203,13 @@ func (q *request) membership() bool {
 }
 
 // Extend explicitly for T07/T08 single-ticket operations only.
-func ticketAccess(op string) bool { return op == "readTicket" }
+func ticketAccess(op string) bool {
+	switch op {
+	case "readTicket", "listMessages", "postMessage", "editMessage", "withdrawMessage", "markRead", "listAttachments", "downloadAttachment":
+		return true
+	}
+	return false
+}
 
 func (q *request) authorize(scope string) {
 	if scope == "" {
@@ -211,12 +217,16 @@ func (q *request) authorize(scope string) {
 	} else {
 		q.bearer()
 	}
-	state, _ := q.locate()
+	state, public := q.locate()
 	if scope != "" {
 		require(state == "active", 404)
-		if ticketAccess(q.op) {
+		upload := scope == "attachments:write"
+		if upload && public && q.publicSession(false) {
+			return
+		}
+		if ticketAccess(q.op) || upload {
 			var ref string
-			err := q.row(`SELECT reporter_ref FROM reports WHERE id=$1 AND reporter_token_hash=$2 AND deleted_at IS NULL AND created_at+interval '30 days'>clock_timestamp()`, q.r.PathValue("ticketId"), q.secret).Scan(&ref)
+			err := q.row(`SELECT reporter_ref FROM reports WHERE ($1='' OR id::text=$1) AND reporter_token_hash=$2 AND deleted_at IS NULL AND created_at+interval '30 days'>clock_timestamp()`, q.r.PathValue("ticketId"), q.secret).Scan(&ref)
 			if err == nil {
 				q.kind = "ticket"
 				q.actor = ref
@@ -268,13 +278,18 @@ func startPublic(q *request) {
 	q.finish(true)
 }
 
-func (q *request) publicSession(consume bool) {
-	q.bearer()
-	state, public := q.locate()
-	require(state == "active" && public, 404)
+func (q *request) publicSession(consume bool) bool {
+	if consume {
+		q.bearer()
+		state, public := q.locate()
+		require(state == "active" && public, 404)
+	}
 	var lease string
 	var consumed bool
 	err := q.row(`SELECT id,state='accepted' FROM operation_receipts WHERE action='startPublicReport' AND external_ref=$1 AND checked_at>clock_timestamp() FOR UPDATE`, q.secret).Scan(&lease, &consumed)
+	if !consume && errors.Is(err, pgx.ErrNoRows) {
+		return false
+	}
 	require(!errors.Is(err, pgx.ErrNoRows), 401)
 	check(err)
 	require(!consumed, 409)
@@ -283,4 +298,5 @@ func (q *request) publicSession(consume bool) {
 	if consume {
 		q.exec("UPDATE operation_receipts SET state='accepted' WHERE id=$1", lease)
 	}
+	return true
 }

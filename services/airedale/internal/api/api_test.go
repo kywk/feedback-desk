@@ -31,6 +31,7 @@ func TestV07(t *testing.T) {
 	if _, err = Bootstrap(t.Context(), p, setup); err == nil {
 		t.Fatal("bootstrap repeated")
 	}
+	localStorage(t)
 	handler, err := New(t.Context(), p)
 	if err != nil {
 		t.Fatal(err)
@@ -170,10 +171,13 @@ func TestV07(t *testing.T) {
 	if delta["changes"].([]any)[0].(object)["kind"] != "ticket.deleted" {
 		t.Fatal("tombstone")
 	}
+	testConversation(t, server, &tag, call, w, path, admin, single, source, alice)
 	get(w+"/tokens", admin)
 	tok := w + "/tokens/" + issued["tokenId"].(string)
 	get(tok, admin)
 	call(200, "DELETE", tok, admin, "", tag, nil)
+	call(401, "GET", path+"/messages", source, "", "", nil)
+	call(401, "GET", path+"/attachments", source, "", "", nil)
 	call(401, "GET", w+"/changes", source, "", "", nil)
 	t.Log("last admin, service scope, cursor, tombstone and revocation")
 	project := object{"name": "Second", "keyPrefix": "S", "slug": "second", "state": "active", "publicReporting": false}

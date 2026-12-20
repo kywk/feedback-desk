@@ -40,15 +40,27 @@ func (q *request) event(tid string, rev int64, kind string, message any, payload
 
 // Upload IDs become attachment IDs. V1's trigger consumes the upload in
 // the same transaction. Anonymous owners keep their opaque actor reference.
-func (q *request) claim(tid string, rev int64) {
+func (q *request) claim(tid string, rev int64) { q.attach(tid, rev, nil, nil, "public") }
+func (q *request) attach(tid string, rev int64, message, draft any, visibility string) {
 	ids, _ := q.input["attachmentIds"].([]string)
-	for _, attachment := range ids {
+	for i, attachment := range ids {
+		attachment = strings.ToLower(attachment)
+		require(uuid.MatchString(attachment) && !slices.Contains(ids[:i], attachment), 400)
+		ids[i] = attachment
+		if draft != nil {
+			var retained bool
+			check(q.row("SELECT EXISTS(SELECT FROM attachments a JOIN objects o ON o.id=a.object_id WHERE a.id=$1 AND a.draft_id=$2 AND a.report_id=$3 AND o.deleted_at IS NULL AND o.state='available')", attachment, draft, tid).Scan(&retained))
+			if retained {
+				continue
+			}
+		}
 		var found string
-		check(q.row(`INSERT INTO attachments(id,organization_id,workspace_id,report_id,object_id,caption,author_ref,revision,visibility)
- SELECT u.id,u.organization_id,u.workspace_id,$1,u.object_id,'',u.owner_ref,$2,'public'
+		check(q.row(`INSERT INTO attachments(id,organization_id,workspace_id,report_id,object_id,caption,author_ref,revision,visibility,message_id,draft_id)
+ SELECT u.id,u.organization_id,u.workspace_id,$1,u.object_id,'',u.owner_ref,$2,$5,$6,$7
  FROM uploads u JOIN objects o ON o.id=u.object_id
  WHERE u.id=$3 AND u.owner_ref=$4 AND u.claimed_at IS NULL AND u.expires_at>clock_timestamp() AND o.state='available' AND o.deleted_at IS NULL
- RETURNING id`, tid, rev, attachment, q.actor).Scan(&found))
+ RETURNING id`, tid, rev, attachment, q.actor, visibility, message, draft).Scan(&found))
+		q.exec("UPDATE objects SET expires_at=NULL WHERE id=(SELECT object_id FROM uploads WHERE id=$1)", attachment)
 	}
 }
 
@@ -96,9 +108,10 @@ func createTicket(q *request) {
 // only public children even when their service member has a team role.
 const projection = `WITH visible AS (
  SELECT r.*,
- coalesce((SELECT jsonb_agg(a.id ORDER BY a.id) FROM attachments a WHERE a.report_id=r.id AND a.draft_id IS NULL AND ($3 OR a.visibility='public')),'[]') files,
+ coalesce((SELECT jsonb_agg(a.id ORDER BY a.id) FROM attachments a JOIN objects o ON o.id=a.object_id WHERE o.deleted_at IS NULL AND o.state='available' AND a.report_id=r.id AND a.draft_id IS NULL AND ($3 OR a.visibility='public')),'[]') files,
  (SELECT count(*) FROM messages m WHERE m.report_id=r.id AND m.deleted_at IS NULL AND ($3 OR m.visibility='public')) messages_count,
- NOT EXISTS(SELECT FROM read_positions p WHERE p.report_id=r.id AND p.viewer_ref=$1 AND p.last_read_at>=r.latest_activity_at)
+ NOT EXISTS(SELECT FROM read_positions p WHERE p.report_id=r.id AND p.viewer_ref=$1 AND p.last_read_at>=coalesce(
+ (SELECT max(m.created_at) FROM messages m WHERE m.report_id=r.id AND m.deleted_at IS NULL AND ($3 OR m.visibility='public')),r.created_at))
  AND coalesce((SELECT m.author_ref<>$1 FROM messages m WHERE m.report_id=r.id AND m.deleted_at IS NULL AND ($3 OR m.visibility='public') ORDER BY m.created_at DESC,m.id DESC LIMIT 1),r.reporter_ref<>$2) unread,
  CASE WHEN $3 THEN r.status IN ('open','reopened','in_progress') AND coalesce((SELECT m.author_kind='reporter' FROM messages m WHERE m.report_id=r.id AND m.visibility='public' AND m.deleted_at IS NULL ORDER BY m.created_at DESC,m.id DESC LIMIT 1),true)
  ELSE r.status='waiting' END reply
@@ -109,7 +122,8 @@ const projection = `WITH visible AS (
  'reporterRef',reporter_ref,'reporterName',reporter_name,'issueType',issue_type,'priority',priority,'labels',labels,
  'environment',CASE WHEN environment_name IS NOT NULL THEN jsonb_build_object('name',environment_name,'version',environment_version) END,
  'pageUrl',page_url,'category',category,'assigneeId',assignee_id,'completedAt',completed_at,
- 'createdAt',created_at,'updatedAt',updated_at,'latestActivityAt',latest_activity_at,'shared',shared,
+ 'createdAt',created_at,'updatedAt',updated_at,'latestActivityAt',CASE WHEN $3 THEN greatest(latest_activity_at,
+ (SELECT max(m.created_at) FROM messages m WHERE m.report_id=visible.id AND m.visibility='internal')) ELSE latest_activity_at END,'shared',shared,
  'unread',unread,'replyNeeded',reply,'messageCount',messages_count,'attachmentCount',jsonb_array_length(files),'attachmentIds',files))
  FROM visible WHERE `
 

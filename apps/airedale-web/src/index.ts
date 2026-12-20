@@ -1,6 +1,286 @@
-import { createApp } from 'vue'
-import { createTicketExample } from '@airedale/airedale-client'
-import { TicketPreview } from '@airedale/ui'
-import '@airedale/ui/style.css'
+import { createApp, h, nextTick, ref, shallowRef } from 'vue'
+import { ApiError, login, readTicket, submission, uuid, type Project, type Row } from './api'
+import { button, collection, date, detail, type View } from './tickets'
+import './style.css'
 
-createApp(TicketPreview, { service: 'Airedale', ticket: createTicketExample }).mount('#app')
+const entries = ['公開報案', '限單查詢', '登入'] as const
+type Screen = typeof entries[number] | '案件' | '新增報案' | '已受理'
+
+function field(label: string, name: string, attrs: Record<string, unknown> = {}) {
+  return h('label', { key: name }, [label, h(name === 'description' ? 'textarea' : 'input',
+    { name, required: true, autocomplete: 'off', ...attrs })])
+}
+
+const messages: Record<number, string> = {
+  400: '請確認輸入格式。', 401: '登入資訊或憑證無效，請重新確認。',
+  403: '目前無權執行此操作。', 404: '找不到專案或案件，或您沒有查看權限。',
+  409: '這次操作可能已受理，請先確認，避免重複送單。',
+  412: '案件已更新，請重新開啟。', 422: '請檢查欄位內容。',
+  428: '無法確認版本，請重新讀取。', 429: '操作過於頻繁，請稍後再試。',
+}
+
+createApp({
+  setup() {
+    const screen = ref<Screen>('公開報案')
+    const busy = ref(false)
+    const error = ref('')
+    const auth = shallowRef<Awaited<ReturnType<typeof login>>>()
+    const projects = shallowRef<Project[]>([])
+    const project = ref('')
+    const rows = shallowRef<Row[]>([])
+    const board = ref(false)
+    const view = ref<View>('詳情')
+    const selected = shallowRef<Awaited<ReturnType<typeof readTicket>>>()
+    const result = shallowRef<Awaited<ReturnType<ReturnType<typeof submission>>>>()
+    let pending: ReturnType<typeof submission> | undefined
+    let expiry: number | undefined
+    let opener: HTMLElement | undefined
+
+    function navigate(target: Screen) {
+      if (busy.value) return
+      selected.value = undefined
+      opener = undefined
+      result.value = undefined
+      pending = undefined
+      screen.value = target
+      error.value = ''
+    }
+
+    function clearSession() {
+      clearTimeout(expiry)
+      auth.value = undefined
+      projects.value = []
+      project.value = ''
+      rows.value = []
+      board.value = false
+      busy.value = false
+      navigate('登入')
+    }
+
+    async function run(action: () => Promise<void>) {
+      if (busy.value) return
+      busy.value = true
+      error.value = ''
+      try {
+        await action()
+      } catch (e) {
+        const status = e instanceof ApiError ? e.status : 0
+        if ([401, 403, 404].includes(status)) {
+          selected.value = undefined
+          rows.value = []
+          if (auth.value && status === 401) clearSession()
+          if (pending) pending = undefined
+        }
+        error.value = messages[status] || '無法確認結果，請稍後再試。'
+      } finally {
+        busy.value = false
+        if (auth.value && Date.parse(auth.value.session.expiresAt) <= Date.now()) expire()
+      }
+    }
+
+    function scheduleExpiry() {
+      if (!auth.value) return
+      const delay = Date.parse(auth.value.session.expiresAt) - Date.now()
+      if (delay > 0) expiry = window.setTimeout(scheduleExpiry, Math.min(delay, 2_147_483_647))
+      else expire()
+    }
+
+    function expire() {
+      if (busy.value) return
+      clearSession()
+      error.value = '登入已逾時，請重新登入。'
+    }
+
+    async function refresh() {
+      rows.value = []
+      const account = auth.value!
+      projects.value = await account.projects()
+      if (!projects.value.some(p => p.workspaceId === project.value))
+        project.value = projects.value[0]?.workspaceId ?? ''
+      if (project.value) rows.value = await account.list(project.value)
+    }
+
+    function open(id: string, token = auth.value?.token) {
+      if (!token) return
+      opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
+      return run(async () => {
+        selected.value = await readTicket(project.value, id, token)
+        view.value = '詳情'
+      })
+    }
+
+    function close() {
+      if (busy.value) return
+      selected.value = undefined
+      error.value = ''
+      nextTick(() => {
+        if (opener?.isConnected) opener.focus()
+        else document.querySelector<HTMLElement>('main button, main input')?.focus()
+        opener = undefined
+      })
+    }
+
+    function markRead() {
+      const current = selected.value
+      if (!current?.markRead) return
+      run(async () => {
+        await current.markRead!()
+        const data = { ...current.data, unread: false }
+        selected.value = { data, markRead: undefined }
+        rows.value = rows.value.map(row => row.ticketId === data.ticketId ? { ...row, unread: false } : row)
+      })
+    }
+
+    function submit(event: Event) {
+      event.preventDefault()
+      if (busy.value) return
+      const form = event.target as HTMLFormElement
+      const fields = new FormData(form)
+      const get = (name: string) => String(fields.get(name) ?? '')
+      if (screen.value === '登入') {
+        run(async () => {
+          form.reset()
+          auth.value = await login({ login: get('login').trim(), password: get('password') })
+          project.value = ''
+          scheduleExpiry()
+          screen.value = '案件'
+          await refresh()
+        })
+        return
+      }
+      if (!auth.value) project.value = get('project').trim()
+      if (screen.value === '限單查詢') {
+        const token = get('token').trim()
+        const ticketId = get('ticket').trim()
+        const input = form.elements.namedItem('token') as HTMLInputElement
+        input.value = ''
+        open(ticketId, token)
+        return
+      }
+      const summary = get('summary')
+      const description = get('description')
+      if (!summary.trim() || !description.trim()) {
+        error.value = '請填寫標題與問題說明。'
+        return
+      }
+      run(async () => {
+        pending ??= submission(project.value, {
+          summary, description, reporterName: get('reporterName').trim() || undefined,
+          category: get('category').trim() || undefined,
+        }, auth.value?.token)
+        result.value = await pending()
+        pending = undefined
+        screen.value = '已受理'
+      })
+    }
+
+    function entry() {
+      const mode = screen.value
+      const lookup = mode === '限單查詢'
+      const signingIn = mode === '登入'
+      const action = signingIn ? '登入' : lookup ? '查詢案件' : '送出報案'
+      return h('form', { class: 'sheet', key: mode, onSubmit: submit, onInput: () => { pending = undefined } }, [
+        h('h1', mode),
+        h('p', signingIn ? '使用本機帳號查看授權專案與案件。' : lookup ?
+          '請輸入受理時取得的三項資料，僅能查看該案。' :
+          auth.value ? projects.value.find(p => p.workspaceId === project.value)?.name :
+          '無須登入。送出後請保存限單憑證，方便日後查詢。'),
+        signingIn ? [
+          field('帳號', 'login', { autocomplete: 'username', pattern: '.*\\S.*' }),
+          field('密碼', 'password', { type: 'password', autocomplete: 'current-password' }),
+        ] : [
+          !auth.value && field('專案 ID', 'project', { pattern: uuid.source, defaultValue: project.value || undefined,
+            placeholder: '請填入專案提供的 UUID' }),
+          lookup ? [
+            field('案件 ID', 'ticket', { pattern: uuid.source }),
+            field('限單憑證', 'token', { type: 'password', pattern: '\\S+' }),
+          ] : [
+            field('標題', 'summary', { placeholder: '簡短描述發生的問題' }),
+            field('問題說明', 'description', { rows: 6, placeholder: '您做了哪些操作？預期和實際結果有何不同？' }),
+            h('div', { class: 'pair' }, [field('報案人（選填）', 'reporterName', { required: false }),
+              field('分類（選填）', 'category', { required: false })]),
+          ],
+        ],
+        h('div', { class: 'tools' }, [auth.value && button('返回案件', back), h('button', { class: 'primary', type: 'submit' }, action)]),
+      ])
+    }
+
+    function back() {
+      navigate('案件')
+      run(refresh)
+    }
+
+    function receipt() {
+      const { ticketId, receipt } = result.value!
+      return h('section', { class: 'sheet' }, [
+        h('h1', '報案已受理'), h('p', receipt ? '限單憑證只顯示這一次。請先妥善保存以下資料，再繼續報案。' :
+          '案件可能需要一點時間才會出現在清單中。'),
+        h('dl', [
+          h('dt', '專案 ID'), h('dd', project.value), h('dt', '案件 ID'), h('dd', ticketId),
+          receipt && [h('dt', '案件編號'), h('dd', receipt.displayKey),
+            h('dt', '限單憑證'), h('dd', { class: 'secret' }, receipt.ticketToken),
+            h('dt', '有效期限'), h('dd', date(receipt.expiresAt))],
+        ]),
+        h('div', { class: 'tools' }, [
+          button('查看案件', () => open(ticketId, receipt?.ticketToken)),
+          auth.value && button('返回案件', back),
+          button('繼續報案', () => navigate(auth.value ? '新增報案' : '公開報案'), true),
+        ]),
+      ])
+    }
+
+    function cases() {
+      return [
+        h('div', { class: 'tools' }, [
+          h('h1', '案件'), projects.value.length > 0 && h('select', {
+            value: project.value, 'aria-label': '專案',
+            onChange: (event: Event) => {
+              project.value = (event.target as HTMLSelectElement).value
+              run(refresh)
+            },
+          }, projects.value.map(p => h('option', { value: p.workspaceId }, p.name))),
+          project.value && button('新增報案', () => navigate('新增報案'), true),
+        ]),
+        h('div', { class: 'tools' }, [
+          button('清單', () => board.value = false, !board.value),
+          button('看板', () => board.value = true, board.value),
+          button('重新整理', () => run(refresh)),
+        ]),
+        (!busy.value || rows.value.length > 0) && !error.value && (!project.value ? h('p', { class: 'empty' }, '尚無可用專案。') :
+          collection(rows.value, board.value, open)),
+      ]
+    }
+
+    window.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && selected.value && view.value === '單頁') close()
+    })
+    window.addEventListener('pageshow', event => { if (event.persisted) location.reload() })
+
+    return () => {
+      const alert = error.value ? h('p', { class: 'error', role: 'alert' }, error.value) :
+        busy.value && h('p', { class: 'notice', role: 'status' }, '處理中…')
+      const single = selected.value && view.value === '單頁'
+      return h('fieldset', { disabled: busy.value }, [
+        h('header', [
+          h('div', { class: 'brand' }, [h('i', { 'aria-hidden': true }, 'A'), 'Airedale']),
+          !single && h('nav', auth.value ? [
+            h('span', auth.value.session.displayName),
+            button('登出', () => run(async () => {
+              const account = auth.value!
+              clearSession()
+              busy.value = true
+              try { await account.logout() }
+              catch { error.value = '已清除本頁資料，但無法確認伺服器是否已登出。' }
+            })),
+          ] : entries.map(mode => button(mode, () => navigate(mode), screen.value === mode))),
+        ]),
+        h('main', [
+          !selected.value && alert,
+          !single && (screen.value === '案件' ? cases() : screen.value === '已受理' ? receipt() : entry()),
+          selected.value && detail(selected.value.data, view.value, v => view.value = v, close,
+            selected.value.markRead ? markRead : undefined, alert),
+        ]),
+      ])
+    }
+  },
+}).mount('#app')

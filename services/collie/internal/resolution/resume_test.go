@@ -1,16 +1,22 @@
 package resolution
 
 import (
+	"bytes"
+	"collie/internal/cases"
 	"collie/internal/platform"
 	v "collie/internal/verification"
 	proof "collie/internal/verificationproof"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -67,6 +73,8 @@ func TestVerificationResume(t *testing.T) {
 	must(s.WorkspaceID.Scan(parts[1]))
 	must(s.UserID.Scan(parts[2]))
 
+	token := id()
+	hash := sha256.Sum256([]byte(token))
 	worker := s
 	must(worker.UserID.Scan(id()))
 	conn, grant := id(), id()
@@ -78,6 +86,7 @@ func TestVerificationResume(t *testing.T) {
 	}
 	within(func(tx pgx.Tx) {
 		exec := func(q string, args ...any) { t.Helper(); _, err := tx.Exec(ctx, q, args...); must(err) }
+		exec("insert into credentials(id,user_id,kind,digest,expires_at) values($1,$2,'session',$3,now()+interval '1 hour')", id(), s.UserID, base64.RawURLEncoding.EncodeToString(hash[:]))
 		om, wm := id(), id()
 		exec("insert into users(id,kind,display_name,platform_admin) values($1,'service','worker',false)", worker.UserID)
 		exec("insert into organization_members(id,organization_id,user_id,role,state) values($1,$2,$3,'member','active')", om, s.OrganizationID, worker.UserID)
@@ -118,12 +127,40 @@ func TestVerificationResume(t *testing.T) {
 		}
 		return v.Assessment{}, v.ErrBlocked
 	}
-	store, engine := compose(pool, c, access)
-	engine.ResolutionETag = store.ResolutionETag
-	cmd := v.Command{TicketID: u.TicketID, PlanID: u.PlanID, EnvironmentID: u.EnvironmentID, Mode: "whippet", IdempotencyKey: id()}
-	within(func(tx pgx.Tx) { cmd.IfMatch, err = store.ResolutionETag(ctx, tx, s, u.TicketID); must(err) })
-	rec, err := engine.Verify(ctx, s, cmd)
+
+	// A bare scope must not grant access, even for a builtin ticket.
+	store, _ := compose(pool, c, access)
+	within(func(tx pgx.Tx) {
+		if _, err := store.ResolutionETag(ctx, tx, s, u.TicketID); !errors.Is(err, cases.Hidden) {
+			t.Fatalf("ETag without source observation: %v", err)
+		}
+	})
+
+	// Both requests must establish their own operator-scoped source observation.
+	mux := http.NewServeMux()
+	Register(mux, pool, c)
+	path := "/api/v1/workspaces/" + s.WorkspaceID.String() + "/tickets/" + u.TicketID
+	get := httptest.NewRequest(http.MethodGet, path+"/resolution", nil)
+	get.Header.Set("Authorization", "Bearer "+token)
+	view := httptest.NewRecorder()
+	mux.ServeHTTP(view, get)
+	if view.Code != http.StatusOK || view.Header().Get("ETag") == "" {
+		t.Fatalf("resolution: %d %s", view.Code, view.Body)
+	}
+	body, err := json.Marshal(map[string]string{"planId": u.PlanID, "environmentId": u.EnvironmentID, "mode": "whippet"})
 	must(err)
+	post := httptest.NewRequest(http.MethodPost, path+"/verifications", bytes.NewReader(body))
+	post.Header.Set("Authorization", "Bearer "+token)
+	post.Header.Set("Content-Type", "application/json")
+	post.Header.Set("If-Match", view.Header().Get("ETag"))
+	post.Header.Set("Idempotency-Key", id())
+	result := httptest.NewRecorder()
+	mux.ServeHTTP(result, post)
+	if result.Code != http.StatusAccepted {
+		t.Fatalf("verification: %d %s", result.Code, result.Body)
+	}
+	var rec v.Receipt
+	must(json.Unmarshal(result.Body.Bytes(), &rec))
 	if rec.State != "reconciling" || f.starts != 1 {
 		t.Fatal("expected uncertain start")
 	}
@@ -151,7 +188,7 @@ func TestVerificationResume(t *testing.T) {
 		must(err)
 	})
 	must(c.ResumeVerification(ctx, pool, worker, rec.OperationID))
-	if c.ResumeVerification(ctx, pool, worker, rec.OperationID) == nil || f.recoveries != 2 || f.starts != 1 || f.assessments != 1 {
+	if c.ResumeVerification(ctx, pool, worker, rec.OperationID) == nil || f.recoveries != 2 || f.lookups != 1 || f.starts != 1 || f.assessments != 1 {
 		t.Fatal("recorded receipt replayed")
 	}
 }

@@ -16,12 +16,27 @@ COLLIE_DEPLOYMENT_SOURCES 為 JSON 物件，鍵為 environments.deployment_sourc
 
 配置 Whippet 時須由組裝者提供 Config 的 Published、ValidateRuns、Whippet、QA 與對帳用 RecoverQA。前兩者限本地查證，須驗授權範圍、測試版本、當前 attempt、產物與 QA 證據。缺設定不降級人工。QA 須遵循 verification.QAKey。
 
-從 services/collie 執行 `unset GOROOT; sh internal/verification/test-postgres.sh composition`。以新隔離容器跑 T21 disconnect 和 TestComposition，不呼叫外部服務。單獨驗證續跑時，從同一目錄改執行下列命令。每次使用全新隔離資料庫與 Whippet、QA 替身。
+從 services/collie 執行。基準 `2fc5518d2898232bda947be20fbbd6ac7af1d9ed` 的 TestVerificationResume 第 124 行可用第一輪重現。自 `763234a` 起內建單也須有操作者的來源觀測。修正後先驗證直接讀取 ETag 仍遭拒，再透過已登入的管理 API 取得 ETag 並送驗，以原收據續查。Whippet 與 QA 使用替身。
+
+每輪以本機映像 postgres:16.11-alpine、flyway/flyway:13.13.0 建新庫，套用 V1 與 T21 disconnect 合成資料。下列命令將原腳本的退出清理改為停機留卷，輸出容器 ID。第二輪驗雙單與撤權。單驗續查可從迴圈清單移除 TestComposition。
+
+```sh
+unset GOROOT R9_PATH
+export GOCACHE=$(go env GOCACHE)
+for test in TestVerificationResume TestComposition; do
+  awk -v test="$test" '
+    /^trap / { skip=1; print "trap \"docker stop $cid\" EXIT" }
+    skip && /EXIT$/ { skip=0; next }
+    !skip { sub(/TestComposition/, test); print }
+  ' internal/verification/test-postgres.sh | sh -s composition || exit 1
+done
+```
+
+另可單獨檢查命令入口。
 
 ```sh
 unset GOROOT
 GOPROXY=off go test -count=1 -run '^TestVerificationResumeCommand$' ./cmd/collie-management
-sed 's/TestComposition/TestVerificationResume/' internal/verification/test-postgres.sh | sh -s composition
 ```
 
 ## 原單驗收及受控工作程序

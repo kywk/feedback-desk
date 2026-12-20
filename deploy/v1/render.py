@@ -31,6 +31,10 @@ BASE_ENV = {**PROXY_ENV, "TZ": "UTC"}
 TLS_ENV = {"SSL_CERT_FILE": CA, "SSL_CERT_DIR": "/run/v1/tls/ca-only"}
 TMP = "/tmp:rw,nosuid,nodev,noexec,mode=1777"
 ROOT_CAPS = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
+METRICS_SERVICES = ("airedale-api", "collie-management", "receiver")
+METRICS_ADDR = "127.0.0.1:9464"
+PROMETHEUS_ADDR = "127.0.0.1:9090"
+OBSERVABILITY_ENV = "AIREDALE_V1_OBSERVABILITY"
 WORKSPACE_FIELDS = {"COLLIE_ORG_ID", "COLLIE_WORKSPACE_ID", "COLLIE_WORKER_USER"}
 REVIEW_FIELDS = WORKSPACE_FIELDS | {
     "COLLIE_NATIVE_CONFIG", "COLLIE_REPOSITORY_ROOT",
@@ -154,6 +158,26 @@ def write_private(path, data, *, preserve=False):
 
 def write_json(path, value, *, preserve=False):
     return write_private(path, (json.dumps(value, indent=2) + "\n").encode(), preserve=preserve)
+
+
+def prometheus_config(service):
+    require(service in METRICS_SERVICES, "invalid metrics service")
+    return {
+        "global": {"scrape_interval": "5s", "scrape_timeout": "3s"},
+        "scrape_configs": [{
+            "job_name": service,
+            "metrics_path": "/metrics",
+            "follow_redirects": False,
+            "static_configs": [{"targets": [METRICS_ADDR]}],
+            "metric_relabel_configs": [{
+                "source_labels": ["__name__", "status_class"],
+                "regex": "http_requests_total;[1-5]xx", "action": "keep",
+            }, {
+                "regex": "__name__|job|instance|status_class", "action": "labelkeep",
+            }],
+            "sample_limit": 5,
+        }],
+    }
 
 
 def password(path):
@@ -388,12 +412,15 @@ class Run:
                 and self.manifest["sha"] == self.state["sha"]
                 and self.manifest["platform"] == self.state["platform"] == LAYOUT["release"]["platform"],
                 "release version or platform mismatch")
-        self.profiles = ["infra", *self.scenario["profiles"], "observability"]
+        self.profiles = ["infra", *self.scenario["profiles"]]
         if "collie" in self.sites:
             self.profiles += ["runtime", "runner"]
         # Infra is a staging profile of the selected scenarios, not a way to
         # provision databases that were not allocated by local.sh.
-        selected = [*self.scenario["profiles"], "observability"]
+        # The observability entry manages a collector in each enabled HTTP
+        # service's namespace. The main Compose project owns the business
+        # services and their existing networks only.
+        selected = list(self.scenario["profiles"])
         if "collie" in self.sites:
             selected += ["runtime", "runner"]
         self.services = {
@@ -408,6 +435,9 @@ class Run:
         self.volumes += [spec["volume"] for spec in self.services.values() if "volume" in spec]
         self.env = self.private / "env"
         self.config = self.private / "config"
+        observability = os.environ.get(OBSERVABILITY_ENV, "")
+        require(observability in ("", "1"), "invalid observability setting")
+        self.metrics_enabled = observability == "1"
         self.tls = self.private / "tls"
         self.secrets = self.private / "secrets"
         # local.sh supplies the already verified Unix-socket Docker endpoint.
@@ -445,7 +475,7 @@ class Run:
         active.add("gateway-publish")
         if "receiver" in self.services:
             active.add("receiver-publish")
-        require(active - {"telemetry"} <= resources["networks"].keys(), "missing run network")
+        require(active <= resources["networks"].keys(), "missing run network")
         for name, record in resources["networks"].items():
             require(name in active, "unexpected run network")
             info = json.loads(docker("network", "inspect", record["id"]))[0]
@@ -466,6 +496,8 @@ class Run:
     def check_images(self):
         images = {spec.get("image", "go-service") for spec in self.services.values()
                   if spec["stage"] not in ("opt-in", "job")}
+        if self.metrics_enabled:
+            images.add("prometheus")
         for name in sorted(images):
             spec = LAYOUT["release"]["images"][name]
             info = json.loads(docker("image", "inspect", spec["ref"]))[0]
@@ -558,13 +590,10 @@ class Run:
             routes = json.loads(private_file(self.config / "collie-native.json").read_text())
             direct = any(route.get("Ingress") == "direct" for route in routes)
         write_private(self.config / "gateway.conf", gateway_config(self.sites, direct).encode())
-        write_private(self.config / "prometheus.yml", b"""global:
-  scrape_interval: 15s
-scrape_configs:
-  - job_name: prometheus
-    static_configs:
-      - targets: ['127.0.0.1:9090']
-""")
+        if self.metrics_enabled:
+            for name in METRICS_SERVICES:
+                if name in self.services:
+                    write_json(self.config / f"prometheus-{name}.yml", prometheus_config(name))
         for bucket, spec in self.buckets.items():
             require(spec["principal"] == bucket, "unexpected storage principal")
             self.secret(f"{bucket}.txt")
@@ -652,6 +681,8 @@ scrape_configs:
                 require(scope[key] == target, "invalid retention file path")
                 service["volumes"].append(bind(private_file(self.config / filename), target))
         env = {**scope, **spec.get("env", {})}
+        if self.metrics_enabled and name in METRICS_SERVICES:
+            env["METRICS_ADDR"] = METRICS_ADDR
         artifact = LAYOUT["release"]["artifacts"][spec["artifact"]]["path"]
         binary = self.release_path(artifact)
         manifest = LAYOUT["databases"][db]["releaseDir"] + "/manifest.json"
@@ -778,9 +809,6 @@ scrape_configs:
                 self.application(name, spec, service)
             elif spec.get("image") == "proxy":
                 self.proxy(name, service)
-            elif name == "prometheus":
-                service["tmpfs"].append(f"/prometheus:rw,nosuid,nodev,noexec,uid={self.uid},gid={self.gid},mode=0700")
-                service["volumes"].append(bind(self.config / "prometheus.yml", "/etc/prometheus/prometheus.yml"))
             ports = [
                 {"target": value["port"], "published": "0", "host_ip": "127.0.0.1", "protocol": "tcp"}
                 for value in spec["ports"].values()

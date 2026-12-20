@@ -21,6 +21,7 @@ import (
 	"collie/internal/source"
 	"collie/internal/ticket"
 	"collie/internal/workflow"
+	"collie/internal/workspace"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -125,6 +126,7 @@ func TestFresh(t *testing.T) {
 	ticket.Register(mux, p, cfg)
 	Register(mux, p, cfg)
 	agentadmin.Register(mux, p)
+	workspace.RegisterConnections(mux, p)
 	repository.Register(mux, p, cfg)
 	call := func(role, method, path, tag, body string, want int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -250,7 +252,13 @@ func TestFresh(t *testing.T) {
 	v.Policy.TokenBudget = 10000
 	v.Policy.CostLimit = "1"
 	tag = call("admin", "PUT", path, tag, body(), 200).Header().Get("ETag")
-	testManagedPM(t, pins, source.Scope{Pool: p, Org: org, Workspace: ws, User: id()}, call, ai, provider, def, instruction, rd, rdInstruction)
+	begin()
+	exec("update organization_members set role='admin' where user_id=$1", admin)
+	git := id()
+	exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health,secret_id) values($1,$2,'git','git','https://git.invalid','git',true,'healthy',$3)", git, org, ref)
+	commit()
+	t.Setenv("COLLIE_CONNECTION_ENDPOINTS", "https://git.invalid")
+	testManagedPM(t, pins, source.Scope{Pool: p, Org: org, Workspace: ws, User: id()}, call, ai, provider, def, instruction, rd, rdInstruction, git)
 	w = call("reporter", "POST", "/tickets", "", `{"summary":"demo","description":"demo"}`, 202)
 	var receipt analysis.Receipt
 	if e = json.Unmarshal(w.Body.Bytes(), &receipt); e != nil {

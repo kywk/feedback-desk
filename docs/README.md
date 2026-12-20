@@ -1,6 +1,6 @@
 # Airedale × Collie｜V1.0 開工入口
 
-**[R4](tracking/devlog/R4.md) 完成 V09、V10 本機驗收。** Airedale 與 Collie 可各自建單，分別透過網站及 CLI 補件、追蹤和人工交接。 詳見[目前交接](tracking/handoff/current.md)。隔離測試請使用新卷。
+**[R6](tracking/devlog/R6.md) 完成 V13 本機驗證，V14 待實機。** Airedale 支援報案與交接，Collie 支援原生接單、人工控制、代管模型、外部配對與 Corgi 合成流程。詳見[目前交接](tracking/handoff/current.md)。隔離測試請使用新卷。
 
 | 想了解 | 閱讀順序 |
 | --- | --- |

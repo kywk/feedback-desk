@@ -103,7 +103,11 @@ func (s *connectionRequest) handle(pool *pgxpool.Pool, r *http.Request) (object,
 			return nil, "", denied
 		}
 		var active bool
-		if e = s.row("select state='active' from workspaces where id=$1 for share", s.ws).Scan(&active); e != nil {
+		lock := "for share"
+		if r.Method == "DELETE" {
+			lock = "for update"
+		}
+		if e = s.row("select state='active' from workspaces where id=$1 "+lock, s.ws).Scan(&active); e != nil {
 			return nil, "", e
 		}
 		if !active && r.Method == "POST" {

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"collie/internal/ticket"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -137,25 +138,24 @@ func (s *connectionRequest) saveConnection(old object) error {
  values($1,$2,$3,$4,$5,$6,$7,nullif($8,'')::uuid,true,'unknown')`, s.id, s.org, f["kind"], f["name"], f["endpoint"], digest(s.org, f["kind"], f["endpoint"]), f["secretRef"], ws)
 	}
 	changed := old["endpoint"] != f["endpoint"] || old["secretRef"] != f["secretRef"] || old["enabled"] != s.enabled
+	// Lock workspaces before the connection, in the same order as review.
+	var ids []string
+	if changed {
+		var err error
+		ids, err = s.ids("select id::text from workspaces where ($1::uuid is null or id=$1) order by id for update", old["privateWorkspaceId"])
+		if err != nil {
+			return err
+		}
+	}
 	if e := s.exec(`update connections set name=$2,endpoint=$3,instance_key=$4,secret_id=$5,enabled=$6,
  health=case when $7 then 'unknown' else health end,checked_at=case when $7 then null else checked_at end where id=$1`, s.id, f["name"], f["endpoint"], digest(s.org, old["kind"], f["endpoint"]), f["secretRef"], s.enabled, changed); e != nil {
 		return e
 	}
-	if !changed {
-		return nil
-	}
-	ids, e := s.ids("select id::text from workspaces")
-	if e != nil {
-		return e
-	}
 	for _, ws := range ids {
-		if old["privateWorkspaceId"] != nil && old["privateWorkspaceId"] != ws {
-			continue
-		}
-		if e = s.scope(s.org, ws); e != nil {
+		if e := s.scope(s.org, ws); e != nil {
 			return e
 		}
-		if e = s.invalidate(s.id, ""); e != nil {
+		if e := s.invalidate(s.id, ""); e != nil {
 			return e
 		}
 	}
@@ -188,10 +188,26 @@ func (s *connectionRequest) grant() error {
 // Keep the binding disabled even if the unique resource is granted again.
 // Writers holding the previous epoch cannot resume on reauthorization.
 func (s *connectionRequest) invalidate(connection, grant string) error {
-	return s.exec(`with revoked as (
+	// Regrant reuses the grant ID. Fence the whole plan while the workspace
+	// lock still excludes approvals and target checks.
+	versions, err := s.ids(`with revoked as (
  update connection_grants set revoked_at=clock_timestamp()
- where connection_id=$1 and ($2::text='' or id::text=$2) and revoked_at is null returning id)
- update source_bindings set enabled_at=null,writer_epoch=writer_epoch+1 where grant_id in (select id from revoked)`, connection, grant)
+ where connection_id=$1 and ($2::text='' or id::text=$2) and revoked_at is null returning id), disabled as (
+ update source_bindings set enabled_at=null,writer_epoch=writer_epoch+1 where grant_id in (select id from revoked))
+ select distinct w.version_id::text
+ from revoked g join repositories r on r.grant_id=g.id
+ join repair_targets t on t.repo_id=r.id join repair_plans p on p.id=t.plan_id
+ join workflow_runs w on w.id=p.run_id
+ where w.state not in ('cancelled','completed','failed') order by 1`, connection, grant)
+	if err != nil {
+		return err
+	}
+	for _, version := range versions {
+		if err := ticket.StopAnalysis(s.ctx, s.tx, version, "repository_grant_revoked"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func probeEndpoint(ctx context.Context, endpoint string, transport http.RoundTripper) string {

@@ -18,7 +18,7 @@
 | Q12 | 私人 AI 協作與回覆草稿 | [C5](../../DESIGN.md) |
 | Q13 | 驗證後驗收，失敗沿原單追蹤 | [C8](../workflows/lifecycle.md) |
 | Q14 | R0～R4 風險分級 | [C5](../../SPEC.md) |
-| Q15 | 五項自評搭配證據完整度 | [C3](../../../../../../../services/collie/contracts/agent-results/agent-result.schema.json) |
+| Q15 | 五項自評搭配證據完整度 | C3（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:services/collie/contracts/agent-results/agent-result.schema.json`） |
 | Q16 | 隔離的 Coding Agent | [C6](../architecture/overview.md) |
 | Q17 | 跨庫任務及獨立交付 | [C7](../architecture/data.md) |
 | Q18 | 預設三次、30 分鐘 | [C6](../../SPEC.md) |
@@ -39,7 +39,7 @@
 | Q33 | 模組化單體，API 與 Worker 可分開 | [C1](../deployment/topology.md) |
 | Q34 | 唯一 AI 入口為 Corgi HTTP API | [C3](../../../../../../../services/collie/contracts/corgi-integration.md) |
 | Q35 | 業務專案隔離 Corgi Project | [C3](../architecture/overview.md) |
-| Q36 | 角色輸出版本化 | [C3](../../../../../../../services/collie/contracts/agent-results/agent-result.schema.json) |
+| Q36 | 角色輸出版本化 | C3（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:services/collie/contracts/agent-results/agent-result.schema.json`） |
 | Q37 | 證據參照、本機與 S3 相容儲存 | [C3、C6](../architecture/overview.md) |
 | Q38 | 隔離 Runner 與受控工具 | [C6](../deployment/topology.md) |
 | Q39 | 可恢復狀態機 | [C2](../workflows/lifecycle.md) |

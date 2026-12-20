@@ -8,7 +8,7 @@
 
 ## 人工入口正反例
 
-以隔離專案 `demo`、可見的第 `7` 號單、客戶稱呼「客戶」為例。以下路徑以 [Worker 掛載點](../../../../../src/worker/index.tsx) 為準，`P` 代表 `/api/v1/projects/:slug`，`R` 代表 `P/reports/:ref`，`S` 代表 `/api/patrol/projects/:slug/reports/:ref`。Web 的 `:publicId` 使用原單公開 ID。
+以隔離專案 `demo`、可見的第 `7` 號單、客戶稱呼「客戶」為例。以下路徑以 Worker 掛載點（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:src/worker/index.tsx`） 為準，`P` 代表 `/api/v1/projects/:slug`，`R` 代表 `P/reports/:ref`，`S` 代表 `/api/patrol/projects/:slug/reports/:ref`。Web 的 `:publicId` 使用原單公開 ID。
 
 每個反例先用有權限的身分測試，以免登入失敗掩蓋仍在註冊的入口。再以無權限身分確認不能越界。已移除的路由須查無註冊，舊請求不得成功、重新導向或改走預設操作。CLI 回非零，MCP 不列出已移除工具且直接呼叫失敗。逐案比對密碼、工單版本、留言、附件、未讀、通知與工作筆數，拒絕時不得有業務副作用。
 
@@ -23,25 +23,25 @@
 | 團隊清單 | `GET P/reports?status=new&status=needs_input`、`airedale reports demo --status new`、MCP `list_reports` 的 `status: ["completed"]` 可篩選 | 混入 `待處理`、`待審核` 或未知狀態時整筆失敗，團隊 API 回 422 `invalid_status`，不可退成查全部 |
 | 團隊改狀態 | `airedale status demo 7 needs_input`、`POST R/status` 帶 `{"status":"等客戶"}`、MCP `set_status` 用 `new`。顯示名依站台精確比對，`new` 對應「等工程師」 | 舊別名與非本站的「等業主」拒絕，API 回 422 `invalid_status`。寫入 `completed` 或「已完成」回 422 `completed_by_client_only`，加 `force` 也不能結案 |
 
-核對 [CLI](../../../../../src/cli/index.ts)、[設定](../../../../../src/cli/config.ts)、[狀態解析](../../../../../src/shared/status.ts)、[Web](../../../../../src/worker/routes/web.tsx) 與 [團隊服務](../../../../../src/worker/lib/team.ts)。保留現用站台設定與 API 篩選，不依設定名稱前綴整批移除。
+核對 CLI（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:src/cli/index.ts`）、設定（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:src/cli/config.ts`）、狀態解析（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:src/shared/status.ts`）、Web（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:src/worker/routes/web.tsx`） 與 團隊服務（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:src/worker/lib/team.ts`）。保留現用站台設定與 API 篩選，不依設定名稱前綴整批移除。
 
 ### T2｜留言取代調整重點（G3-01、G3-02）
 
 | 移除的入口 | 保留的正例 |
 | --- | --- |
 | Web `POST /p/:slug/reports/:publicId/adjustment`，一併移除既有 410 處理器 | 同單 `POST /p/:slug/reports/:publicId/messages` |
-| CLI `adjust`、[API](../../../../../src/worker/routes/api.ts) `POST R/adjustment` | `airedale message demo 7 --body 已補圖 --attach a.png`，或 `POST R/messages` 帶 `{"body":"已補圖"}` |
-| [巡檢](../../../../../src/worker/routes/patrol.ts) `PUT S/adjustment` | 受限巡檢身分用 `POST S/messages` 或 `POST S/drafts`，保留寫入稽核及專案 attention 查詢 |
-| [MCP](../../../../../src/worker/mcp.ts) `write_adjustment` | `add_message` 使用專案、原單公開 ID、`body` 及選用的 `upload_ids` |
+| CLI `adjust`、API（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:src/worker/routes/api.ts`） `POST R/adjustment` | `airedale message demo 7 --body 已補圖 --attach a.png`，或 `POST R/messages` 帶 `{"body":"已補圖"}` |
+| 巡檢（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:src/worker/routes/patrol.ts`） `PUT S/adjustment` | 受限巡檢身分用 `POST S/messages` 或 `POST S/drafts`，保留寫入稽核及專案 attention 查詢 |
+| MCP（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:src/worker/mcp.ts`） `write_adjustment` | `add_message` 使用專案、原單公開 ID、`body` 及選用的 `upload_ids` |
 
-- **上傳**　開單使用 `PUT P/uploads`。留言使用 `PUT R/uploads?purpose=message`、`POST R/upload-url` 帶 `{"purpose":"message"}` 或 MCP `request_image_upload` 指明 `message`。Web `PUT /p/:slug/uploads` 保留 `report`、`public`、`message` 各自權限。工單上傳、簽發及工具拒絕 `adjustment`、未知或缺漏用途，不簽發、不落檔。客戶也不得把舊用途改成留言。[簽名上傳](../../../../../src/worker/routes/files.tsx) 再驗用途、身分、效期與一次性授權。跨單、跨專案或用途不符的 ID 不得掛入留言。
+- **上傳**　開單使用 `PUT P/uploads`。留言使用 `PUT R/uploads?purpose=message`、`POST R/upload-url` 帶 `{"purpose":"message"}` 或 MCP `request_image_upload` 指明 `message`。Web `PUT /p/:slug/uploads` 保留 `report`、`public`、`message` 各自權限。工單上傳、簽發及工具拒絕 `adjustment`、未知或缺漏用途，不簽發、不落檔。客戶也不得把舊用途改成留言。簽名上傳（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:src/worker/routes/files.tsx`） 再驗用途、身分、效期與一次性授權。跨單、跨專案或用途不符的 ID 不得掛入留言。
 - **讀寫與可見性**　正常留言夾帶 `adjustment_note` 也要拒絕。詳情、面板、相簿、清單、看板、巡檢與工具輸出均無調整欄位、唯讀區、警告或附件種類。事件、通知、未讀及 attention 不再參照 `adjustment_updated_at`。團隊草稿未送出前不進客戶 HTML、JSON 或相簿，客戶取草稿檔回 403。
 - **編輯與收回**　保留 R、S 下的 `PUT /messages/:id`、`DELETE /messages/:id` 與 MCP `edit_message`、`withdraw_message`，各入口仍受原身分限制。團隊可管理團隊留言，客戶在可操作入口只能管理自己的留言。編輯、收回不改狀態與「最後更新」。收回後讀取排除軟刪除留言，附件回 404。
 - **完成**　團隊在 `new` 單正常回覆後轉 `needs_input`，客戶補件回 `new`。團隊、巡檢用 `POST R/request-completion`、`POST S/request-completion` 或 MCP `request_completion` 送確認留言，維持等客戶。客戶在網頁按「完成」或「通過」才結案。
 
 ## T3｜撤除 W1～W4 API（G2-01）
 
-依 基準 e252587 的 automation 路由 與 [團隊 API](../../../../../src/worker/routes/api.ts) 逐一反測。下表每個方法與路徑均撤銷，連同專用授權及執行鏈移除。`A` 代表 `/api/automation/:project_slug/:environment`，`T` 代表 `R/automation/:environment`。
+依 基準 e252587 的 automation 路由 與 團隊 API（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:src/worker/routes/api.ts`） 逐一反測。下表每個方法與路徑均撤銷，連同專用授權及執行鏈移除。`A` 代表 `/api/automation/:project_slug/:environment`，`T` 代表 `R/automation/:environment`。
 
 | 基準路由（每一項皆為反例） | 後續責任 |
 | --- | --- |
@@ -65,7 +65,7 @@
 
 已驗證的 `connectionId` 綁定組織、專案、來源實例、環境與能力。以來源實例和穩定 `external_id` 定位原單，帳號以來源實例及穩定帳號 ID 對應。保留實際觸發人、核准人與 AI 身分。不同站台同編號不得合併，來文自稱管理員、跨租戶或未宣告的能力不授權。Collie 不直讀 D1。
 
-以下是[標準事件](../../../../../services/collie/contracts/events/ticket-event.schema.json)的合成正例。
+以下是標準事件（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:services/collie/contracts/events/ticket-event.schema.json`）的合成正例。
 
 ```json
 {"schema_version":"1.0","event_id":"evt-8","type":"comment.created","external_id":"ticket-a","source_revision":"8","occurred_at":"2026-12-12T01:00:00Z","comment_id":"msg-2"}

@@ -1,6 +1,6 @@
 # 資料儲存、部署與復原
 
-第七輪[重構決策](../requirements/workspace-refactor.md)的實作與驗收依據。下列路徑及指令為新版目標，現行版本尚未提供完整建置入口。
+第七輪[重構決策](../requirements/workspace-refactor.md)的實作與驗收依據。以下為驗收要求。R10 T24 依[部署契約](../../deploy/v1/README.md)及[發行清單](../../deploy/v1/layout.json)實作，V21、V22 待整合驗收。
 
 ## 資料所有權
 
@@ -8,17 +8,13 @@
 | --- | --- | --- |
 | Airedale | airedale | 報案原單、對話、身分、附件參照與來源事件 |
 | Collie | collie | 組織、工作區、來源綁定、內建原單、外部快照、分析、授權、任務、驗證及收據 |
-| Webhook Receiver | webhook_receiver | 經驗證的暫存事件、取件狀態及確認收據 |
+| Webhook Receiver | receiver | 經驗證的暫存事件、取件狀態及確認收據 |
 
 三庫可共用 PostgreSQL 伺服器，也可依網路區域分開部署。每庫有專屬遷移及應用角色，禁止跨庫查表。Collie 的 API、Worker 及 Scheduler 共用 Collie 資料庫。詳見 [ADR 0017](../adr/0017-service-databases.md)。
 
 ### 空庫初始化
 
-各服務在自身目錄維護相同結構。
-
-- `db/init/` 建立資料庫、角色及基本權限。
-- `db/migrations/V1__init.sql` 包含完整結構、外鍵、索引、限制、適用的 RLS 政策及必要靜態資料。
-- `db/fixtures/` 僅供開發及測試，正式初始化不載入。
+三庫各自維護唯一的 `db/migrations/V1__init.sql` 與結構指紋 `db/manifest.json`。建立資料庫、角色及基本權限限受控維運流程。正式初始化不載入測試資料。
 
 每庫獨立驗證 Flyway 歷史、唯一成功版本、內容校驗、結構指紋及有效權限。同版重啟保留資料與收據。既有非空未管理庫、錯版、缺件或權限漂移均停止該服務操作並保留現場。開發期間直接修訂 V1，使用全新隔離庫驗證，不清除舊卷或轉換歷史資料。
 
@@ -56,8 +52,10 @@ Collie 組織資源必有 organization_id，工作區資源另有 workspace_id�
 
 ## 部署與復原驗收
 
-Compose Profiles 包含 airedale、collie、receiver、runtime、runner、infra、observability。預定提供 `make up-airedale`、`make up-collie`、`make up-all`，分別驗證獨立服務及完整本機組合。infra 提供 PostgreSQL 與可替換的 S3 相容服務。企業環境另驗 DMZ 僅接受內網主動取件。
+目前有[離線建置入口](../../scripts/release/BUILD.md)。以完整提交 SHA 組裝後，核對 `dist/v1/{sha}/linux-arm64/manifest.json` 的版本、檔案摘要、契約與映像 ID。此基準尚無 `deploy/v1/compose.yaml`、`scripts/release/local.sh`、`scripts/ops/v1.sh` 或 `make up-airedale`、`make up-collie`、`make up-all`。
 
-首版提供結構化 JSON 日誌、Request ID、Trace ID、OpenTelemetry、Prometheus 指標及存活與就緒探針。涵蓋佇列深度與等待時間、Agent 在線狀態、AI 成功率與可取得的成本、外部連線健康度。
+V21 須為 airedale、collie、dmz、all 分別建立新隔離環境。infra 提供 PostgreSQL 與 S3，dmz 由內網主動取件，runtime、runner、observability 需明確啟用。初始化、首帳、救援、備份及還原限受控入口逐次驗權與稽核。一般 CLI 不得執行。
 
-交付 PostgreSQL 備份與還原腳本、物件及主金鑰備份指引。隔離復原演練核對資料、物件及憑證可用性，再對帳未結工作及外部任務，確認未重複建立 MR 或發送留言。
+觀測須驗證去敏 JSON 日誌、Request ID、Trace ID、Prometheus、存活與就緒探針，以及佇列、Agent、AI 與來源健康度。OpenTelemetry 待接入。
+
+V22 須驗證跨桶拒讀、保存與清理、主金鑰輪替及隔離還原。備份涵蓋三庫、物件、Collie 私有附件、設定、金鑰版本及未結操作紀錄。使用同版產物與新卷還原，驗庫、核對物件摘要及解密能力，依原操作鍵與收據對帳後才復工。未釐清結果不得重建 MR 或重送留言。

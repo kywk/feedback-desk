@@ -36,7 +36,7 @@
 | Reviewer | 原始需求、實際差異、測試結果 | 審查發現、範圍偏差與證據 |
 | QA | 驗收條件、修改範圍、部署版本 | 覆蓋範圍、結果、缺口與補測建議 |
 
-交換結構化內容與證據參照，避免轉送完整對話。C0 版[核心 API](../../../../../../../services/collie/contracts/openapi-v1.yaml)與[服務操作契約](../../../../../../../services/collie/contracts/service-boundaries.md)涵蓋操作條件與拒絕行為。實作各波以供應商版本及實測回應核對。
+交換結構化內容與證據參照，避免轉送完整對話。C0 版核心 API（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:services/collie/contracts/openapi-v1.yaml`）與[服務操作契約](../../../../../../../services/collie/contracts/service-boundaries.md)涵蓋操作條件與拒絕行為。實作各波以供應商版本及實測回應核對。
 
 ## 證據與隔離執行（Q37、Q38）
 

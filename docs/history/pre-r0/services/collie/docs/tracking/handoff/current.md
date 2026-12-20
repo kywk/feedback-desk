@@ -8,8 +8,8 @@
 
 | 負責人 | 現況與下一步 | 完成依據 |
 | --- | --- | --- |
-| 服務整合開發 | [啟動入口](../../../../../../../../services/collie/cmd/collie/main.go) 目前未注入綁定。將受信任來源、原 Corgi 身分、角色發布、即時授權與租約持有人交給 [app.Run](../../../../../../../../services/collie/internal/app/app.go)，未設定時維持停用 | 受控程序重啟後以同一操作鍵恢復，不搶有效租約，不重送已取消或版本改變的工作 |
-| 服務整合開發 | [ReplayPending](../../../../../../../../services/collie/internal/agents/replay.go) 只處理未確認送件。另接通已送件與取消中工作的[對帳流程](../../../../../../../../services/collie/internal/agents/recovery.go) | 已知 ID 直接查回。停止與回收收據未齊前禁止重派。不得把測試環境變數當成服務設定 |
+| 服務整合開發 | 啟動入口（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:services/collie/cmd/collie/main.go`） 目前未注入綁定。將受信任來源、原 Corgi 身分、角色發布、即時授權與租約持有人交給 app.Run（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:services/collie/internal/app/app.go`），未設定時維持停用 | 受控程序重啟後以同一操作鍵恢復，不搶有效租約，不重送已取消或版本改變的工作 |
+| 服務整合開發 | ReplayPending（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:services/collie/internal/agents/replay.go`） 只處理未確認送件。另接通已送件與取消中工作的對帳流程（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:services/collie/internal/agents/recovery.go`） | 已知 ID 直接查回。停止與回收收據未齊前禁止重派。不得把測試環境變數當成服務設定 |
 | 專案負責人與維運 | 依下方手冊在受控站測試。PM 直接測試可與服務綁定分開進行 | 留存去敏的任務、拒讀、模型停止與節點回收證據。另列其餘三角色覆蓋範圍 |
 | QA 與 PM | 核對實機證據與受測版本，補登[日誌](../devlog/C3.md) | 完成跨程序驗收後判定 C3-05，通過才派 C4-01 |
 

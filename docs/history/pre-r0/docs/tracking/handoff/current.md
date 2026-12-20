@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Airedale | 網頁、CLI、API、MCP 支援人工報案、補件、留言、交接及客戶驗收 | 指派與認領不會觸發自動修復。調整內容改用留言，附件使用 `--attach` |
 | Collie | C1、C2 已驗收，C3-01～04 已整合。未綁來源時只開探針 | Agent 只走 Corgi。C4～C11 未派工，不承諾補派，不啟動已退役的輪詢 |
-| 安裝與資料 | [D1](../../../../../../migrations/0001_init.sql) 和 [PostgreSQL](../../../../../../services/collie/db/migrations/V1__init.sql) 各一份初始 SQL | 僅支援空庫與同版重啟。錯版時停用並保留現場，既有資料、卷及憑證未清除 |
+| 安裝與資料 | D1（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:migrations/0001_init.sql`） 和 [PostgreSQL](../../../../../../services/collie/db/migrations/V1__init.sql) 各一份初始 SQL | 僅支援空庫與同版重啟。錯版時停用並保留現場，既有資料、卷及憑證未清除 |
 
 ## 已驗收與待驗範圍
 

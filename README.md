@@ -17,7 +17,7 @@ node apps/collie-cli/dist/index.js help
 
 ### R3 隔離驗收
 
-請先備妥[驗收映像與工具](deploy/acceptance/airedale/README.md)。在儲存庫根目錄執行 `python3 -I deploy/acceptance/airedale/run.py`，會建立全新 PostgreSQL、MinIO 與 Airedale，檢查附件、留言及權限，結束後停止容器並保留卷。另執行 [`make e2e`](tests/e2e/README.md) 驗證 CLI、拒權、交接與驗收。兩個入口皆只使用合成資料。
+請先備妥[驗收映像與工具](deploy/acceptance/airedale/README.md)。在儲存庫根目錄執行 `python3 -I deploy/acceptance/airedale/run.py`，會建立全新 PostgreSQL、MinIO 與 Airedale，檢查附件、留言及權限，結束後停止容器並保留卷。另執行 [`make e2e`](tests/e2e/README.md) 驗證 CLI、拒權、交接與驗收。兩個入口皆只使用合成資料，依 [Q67 帳號維運契約](docs/deployment/accounts.md) 使用 SCRAM 及獨立維運登入驗證 bootstrap 授權。
 
 ### R2 本機驗證
 

@@ -23,7 +23,8 @@ python3 -I deploy/acceptance/airedale/run.py
 - 入口不接受參數，拒絕繼承的資料庫、Airedale、R2、S3、AWS、MinIO、Flyway、Docker 與 Compose 目標設定。子程序從固定環境啟動，移除代理設定。Docker 查核當前 context 為本機 Unix socket，再使用獨立空白 client config。
 - 先檢查資源名稱，再以識別標籤核對全新卷、網路及容器。依本機 Docker IPAM 與主機 IPv4 路由選擇不重疊的明確 /28 子網，使用單一專屬 bridge、停用 IP masquerade。Flyway 共用新 PG 容器的網路命名空間，容器 DNS 指向回環。
 - PostgreSQL 和 MinIO 由 Docker 動態發布於 `127.0.0.1`。API 使用系統配置的回環埠，以 `lsof` 確認是當次子程序的 listener 才查詢就緒及執行 API。
-- 重用 [R2 角色初始化](../../r2/init-roles.sh)與[空庫前置檢查](../../r2/preflight.sql)。僅在空庫以專用遷移身分執行唯一 V1 migrate 與 validate，再由應用身分以版本內 manifest 檢查歷史、指紋、結構及權限。任何不符即停止。
+- 重用 [R2 角色初始化](../../r2/init-roles.sh)與[空庫前置檢查](../../r2/preflight.sql)。TCP 登入使用 SCRAM-SHA-256 與當次隨機密碼。僅在空庫以專用遷移身分執行唯一 V1 migrate 與 validate，再由應用身分以版本內 manifest 檢查歷史、指紋、結構及權限。任何不符即停止。
+- 依 [Q67 帳號維運契約](../../../docs/deployment/accounts.md) 於 V1 外建立 NOLOGIN 群組 `airedale_account_ops` 與獨立合成登入 `airedale_qa_ops`，僅授予該庫 CONNECT。先驗未入群組時 JSON bootstrap 拒絕，再由 DBA 直接授予群組成員資格，驗成功及 `system_audit` 操作者與目標。維運密碼只注入角色配置及 bootstrap 程序，API 常駐程序使用應用身分。
 - MinIO 以新根管理身分建桶並停用匿名存取，另建只具該桶 `GetObject`、`PutObject` 的應用身分。API、附件內容及來源服務帳號皆由當次執行自建，所有服務呼叫限本機合成資料。
 
 ## 驗收與證據
@@ -31,6 +32,7 @@ python3 -I deploy/acceptance/airedale/run.py
 | 腳本 | 驗收範圍 |
 | --- | --- |
 | `run.py` | 建置、隔離資源、V1、驗庫、啟動、停機留卷及結果 |
+| `account-ops.sql`、`bootstrap-audit.sql` | 與 R3 CLI 驗收共用的維運角色配置及首帳號稽核查核 |
 | `qa_api.py` | 公開和登入客戶報案、PNG/文字上傳與下載、ETag/摘要/上傳憑證、限單和跨單認領、團隊草稿隔離、發布/捨棄、編輯/收回、未讀及來源串流 |
 | `qa_s3.py` | 私有桶拒絕匿名及錯誤 SigV4、應用身分拒絕列桶、逐一以獨立簽章 GET 驗證實際物件大小與 SHA-256 |
 

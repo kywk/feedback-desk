@@ -4,18 +4,21 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"collie/internal/identity"
+	"collie/internal/template"
 	"dbcheck"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -53,10 +56,13 @@ func TestManagement(t *testing.T) {
 	actor := admin
 	mux := http.NewServeMux()
 	register(mux, pool, func(*http.Request, *pgxpool.Pool) (identity.Principal, error) { return actor, nil })
-	var tag string
+	var tag, bearer string
 	call := func(method, path, body, key string, want int) object {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api/v1"+path, strings.NewReader(body))
+		if bearer != "" {
+			r.Header.Set("Authorization", "Bearer "+bearer)
+		}
 		if key != "" {
 			if method == "POST" {
 				r.Header.Set("Idempotency-Key", key)
@@ -190,6 +196,130 @@ values($1,$2,$3,$4,'demo',array['read'])`, uuid(), org, ws, conn); e != nil {
 	if e = tx.Commit(ctx); e != nil {
 		t.Fatal(e)
 	}
+	testTemplates := func() {
+		old := mux
+		defer func() { mux = old; bearer = "" }()
+		mux = http.NewServeMux()
+		Register(mux, pool)
+		template.Register(mux, pool)
+		session := func(uid string) string {
+			token := uuid()
+			h := sha256.Sum256([]byte(token))
+			if _, err := pool.Exec(ctx, "insert into credentials(id,user_id,kind,digest,expires_at) values($1,$2,'session',$3,now()+interval '1 hour')", uuid(), uid, base64.RawURLEncoding.EncodeToString(h[:])); err != nil {
+				t.Fatal(err)
+			}
+			return token
+		}
+		const body = `{"name":"Synthetic","defaults":{"routes":[{"role":"rd","mode":"hosted_llm"},{"role":"qa","mode":"corgi_a2a"},{"role":"reviewer","mode":"mcp_bridge"}],"analysisTriggers":["manual","label"],"minimumConfidence":0.85,"riskCeiling":"low","repositorySelection":["module","keyword"],"buildCommands":["make build"],"testCommands":["make test"],"repair":"proposal","mergeRequest":"draft","notifications":["review"]}}`
+		path := w + "/templates"
+		list := o + "/templates"
+		call("GET", list, "", "", 401)
+		viewer := session(user)
+		bearer = viewer
+		call("POST", path, body, "publish", 403)
+		call("GET", list, "", "", 403)
+		bearer = session(admin.UserID)
+		call("POST", path, body, "", 400)
+		call("POST", path, strings.Replace(body, "make test", "make test TOKEN=synthetic", 1), "publish", 422)
+		v := call("POST", path, body, "publish", 200)
+		id := v["templateId"].(string)
+		if v["version"] != float64(1) || !reflect.DeepEqual(v, call("POST", path, body, "publish", 200)) {
+			t.Fatal("publish replay")
+		}
+		changed := strings.Replace(body, "low", "medium", 1)
+		call("POST", path, changed, "publish", 409)
+		get(list + "/" + id)
+		etag := tag
+		otherOrg := "/organizations/" + other
+		call("GET", otherOrg+"/templates/"+id, "", "", 404)
+		create := `{"name":"From template","slug":"copy","templateId":"` + id + `"}`
+		call("POST", otherOrg+"/workspaces", create, "copy", 404)
+		copyWS := call("POST", o+"/workspaces", create, "copy", 200)
+		copyPath := "/workspaces/" + copyWS["workspaceId"].(string)
+		if post(path, changed)["version"] != float64(2) {
+			t.Fatal("version")
+		}
+		if !reflect.DeepEqual(v, get(list+"/"+id)) || tag != etag || !strings.HasPrefix(tag, `"`) {
+			t.Fatal("immutable ETag")
+		}
+		next := get(list + "?limit=1")["nextCursor"].(string)
+		if len(get(list + "?cursor=" + next)["items"].([]any)) != 1 {
+			t.Fatal("pagination")
+		}
+		for _, res := range []object{copyWS, get(copyPath), call("POST", o+"/workspaces", create, "copy", 200)} {
+			if res["templateId"] != id || !reflect.DeepEqual(res["defaults"], v["defaults"]) || !reflect.DeepEqual(res["missing"], []any{"credentials", "grants", "sources", "repositories", "agents", "verification"}) {
+				t.Fatal("snapshot or authorization gaps")
+			}
+		}
+		if len(get(copyPath + "/members")["items"].([]any)) != 1 {
+			t.Fatal("copied members")
+		}
+		get(m)
+		call("PUT", m, `{"roles":["workspace_admin"]}`, tag, 200)
+		adminToken := bearer
+		bearer = viewer
+		get(list)
+		call("POST", path, body, "publish", 200)
+		bearer = adminToken
+		get(m)
+		call("PUT", m, `{"roles":["developer","viewer"]}`, tag, 200)
+		bearer = viewer
+		call("POST", path, body, "publish", 403)
+		bearer = adminToken
+		call("GET", list+"?limit=101", "", "", 400)
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx)
+		probe := request{actor: admin, ctx: ctx, tx: tx}
+		if err = probe.scope(org, ws); err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err = probe.row(`select count(*) from audit_logs a where action='POST.template' and a::text !~ 'Synthetic|make build|publish'`).Scan(&n); err != nil || n != 3 {
+			t.Fatalf("audit count %d %v", n, err)
+		}
+		// Race two requests with the same key against another publication.
+		results := make(chan *httptest.ResponseRecorder, 3)
+		for _, key := range []string{"race-a", "race-b", "race-a"} {
+			go func() {
+				req := httptest.NewRequest("POST", "/api/v1"+path, strings.NewReader(body))
+				req.Header.Set("Authorization", "Bearer "+adminToken)
+				req.Header.Set("Idempotency-Key", key)
+				out := httptest.NewRecorder()
+				mux.ServeHTTP(out, req)
+				results <- out
+			}()
+		}
+		versions := map[float64]any{}
+		for range 3 {
+			out := <-results
+			var item object
+			if out.Code != 200 || json.Unmarshal(out.Body.Bytes(), &item) != nil {
+				t.Errorf("concurrent publication %d", out.Code)
+				continue
+			}
+			number := item["version"].(float64)
+			if prev := versions[number]; prev != nil && prev != item["templateId"] {
+				t.Error("replay changed version ID")
+			}
+			versions[number] = item["templateId"]
+		}
+		if len(versions) != 2 || versions[4] == nil || versions[5] == nil {
+			t.Fatal("concurrent version allocation")
+		}
+		if err = probe.scope(org, copyWS["workspaceId"].(string)); err != nil {
+			t.Fatal(err)
+		}
+		if err = probe.exec(`update operation_receipts set result=jsonb_set(result,'{riskCeiling}','"high"') where action='apply.template'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, _, err = template.Snapshot(ctx, tx, copyWS["workspaceId"].(string)); err == nil {
+			t.Fatal("accepted altered snapshot")
+		}
+	}
+	testTemplates()
 	actor = identity.Principal{UserID: candidate, Kind: "session"}
 	call("GET", o, "", "", 404)
 	actor = admin
@@ -290,7 +420,7 @@ values($1,$2,$3,$4,'demo',array['read'])`, uuid(), org, ws, conn); e != nil {
 		}
 	}
 	var leaked bool
-	if e = pool.QueryRow(ctx, "select exists(select from workspace_members) or exists(select from organization_members)").Scan(&leaked); e != nil || leaked {
+	if e = pool.QueryRow(ctx, "select exists(select from workspace_templates) or exists(select from operation_receipts) or exists(select from workspace_members) or exists(select from organization_members)").Scan(&leaked); e != nil || leaked {
 		t.Fatal("RLS scope leaked")
 	}
 }

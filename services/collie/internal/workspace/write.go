@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"collie/internal/identity"
+	"collie/internal/template"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -19,6 +20,18 @@ func (s *request) write(method string) (object, error) {
 	var fingerprint string
 	var old object
 	if method == "POST" {
+		// The session may have been revoked while waiting for the organization lock.
+		if s.resource == "workspace" && s.fields["templateId"] != "" {
+			var active bool
+			err := s.row(`select true from credentials where id=$1 and user_id=$2 and kind='session'
+ and revoked_at is null and expires_at>clock_timestamp() for share`, s.actor.CredentialID, s.actor.UserID).Scan(&active)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, problem("unauthorized")
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
 		trace = digest(s.actor.UserID, s.org, s.ws, action, s.key)
 		if s.resource == "external" {
 			if e := s.verifyExternal(); e != nil {
@@ -131,9 +144,6 @@ func (s *request) mutate(method string, old object) error {
 			}
 			return s.exec("insert into organization_members(id,organization_id,user_id,role,state) values($1,$2,$3,'admin','active')", uuid(), s.id, s.actor.UserID)
 		case "workspace":
-			if f["templateId"] != "" {
-				return hidden
-			} // T05 must resolve a same-organization snapshot.
 			s.ws = s.id
 			if e := s.scope(s.org, s.ws); e != nil {
 				return e
@@ -141,6 +151,11 @@ func (s *request) mutate(method string, old object) error {
 			if e := s.exec(`insert into workspaces(id,organization_id,slug,name,state,key_prefix,next_number,public_reporting)
 values($1,$2,$3,$4,'active',$5,1,false)`, s.id, s.org, f["slug"], f["name"], strings.ToUpper(f["slug"])); e != nil {
 				return e
+			}
+			if id := f["templateId"]; id != "" {
+				if e := template.Apply(s.ctx, s.tx, s.org, s.ws, s.actor.UserID, id); e != nil {
+					return e
+				}
 			}
 			return s.assign(s.actor.UserID, []string{"workspace_admin"})
 		case "external":

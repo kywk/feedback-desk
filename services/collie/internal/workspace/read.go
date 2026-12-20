@@ -1,6 +1,7 @@
 package workspace
 
 import (
+	"collie/internal/template"
 	"errors"
 	"strconv"
 
@@ -101,11 +102,19 @@ from organizations where id=$1 and state<>'archived'`, s.id).Scan(&data, &versio
 		e = s.row(`select jsonb_build_object('organizationId',organization_id,'workspaceId',id,'slug',slug,'name',name,'state',state),row_version::text
 from workspaces where id=$1 and state<>'archived'`, s.id).Scan(&data, &version)
 		if e == nil && s.ws != "" {
+			id, defaults, err := template.Snapshot(s.ctx, s.tx, s.ws)
+			if err != nil {
+				return nil, "", err
+			}
+			if id != "" {
+				data["templateId"] = id
+				data["defaults"] = defaults
+			}
 			data["roles"] = s.roles
 			var missing []string
 			e = s.row(`select array_remove(array[
-case when not exists(select from connections c join connection_grants g on g.connection_id=c.id where c.enabled and c.secret_id is not null and g.revoked_at is null) then 'credentials' end,
-case when not exists(select from connection_grants where revoked_at is null) then 'grants' end,
+case when not exists(select from connections c join connection_grants g on g.connection_id=c.id where c.enabled and cardinality(g.actions)>0 and c.secret_id is not null and g.revoked_at is null) then 'credentials' end,
+case when not exists(select from connection_grants g join connections c on c.id=g.connection_id where c.enabled and g.revoked_at is null and cardinality(g.actions)>0) then 'grants' end,
 case when not exists(select from workspace_members where state='active') then 'members' end,
 case when not exists(select from source_bindings where enabled_at is not null) then 'sources' end,
 case when not exists(select from repositories) then 'repositories' end,

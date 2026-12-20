@@ -189,12 +189,37 @@ func TestManagement(t *testing.T) {
 values($1,$2,'jira','Demo','synthetic','site',true,'unknown')`, conn, org); e != nil {
 		t.Fatal(e)
 	}
+	grant := uuid()
 	if e = s.exec(`insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions)
-values($1,$2,$3,$4,'demo',array['read'])`, uuid(), org, ws, conn); e != nil {
+values($1,$2,$3,$4,'demo',array['read'])`, grant, org, ws, conn); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.exec(`insert into source_bindings(id,organization_id,workspace_id,grant_id,kind,sync_mode,trigger_mode,filters,allowed_actions,enabled_at,writer_epoch)
+values($1,$2,$3,$4,'jira','poll','manual','{}','{read}',now(),1)`, uuid(), org, ws, grant); e != nil {
+		t.Fatal(e)
+	}
+	var sourceMember string
+	if e = s.row(`select w.id::text from workspace_members w join organization_members m on m.id=w.member_id where m.user_id=$1`, user).Scan(&sourceMember); e != nil {
+		t.Fatal(e)
+	}
+	sourceToken := org + "." + ws + "." + user + "." + uuid()
+	sourceDigest := sha256.Sum256([]byte(sourceToken))
+	tokenID, externalID := uuid(), uuid()
+	if e = s.exec(`insert into api_tokens(id,organization_id,workspace_id,member_id,kind,digest,scopes,expires_at)
+values($1,$2,$3,$4,'api',$5,'{tickets:read}',now()+interval '1 hour')`, tokenID, org, ws, sourceMember, base64.RawURLEncoding.EncodeToString(sourceDigest[:])); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.exec(`insert into external_accounts(id,organization_id,workspace_id,instance_key,external_user_id,member_id,verified_at)
+values($1,$2,$3,'qa-template-site','qa-template-account',$4,now())`, externalID, org, ws, sourceMember); e != nil {
 		t.Fatal(e)
 	}
 	if e = tx.Commit(ctx); e != nil {
 		t.Fatal(e)
+	}
+	tokenRequest := httptest.NewRequest("GET", "/api/v1/me", nil)
+	tokenRequest.Header.Set("Authorization", "Bearer "+sourceToken)
+	if p, err := identity.Authenticate(tokenRequest, pool); err != nil || p.Kind != "api" || len(p.Scopes) != 1 || p.Scopes[0] != "tickets:read" {
+		t.Fatal("source token not active")
 	}
 	testTemplates := func() {
 		old := mux
@@ -309,8 +334,20 @@ values($1,$2,$3,$4,'demo',array['read'])`, uuid(), org, ws, conn); e != nil {
 		if len(versions) != 2 || versions[4] == nil || versions[5] == nil {
 			t.Fatal("concurrent version allocation")
 		}
+		var sourceAuthorized bool
+		if err = probe.row(`select exists(select from connection_grants where id=$1 and revoked_at is null)
+and exists(select from source_bindings where grant_id=$1 and enabled_at is not null)
+and exists(select from api_tokens where id=$2 and revoked_at is null)
+and exists(select from external_accounts where id=$3 and verified_at is not null)`, grant, tokenID, externalID).Scan(&sourceAuthorized); err != nil || !sourceAuthorized {
+			t.Fatal("source authorization missing")
+		}
 		if err = probe.scope(org, copyWS["workspaceId"].(string)); err != nil {
 			t.Fatal(err)
+		}
+		var copiedAuthorization bool
+		if err = probe.row(`select exists(select from connection_grants) or exists(select from source_bindings)
+or exists(select from api_tokens) or exists(select from external_accounts)`).Scan(&copiedAuthorization); err != nil || copiedAuthorization {
+			t.Fatal("template copied authorization")
 		}
 		if err = probe.exec(`update operation_receipts set result=jsonb_set(result,'{riskCeiling}','"high"') where action='apply.template'`); err != nil {
 			t.Fatal(err)
@@ -371,6 +408,26 @@ values($1,$2,$3,$4,'demo',array['read'])`, uuid(), org, ws, conn); e != nil {
 	actor = admin
 	get(m)
 	call("DELETE", m, "", tag, 200)
+	if _, err := identity.Authenticate(tokenRequest, pool); err == nil {
+		t.Fatal("revoked member's token still authenticates")
+	}
+	tx, e = pool.Begin(ctx)
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer tx.Rollback(ctx)
+	s.tx = tx
+	if e = s.scope(org, ws); e != nil {
+		t.Fatal(e)
+	}
+	var revoked bool
+	if e = s.row(`select (select revoked_at is not null from api_tokens where id=$1)
+and (select member_id is null and verified_at is null from external_accounts where id=$2)`, tokenID, externalID).Scan(&revoked); e != nil || !revoked {
+		t.Fatal("member revocation did not withdraw token and external identity")
+	}
+	if e = tx.Commit(ctx); e != nil {
+		t.Fatal(e)
+	}
 	actor.UserID = user
 	call("GET", w, "", "", 404)
 	actor = admin

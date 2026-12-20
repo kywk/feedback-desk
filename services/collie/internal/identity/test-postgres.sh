@@ -34,6 +34,9 @@ addr=$(docker port "$cid" 5432/tcp)
 export COLLIE_DATABASE_URL="postgres://collie_app:$pw@$addr/collie?sslmode=disable"
 export COLLIE_IDENTITY_FRESH="$cid"
 if [ "${1:-}" = management ]; then
+ # Scope isolation requires an empty organizations table.
+ COLLIE_V1_FIXTURE=1 PGPORT="${addr##*:}" PGPASSWORD="$pw" \
+ go test -count=1 -v -run '^TestScope' ./internal/platform
  # TestConnectionManagement needs a real secret in each tenant.
  docker exec -i "$cid" psql -X -v ON_ERROR_STOP=1 -U collie_app -d collie <<'SQL'
 INSERT INTO organizations(id,slug,name,state) VALUES

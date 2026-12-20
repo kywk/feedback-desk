@@ -58,7 +58,7 @@ func TestScopeIsolation(t *testing.T) {
         AND NOT has_database_privilege(current_database(),'CREATE,TEMP')
         AND NOT has_schema_privilege('public','CREATE')
         AND (SELECT count(*)=1 AND bool_and(version='1' AND success AND type='SQL') FROM flyway_schema_history)
-        AND (SELECT count(*)=60 AND count(*) FILTER(WHERE relrowsecurity AND relforcerowsecurity)=55
+        AND (SELECT count(*)=63 AND count(*) FILTER(WHERE relrowsecurity AND relforcerowsecurity)=57
              AND bool_and(relowner='collie_migrator'::regrole)
              FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' AND relname <> 'flyway_schema_history')`).Scan(&ok))
 	if !ok {

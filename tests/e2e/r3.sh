@@ -38,6 +38,7 @@ history=$(docker exec "$pg" psql -XAt -U postgres -d airedale -c \
 docker cp "$run/api" "$pg:/tmp/api"
 docker cp services/airedale/db/manifest.json "$pg:/tmp/manifest.json"
 docker exec "$pg" chmod 755 /tmp/api
+docker exec "$pg" chmod 644 /tmp/manifest.json
 api=(-u postgres -e 'DATABASE_URL=postgres://airedale_app@127.0.0.1:5432/airedale?sslmode=disable'
      -e DB_MANIFEST=/tmp/manifest.json -e AIREDALE_ADDR=127.0.0.1:8080 "$pg")
 seed=$(node --input-type=module <<'JS'

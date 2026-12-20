@@ -1,4 +1,4 @@
-import { createApp, h, nextTick, ref, shallowRef } from 'vue'
+import { createApp, h, nextTick, ref, shallowRef, watch } from 'vue'
 import { album, ApiError, login, readTicket, submission, uuid, type Project, type Row, type Ticket } from './api'
 import { button, collection, date, detail, type View } from './tickets'
 import { picker, RowAlbum } from './media'
@@ -30,6 +30,7 @@ createApp({
     const auth = shallowRef<Awaited<ReturnType<typeof login>>>()
     const projects = shallowRef<Project[]>([])
     const project = ref('')
+    const projectSelect = ref<HTMLSelectElement>()
     const rows = shallowRef<Row[]>([])
     const board = ref(false)
     const view = ref<View>('詳情')
@@ -76,7 +77,8 @@ createApp({
         }
         rows.value = rows.value.filter(row => row.ticketId !== ticket.ticketId)
         notice.value = '已刪除案件 ' + ticket.displayKey
-        nextTick(() => document.querySelector<HTMLElement>('main select')?.focus())
+        // Wait for run() to re-enable the fieldset before restoring focus.
+        watch(busy, () => projectSelect.value?.focus(), { once: true, flush: 'post' })
       })
 
     function updateRow(data: Ticket) {
@@ -355,7 +357,7 @@ createApp({
       return [
         h('div', { class: 'tools' }, [
           h('h1', '案件'), projects.value.length > 0 && h('select', {
-            value: project.value, 'aria-label': '專案',
+            ref: projectSelect, value: project.value, 'aria-label': '專案',
             onChange: (event: Event) => {
               project.value = (event.target as HTMLSelectElement).value
               run(refresh)
@@ -378,8 +380,14 @@ createApp({
     }
 
     window.addEventListener('keydown', event => {
-      if (event.key === 'Tab' && !event.shiftKey && event.target === document.body && !document.querySelector('dialog[open]')) {
-        const first = document.querySelector<HTMLElement>('nav button:enabled')
+      if (event.key === 'Tab' && !event.defaultPrevented && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+        // WebKit can skip buttons when focus starts on the dialog itself.
+        const target = event.target
+        let first: HTMLElement | null = null
+        if (target instanceof HTMLDialogElement && target.open)
+          first = target.querySelector('button:enabled, input:enabled, select:enabled, textarea:enabled')
+        else if (target === document.body && !document.querySelector('dialog[open]'))
+          first = document.querySelector('nav button:enabled')
         if (first) {
           event.preventDefault()
           first.focus()

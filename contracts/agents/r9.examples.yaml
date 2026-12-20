@@ -1,0 +1,54 @@
+valid:
+  Link:
+    - {action: create, title: 合成顯示問題}
+    - {action: confirm, caseId: &case 01900000-0000-7000-8000-000000000001}
+    - {action: release, caseId: *case}
+  Verify:
+    - {mode: inspect, planId: &plan 01900000-0000-7000-8000-000000000002, environmentId: &env 01900000-0000-7000-8000-000000000003}
+    - {mode: whippet, planId: *plan, environmentId: *env}
+    - mode: manual
+      planId: *plan
+      environmentId: *env
+      manual: &manual
+        deploymentDigest: &deployment sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+        executedAt: '2030-01-01T01:00:00Z'
+        proofId: 01900000-0000-7000-8000-000000000004
+        coverage: [list, detail]
+        result: passed
+  Invitation:
+    - planId: *plan
+      environmentId: *env
+      evidenceDigest: &digest sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+      summary: 已修正顯示問題
+      version: v2
+      steps: [重新整理清單, 開啟明細確認顯示]
+  Resolution:
+    - ticketId: &a 01900000-0000-7000-8000-000000000005
+      cases: [{caseId: *case, ticketIds: [*a]}]
+      checks: [{planId: *plan, environmentId: *env, state: passed, deploymentDigest: *deployment, evidenceDigest: *digest}]
+  Acceptance: [{outcome: resolved}, {outcome: unresolved, comment: 明細仍空白}, {outcome: help}]
+  Reopen: [{action: reopen, reason: 原單補充新情況}]
+invalid:
+  Link:
+    - {action: confirm, caseId: *case, confirmedById: *a}
+    - {action: create, title: ' '}
+  Verify:
+    - {mode: manual, planId: *plan, environmentId: *env}
+    - {mode: whippet, planId: *plan, environmentId: *env, manual: *manual}
+    - {mode: ci, planId: *plan, environmentId: *env}
+  Invitation:
+    - {planId: *plan, environmentId: *env, evidenceDigest: *digest, version: v2, steps: [重試], summary: 已修正, caseId: *case}
+  Resolution:
+    - {ticketId: *a, cases: [], checks: [{planId: *plan, environmentId: *env, state: passed}]}
+  Acceptance: [{outcome: unresolved, ticketId: *a}]
+  Reopen: [{action: reopen}]
+# 內部合成對照表，簡稱僅供驗證器比對
+delivery:
+  required: [web, api]
+  actual:
+    - {repo: web, receipt: recorded, commit: web2, deployed: web2, env: *env}
+    - {repo: api, receipt: recorded, commit: api2, deployed: api2, env: *env}
+  runs:
+    - {test: list, run: run1, attempt: a1, artifactAttempt: a1, result: passed}
+    - {test: detail, run: run2, attempt: a2, artifactAttempt: a2, result: passed}
+  qa: {outcome: passed, coverage: [list, detail], gaps: [], run_refs: [run1, run2]}

@@ -10,8 +10,23 @@
 - Plan 為 Ticket、Run、Plan、Digest，Binding 固定內建來源。Proofs 沿用 T19 的證據 ID 與摘要對照。Targets 以庫 ID 為鍵，逐庫指定 Directory、Branch、Approval、已核准外送的 Summary 和預留給本庫的 DiffRefs（不可跨庫重用）。
 - Provider、Version（供應者 row_version）、Definition、Alias、Instruction、InstructionRevision 固定 RD 路由。Origin、Parent、PublicKey、Key、Journal 對應 R6 Corgi 的 HTTPS 來源、父專案、驗章公鑰、該版憑證與私有目錄。部署須已完成專案綁定。Tokens、Cost（億分之一幣別單位）、Currency、Deadline（RFC3339）為本次上限，仍受工作與政策剩餘額度約束。
 
-## 待接與驗證
+## 本機物件與回收
 
-cmd 的 run 同時注入 repairsandbox 提供的 repair.Sandbox（Stage、Inspect）和 repair.Runner。缺任一即拒絕 execute。Stage 必須把已驗收據的差異參照綁回該庫與本次嘗試，監督、封存與回收依 R8。基準 R6 仍限制同 work_id 的第二個 RD 任務。
+execute 另需 COLLIE_REPAIR_ROOT，指定專用節點上無連結的私有絕對路徑（0700），上層可信且無其他寫入者。將本機建置的 repair-runner 放在根下（同帳號、0500）。每節點同時限一個執行程序。recover 不啟動 Runner。SIGTERM、SIGINT 及 Process 失權取消沿用同一個 repairsandbox 實例，等待 Run 結束再 Inspect。缺回收證明時保留現場。
 
-在 services/collie 執行 `unset GOROOT; GOPROXY=off go test ./cmd/collie-repair ./internal/repairworker`。TestLeaseRecovery 僅供全新本機 V1 隔離庫，沿用 internal/repair/test-postgres.sh 的 T20_FRESH、T20_URL，將該腳本最後的測試目標換成 `go test -count=1 -v ./internal/repairworker`。只驗租約與交接，不送出 RD。
+可信匯入端在 RD 完成通知前，以原子改名放入根下 input-<RD taskId>（0500）。內含唯讀 base/src、commit、patch，格式依 [隔離轉接器](../repairsandbox/README.md)，另放 0400 的 binding，內容為 repairobjects.Binding(org, execution, refs, patch) 原始位元組。綁定組織、工作區、庫、基底、repairId、RD taskId、依序完整 diff_refs 與補丁摘要。禁止由 RD 自行寫入。缺件或不符即停止。
+
+diff 與 report 各以 UUIDv7 在根下獨占建立 0400 檔案，登錄 V1 objects。T21 先取得 CheckReview 通過的 p，交易外使用 repairobjects.New(scope, root) 後呼叫 Read(ctx, p.Execution, p.DiffID) 和 Read(ctx, p.Execution, p.ReportID)，再依契約核對 p.Output。物件讀取不取代即時驗權。
+
+## 焦點驗證
+
+在 services/collie 執行 `unset GOROOT; GOPROXY=off go test ./cmd/collie-repair ./internal/repairobjects ./internal/repairworker`。整合測試使用本機快取映像與全新 V1，僅用合成檔案，不呼叫 RD。
+
+```sh
+unset GOROOT
+export GOWORK=off GOPROXY=off
+private=$(mktemp -d)
+export T20_RUNNER="$private/repair-runner"
+(cd ../../runtimes/repair-runner && go build -o "$T20_RUNNER" .) &&
+sed 's/-run "$pattern" .\/internal\/repair$/-run "^TestLeaseRecovery$" .\/internal\/repairworker/' internal/repair/test-postgres.sh | sh
+```

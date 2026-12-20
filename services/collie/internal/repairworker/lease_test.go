@@ -111,4 +111,7 @@ func TestLeaseRecovery(t *testing.T) {
 	}); e != nil {
 		t.Fatal(e)
 	}
+	if os.Getenv("T20_RUNNER") != "" {
+		t.Run("sandbox", func(t *testing.T) { testSandbox(t, q.Scope) })
+	}
 }

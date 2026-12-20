@@ -8,7 +8,7 @@
 
 - 維持[原部署網路邊界](../../deploy/v1/README.md)。禁止三站共用觀測網路或讓 DMZ 與內網互通。可由同命名空間的受控抓取器讀回環介面。未配置前維持關閉。
 - 獨立 HTTP listener 只提供 `GET /metrics`，無驗證及加密。私有位址本身無法限制來源，須由網路政策只允許該區抓取器。禁止發布主機埠、由 gateway 轉送或使用公開業務埠抓取。
-- Prometheus 目標分站設定，僅輸出 `http_requests_total`，唯一標籤 `status_class` 固定 1xx 至 5xx。程序重啟歸零，抓取本身不計數。Compose 與 Prometheus 設定仍待整合。
+- Prometheus 目標分站設定，僅輸出 `http_requests_total`，唯一標籤 `status_class` 固定 1xx 至 5xx。程序重啟歸零，抓取本身不計數。分站啟用及實際抓取見[觀測操作](../../deploy/v1/RENDER.md)。
 
 ## 請求查核
 

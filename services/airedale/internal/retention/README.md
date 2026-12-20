@@ -8,4 +8,8 @@ deploy/v1/storage.sh 套用 render.py 產生的政策。原 GetObject、PutObjec
 
 DELETE 204 後需 HEAD 404 才標記 deleted。失敗回 503，已確認項目與失敗項目分別記錄。S3 和 PostgreSQL 無跨系統交易，若連線中斷或提交失敗，先比對實體及稽核，再重新預覽，用相同鍵冪等刪除並確認。不可單憑 503 推論物件仍存在。
 
-在 services/airedale 執行 unset GOROOT 後以 sh internal/retention/test.sh 驗證。只建立新無外網 PostgreSQL 與 MinIO，保留容器和卷。
+## Q61 隔離測試
+
+從儲存庫根目錄執行 `sh services/airedale/internal/retention/test.sh`。需本機 Go 相依快取、Linux arm64 Docker 及腳本指定的本機映像。每次新建 PostgreSQL 與匿名卷，使用 `--network none`，Flyway 與 MinIO（另掛新匿名卷）共用其回環介面。Go 測例在資料庫容器內執行，只使用合成資料，不發布連接埠。
+
+成功、失敗或收到 HUP、INT、TERM 時停止本次容器，保留容器、卷與測試憑證。首行為容器名稱前綴，查核時只列狀態與掛載，避免輸出環境變數。

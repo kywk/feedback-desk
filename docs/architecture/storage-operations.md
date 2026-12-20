@@ -56,6 +56,6 @@ Collie 組織資源必有 organization_id，工作區資源另有 workspace_id�
 
 V21 須為 airedale、collie、dmz、all 分別建立新隔離環境。infra 提供 PostgreSQL 與 S3，dmz 由內網主動取件，runtime、runner、observability 需明確啟用。初始化、首帳、救援、備份及還原限受控入口逐次驗權與稽核。一般 CLI 不得執行。
 
-觀測須驗證去敏 JSON 日誌、Request ID、Trace ID、Prometheus、存活與就緒探針，以及佇列、Agent、AI 與來源健康度。OpenTelemetry 待接入。
+觀測須驗證去敏 JSON 日誌、Request ID、Trace ID、Prometheus、存活與就緒探針，以及佇列、Agent、AI 與來源健康度。三站建立[本機 OpenTelemetry 上下文](../deployment/telemetry.md)，跨站匯出仍未接入。
 
 V22 須驗證跨桶拒讀、保存與清理、主金鑰輪替及隔離還原。備份涵蓋三庫、物件、Collie 私有附件、設定、金鑰版本及未結操作紀錄。使用同版產物與新卷還原，驗庫、核對物件摘要及解密能力，依原操作鍵與收據對帳後才復工。未釐清結果不得重建 MR 或重送留言。

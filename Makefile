@@ -121,3 +121,11 @@ $(local_up): up-%:
 	@set -e; run_id=$$(scripts/release/local.sh new "$*" "$$LOCAL_RELEASE_DIR"); \
 		printf 'Run ID=%s\n' "$$run_id"; \
 		scripts/release/local.sh up "$$run_id"
+
+.PHONY: doctor
+doctor: export DOCTOR_RUN_ID = $(RUN_ID)
+doctor: export DOCTOR_HEALTH = $(COLLIE_HEALTH)
+doctor: export DOCTOR_ORG = $(COLLIE_ORG_ID)
+doctor: export DOCTOR_WORKSPACE = $(COLLIE_WORKSPACE_ID)
+doctor:
+	@python3 -IB scripts/ops/doctor.py "$$DOCTOR_RUN_ID" "$$DOCTOR_HEALTH" "$$DOCTOR_ORG" "$$DOCTOR_WORKSPACE"

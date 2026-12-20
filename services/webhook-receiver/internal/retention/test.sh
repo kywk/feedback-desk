@@ -1,23 +1,48 @@
 #!/bin/sh
-# Always allocate a fresh cluster. Preserve its volume and leave failures running.
 set -eu
 unset GOROOT
 cd "$(dirname "$0")/../.."
-export GOWORK=off
-export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
-export R2_APP_PASSWORD="$(openssl rand -hex 24)"
-export R2_MIGRATOR_PASSWORD="$(openssl rand -hex 24)"
-pg=$(docker run --pull never -d -e POSTGRES_PASSWORD -e POSTGRES_DB=receiver \
+export GOPROXY=off
+tmp=$(mktemp -d)
+name="r10-webhook-receiver-$(openssl rand -hex 8)"
+echo "$name"
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -o "$tmp/test" ./internal/retention
+
+CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go test -c -o "$tmp/receiver.test" ./cmd/receiver
+
+# Only stop containers recorded by this invocation, database last.
+stop_lab() {
+    status=$?
+    trap - EXIT
+    trap '' HUP INT TERM
+    for role in flyway pg; do
+        file="$tmp/$role.cid"
+        [ -s "$file" ] || continue
+        docker stop "$(cat "$file")" >/dev/null || status=1
+    done
+    exit "$status"
+}
+trap stop_lab EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+POSTGRES_PASSWORD="$(openssl rand -hex 24)"
+R2_APP_PASSWORD="$(openssl rand -hex 24)"
+R2_MIGRATOR_PASSWORD="$(openssl rand -hex 24)"
+export POSTGRES_PASSWORD R2_APP_PASSWORD R2_MIGRATOR_PASSWORD
+pg=$(docker run --pull=never --cidfile "$tmp/pg.cid" -d -e POSTGRES_PASSWORD -e POSTGRES_DB=receiver \
     -e R2_APP_PASSWORD -e R2_MIGRATOR_PASSWORD \
     -v "$PWD/../../deploy/r2/init-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro" \
-    -p 127.0.0.1::5432 postgres:16.11-alpine)
+    --name "$name" --network none postgres:16.11-alpine)
 echo "Q61 PostgreSQL $pg"
 for i in $(seq 1 40); do
     if docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
     sleep 1
 done
+docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres
 export FLYWAY_PASSWORD="$R2_MIGRATOR_PASSWORD"
-docker run --pull never --network "container:$pg" -e FLYWAY_PASSWORD \
+docker run --pull=never --cidfile "$tmp/flyway.cid" --name "$name-flyway" --network "container:$pg" -e FLYWAY_PASSWORD \
     -v "$PWD/db/migrations:/flyway/sql:ro" flyway/flyway:13.13.0 \
     -url=jdbc:postgresql://127.0.0.1:5432/receiver -user=receiver_migrator migrate validate
 
@@ -43,7 +68,7 @@ SELECT '01940000-0000-7000-8000-000000000020',route_id,'ctl','digest',
 FROM deliveries WHERE event_id='event-5';
 COMMIT;
 SQL
-export Q61_PORT="$(docker port "$pg" 5432/tcp | cut -d: -f2)"
+docker cp "$tmp/test" "$pg:/tmp/test"
+docker cp db/manifest.json "$pg:/tmp/manifest.json"
 export PGPASSWORD="$R2_APP_PASSWORD"
-DB_MANIFEST="$PWD/db/manifest.json" go test -count=1 -v ./internal/retention ./cmd/receiver
-docker stop "$pg"
+docker exec -e Q61_PORT=5432 -e PGPASSWORD -e DB_MANIFEST=/tmp/manifest.json "$pg" /tmp/test -test.v

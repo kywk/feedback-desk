@@ -11,12 +11,25 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"collie/internal/source"
 	"collie/internal/source/native"
 	"github.com/google/uuid"
 )
+
+// Use the smallest rune in each SimpleFold cycle, as encoding/json does.
+// Lowercasing alone misses aliases such as ſ and S.
+func foldRune(r rune) rune {
+	for {
+		next := unicode.SimpleFold(r)
+		if next <= r {
+			return next
+		}
+		r = next
+	}
+}
 
 // Reject duplicate keys, including case aliases accepted by encoding/json.
 func unique(d *json.Decoder, depth int) bool {
@@ -37,7 +50,7 @@ func unique(d *json.Decoder, depth int) bool {
 			if e != nil {
 				return false
 			}
-			key := strings.ToLower(k.(string))
+			key := strings.Map(foldRune, k.(string))
 			if seen[key] {
 				return false
 			}

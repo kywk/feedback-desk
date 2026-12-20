@@ -6,9 +6,11 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 
+	"collie/internal/integration/jira"
 	"collie/internal/source"
 	"collie/internal/source/native"
 	"github.com/google/uuid"
@@ -53,13 +55,64 @@ func decode(path string, out any) error {
 		return e
 	}
 	defer f.Close()
-	d := json.NewDecoder(f)
-	d.DisallowUnknownFields()
-	if d.Decode(out) != nil || d.Decode(new(any)) != io.EOF {
+	raw, e := io.ReadAll(f)
+	if e != nil || !jira.UnambiguousJSON(raw) {
+		return source.Hidden
+	}
+	return decodeExact(raw, out)
+}
+
+// readAttempt already checks uniqueness throughout Value and hashes the
+// original bytes. Require canonical field names even for a lone alias.
+func (a *attempt) UnmarshalJSON(raw []byte) error {
+	type request attempt
+	return decodeExact(raw, (*request)(a))
+}
+
+// Worker documents use exported Go names, including promoted Route fields.
+// Check names before encoding/json can match them case-insensitively.
+func decodeExact(raw []byte, out any) error {
+	var doc any
+	if json.Unmarshal(raw, &doc) != nil || !exactFields(doc, reflect.TypeOf(out).Elem()) || json.Unmarshal(raw, out) != nil {
 		return source.Hidden
 	}
 	return nil
 }
+
+func exactFields(doc any, typ reflect.Type) bool {
+	if typ == reflect.TypeFor[json.RawMessage]() {
+		return true
+	}
+	switch v := doc.(type) {
+	case []any:
+		if typ.Kind() != reflect.Slice {
+			return false
+		}
+		for _, item := range v {
+			if !exactFields(item, typ.Elem()) {
+				return false
+			}
+		}
+	case map[string]any:
+		for name, item := range v {
+			switch typ.Kind() {
+			case reflect.Struct:
+				field, ok := typ.FieldByName(name)
+				if !ok || !field.IsExported() || field.Anonymous || !exactFields(item, field.Type) {
+					return false
+				}
+			case reflect.Map:
+				if !exactFields(item, typ.Elem()) {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func secret(path string) (string, error) {
 	f, e := private(path)
 	if e != nil {

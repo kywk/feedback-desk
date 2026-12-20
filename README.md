@@ -4,7 +4,7 @@
 
 ## V1.0 開發預覽
 
-從新工作樹使用 Node 22.23.x、pnpm 11.25.0、Go 1.27.4 與 Make。Airedale 支援報案與交接，Collie 支援原生接單、人工控制、代管模型、外部配對與 Corgi 合成流程。
+從新工作樹使用 Node 22.23.x、pnpm 11.25.0、Go 1.27.4 與 Make。Airedale 支援報案、交接與驗收，Collie 支援原生來源、人工控制、AI 接入、追問、逐庫分析及整組核准。
 
 ```sh
 make bootstrap

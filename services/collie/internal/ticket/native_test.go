@@ -1,6 +1,7 @@
 package ticket
 
 import (
+	"collie/internal/source"
 	"context"
 	"encoding/json"
 	"os"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func TestNativeSettings(t *testing.T) {
@@ -152,5 +154,47 @@ func TestNativeWriteLimits(t *testing.T) {
 	if !allowsUpdate(caps, caps) || allowsUpdate(caps, obj{"level": "update", "fields": []string{"priority"}}) ||
 		allowsUpdate(obj{"level": "update", "fields": []string{"description"}}, caps) {
 		t.Fatal("write limits")
+	}
+}
+
+type nativeProbe struct{ source.Scope }
+
+func (p nativeProbe) Read(ctx context.Context, ref source.Reference) (source.Snapshot, error) {
+	err := p.Within(ctx, func(pgx.Tx) error { return nil })
+	if err != nil {
+		return source.Snapshot{}, err
+	}
+	return (&fake{}).Read(ctx, ref)
+}
+
+type probeTx struct {
+	pgx.Tx
+	begins int
+}
+
+func (tx *probeTx) Begin(context.Context) (pgx.Tx, error) {
+	tx.begins++
+	return tx, nil
+}
+func (*probeTx) Commit(context.Context) error   { return nil }
+func (*probeTx) Rollback(context.Context) error { return nil }
+
+func TestNativeWriteReaderScope(t *testing.T) {
+	tx := &probeTx{}
+	s := request{Context: t.Context(), pool: new(pgxpool.Pool), tx: tx, write: true, org: newID(), ws: newID(), user: newID()}
+	b := binding{kind: "jira", project: "demo", actor: "verified"}
+	scope := source.Scope{Pool: s.pool, Org: s.org, Workspace: s.ws, User: s.user}
+	s.Reader = nativeProbe{scope}
+	if _, err := s.remote(b, "101"); err != nil || tx.begins != 1 {
+		t.Fatalf("expected nested access check, begins=%d err=%v", tx.begins, err)
+	}
+	pool, org, workspace, user := scope, scope, scope, scope
+	pool.Pool = new(pgxpool.Pool)
+	org.Org, workspace.Workspace, user.User = newID(), newID(), newID()
+	for name, other := range map[string]source.Scope{"pool": pool, "org": org, "workspace": workspace, "user": user} {
+		s.Reader = nativeProbe{other}
+		if _, err := s.remote(b, "101"); err != source.Hidden || tx.begins != 1 {
+			t.Fatalf("scope mismatch %s: begins=%d err=%v", name, tx.begins, err)
+		}
 	}
 }

@@ -1,0 +1,28 @@
+{
+  "ProviderInput": [
+    {"grantId":"01900000-0000-7000-8000-000000000001","protocol":"bridge"},
+    {"grantId":"01900000-0000-7000-8000-000000000001","protocol":"bridge","apiKey":"forbidden"}
+  ],
+  "DefinitionInput": [
+    {"role":"rd","providerId":"01900000-0000-7000-8000-000000000002","capabilities":["text","read","modify"],"instructionRevision":1},
+    {"role":"qa","providerId":"01900000-0000-7000-8000-000000000002","capabilities":["text"],"instructionRevision":1},
+    {"role":"reviewer","providerId":"01900000-0000-7000-8000-000000000002","capabilities":["text","read","modify"],"instructionRevision":1},
+    {"role":"pm","providerId":"01900000-0000-7000-8000-000000000002","capabilities":["text","text"],"instructionRevision":1}
+  ],
+  "Pairing": [
+    {"instanceName":"runner-1","concurrency":2},
+    {"instanceName":"runner-1","concurrency":0}
+  ],
+  "Exchange": [
+    {"code":"synthetic-only","instanceRef":"01900000-0000-7000-8000-000000000003"},
+    {"code":"synthetic-only"}
+  ],
+  "Instance": [
+    {"id":"01900000-0000-7000-8000-000000000003","definitionId":"01900000-0000-7000-8000-000000000004","instanceName":"runner-1","concurrency":2,"state":"revoked","version":3,"lastSeenAt":null},
+    {"id":"01900000-0000-7000-8000-000000000003","definitionId":"01900000-0000-7000-8000-000000000004","instanceName":"runner-1","concurrency":2,"state":"paired","version":2,"lastSeenAt":null,"credential":"forbidden"}
+  ],
+  "Resource": [
+    {"resourceId":"01900000-0000-7000-8000-000000000003"},
+    {"resourceId":"01900000-0000-7000-8000-000000000003","code":"must-not-replay"}
+  ]
+}

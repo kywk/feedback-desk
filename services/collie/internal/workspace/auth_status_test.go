@@ -10,6 +10,8 @@ import (
 	"testing"
 
 	"collie/internal/identity"
+	"collie/internal/secrets"
+	"collie/internal/template"
 	"dbcheck"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -64,6 +66,9 @@ func TestServiceTokenStatus(t *testing.T) {
 	mux := http.NewServeMux()
 	identity.Register(mux, pool)
 	Register(mux, pool)
+	RegisterConnections(mux, pool)
+	template.Register(mux, pool)
+	secrets.Register(mux, pool)
 	check := func(path, bearer string, want int, code string) {
 		t.Helper()
 		r := httptest.NewRequest("GET", "/api/v1/"+path, nil)
@@ -79,7 +84,19 @@ func TestServiceTokenStatus(t *testing.T) {
 	check("me", token, 200, "")
 	check("workspaces/"+ws, token, 403, "forbidden")
 	check("organizations/"+org+"/service-accounts", token, 403, "forbidden")
-	for _, path := range []string{"workspaces/" + foreignWS, "organizations/" + foreignOrg + "/service-accounts", "workspaces/" + foreignWS + "/tokens"} {
+	for _, resource := range []string{"templates", "connections", "secrets"} {
+		check("organizations/"+org+"/"+resource, token, 403, "forbidden")
+		path := "organizations/" + foreignOrg + "/" + resource
+		check(path, token, 404, "not_found")
+		check(path, token+"x", 401, "unauthorized")
+	}
+	check("workspaces/"+ws+"/connection-grants", token, 403, "forbidden")
+	for _, path := range []string{
+		"workspaces/" + foreignWS,
+		"organizations/" + foreignOrg + "/service-accounts",
+		"workspaces/" + foreignWS + "/tokens",
+		"workspaces/" + foreignWS + "/connection-grants",
+	} {
 		check(path, token, 404, "not_found")
 		check(path, token+"x", 401, "unauthorized")
 	}

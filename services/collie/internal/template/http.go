@@ -44,7 +44,12 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Type", "application/json")
-		data, e := run(r, pool)
+		actor, e := identity.Authenticate(r, pool)
+		if e != nil {
+			identity.WriteError(w, e)
+			return
+		}
+		data, e := run(r, pool, actor)
 		if e != nil {
 			var p problem
 			if errors.Is(e, pgx.ErrNoRows) {
@@ -73,11 +78,7 @@ type request struct {
 	org, ws string
 }
 
-func run(r *http.Request, pool *pgxpool.Pool) (any, error) {
-	actor, e := identity.Authenticate(r, pool)
-	if e != nil {
-		return nil, unauthorized
-	}
+func run(r *http.Request, pool *pgxpool.Pool, actor identity.Principal) (any, error) {
 	s := request{Context: r.Context(), actor: actor, org: strings.ToLower(r.PathValue("organizationId")), ws: strings.ToLower(r.PathValue("workspaceId"))}
 	id := strings.ToLower(r.PathValue("templateId"))
 	for _, v := range []string{s.org, s.ws, id} {
@@ -92,6 +93,7 @@ func run(r *http.Request, pool *pgxpool.Pool) (any, error) {
 		return nil, denied
 	}
 	var body input
+	var e error
 	key := r.Header.Get("Idempotency-Key")
 	if s.ws != "" {
 		if len(r.Header.Values("Idempotency-Key")) != 1 || strings.TrimSpace(key) == "" {

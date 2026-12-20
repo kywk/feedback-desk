@@ -39,7 +39,7 @@ func RegisterConnections(mux *http.ServeMux, pool *pgxpool.Pool) {
 			w.Header().Set("Cache-Control", "no-store")
 			p, e := identity.Authenticate(r, pool)
 			if e != nil {
-				fail(w, problem("unauthorized"))
+				identity.WriteError(w, e)
 				return
 			}
 			s := connectionRequest{request: request{

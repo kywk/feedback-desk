@@ -6,7 +6,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -19,7 +18,6 @@ import (
 
 	"collie/internal/identity"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -78,12 +76,7 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			p, err := identity.Authenticate(r, pool)
 			if err != nil {
-				status := 401
-				var db *pgconn.PgError
-				if errors.As(err, &db) || err.Error() == http.StatusText(503) {
-					status = 503
-				}
-				reply(w, result{Status: status})
+				identity.WriteError(w, err)
 				return
 			}
 			if p.Kind != "session" {

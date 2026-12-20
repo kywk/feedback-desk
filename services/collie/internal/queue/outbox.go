@@ -38,7 +38,7 @@ func (s Store) message(ctx context.Context, tx pgx.Tx, d delivery) (src.Comment,
 	var m src.Comment
 	var binding, ext, instance string
 	var epoch int64
-	e := tx.QueryRow(ctx, `select b.id::text,t.external_id,t.instance_key,b.writer_epoch,v.source_revision,c.body
+	e := tx.QueryRow(ctx, `select b.id::text,t.external_id,t.instance_key,b.writer_epoch,v.source_revision,c.body,coalesce(o.payload->>'sourceETag','')
  from outbox_events o join tickets t on t.id::text=o.payload->>'ticketId'
  join source_bindings b on b.id=t.binding_id and b.id::text=o.payload->>'connectionId'
  join ticket_versions v on v.ticket_id=t.id and v.revision=t.current_revision
@@ -50,7 +50,7 @@ func (s Store) message(ctx context.Context, tx pgx.Tx, d delivery) (src.Comment,
  and 'i'||t.current_revision=o.payload->>'inputRevision' and v.source_revision=o.payload->>'sourceRevision'
  and b.writer_epoch::text=o.payload->>'writerEpoch' and b.kind<>'builtin'
  and not exists(select from ticket_attachments a where a.comment_id=c.id)
- for update of o for share of t,b,c`, d.id, d.token, d.operation, d.user).Scan(&binding, &ext, &instance, &epoch, &m.Version, &m.Body)
+ for update of o for share of t,b,c`, d.id, d.token, d.operation, d.user).Scan(&binding, &ext, &instance, &epoch, &m.Version, &m.Body, &m.ETag)
 	if errors.Is(e, pgx.ErrNoRows) {
 		return m, ErrFenced
 	}
@@ -61,7 +61,7 @@ func (s Store) message(ctx context.Context, tx pgx.Tx, d delivery) (src.Comment,
 	if e != nil {
 		return m, e
 	}
-	if b.Instance != instance || b.Epoch != epoch {
+	if b.Instance != instance || b.Epoch != epoch || (b.Kind == "airedale" && !src.StrongETag(m.ETag)) {
 		return m, ErrFenced
 	}
 	m.Staff = b.Staff
@@ -84,7 +84,7 @@ func (s Store) Deliver(ctx context.Context, w src.Writer) error {
 	if e == nil {
 		var snap src.Snapshot
 		snap, e = w.Read(ctx, msg.Reference)
-		if e == nil && (snap.TicketID != msg.ExternalID || !snap.Writable() || !d.unknown && snap.Version != msg.Version) {
+		if e == nil && (snap.TicketID != msg.ExternalID || !snap.Writable() || !d.unknown && (snap.Version != msg.Version || snap.ETag != msg.ETag)) {
 			e = ErrFenced
 		}
 		if e == nil {

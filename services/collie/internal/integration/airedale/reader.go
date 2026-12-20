@@ -49,7 +49,7 @@ func (a Reader) request(ctx context.Context, r source.Reference, path string, ms
 	if msg != nil {
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Idempotency-Key", msg.Operation)
-		req.Header.Set("If-Match", fmt.Sprintf("%q", msg.Version))
+		req.Header.Set("If-Match", msg.ETag)
 	}
 	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(string(token)))
 	c := http.Client{Transport: a.transport, Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -79,7 +79,8 @@ func (a Reader) Read(ctx context.Context, r source.Reference) (source.Snapshot, 
 	if json.Unmarshal(b, &s) != nil || s.TicketID != r.ExternalID {
 		return s, source.Hidden
 	}
-	if etag := res.Header.Get("ETag"); etag != "" && etag != fmt.Sprintf("%q", s.Version) {
+	s.ETag = res.Header.Get("ETag")
+	if len(res.Header.Values("ETag")) != 1 || !source.StrongETag(s.ETag) || strings.TrimSpace(s.Version) == "" {
 		return s, source.Hidden
 	}
 	if s.Status == "" {
@@ -111,7 +112,7 @@ func (a Reader) Changes(ctx context.Context, r source.Reference, cursor string) 
 }
 
 func (a Reader) Post(ctx context.Context, c source.Comment) (string, error) {
-	if !valid(c.Operation) || !valid(c.ExternalID) || c.Version == "" || strings.TrimSpace(c.Body) == "" {
+	if !valid(c.Operation) || !valid(c.ExternalID) || c.Version == "" || !source.StrongETag(c.ETag) || strings.TrimSpace(c.Body) == "" {
 		return "", source.Hidden
 	}
 	res, e := a.request(ctx, c.Reference, "/tickets/"+c.ExternalID+"/messages", &c)

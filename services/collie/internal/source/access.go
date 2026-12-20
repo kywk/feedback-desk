@@ -84,8 +84,8 @@ func deny(err error) error {
 
 type Comment struct {
 	Reference
-	Operation, Version, Body string
-	Staff                    bool
+	Operation, Version, ETag, Body string
+	Staff                          bool
 }
 type Writer interface {
 	Kind() string

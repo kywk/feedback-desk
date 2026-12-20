@@ -152,6 +152,28 @@ func (q *request) read(dst any, fields ...string) error {
 	return nil
 }
 
+// WriteError writes the Collie error response for a failed Authenticate call.
+func WriteError(w http.ResponseWriter, e error) {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "application/json")
+	s := status(503)
+	var pg *pgconn.PgError
+	if errors.Is(e, pgx.ErrNoRows) {
+		s = 401
+	} else if errors.As(e, &pg) && pg.Code == "23505" {
+		s = 409
+	} else if v, ok := e.(status); ok {
+		s = v
+	}
+	w.Header().Del("ETag")
+	w.Header().Del("Set-Cookie")
+	if s == 429 || s == 503 {
+		w.Header().Set("Retry-After", "5")
+	}
+	w.WriteHeader(int(s))
+	json.NewEncoder(w).Encode(object{"code": codes[s], "message": s.Error(), "requestId": id()})
+}
+
 func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
 	provider := newProvider()
 	handle := func(pattern string, f func(*request) (object, error)) {
@@ -185,22 +207,8 @@ func Register(mux *http.ServeMux, pool *pgxpool.Pool) {
 			}
 			out, e := run()
 			if e != nil {
-				s := status(503)
-				var pg *pgconn.PgError
-				if errors.Is(e, pgx.ErrNoRows) {
-					s = 401
-				} else if errors.As(e, &pg) && pg.Code == "23505" {
-					s = 409
-				} else if v, ok := e.(status); ok {
-					s = v
-				}
-				w.Header().Del("ETag")
-				w.Header().Del("Set-Cookie")
-				if s == 429 || s == 503 {
-					w.Header().Set("Retry-After", "5")
-				}
-				w.WriteHeader(int(s))
-				out = object{"code": codes[s], "message": s.Error(), "requestId": id()}
+				WriteError(w, e)
+				return
 			}
 			json.NewEncoder(w).Encode(out)
 		})

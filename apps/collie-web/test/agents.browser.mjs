@@ -100,9 +100,19 @@ for (const engine of ['chromium', 'webkit']) {
         await page.locator('.ticket').click()
         for (const [action, label] of [['approve', '核准方案'], ['reject', '退回方案']]) {
           await click('查看內部分析')
-          await click(label)
+          const trigger = page.getByRole('button', { name: label, exact: true })
+          await trigger.click()
           assert.equal(await page.locator('dialog button:focus').count(), 1)
           await page.keyboard.press('Escape')
+          await page.locator('dialog').waitFor({ state: 'detached' })
+          assert.equal(await trigger.evaluate(button => button === document.activeElement), true)
+          if (action === 'approve') {
+            await page.keyboard.press(engine === 'webkit' ? 'Alt+Tab' : 'Tab')
+            assert.equal(await page.locator('button:focus').textContent(), '退回方案')
+          }
+          await trigger.press('Enter')
+          await click('返回')
+          assert.equal(await trigger.evaluate(button => button === document.activeElement), true)
           await click(label)
           await input('reason').fill('核對')
           await check()

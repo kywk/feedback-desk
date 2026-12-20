@@ -1,6 +1,6 @@
 # T20 修復與 T21 審查程序
 
-由可信部署端逐案啟動 `cmd/collie-repair`。沿用 `DATABASE_URL`、`DB_MANIFEST`（預設 db/manifest.json）、`COLLIE_ORG_ID`、`COLLIE_WORKSPACE_ID`、`COLLIE_WORKER_USER`（developer 服務帳號）、`COLLIE_REPOSITORY_ROOT`。限內建來源與已綁定的 Corgi A2A。execute 和 recover 使用本機庫、受控 RD 指引與外送摘要。
+由可信部署端逐案啟動 `cmd/collie-repair`。沿用 `DATABASE_URL`、`DB_MANIFEST`（預設 db/manifest.json）、`COLLIE_ORG_ID`、`COLLIE_WORKSPACE_ID`、`COLLIE_WORKER_USER`（developer 服務帳號）、`COLLIE_REPOSITORY_ROOT`。限內建來源與已綁定的 Corgi A2A。execute 和 recover 使用本機庫或[核准的唯讀鏡像](MIRRORS.md)、受控 RD 指引與外送摘要。需要交付的庫自 execute 起就須使用 remote 設定。
 
 - `COLLIE_REPAIR_MODE=execute` 只處理設定指定的方案。paused 先交 T19 驗整組核准，running 只領尚未嘗試的 pending 工作。工作區容量 1，租約 30 秒，由 repair.Process 續租。未取得租約即退出，禁止重送已派送的任務。
 - `recover` 只對原工作處理失租或取消，重啟仍使用同一份設定與 journal。尚有效的租約不可接管。已取消可再次呼叫 Cleanup 查證 RD 回收。缺少 Runner 回收證明時仍須依原 attemptId 人工對帳，程序成功退出也不表示已回收 Runner。

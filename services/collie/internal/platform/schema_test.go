@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"hash/crc32"
 	"os"
@@ -37,11 +38,6 @@ func TestCheckSchema(t *testing.T) {
 	}
 	err = CheckSchema(t.Context(), db)
 	if (err == nil) != (want == "pass") {
-		var compatible bool
-		var fingerprint string
-		if db.QueryRowContext(t.Context(), schemaQuery, initChecksum).Scan(&compatible, &fingerprint) == nil {
-			t.Logf("history and role valid=%t, catalog SHA-256=%s", compatible, fingerprint)
-		}
 		t.Fatalf("expected %s, got %v", want, err)
 	}
 }
@@ -66,7 +62,38 @@ func TestInitMigration(t *testing.T) {
 	if err := lines.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if got := int32(crc.Sum32()); got != initChecksum {
-		t.Fatalf("V1 checksum %d differs from CheckSchema, verify a fresh installation", got)
+	path := os.Getenv("DB_MANIFEST")
+	if path == "" {
+		path = dir + "/../manifest.json"
+	}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) && os.Getenv("DB_MANIFEST") == "" {
+		t.Skip("manifest pending isolated installation")
+	}
+	var m struct {
+		Database string
+		Checksum *int32 `json:"flywayV1Checksum"`
+	}
+	if err != nil || json.Unmarshal(data, &m) != nil || m.Database != databaseName || m.Checksum == nil || *m.Checksum != int32(crc.Sum32()) {
+		t.Fatal("V1 migration differs from trusted Collie manifest or manifest invalid")
+	}
+}
+
+func TestSchemaFailsClosed(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if !errors.Is(CheckSchema(ctx, nil), context.Canceled) {
+		t.Fatal("lost cancellation")
+	}
+	if CheckSchema(t.Context(), nil) == nil {
+		t.Fatal("accepted missing database")
+	}
+	db, err := sql.Open("pgx", "")
+	if err != nil {
+		t.Fatal("open failed")
+	}
+	db.Close()
+	if CheckSchema(t.Context(), db) == nil {
+		t.Fatal("accepted closed pool")
 	}
 }

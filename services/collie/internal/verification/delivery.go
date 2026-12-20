@@ -7,11 +7,86 @@ import (
 	"time"
 
 	"collie/internal/platform"
-	"collie/internal/repair"
 	"github.com/jackc/pgx/v5"
 )
 
 var oid = regexp.MustCompile("^[0-9a-f]{40}([0-9a-f]{24})?$")
+
+// T21 persists the digest of Go's JSON encoding. Keep field order, tags and
+// untagged names in sync with repair.Key, repair.Passed and repair.Lookup.
+// These read models keep verification independent of the repair workflow.
+type deliveryKey struct{ Ticket, Run, Plan, Digest string }
+
+type deliveryTarget struct {
+	RepositoryID string   `json:"repositoryId"`
+	BaseCommit   string   `json:"baseCommit"`
+	AllowedPaths []string `json:"allowedPaths"`
+	RuleVersion  int64    `json:"ruleVersion"`
+	DeployOrder  int64    `json:"deployOrder"`
+}
+
+type deliveryRequest struct {
+	Version      string    `json:"version"`
+	AttemptID    string    `json:"attemptId"`
+	Number       int       `json:"number"`
+	BaseCommit   string    `json:"baseCommit"`
+	AllowedPaths []string  `json:"allowedPaths"`
+	PatchDigest  string    `json:"patchDigest"`
+	Checks       []string  `json:"checks"`
+	Deadline     time.Time `json:"deadline"`
+	Network      string    `json:"network"`
+}
+
+type deliveryOutput struct {
+	Version      string   `json:"version"`
+	AttemptID    string   `json:"attemptId"`
+	BaseCommit   string   `json:"baseCommit"`
+	Status       string   `json:"status"`
+	ChangedPaths []string `json:"changedPaths"`
+	DiffDigest   string   `json:"diffDigest,omitempty"`
+	ReportDigest string   `json:"reportDigest,omitempty"`
+	PassedChecks []string `json:"passedChecks"`
+	ElapsedMS    int64    `json:"elapsedMs"`
+	Reclaimed    bool     `json:"reclaimed"`
+}
+
+type deliveryPassed struct {
+	WorkspaceID      string          `json:"workspaceId"`
+	TicketID         string          `json:"ticketId"`
+	VersionID        string          `json:"versionId"`
+	SourceRevision   string          `json:"sourceRevision"`
+	RunID            string          `json:"runId"`
+	PlanID           string          `json:"planId"`
+	PlanDigest       string          `json:"planDigest"`
+	PolicyID         string          `json:"policyId"`
+	WriterEpoch      int64           `json:"writerEpoch"`
+	BaseBranch       string          `json:"baseBranch"`
+	TargetID         string          `json:"targetId"`
+	Target           deliveryTarget  `json:"target"`
+	ApprovalID       string          `json:"approvalId"`
+	RepairID         string          `json:"repairId"`
+	TaskID           string          `json:"taskId"`
+	Risk             string          `json:"risk"`
+	Request          deliveryRequest `json:"request"`
+	Output           deliveryOutput
+	DiffID, ReportID string
+}
+
+type deliveryLookup struct {
+	OperationID   string `json:"operationId"`
+	RequestDigest string `json:"requestDigest"`
+	RepositoryID  string `json:"repositoryId"`
+	BaseBranch    string `json:"baseBranch"`
+	Branch        string `json:"branch"`
+	BaseCommit    string `json:"baseCommit"`
+	Commit        string `json:"commit"`
+}
+
+type deliveryReceipt struct {
+	Lookup deliveryLookup `json:"lookup"`
+	State  string         `json:"state"`
+	MRRef  string         `json:"mrRef,omitempty"`
+}
 
 // Rebuild the exact ordered T21 intent, including the original actor.
 // A join dropping a revoked or incomplete target must invalidate the group.
@@ -49,7 +124,7 @@ func deliveries(ctx context.Context, tx pgx.Tx, s platform.Scope, u Subject) ([]
 		return nil, time.Time{}, err
 	}
 	defer rows.Close()
-	var items []repair.Passed
+	var items []deliveryPassed
 	var instances, digests []string
 	var targets []Target
 	var actor string
@@ -57,17 +132,17 @@ func deliveries(ctx context.Context, tx pgx.Tx, s platform.Scope, u Subject) ([]
 	var n int
 	seen := map[string]bool{}
 	for rows.Next() {
-		var x repair.Passed
+		var x deliveryPassed
 		x.WorkspaceID = s.WorkspaceID.String()
 		x.PlanID = u.PlanID
 		x.PlanDigest = u.PlanDigest
 		var rec struct {
-			Request repair.Request
-			Output  repair.Output
+			Request deliveryRequest
+			Output  deliveryOutput
 		}
 		var raw, inst, user, d string
 		var t Target
-		var receipt repair.Receipt
+		var receipt deliveryReceipt
 		var checked time.Time
 		y := &x.Target
 		if err = rows.Scan(&n, &x.TicketID, &x.VersionID, &x.SourceRevision, &x.RunID, &x.PolicyID, &x.WriterEpoch, &x.Risk, &x.TargetID, &y.RepositoryID, &y.BaseCommit, &y.AllowedPaths, &y.RuleVersion, &y.DeployOrder, &x.BaseBranch, &x.ApprovalID, &x.RepairID, &x.TaskID, &x.DiffID, &x.ReportID, &raw, &inst, &user, &t.ReceiptID, &d, &receipt, &t.Commit, &t.MRRef, &checked); err != nil {
@@ -76,7 +151,7 @@ func deliveries(ctx context.Context, tx pgx.Tx, s platform.Scope, u Subject) ([]
 		t.RepositoryID = y.RepositoryID
 		t.RepairID = x.RepairID
 		if json.Unmarshal([]byte(raw), &rec) != nil || seen[t.RepositoryID] || y.DeployOrder != int64(len(items)) || actor != "" && actor != user || !oid.MatchString(t.Commit) || len(t.Commit) != len(y.BaseCommit) || t.Commit == y.BaseCommit ||
-			receipt != (repair.Receipt{Lookup: lookup(t, x, d), State: "recorded", MRRef: t.MRRef}) {
+			receipt != (deliveryReceipt{Lookup: lookup(t, x, d), State: "recorded", MRRef: t.MRRef}) {
 			return nil, latest, ErrBlocked
 		}
 		seen[t.RepositoryID] = true
@@ -98,7 +173,7 @@ func deliveries(ctx context.Context, tx pgx.Tx, s platform.Scope, u Subject) ([]
 		return nil, latest, ErrBlocked
 	}
 	for i, x := range items {
-		k := repair.Key{Ticket: x.TicketID, Run: x.RunID, Plan: u.PlanID, Digest: u.PlanDigest}
+		k := deliveryKey{Ticket: x.TicketID, Run: x.RunID, Plan: u.PlanID, Digest: u.PlanDigest}
 		if digest([]any{s.OrganizationID.String(), x.WorkspaceID, actor, k, instances, items, i, lookup(targets[i], x, "")}) != digests[i] {
 			return nil, latest, ErrBlocked
 		}
@@ -106,6 +181,6 @@ func deliveries(ctx context.Context, tx pgx.Tx, s platform.Scope, u Subject) ([]
 	return targets, latest, nil
 }
 
-func lookup(t Target, x repair.Passed, d string) repair.Lookup {
-	return repair.Lookup{OperationID: t.ReceiptID, RequestDigest: d, RepositoryID: t.RepositoryID, BaseBranch: x.BaseBranch, Branch: "repair/" + t.RepairID, BaseCommit: x.Target.BaseCommit, Commit: t.Commit}
+func lookup(t Target, x deliveryPassed, d string) deliveryLookup {
+	return deliveryLookup{OperationID: t.ReceiptID, RequestDigest: d, RepositoryID: t.RepositoryID, BaseBranch: x.BaseBranch, Branch: "repair/" + t.RepairID, BaseCommit: x.Target.BaseCommit, Commit: t.Commit}
 }

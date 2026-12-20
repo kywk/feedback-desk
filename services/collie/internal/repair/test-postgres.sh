@@ -3,6 +3,13 @@
 set -eu
 unset GOROOT
 export GOWORK=off
+case "${1:-all}" in
+ t21)
+  sh "$0" review
+  exec sh "$0" delivery ;;
+ all|multi|focused|delivery|review) ;;
+ *) exit 2 ;;
+esac
 vault=$(openssl rand -hex 24)
 pw=$(openssl rand -hex 24)
 migrator=$(openssl rand -hex 24)
@@ -30,8 +37,14 @@ docker run --pull=never --rm --network "container:$cid" \
  -v "$PWD/db/migrations/V1__init.sql:/flyway/sql/V1__init.sql:ro" \
  flyway/flyway:13.13.0 migrate validate
 addr=$(docker port "$cid" 5432/tcp)
-export GOPROXY=off GOCACHE=$(mktemp -d)
+export GOPROXY=off
+export GOCACHE=$(mktemp -d)
 case "${1:-all}" in
+ delivery|review)
+  package=repair
+  if [ "$1" = review ]; then package=review; fi
+  T21_FRESH="$cid" T21_URL="postgres://collie_app:$pw@$addr/collie?sslmode=disable" go test -count=1 -v -run '^TestT21' "./internal/$package"
+  exit 0 ;;
  all) pattern='^TestT20$' ;;
  multi) pattern='^TestT20$/^multi$' ;;
  focused) pattern='^TestT20$/^(pass|drift|limit|revoked|unknown|cancel|takeover|scope)$' ;;

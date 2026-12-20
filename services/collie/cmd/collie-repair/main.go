@@ -22,8 +22,14 @@ func main() {
 	}
 }
 func run() error {
+	return runWithReview(repairworker.ReviewGates{})
+}
+func runWithReview(gates repairworker.ReviewGates) error {
 	mode := os.Getenv("COLLIE_REPAIR_MODE")
-	if mode != "recover" && mode != "execute" {
+	if mode == "review" && !gates.Ready() {
+		return repair.ErrStopped
+	}
+	if mode != "review" && mode != "recover" && mode != "execute" {
 		return repair.ErrStopped
 	}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -46,6 +52,9 @@ func run() error {
 	}
 	scope := source.Scope{Pool: pool, Org: os.Getenv("COLLIE_ORG_ID"), Workspace: os.Getenv("COLLIE_WORKSPACE_ID"), User: os.Getenv("COLLIE_WORKER_USER")}
 	config := os.Getenv("COLLIE_REPAIR_CONFIG")
+	if mode == "review" {
+		return repairworker.RunReview(ctx, scope, config, gates)
+	}
 	if mode == "recover" {
 		return repairworker.Run(ctx, scope, config, mode, nil, nil)
 	}

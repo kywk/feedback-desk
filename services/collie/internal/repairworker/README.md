@@ -1,6 +1,6 @@
-# T20 單次修復程序
+# T20 修復與 T21 審查程序
 
-由可信部署端逐案啟動 `cmd/collie-repair`。沿用 `DATABASE_URL`、`DB_MANIFEST`（預設 db/manifest.json）、`COLLIE_ORG_ID`、`COLLIE_WORKSPACE_ID`、`COLLIE_WORKER_USER`（developer 服務帳號）、`COLLIE_REPOSITORY_ROOT`。限內建來源、本機庫與已綁定的 Corgi A2A，使用獨立的受控 RD 指引和外送摘要。
+由可信部署端逐案啟動 `cmd/collie-repair`。沿用 `DATABASE_URL`、`DB_MANIFEST`（預設 db/manifest.json）、`COLLIE_ORG_ID`、`COLLIE_WORKSPACE_ID`、`COLLIE_WORKER_USER`（developer 服務帳號）、`COLLIE_REPOSITORY_ROOT`。限內建來源與已綁定的 Corgi A2A。execute 和 recover 使用本機庫、受控 RD 指引與外送摘要。
 
 - `COLLIE_REPAIR_MODE=execute` 只處理設定指定的方案。paused 先交 T19 驗整組核准，running 只領尚未嘗試的 pending 工作。工作區容量 1，租約 30 秒，由 repair.Process 續租。未取得租約即退出，禁止重送已派送的任務。
 - `recover` 只對原工作處理失租或取消，重啟仍使用同一份設定與 journal。尚有效的租約不可接管。已取消可再次呼叫 Cleanup 查證 RD 回收。缺少 Runner 回收證明時仍須依原 attemptId 人工對帳，程序成功退出也不表示已回收 Runner。
@@ -9,6 +9,14 @@
 
 - Plan 為 Ticket、Run、Plan、Digest，Binding 固定內建來源。Proofs 沿用 T19 的證據 ID 與摘要對照。Targets 以庫 ID 為鍵，逐庫指定 Directory、Branch、Approval、已核准外送的 Summary 和預留給本庫的 DiffRefs（不可跨庫重用）。
 - Provider、Version（供應者 row_version）、Definition、Alias、Instruction、InstructionRevision 固定 RD 路由。Origin、Parent、PublicKey、Key、Journal 對應 R6 Corgi 的 HTTPS 來源、父專案、驗章公鑰、該版憑證與私有目錄。部署須已完成專案綁定。Tokens、Cost（億分之一幣別單位）、Currency、Deadline（RFC3339）為本次上限，仍受工作與政策剩餘額度約束。
+
+## T21 review
+
+`COLLIE_REPAIR_MODE=review` 由部署程式向 runWithReview 注入 ReviewGates。預設未安裝，連資料庫前拒絕。Reviewer、Git、交易外查驗遠端基底的 Base、交易內核對實際身分、隔離工作階段、外送及各庫條件推送權限的 Authorize 都必填。Base 只可讀已核准的庫與分支。真實多庫 Reviewer 與 Git Gate 待整合。
+
+使用另一份私有設定，保留 Plan、Binding 和 Proofs，路由、指引、憑證與額度指定獨立 reviewer。ReviewSummary 是整組核准外送摘要。Targets 每庫只填 Locator（符合遠端庫登錄值）、Branch 和 Approval。遠端庫須已有通過的整組修復證據，本程序不轉換本機庫。
+
+只領 running 流程中未嘗試的 review 工作。Delivery.ProcessReview 續租、重驗整組核准並走 R6，固定送審，不豁免。只帶原需求版本及依序封存的差異與報告參照，禁止工具、指令及知識庫。MR 結果未明時停止交人工對帳，不重建。
 
 ## 本機物件與回收
 
@@ -29,4 +37,13 @@ private=$(mktemp -d)
 export T20_RUNNER="$private/repair-runner"
 (cd ../../runtimes/repair-runner && go build -o "$T20_RUNNER" .) &&
 sed 's/-run "$pattern" .\/internal\/repair$/-run "^TestLeaseRecovery$" .\/internal\/repairworker/' internal/repair/test-postgres.sh | sh
+```
+
+
+review 領租案例須另開全新 V1，與 TestLeaseRecovery 分開執行。
+
+```sh
+unset GOROOT T20_RUNNER
+export T21_REVIEW_LEASE=1
+sed 's/-run "$pattern" .\/internal\/repair$/-run "^TestReviewLease$" .\/internal\/repairworker/' internal/repair/test-postgres.sh | sh
 ```

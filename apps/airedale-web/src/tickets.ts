@@ -33,11 +33,13 @@ function status(ticket: Ticket) {
   ])
 }
 
-export function collection(rows: Row[], board: boolean, open: (id: string) => void) {
+export function collection(rows: Row[], board: boolean, open: (id: string) => void, thumbnails?: (row: Row) => VNodeChild) {
   function item(row: Row) {
-    return h('button', { class: 'case', key: row.ticketId, type: 'button', onClick: () => open(row.ticketId) }, [
-      h('span', { class: 'subject' }, heading(row)), status(row), h('span', row.category || '未分類'),
-      h('time', date(row.createdAt)),
+    return h('div', { key: row.ticketId }, [
+      h('button', { class: 'case', type: 'button', onClick: () => open(row.ticketId) }, [
+        h('span', { class: 'subject' }, heading(row)), status(row), h('span', row.category || '未分類'),
+        h('time', date(row.createdAt)),
+      ]), thumbnails?.(row),
     ])
   }
   if (!rows.length) return h('p', { class: 'empty' }, '目前沒有可顯示的案件。')
@@ -57,25 +59,29 @@ export function collection(rows: Row[], board: boolean, open: (id: string) => vo
 
 export type View = '詳情' | '單頁' | '面板'
 export function detail(ticket: Ticket, view: View, switchTo: (view: View) => void,
-  close: () => void, mark: (() => void) | undefined, alert: VNodeChild) {
+  close: () => void, mark: (() => void) | undefined, alert: VNodeChild,
+  conversation?: Awaited<ReturnType<typeof import('./thread').thread>>) {
+  const album = view === '面板' && conversation?.albumPage.value
   const content = [
     h('div', { class: 'tools' }, [
       button('返回', close),
+      view === '面板' && conversation?.albumButton(),
       ...(['詳情', '單頁', '面板'] as const).filter(v => v !== view).map(v => button(v, () => switchTo(v))),
     ]),
     alert, h('h1', heading(ticket)), status(ticket),
-    h('dl', [
+    !album && [h('dl', [
       ['分類', ticket.category], ['報案人', ticket.reporterName], ['負責人', ticket.assigneeName],
       ['建立時間', date(ticket.createdAt)], ['最後更新', date(ticket.latestActivityAt)],
     ].flatMap(([label, value]) => value ? [h('dt', label), h('dd', value)] : [])),
     h('h2', '報案原文'), h('p', { class: 'original' }, ticket.description),
-    mark && button('標示為已讀', mark),
+    mark && button('標示為已讀', mark)],
+    conversation?.render(view),
   ]
   if (view === '單頁') return h('article', { class: 'sheet', key: view, tabindex: -1,
     onVnodeMounted: node => (node.el as HTMLElement).focus() }, content)
   return h('dialog', {
     class: view === '面板' ? 'panel' : '', 'aria-label': '案件' + view,
     onVnodeMounted: node => (node.el as HTMLDialogElement).showModal(),
-    onCancel: (event: Event) => { event.preventDefault(); close() },
+    onCancel: (event: Event) => { event.preventDefault(); if (album) conversation.toggle(); else close() },
   }, content)
 }

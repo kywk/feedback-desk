@@ -367,6 +367,23 @@ def external_values(private, refs):
     return result
 
 
+# The container's /tmp/mc belongs to the root healthcheck. Keep the client
+# unprivileged and isolate even concurrent invocations under the same UID.
+MC_SCRIPT = """
+umask 077
+MC_CONFIG_DIR=$(mktemp -d /tmp/v1-mc.XXXXXXXXXX)
+export MC_CONFIG_DIR
+trap 'rm -rf -- "$MC_CONFIG_DIR"' EXIT
+unset MINIO_ROOT_USER MINIO_ROOT_PASSWORD
+if [ -n "$1" ]; then
+    IFS= read -r secret
+    export MC_HOST_v1="https://$1:$secret@$2:9000"
+fi
+shift 2
+mc --quiet --no-color "$@"
+"""
+
+
 def storage_access_denied(result):
     if result.returncode == 0:
         return False
@@ -602,14 +619,12 @@ class RecoveryRun:
                 and env.get("MC_HOST_v1") == f"https://{root_user}:{root_password}@{service}:9000"
                 and env.get("MINIO_ROOT_USER") == root_user and env.get("MINIO_ROOT_PASSWORD") == root_password,
                 "storage-identity-mismatch")
-        command = ["mc", "--quiet", "--no-color", *arguments]
+        command = ["/bin/sh", "-ec", MC_SCRIPT, "sh", principal or "", service, *arguments]
         data = None
-        if principal:
+        if principal is not None:
             require(self.buckets[principal] == service, "storage-principal-scope")
             # Credentials arrive on stdin and are never put on a host command line.
             data = read_bytes(self.private / "secrets" / f"{principal}.txt")
-            command = ["/bin/sh", "-ec", 'IFS= read -r secret; export MC_HOST_v1="https://$1:$secret@$2:9000"; shift 2; exec "$@"',
-                       "sh", principal, service, *command]
         return self.exec(service, command, stdin=stdin, stdout=stdout, data=data, user=f"{UID}:{os.getgid()}",
                          allow_failure=allow_failure)
 

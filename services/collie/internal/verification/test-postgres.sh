@@ -34,4 +34,8 @@ export GOPROXY=off GOCACHE=${GOCACHE:-$(mktemp -d)}
 export T21_FRESH="$cid" T21_URL="postgres://collie_app:$pw@$addr/collie?sslmode=disable"
 go test -count=1 -run '^TestT21$/^disconnect$' ./internal/repair
 export T23_SCOPE=$(docker exec "$cid" psql -U postgres -d collie -Atc "select organization_id,workspace_id,actor_ref from operation_receipts where action='repair.mr' limit 1")
+if [ "${1:-}" = composition ]; then
+ R9_COMPOSE=1 go test -count=1 -v -run '^TestComposition$' ./internal/resolution
+ exit 0
+fi
 go test -count=1 -v -run '^TestV19$' ./internal/verification

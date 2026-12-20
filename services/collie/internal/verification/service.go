@@ -61,7 +61,7 @@ func replay(ctx context.Context, tx pgx.Tx, s platform.Scope, c Command) (Receip
 		return Receipt{}, err
 	}
 	if d != digest(c) || action != "verification" {
-		return Receipt{}, ErrConflict
+		return Receipt{}, ErrKeyConflict
 	}
 	return v, nil
 }
@@ -90,6 +90,12 @@ func (e *Engine) Verify(ctx context.Context, s platform.Scope, c Command) (Recei
 		}
 		if c.IfMatch == "" {
 			return ErrRequired
+		}
+		if e.ResolutionETag != nil {
+			a.ETag, err = e.ResolutionETag(ctx, tx, s, c.TicketID)
+			if err != nil {
+				return err
+			}
 		}
 		if c.IfMatch != a.ETag {
 			return ErrStale

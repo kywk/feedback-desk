@@ -1,6 +1,6 @@
 # R9 管理 API 組裝
 
-管理程序註冊 resolution、case-links、verifications、invitations。工作階段與本單來源由 resolutionapi 查證，交易鎖內再查 Recheck。其他外部單缺少該次操作者的來源觀測，一律隱藏。邀驗要求 comment，僅寫 accepted 與 case.invite，Lifecycle 和傳送另接。
+管理程序註冊 resolution、case-links、verifications、invitations。工作階段與本單來源由 resolutionapi 查證，交易鎖內再查 Recheck。其他外部單缺少該次操作者的來源觀測，一律隱藏。邀驗要求 comment，先寫 accepted 與 case.invite。管理程序將 Register 回傳的 Lifecycle 注入原單 API。僅經獨立 worker 查證送達後才可驗收。
 
 COLLIE_DEPLOYMENT_SOURCES 為 JSON 物件，鍵為 environments.deployment_source，值為專用唯讀本機目錄的絕對路徑。禁止使用網路掛載、上傳或儲存庫目錄。由可信觀測器原子更新環境 UUID 加 .json 的檔案，格式為 json.Marshal(verificationproof.Release)，觀測限一分鐘內。inspect 透過 verificationproof 建立 24 小時證據，GET 僅重驗。任一庫缺證或漂移即封鎖。
 
@@ -17,3 +17,16 @@ COLLIE_DEPLOYMENT_SOURCES 為 JSON 物件，鍵為 environments.deployment_sourc
 配置 Whippet 時須由組裝者提供 Config 的 Published、ValidateRuns、Whippet、QA 與對帳用 RecoverQA。前兩者限本地查證，須驗授權範圍、測試版本、當前 attempt、產物與 QA 證據。缺設定不降級人工。QA 須遵循 verification.QAKey。
 
 從 services/collie 執行 `unset GOROOT; sh internal/verification/test-postgres.sh composition`。以新隔離容器跑 T21 disconnect 和 TestComposition，不呼叫外部服務。
+
+## 原單驗收及受控工作程序
+
+與 HTTP 程序分開執行。沿用 DATABASE_URL、DB_MANIFEST 及上述部署觀測設定，指定 COLLIE_ORG_ID、COLLIE_WORKSPACE_ID、COLLIE_WORKER_USER。請勿將工作程序憑證或簽署權授予 HTTP 呼叫者。
+
+- 人工執行 `collie-management invitations <operationId>`。排程器可每分鐘執行 `collie-management invitations`，單次最多 32 筆。從同域收據還原工程師，Claim 與 Confirm 各自查證，失敗延後一分鐘。reconciling 僅查回，無法確認時保留現場。非零退出表示至少一筆未完成。
+- 核准端另在同單、同版本寫入一筆有效的 internal evidence，kind 為 case.delivery，source_ref 為 json.Marshal(invitation.Approval) 的字串，含完整 Clearance 和 Public。digest 為 pin(組織 UUID 字串, 工作區 UUID 字串, 原工程師 UUID 字串, u)。與 case.invitation 一併查核。缺少、重疊或到期時拒絕。只有可信審核端可建立這些證據，不從操作收據產生。
+- 內建單不需外部設定。Airedale 使用 [原單委派設定](../ticket/README.md) 與 COLLIE_AIREDALE_LOOKUPS 絕對路徑。受信任的來源查證器按原操作鍵唯讀查完所有頁後，將結果原子寫為該目錄下的 `<operationId>.signed`，每分鐘內更新。內容依 cmd/collie-management 的 lookup 型別，Reference 含原帳號與單號，Operation 為原鍵，ObservedAt 為查證時間，Messages 為全部符合項目。無唯一對應時不得補送。公開 API 不提供完整鍵映射，需來源端查證器。其他受控 worker 可取 Config.Handler，注入依綁定與帳號選用的原生 Jira／GitLab Writer，再呼叫 Dispatch。內附命令未提供 Jira／GitLab 寫入憑證。
+- 對已驗明來源、報案人、邀驗與結案或重開權限的事件，執行 `collie-management source-response <檔案>`。檔案內容依 ticket.SourceResponse，Engineer 指原工程師，Reporter 指原站報案人，InvitationID 指送達收據，VersionID 為本地原輸入，Revision 為回應後的原站版本。Outcome 可用 resolved、help、unresolved 或 reopen。來源需 read、comment、sync。重開與 unresolved 必須有新版本。先重讀原站，再鎖定並核對帳號及綁定。由此入口獨占事件，避免一般 intake 先排工作。
+- 上述兩種檔案均由獨立查證器簽署。格式為 64 位元組 Ed25519 簽章後接 Go json.Marshal 的原始訊息，簽章覆蓋完整訊息。COLLIE_SOURCE_VERIFY_KEY 是部署端釘選的標準 Base64 公鑰。不得用未驗證的通知製作檔案。
+- Config.Analyze 留給有歷史證據及 AI 授權的組裝端，未設定時重開保留 handoff。HTTP 與 worker 共用 ConfigFromEnv，Whippet 設定由另卡注入。
+
+使用上述 composition 命令，各次建立新隔離資源。預設測內建雙庫、實際回環 HTTP、撤權與重開。另設 R9_PATH=revoked 驗庫權限，external 驗合成 Airedale 遺失回執、查回與重開，unresolved 驗回應後產生新輸入。皆無真實外送。

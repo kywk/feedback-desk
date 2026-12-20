@@ -61,12 +61,6 @@ func authenticate(ctx context.Context, tx pgx.Tx, r *http.Request) (subject, err
 		return p, status(401)
 	}
 	p.OrganizationID, p.WorkspaceID, p.UserID = parts[0], parts[1], parts[2]
-	if w := r.PathValue("workspaceId"); w != "" && !strings.EqualFold(w, p.WorkspaceID) {
-		return p, status(404)
-	}
-	if o := r.PathValue("organizationId"); o != "" && !strings.EqualFold(o, p.OrganizationID) {
-		return p, status(404)
-	}
 	if e := scope(ctx, tx, p.UserID, p.OrganizationID, p.WorkspaceID); e != nil {
 		return p, e
 	}
@@ -81,6 +75,13 @@ func authenticate(ctx context.Context, tx pgx.Tx, r *http.Request) (subject, err
 	}
 	if m.id != memberID || (m.kind == "service") != (p.Kind == "service") {
 		return p, status(401)
+	}
+	// Only authenticated routing hints may determine whether to hide the target.
+	if w := r.PathValue("workspaceId"); w != "" && !strings.EqualFold(w, p.WorkspaceID) {
+		return p, status(404)
+	}
+	if o := r.PathValue("organizationId"); o != "" && !strings.EqualFold(o, p.OrganizationID) {
+		return p, status(404)
 	}
 	p.name, p.kind, p.userVersion = m.name, m.kind, m.version
 	p.Scopes = m.allowed(p.Kind, p.Scopes)

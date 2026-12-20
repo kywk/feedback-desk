@@ -108,7 +108,7 @@ func register(mux *http.ServeMux, pool *pgxpool.Pool, authenticate func(*http.Re
 				out.Header().Set("Cache-Control", "no-store")
 				p, e := authenticate(r, pool)
 				if e != nil {
-					fail(out, problem("unauthorized"))
+					identity.WriteError(out, e)
 					return
 				}
 				s := request{ctx: r.Context(), actor: p, resource: resource, org: strings.ToLower(r.PathValue("organizationId")), ws: strings.ToLower(r.PathValue("workspaceId")), id: strings.ToLower(r.PathValue("userId") + r.PathValue("accountId"))}

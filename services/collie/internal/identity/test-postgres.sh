@@ -3,6 +3,7 @@
 set -eu
 unset GOROOT
 export GOWORK=off
+vault=$(openssl rand -hex 24)
 pw=$(openssl rand -hex 24)
 migrator=$(openssl rand -hex 24)
 cid=$(docker run --rm -d --tmpfs /var/lib/postgresql/data -p 127.0.0.1::5432 \
@@ -14,6 +15,12 @@ for i in $(seq 1 60); do
  if docker exec "$cid" pg_isready -h 127.0.0.1 -U postgres -d collie >/dev/null; then break; fi
  sleep 1
 done
+docker exec -i -e VAULT_PW="$vault" "$cid" psql -X -v ON_ERROR_STOP=1 -U postgres -d collie <<'SQL'
+\getenv pw VAULT_PW
+CREATE ROLE collie_vault LOGIN NOINHERIT NOBYPASSRLS PASSWORD :'pw';
+GRANT CONNECT ON DATABASE collie TO collie_vault;
+GRANT USAGE ON SCHEMA public TO collie_vault;
+SQL
 docker run --rm --network "container:$cid" \
  -e FLYWAY_URL=jdbc:postgresql://127.0.0.1:5432/collie \
  -e FLYWAY_USER=collie_migrator -e FLYWAY_PASSWORD="$migrator" \
@@ -26,4 +33,8 @@ unset DB_MANIFEST
 addr=$(docker port "$cid" 5432/tcp)
 export COLLIE_DATABASE_URL="postgres://collie_app:$pw@$addr/collie?sslmode=disable"
 export COLLIE_IDENTITY_FRESH="$cid"
+if [ "${1:-}" = vault ]; then
+ COLLIE_VAULT_URL="postgres://collie_vault:$vault@$addr/collie?sslmode=disable" go test -count=1 -v ./internal/secrets/...
+ exit 0
+fi
 go test -count=1 -v ./internal/identity ./cmd/collie-admin

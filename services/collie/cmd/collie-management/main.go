@@ -9,6 +9,8 @@ import (
 
 	"collie/internal/identity"
 	"collie/internal/platform"
+	"collie/internal/secrets"
+	"collie/internal/template"
 	"collie/internal/workspace"
 	"dbcheck"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -50,5 +52,8 @@ func managementMux(ctx context.Context, pool *pgxpool.Pool, manifest string) (*h
 	mux.Handle("GET /readyz", platform.Readiness(pool))
 	identity.Register(mux, pool)
 	workspace.Register(mux, pool)
+	template.Register(mux, pool)
+	workspace.RegisterConnections(mux, pool)
+	secrets.Register(mux, pool)
 	return mux, nil
 }

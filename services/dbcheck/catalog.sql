@@ -43,6 +43,18 @@ WITH rel AS (
    has_function_privilege(oid,'EXECUTE WITH GRANT OPTION'))
  FROM pg_proc WHERE pronamespace='public'::regnamespace AND prokind IN ('f','p','w')
  UNION ALL
+ -- Table and column grants below already include every grantee.
+ SELECT json_build_array('vault grant',kind,obj,pg_get_userbyid(grantor),privilege_type,is_grantable)
+ FROM (
+   SELECT 'function' AS kind,oid::regprocedure::text AS obj,proacl AS permissions
+   FROM pg_proc WHERE pronamespace='public'::regnamespace
+   UNION ALL
+   SELECT 'database',datname,datacl FROM pg_database WHERE datname=current_database()
+   UNION ALL
+   SELECT 'schema',nspname,nspacl FROM pg_namespace WHERE nspname='public'
+ ) grants CROSS JOIN LATERAL aclexplode(permissions)
+ WHERE current_database()='collie' AND grantee=(SELECT oid FROM pg_roles WHERE rolname='collie_vault')
+ UNION ALL
  SELECT json_build_array('grant',relname,attname,pg_get_userbyid(grantor),
    pg_get_userbyid(grantee),privilege_type,is_grantable)
  FROM (

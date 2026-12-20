@@ -41,7 +41,7 @@ func (p policy) workerFor(ctx context.Context, s platform.Scope, u v.Subject, ru
 	if len(runs) == 0 {
 		return w, v.ErrDenied
 	}
-	key := proof.QAKey(u, runs)
+	key := v.QAKey(u, runs)
 	load := func() (assignment, error) { return read[assignment](p, time.Now(), "qa", s, u, key) }
 	a, err := load()
 	if err != nil || a.Protocol != "mcp" && a.Protocol != "bridge" || a.Definition == "" || a.Instance == "" || a.Revision == "" || a.ProofTTL <= 0 || a.ProofTTL > 24*time.Hour || a.MaxTokens <= 0 || a.MaxCost < 0 || a.Currency == "" {
@@ -52,14 +52,14 @@ func (p policy) workerFor(ctx context.Context, s platform.Scope, u v.Subject, ru
 		return w, v.ErrDenied
 	}
 	job := queue.Job{ID: l.ID, Ticket: u.TicketID, Version: u.VersionID, Stage: "verification", Revision: u.SourceRevision, Owner: l.Owner, Token: l.Token, Epoch: l.Epoch}
-	valid := func(ctx context.Context, tx pgx.Tx) bool {
+	valid := func(ctx context.Context, tx pgx.Tx, sc platform.Scope) bool {
 		current, err := load()
 		if err != nil || current != a {
 			return false
 		}
 		var ok bool
 		if a.Cleanup {
-			return p.service(ctx, tx, s) && tx.QueryRow(ctx, `select true from work_items j join agent_tasks t on t.work_id=j.id
+			return sc == s && p.service(ctx, tx, s) && tx.QueryRow(ctx, `select true from work_items j join agent_tasks t on t.work_id=j.id
  where j.id=$1 and j.run_id=$2 and j.stage='verification' and j.state='cancelled'
  and t.operation_key=$3 and t.input_version_id=$4 and t.role='qa' for share of j,t`, l.ID, u.RunID, key, u.VersionID).Scan(&ok) == nil && ok
 		}
@@ -75,11 +75,14 @@ func (p policy) workerFor(ctx context.Context, s platform.Scope, u v.Subject, ru
  for share of j,p,g,c,i`, a.Definition, a.Protocol, a.Instance, l.ID, u.RunID, l.Owner, l.Token, l.Epoch, a.Provider, a.Endpoint, a.Target).Scan(&ok) != nil || !ok {
 			return false
 		}
+		if sc != s {
+			return p.allowRecovery(ctx, tx, sc, s, u, key, a)
+		}
 		o, err := p.authorize(ctx, tx, s, u, auto.Request{Action: "validate"}, &l)
 		return err == nil && reflect.DeepEqual(o.Runs, runs)
 	}
 	err = platform.WithScope(ctx, p.db, s, func(tx pgx.Tx) error {
-		if !valid(ctx, tx) {
+		if !valid(ctx, tx, s) {
 			return v.ErrDenied
 		}
 		if a.Cleanup {
@@ -91,19 +94,20 @@ func (p policy) workerFor(ctx context.Context, s platform.Scope, u v.Subject, ru
 		return w, err
 	}
 	authenticate := func(ctx context.Context, tx pgx.Tx, t agent.Task, ref string) (authority.Receipt, error) {
-		if ref == "" || t.Key != key || t.Work != job.ID || !valid(ctx, tx) {
+		if ref == "" || t.Key != key || t.Work != job.ID || !valid(ctx, tx, s) {
 			return authority.Receipt{}, agent.ErrDenied
 		}
 		return read[authority.Receipt](p, time.Now(), "receipt", s, u, key, t.Task, t.Attempt, t.Currency, ref)
 	}
 	auth, err := authority.New(func(ctx context.Context, tx pgx.Tx, sc platform.Scope, t agent.Task, e agent.Event) (authority.Decision, error) {
 		var deny authority.Decision
-		if sc != s || t.Work != job.ID || t.Key != key || t.Version != u.VersionID || t.Phase != "verification" || t.Route.Definition != a.Definition || t.Route.Instance != a.Instance || t.Route.Source != "external" || t.Route.Protocol != a.Protocol || t.Route.Provider != a.Provider || t.Route.Target != a.Target || !valid(ctx, tx) {
+		if (sc != s && e.Action != "recover") || t.Work != job.ID || t.Key != key || t.Version != u.VersionID || t.Phase != "verification" || t.Route.Definition != a.Definition || t.Route.Instance != a.Instance || t.Route.Source != "external" || t.Route.Protocol != a.Protocol || t.Route.Provider != a.Provider || t.Route.Target != a.Target || !valid(ctx, tx, sc) {
 			return deny, agent.ErrDenied
 		}
 		switch e.Action {
 		case "recover", "cancel", "cancelled":
-			if !p.service(ctx, tx, s) || !a.Cleanup && e.Action != "recover" {
+			// valid has already checked the service for cleanup or a separate recovery scope.
+			if !a.Cleanup && (e.Action != "recover" || sc == s || t.WorkLease != l.Token || t.WriterEpoch != l.Epoch) {
 				return deny, agent.ErrDenied
 			}
 			return authority.Decision{Caller: true, Recovery: true}, nil
@@ -123,7 +127,7 @@ func (p policy) workerFor(ctx context.Context, s platform.Scope, u v.Subject, ru
 		return w, err
 	}
 	store := proof.Store{DB: p.db, ProofTTL: a.ProofTTL, Check: func(ctx context.Context, tx pgx.Tx, sc platform.Scope, q v.Subject, x proof.Access) ([]string, error) {
-		if sc != s || q != u || a.Cleanup || !reflect.DeepEqual(x.Runs, runs) || !valid(ctx, tx) {
+		if sc != s || q != u || a.Cleanup || !reflect.DeepEqual(x.Runs, runs) || !valid(ctx, tx, s) {
 			return nil, v.ErrDenied
 		}
 		if x.Task.Task != "" || x.ProofID != "" {
@@ -131,7 +135,7 @@ func (p policy) workerFor(ctx context.Context, s platform.Scope, u v.Subject, ru
 			if x.ProofID == "" || t.State != "completed" || t.Route.Instance != a.Instance || t.Route.Provider != a.Provider || t.WorkLease != l.Token || t.WriterEpoch != l.Epoch {
 				return nil, v.ErrDenied
 			}
-			if err := auth.Verify(ctx, tx, t, agent.Event{Action: "completed", Attempt: t.Attempt, Instance: t.Route.Instance, Lease: t.Lease, External: t.External, Context: t.Context, Proof: t.Proof, Tokens: t.Tokens, Cost: t.Cost, Result: t.Result}); err != nil {
+			if err := verifyCompleted(ctx, tx, auth, t); err != nil {
 				return nil, err
 			}
 		}
@@ -146,4 +150,25 @@ func (p policy) workerFor(ctx context.Context, s platform.Scope, u v.Subject, ru
 		return criteria, nil
 	}}
 	return qa.Worker{Job: job, Proofs: store, Authority: auth, Route: agent.Route{Source: "external", Definition: a.Definition, Instance: a.Instance, Protocol: a.Protocol}, Deadline: a.Deadline, Currency: a.Currency, MaxTokens: a.MaxTokens, MaxCost: a.MaxCost}, nil
+}
+
+// PostgreSQL jsonb inserts spaces into RawMessage. Use the signed envelope's
+// JSON encoding before R6 compares bytes. Preserve field and array order.
+func verifyCompleted(ctx context.Context, tx pgx.Tx, auth *authority.Authority, t agent.Task) error {
+	if len(t.Result) == 0 {
+		return agent.ErrDenied
+	}
+	result, err := json.Marshal(t.Result)
+	if err != nil {
+		return agent.ErrDenied
+	}
+	return auth.Verify(ctx, tx, t, agent.Event{Action: "completed", Attempt: t.Attempt, Instance: t.Route.Instance, Lease: t.Lease, External: t.External, Context: t.Context, Proof: t.Proof, Tokens: t.Tokens, Cost: t.Cost, Result: result})
+}
+
+func (p policy) allowRecovery(ctx context.Context, tx pgx.Tx, service, engineer platform.Scope, u v.Subject, key string, a assignment) bool {
+	if service.UserID == engineer.UserID || service.OrganizationID != engineer.OrganizationID || service.WorkspaceID != engineer.WorkspaceID || !p.service(ctx, tx, service) {
+		return false
+	}
+	pin, err := read[string](p, time.Now(), "recover", service, engineer, u, key, a)
+	return err == nil && pin != "" && pin == sourcePin(ctx, tx, service, u.TicketID)
 }

@@ -2,12 +2,28 @@ package resolutionconfig
 
 import (
 	"context"
+	"os"
 	"time"
 
 	"collie/internal/cases"
 	"collie/internal/platform"
 	"github.com/jackc/pgx/v5"
 )
+
+// ComparisonFromEnv loads only the local verifier. The analysis process
+// needs neither Whippet credentials nor a deployment observation client.
+func ComparisonFromEnv() (func(context.Context, pgx.Tx, platform.Scope, cases.Comparison) bool, error) {
+	if os.Getenv("COLLIE_RESOLUTION_DIR") == "" && os.Getenv("COLLIE_RESOLUTION_VERIFY_KEY") == "" {
+		return nil, nil
+	}
+	p, err := fromPolicy(nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context, tx pgx.Tx, s platform.Scope, c cases.Comparison) bool {
+		return p.service(ctx, tx, s) && p.analyze(ctx, tx, s, c)
+	}, nil
+}
 
 type analysisGrant struct {
 	Source, Policy, Definition, Provider, Target, Endpoint string

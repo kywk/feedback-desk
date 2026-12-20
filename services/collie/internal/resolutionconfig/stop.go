@@ -23,7 +23,7 @@ func Stop(ctx context.Context, db platform.Beginner, c resolution.Config, s plat
 		ID, QAIntent string
 		Runs         []v.Run
 	}
-	p, err := fromPolicy(db, c)
+	p, err := fromPolicy(db, c.Sources)
 	if err != nil {
 		return err
 	}
@@ -54,7 +54,7 @@ func Stop(ctx context.Context, db platform.Beginner, c resolution.Config, s plat
 		return err
 	}
 	if round.QAIntent != "" {
-		if round.QAIntent != v.QAKey(round.Runs) {
+		if round.QAIntent != v.QAKey(round.Subject, round.Runs) {
 			return v.ErrStale
 		}
 		if err = adapter.StopQA(ctx, s, round.Subject, round.Runs); err != nil {

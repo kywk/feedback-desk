@@ -5,6 +5,7 @@ import (
 	"slices"
 	"time"
 
+	"collie/internal/agent"
 	"collie/internal/platform"
 	v "collie/internal/verification"
 	qa "collie/internal/verificationagent"
@@ -114,19 +115,68 @@ func (a *Adapter) assess(ctx context.Context, s platform.Scope, u v.Subject, key
 		if err := a.ValidateRuns(ctx, tx, s, u, access.Runs, v.Attestation{}); err != nil {
 			return nil, err
 		}
-		// Worker.prepare calls Check before deciding whether to dispatch.
-		// Lock the original task here so recovery cannot fall through to Send.
-		if recovering {
-			var found bool
-			if tx.QueryRow(ctx, `select true from agent_tasks t join work_items j on j.id=t.work_id
+		return check(ctx, tx, scope, q, access)
+	}
+	if !recovering {
+		return worker.Assess(ctx, s, u, runs)
+	}
+	return a.recoverExternal(ctx, s, u, runs, key, worker)
+}
+
+// Never enter Worker.prepare on recovery. A missing task cannot authorize a dispatch.
+func (a *Adapter) recoverExternal(ctx context.Context, s platform.Scope, u v.Subject, runs []v.Run, key string, worker qa.Worker) (v.Assessment, error) {
+	var id string
+	err := platform.WithScope(ctx, a.opts.DB, s, func(tx pgx.Tx) error {
+		err := tx.QueryRow(ctx, `select t.id::text from agent_tasks t join work_items j on j.id=t.work_id
  where t.operation_key=$1 and t.role='qa' and t.input_version_id=$2 and j.run_id=$3
- and j.id=$4 and j.stage='verification' for share of t`, key, u.VersionID, u.RunID, worker.Job.ID).Scan(&found) != nil {
-				return nil, qa.ErrPending
-			}
+ and j.id=$4 and j.stage='verification' for share of t`, key, u.VersionID, u.RunID, worker.Job.ID).Scan(&id)
+		if err == pgx.ErrNoRows {
+			return qa.ErrPending
+		}
+		if err != nil {
+			return err
+		}
+		_, err = worker.Proofs.Check(ctx, tx, s, u, proof.Access{Runs: runs})
+		return err
+	})
+	if err != nil {
+		return v.Assessment{}, err
+	}
+	service := s
+	if service.UserID.Scan(a.opts.RecoveryUser) != nil || service.UserID == s.UserID || worker.Authority == nil || worker.Route.Source != "external" {
+		return v.Assessment{}, v.ErrDenied
+	}
+	store := agent.Store{DB: a.opts.DB, Auth: worker.Authority}
+	t, err := store.Recover(ctx, service, id)
+	if err != nil {
+		return v.Assessment{}, err
+	}
+	if t.Task != id || t.Key != key || t.Work != worker.Job.ID || t.WorkLease != worker.Job.Token || t.WriterEpoch != worker.Job.Epoch || t.Version != u.VersionID || t.Phase != "verification" || t.Route.Source != "external" {
+		return v.Assessment{}, agent.ErrConflict
+	}
+	switch t.State {
+	case "running", "dispatched", "reconciling":
+		return v.Assessment{}, qa.ErrPending
+	case "completed":
+	default:
+		return v.Assessment{}, proof.ErrBlocked
+	}
+	// Reject a replaced attempt inside the evidence transaction, before commit.
+	check := worker.Proofs.Check
+	worker.Proofs.Check = func(ctx context.Context, tx pgx.Tx, scope platform.Scope, q v.Subject, access proof.Access) ([]string, error) {
+		if access.ProofID != "" && (access.Task.Task != id || access.Task.Attempt != t.Attempt || access.Task.ReceiptID != t.ReceiptID) {
+			return nil, proof.ErrBlocked
 		}
 		return check(ctx, tx, scope, q, access)
 	}
-	return worker.Assess(ctx, s, u, runs)
+	result, err := worker.Proofs.Assess(ctx, s, u, runs)
+	if err != nil {
+		return v.Assessment{}, err
+	}
+	if result.TaskID != id || result.ReceiptID != t.ReceiptID {
+		return v.Assessment{}, proof.ErrBlocked
+	}
+	return result, nil
 }
 
 // StopQA is only for an authorized reclamation worker after the job is

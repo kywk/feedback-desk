@@ -29,6 +29,11 @@ assert(event(sample))
 assert(!event({...sample,comment_id:undefined}))
 assert(!event({...sample,type:'ticket.created'}))
 let n = 0
+require('./airedale/verify.cjs')
+for (const file of ['collie/verify-r4.cjs', 'agents/verify-r6.cjs']) {
+  if (fs.existsSync(__dirname + '/' + file)) require('node:child_process').execFileSync(
+    process.execPath, [__dirname + '/' + file], {stdio: 'inherit'})
+}
 for(const app of ['airedale','collie','integrations']){
   const doc = yaml.parse(load(app+'/openapi.yaml'))
   assert.equal(doc.openapi,'3.1.0')
@@ -41,7 +46,8 @@ for(const app of ['airedale','collie','integrations']){
       const parameters = op.parameters.map(p => p.$ref ? doc.components.parameters[p.$ref.split('/').pop()] : p)
       for(const [,key] of path.matchAll(/{(\w+)}/g)) assert(parameters.some(p=>p.name===key && p.in==='path' && p.required))
       // Collie component schemas and responses are checked together with their examples.
-      if(app==='collie' && op.tags?.includes('WorkspaceAdministration')){
+      if((app==='collie' && op.tags?.includes('WorkspaceAdministration')) ||
+         (app==='airedale' && op.tags?.includes('AiredaleR3'))){
         n++
         continue
       }

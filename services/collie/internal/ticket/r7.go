@@ -1,0 +1,93 @@
+package ticket
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+
+	"collie/internal/identity"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// AnalysisAccess is valid only inside the authorized transaction.
+type AnalysisAccess struct {
+	Tx                                          pgx.Tx
+	Org, Workspace, User, Ticket, Input, Source string
+	Builtin                                     bool
+}
+
+func AnalysisError(code int) error { return status(code) }
+
+// AnalysisHandler shares ticket's credential recheck, workspace lock, RLS and live source check.
+func AnalysisHandler(p *pgxpool.Pool, c Config, next func(*http.Request, AnalysisAccess) (any, string, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Content-Type", "application/json")
+		a, err := identity.Authenticate(r, p)
+		if err != nil {
+			identity.WriteError(w, err)
+			return
+		}
+		s := request{Context: r.Context(), Config: c, r: r, user: a.UserID, ws: strings.ToLower(r.PathValue("workspaceId")), tid: strings.ToLower(r.PathValue("ticketId")), write: r.Method == "PUT", action: "readAnalysis"}
+		if !valid(s.ws) || s.tid != "" && !valid(s.tid) || r.URL.RawQuery != "" {
+			failure(w, bad)
+			return
+		}
+		tx, err := p.Begin(s)
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		defer tx.Rollback(s)
+		s.tx = tx
+		if err = s.authorize(a); err != nil {
+			failure(w, err)
+			return
+		}
+		if s.tid == "" {
+			if !s.manage {
+				failure(w, denied)
+				return
+			}
+			if s.write {
+				tags := r.Header.Values("If-Match")
+				if len(tags) == 0 {
+					failure(w, status(428))
+					return
+				}
+				if len(tags) != 1 || !strong.MatchString(tags[0]) {
+					failure(w, bad)
+					return
+				}
+			}
+		} else {
+			var allowed bool
+			err = s.row(`select exists(select from member_roles m join users u on u.id=$2 where m.member_id=$1 and u.kind='human' and m.role in ('admin','developer','reviewer'))`, s.member, s.user).Scan(&allowed)
+			if err != nil {
+				failure(w, err)
+				return
+			}
+			if !allowed {
+				failure(w, denied)
+				return
+			}
+			if err = s.load(s.tid); err != nil {
+				failure(w, err)
+				return
+			}
+		}
+		out, tag, err := next(r, AnalysisAccess{Tx: tx, Org: s.org, Workspace: s.ws, User: s.user, Ticket: s.tid, Input: str(s.detail, "inputRevision"), Source: str(s.detail, "sourceRevision"), Builtin: s.binding.kind == "builtin"})
+		if err == nil {
+			err = tx.Commit(s)
+		}
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		if tag != "" {
+			w.Header().Set("ETag", tag)
+		}
+		json.NewEncoder(w).Encode(out)
+	}
+}

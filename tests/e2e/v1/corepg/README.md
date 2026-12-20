@@ -25,11 +25,15 @@ python3 "$qa" native-crud native-sync
 
 每服務輸出一行去敏 JSON，依 sha、group、service、stage、passed、result、container、volume、stopped 索引。只計 run.py 的 CASES 清單。跳過、漏跑、重複、非零退出或未確認停止均不得通過。失敗依 stage 定位，重跑另建新庫。保留停止的容器及卷，勿散布原始日誌、環境或卷內容。
 
+Q67 首次建帳需要獨立驗權。僅 identity（collie-admin）、vault（TestVault 直接呼叫 identity.Bootstrap）與 api（TestV07）由執行器建立 fixture_ops，加入該服務的 account_ops 群組。accounts 的原版 CHECK 自建 synthetic，驗證未授權、授權與撤權，勿預先授權。其餘組別不建立維運角色。
+
 ## 本卡乾跑索引
 
 基準 `19c2b5060cb1532dbe0855cfb37b4e24d5726553` 加本目錄工作版。Go 1.27.4，Linux arm64。首次建置選到舊版 Go，固定離線工具鏈後重跑。
 
 - identity / collie 通過 TestPassword、TestIdentity，無跳過。容器 5d1f5a271d55 已停止，保留卷 52d3858f84de40b4fa2a605ee1de0e83ed3af1b23be9355eb9a1dbdeb1d575cc。
 - 其餘僅離線編譯，未判定 PG 通過。正式 RC 由獨立 QA 同版重跑。
+
+RC2 修正自驗以 `2bb31d8dbb96a6b5349d54bc15156254093e7af8` 加本目錄工作版執行 `python3 tests/e2e/v1/corepg/run.py vault`。TestEnvelope、TestVault 均通過，無跳過。容器 81e574cc8dae 已停止，保留卷 1757bde3868ba2cb872b3a3d7455fac4751f7ed7c6d7fd71296becf92d72d988。其他組別僅核對程式與環境需求，未重跑。
 
 本入口未串入 make e2e。三庫聯驗、Receiver、錯版與越權故障注入全矩陣、外部 IdP、真物件儲存、瀏覽器、獨立 CLI／MCP、雙程序重啟對帳與跨服務實站仍需另驗。帳號專項不代表 V08 或 V21 完成。

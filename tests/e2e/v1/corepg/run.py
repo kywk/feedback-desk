@@ -157,7 +157,7 @@ def exercise(group, svc, dest, cid, env, report):
         "scope": dict(AIREDALE_SYNTHETIC="1"),
         "api": dict(AIREDALE_V07="1"),
     }[group])
-    if group in ("identity", "api"):
+    if group in ("identity", "vault", "api"):
         variables[svc.upper()+"_OPS_USER"] = "fixture_ops"
         variables[svc.upper()+"_OPS_PASSWORD"] = env["OPS_PASSWORD"]
         sql(f"""\\getenv pw OPS_PASSWORD

@@ -12,10 +12,14 @@ import (
 	"strings"
 	"testing"
 
+	"collie/internal/agent"
+	"collie/internal/agentadmin"
 	"collie/internal/analysis"
+	"collie/internal/integration/mcp"
 	"collie/internal/queue"
 	"collie/internal/source"
 	"collie/internal/ticket"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -93,12 +97,12 @@ func TestFresh(t *testing.T) {
 	conn := id()
 	exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'airedale','demo','https://example.invalid','site',true,'healthy')", conn, org)
 	exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'demo','{read,sync,comment}')", id(), org, ws, conn)
-	ai, grant, provider, instruction, def := id(), id(), id(), id(), id()
+	ai, grant, instruction, bridge, externalGrant := id(), id(), id(), id(), id()
 	exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'llm','fake','https://fake.invalid','fake',true,'healthy')", ai, org)
 	exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'fake','{invoke}')", grant, org, ws, ai)
-	exec("insert into ai_providers(id,organization_id,workspace_id,grant_id,kind,enabled,config) values($1,$2,$3,$4,'managed',true,'{}')", provider, org, ws, grant)
 	exec("insert into instructions values($1,now(),$2,$3,'pm',1,'demo','{}','{}','{}')", instruction, org, ws)
-	exec("insert into agent_definitions(id,organization_id,workspace_id,provider_id,role,name,version,target,capabilities,params,instruction_id) values($1,$2,$3,$4,'pm','fake',1,'fake','{}','{}',$5)", def, org, ws, provider, instruction)
+	exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'bridge','bridge','https://bridge.invalid','bridge',true,'healthy')", bridge, org)
+	exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'bridge','{invoke}')", externalGrant, org, ws, bridge)
 	commit := func() {
 		if e := tx.Commit(ctx); e != nil {
 			t.Fatal(e)
@@ -117,6 +121,7 @@ func TestFresh(t *testing.T) {
 	cfg := ticket.Config{Reader: f}
 	ticket.Register(mux, p, cfg)
 	Register(mux, p, cfg)
+	agentadmin.Register(mux, p)
 	call := func(role, method, path, tag, body string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api/v1/workspaces/"+ws+path, strings.NewReader(body))
@@ -143,6 +148,73 @@ func TestFresh(t *testing.T) {
 		t.Fatal(v)
 	}
 	tag := w.Header().Get("ETag")
+	var manual analysis.Receipt
+	if json.Unmarshal(call("reporter", "POST", "/tickets", "", `{"summary":"manual","description":"body"}`, 202).Body.Bytes(), &manual) != nil {
+		t.Fatal("manual ticket")
+	}
+	ticketPath := "/tickets/" + manual.ResourceID
+	manualTag := call("reporter", "GET", ticketPath, "", "", 200).Header().Get("ETag")
+	call("reporter", "POST", ticketPath+"/messages", manualTag, `{"visibility":"public","body":"update"}`, 202)
+
+	vault, e := pgxpool.New(ctx, "postgres://collie_vault:"+os.Getenv("T17_VAULT")+"@127.0.0.1:5432/collie?sslmode=disable")
+	if e != nil {
+		t.Fatal(e)
+	}
+	defer vault.Close()
+	ref := id()
+	vs := source.Scope{Pool: vault, Org: org, Workspace: ws, User: admin}
+	if e = vs.Within(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, "insert into secrets(id,organization_id,provider,key_version,secret_ref) values($1,$2,'synthetic','1','synthetic-ref')", ref, org)
+		return err
+	}); e != nil {
+		t.Fatal(e)
+	}
+	begin()
+	exec("update connections set secret_id=$1 where id=$2", ref, ai)
+	commit()
+	create := func(path, tag, body string) map[string]any {
+		var out map[string]any
+		if json.Unmarshal(call("admin", "POST", path, tag, body, 200).Body.Bytes(), &out) != nil {
+			t.Fatal(path)
+		}
+		return out
+	}
+	register := func(grant, protocol string) (string, string) {
+		provider := create("/agent-providers", "", fmt.Sprintf(`{"grantId":%q,"protocol":%q}`, grant, protocol))["resourceId"].(string)
+		def := create("/agents", "", fmt.Sprintf(`{"providerId":%q,"role":"pm","capabilities":["text"],"instructionRevision":1}`, provider))["resourceId"].(string)
+		return provider, def
+	}
+	provider, def := register(grant, "responses")
+	_, external := register(externalGrant, "bridge")
+	agentPath := "/agents/" + external
+	pairing := create(agentPath+"/pairings", call("admin", "GET", agentPath, "", "", 200).Header().Get("ETag"), `{"instanceName":"test","concurrency":1}`)
+	payload, _ := json.Marshal(map[string]any{"instanceRef": pairing["resourceId"], "code": pairing["code"]})
+	for _, want := range []int{200, 401} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest("POST", "/api/v1/agent-pairings/exchange", strings.NewReader(string(payload))))
+		if rec.Code != want {
+			t.Fatal("pair exchange", rec.Code)
+		}
+		if want == 200 {
+			var token struct{ Credential string }
+			if json.Unmarshal(rec.Body.Bytes(), &token) != nil || token.Credential == "" {
+				t.Fatal("missing credential")
+			}
+			server := mcp.Server{Store: agent.Store{DB: p}}
+			if server.Scope.OrganizationID.Scan(org) != nil || server.Scope.WorkspaceID.Scan(ws) != nil || server.Scope.UserID.Scan(admin) != nil {
+				t.Fatal("scope")
+			}
+			for _, body := range []string{`{"jsonrpc":"2.0","id":1,"method":"initialize"}`, `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"task_list","arguments":{"cursor":""}}}`} {
+				r := httptest.NewRequest("POST", "/bridge", strings.NewReader(body))
+				r.Header.Set("Authorization", "Bearer "+token.Credential)
+				reply := httptest.NewRecorder()
+				server.ServeHTTP(reply, r)
+				if reply.Code != 200 {
+					t.Fatal("bridge", reply.Code)
+				}
+			}
+		}
+	}
 	v.Policy.Enabled = true
 	v.Policy.TokenBudget = 99
 	v.Policy.CostLimit = "0.00000001"
@@ -163,6 +235,10 @@ func TestFresh(t *testing.T) {
 	if !strings.Contains(w.Body.String(), def) || !strings.Contains(w.Body.String(), "0.00000001") {
 		t.Fatal(w.Body)
 	}
+	v.Policy.TokenBudget = 10000
+	v.Policy.CostLimit = "1"
+	tag = call("admin", "PUT", path, tag, body(), 200).Header().Get("ETag")
+	testManagedPM(t, source.Scope{Pool: p, Org: org, Workspace: ws, User: id()}, call, ai, provider, def, instruction)
 	w = call("reporter", "POST", "/tickets", "", `{"summary":"demo","description":"demo"}`, 202)
 	var receipt analysis.Receipt
 	if e = json.Unmarshal(w.Body.Bytes(), &receipt); e != nil {
@@ -219,7 +295,7 @@ func TestFresh(t *testing.T) {
 	}
 	begin()
 	var ok bool
-	if e = tx.QueryRow(ctx, `select (select count(*) from audit_logs where action='replaceAnalysisPolicy')=2 and not exists(select from role_routes where enabled) and (select state='cancelled' from work_items where id=$1)`, job).Scan(&ok); e != nil || !ok {
+	if e = tx.QueryRow(ctx, `select (select count(*) from audit_logs where action='replaceAnalysisPolicy')=3 and not exists(select from role_routes where enabled) and (select state='cancelled' from work_items where id=$1)`, job).Scan(&ok); e != nil || !ok {
 		t.Fatal(ok, e)
 	}
 	commit()

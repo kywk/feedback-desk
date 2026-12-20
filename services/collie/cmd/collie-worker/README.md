@@ -2,7 +2,7 @@
 
 沿用 DATABASE_URL、DB_MANIFEST（預設 db/manifest.json）、COLLIE_ORG_ID、
 COLLIE_WORKSPACE_ID、COLLIE_WORKER_USER、COLLIE_AIREDALE_ORIGIN、
-COLLIE_AIREDALE_TOKEN_DIR。COLLIE_BINDING_ID 選填，只控制來源同步。
+COLLIE_AIREDALE_TOKEN_DIR。僅內建來源時可同時省略兩項 Airedale 設定。指定 COLLIE_BINDING_ID 同步時須提供兩項。
 未設定 COLLIE_ANALYSIS_CONFIG 時只處理留言 Outbox 與選用同步，不領分析工作，保留人工操作。
 
 啟用時將 COLLIE_ANALYSIS_CONFIG 指向部署者管理的絕對 JSON 路徑（一般檔案，0600）。
@@ -15,7 +15,7 @@ COLLIE_AIREDALE_TOKEN_DIR。COLLIE_BINDING_ID 選填，只控制來源同步。
 
 - Binding、Provider、Definition、Instruction 為核准來源、提供者、PM 定義和指引的 UUIDv7。
   Version 為提供者 row_version 正整數。Target、Protocol、Endpoint、Currency
-  對應模型或別名、協定、連線 HTTPS 端點及預算幣別。須已啟用政策、PM 路由及 invoke 授權。
+  對應模型或別名、協定、連線 HTTPS 端點及預算幣別。須已啟用政策、PM 路由及 invoke 授權。R6 建立的提供者未指定幣別時採用部署設定 Currency，已有幣別則須相符。
 - SummarySHA256 為非空小寫十六進位字串陣列。僅列入已審核可外送的摘要，
   對標題、換行、描述串接後的前 2048 字元取 UTF-8 SHA-256，不額外補換行。
   未核准或路由不符時由分析流程交人工。僅准 PM 文字，無附件、知識、工具或自動替代路由。
@@ -31,6 +31,6 @@ COLLIE_AIREDALE_TOKEN_DIR。COLLIE_BINDING_ID 選填，只控制來源同步。
 
 ## 整合限制
 
-需合入 analysis.Engine 及 conversation.Service。管理與配對發碼、外部獨立查回與停止證明、
+先備妥工作區核准指引，再由管理 API 建立提供者和角色定義。外部實例由管理 API 發碼，透過 /api/v1/agent-pairings/exchange 一次兌換，與 MCP task_pair 分開。外部獨立查回與停止證明、
 RD 選庫決策尚未接入。未證實停止與回收時不重送。整合後在 services/collie 執行
 `unset GOROOT; go test ./cmd/collie-worker ./internal/analysisworker`。

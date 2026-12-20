@@ -51,6 +51,7 @@ func (w *Worker) check(ctx context.Context, tx pgx.Tx, s platform.Scope, t agent
 	if e.Action == "recover" || e.Action == "cancel" || e.Action == "cancelled" {
 		return authority.Decision{Caller: true, Recovery: true}, nil
 	}
+	// V1 instructions are immutable. FOR SHARE requires UPDATE, which collie_app lacks.
 	var external string
 	err := tx.QueryRow(ctx, `select x.external_id from work_items j
  join ticket_versions v on v.id=$1 join tickets x on x.id=v.ticket_id
@@ -58,9 +59,9 @@ func (w *Worker) check(ctx context.Context, tx pgx.Tx, s platform.Scope, t agent
  join connections c on c.id=g.connection_id join instructions i on i.id=$3
  join users u on u.id=scope_id('app.user_id')
  where j.id=$4 and j.lease_owner=$5 and x.binding_id=$6 and c.endpoint=$7
- and u.kind='service' and (c.private_workspace_id is null or c.private_workspace_id=x.workspace_id)
+ and (a.kind='external' or c.secret_id is not null) and g.resource_ref=$10 and u.kind='service' and (c.private_workspace_id is null or c.private_workspace_id=x.workspace_id)
  and (a.kind<>'managed' or i.body=$8) and (a.kind<>'corgi' or a.parent_ref=$9)
- for share of j,x,c,i,u`, t.Version, c.Provider, c.Instruction, t.Work, w.owner, c.Binding, c.Endpoint, c.Guide, c.Parent).Scan(&external)
+ for share of j,x,c,u`, t.Version, c.Provider, c.Instruction, t.Work, w.owner, c.Binding, c.Endpoint, c.Guide, c.Parent, c.Target).Scan(&external)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return deny, agent.ErrDenied
 	}

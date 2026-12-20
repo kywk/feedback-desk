@@ -16,4 +16,4 @@ analysisapi.Register(mux, pool, cfg)
 - 目前輸入下已完成的 PM 任務將 analysis.PM 寫入 analyses.findings.pm 或直接寫入 findings。evidenceRefs 使用同單的當版 ticket_versions.id、可見留言或附件 UUID、有效 evidence.id（revision 對應 iN 或來源版本）。任一引用無法確認時隱藏整份 PM，避免摘要洩漏。
 - 追問寫 route=ask。delivery.operationId 對應 postMessage 收據 id 與公開留言 comment_ref，target_ref 是工單 UUID。跨輸入按 recorded 操作去重，外部還需 external_ref。查詢時重建送達狀態。
 
-在 services/collie 執行 `sh internal/analysisapi/test-postgres.sh`。使用本機映像及離線 Go 快取，新容器無對外網路，僅使用合成資料與來源替身。成功移除本次容器及匿名卷，失敗保留現場。
+在 services/collie 執行 `sh internal/analysisapi/test-postgres.sh`。使用本機映像及離線 Go 快取，新容器無對外網路，僅使用合成資料與來源替身。使用 TLS 回環模型驗證代管 PM、公開留言與送達計次。結束後停止 PostgreSQL 容器並保留資料卷。

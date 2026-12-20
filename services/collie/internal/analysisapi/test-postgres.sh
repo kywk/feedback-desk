@@ -10,12 +10,8 @@ cid=$(docker run --pull=never -d --network none \
  -e POSTGRES_DB=collie -e POSTGRES_PASSWORD="$(openssl rand -hex 24)" \
  -e R2_VAULT_PASSWORD="$vault" -e R2_APP_PASSWORD="$pw" -e R2_MIGRATOR_PASSWORD="$migrator" -e POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C" \
  -v "$PWD/../../deploy/r2/init-roles.sh:/docker-entrypoint-initdb.d/roles.sh:ro" postgres:16.11-alpine)
-trap 'status=$?
- if [ "$status" -eq 0 ]; then
-  docker rm -fv "$cid" >/dev/null
- else
-  echo "保留測試資料庫容器 $cid" >&2
- fi' EXIT
+echo "T17 PostgreSQL $cid"
+trap 'docker stop "$cid" >/dev/null' EXIT
 for i in $(seq 1 60); do
  if docker exec "$cid" pg_isready -h 127.0.0.1 -U postgres -d collie >/dev/null; then break; fi
  sleep 1
@@ -36,6 +32,6 @@ GOARCH=$(docker image inspect --format '{{.Architecture}}' postgres:16.11-alpine
 export GOARCH
 go test -c -o "$tmp/check" ./internal/analysisapi
 docker cp "$tmp/check" "$cid:/tmp/check"
-docker exec -u postgres -e T17_FRESH="$pw" "$cid" /tmp/check -test.v
+docker exec -u postgres -e T17_VAULT="$vault" -e T17_FRESH="$pw" "$cid" /tmp/check -test.v
 rm "$tmp/check"
 rmdir "$tmp"

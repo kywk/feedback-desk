@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -49,6 +50,16 @@ func TestAgentManagementRoutes(t *testing.T) {
 	} {
 		if _, pattern := mux.Handler(httptest.NewRequest(method, path, nil)); pattern == "" {
 			t.Fatal("missing route", path)
+		}
+	}
+}
+
+func TestAnalysisRoutes(t *testing.T) {
+	mux := managementRoutes(nil)
+	for _, path := range []string{"GET /analysis-policy", "PUT /analysis-policy", "GET /tickets/t/analysis"} {
+		method, suffix, _ := strings.Cut(path, " ")
+		if _, pattern := mux.Handler(httptest.NewRequest(method, "/api/v1/workspaces/w"+suffix, nil)); pattern == "" {
+			t.Fatal(path)
 		}
 	}
 }

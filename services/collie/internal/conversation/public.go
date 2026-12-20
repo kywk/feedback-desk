@@ -89,6 +89,5 @@ func (x review) decide(p *analysis.PM) *analysis.PublicMessage {
 	if x.mode == "observe" {
 		return nil
 	}
-	p.Delivery = &analysis.Delivery{OperationID: id(), State: "pending"}
 	return &analysis.PublicMessage{Body: body}
 }

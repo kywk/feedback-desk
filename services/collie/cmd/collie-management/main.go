@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"collie/internal/agentadmin"
+	"collie/internal/analysisapi"
 	"collie/internal/identity"
 	"collie/internal/integration/airedale"
 	"collie/internal/platform"
@@ -58,14 +59,16 @@ func managementRoutes(pool *pgxpool.Pool) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", platform.Readiness(pool))
 	identity.Register(mux, pool)
-	ticket.Register(mux, pool, ticket.Config{
+	cfg := ticket.Config{
 		Origin:    os.Getenv("COLLIE_PUBLIC_ORIGIN"),
 		UploadDir: os.Getenv("COLLIE_UPLOAD_DIR"),
 		Reader: airedale.Reader{
 			Origin:   os.Getenv("COLLIE_AIREDALE_ORIGIN"),
 			TokenDir: os.Getenv("COLLIE_AIREDALE_TOKEN_DIR"),
 		},
-	})
+	}
+	ticket.Register(mux, pool, cfg)
+	analysisapi.Register(mux, pool, cfg)
 	workspace.Register(mux, pool)
 	agentadmin.Register(mux, pool)
 	template.Register(mux, pool)

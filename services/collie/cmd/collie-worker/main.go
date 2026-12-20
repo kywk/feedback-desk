@@ -50,12 +50,19 @@ func main() {
 			log.Fatal("invalid worker scope")
 		}
 	}
-	adapter := airedale.Reader{Origin: required("COLLIE_AIREDALE_ORIGIN"), TokenDir: required("COLLIE_AIREDALE_TOKEN_DIR")}
-	q := queue.Store{Scope: scope, Reader: adapter, Limit: 1, TTL: 30 * time.Second, MaxAttempts: 5}
+	adapter := airedale.Reader{Origin: os.Getenv("COLLIE_AIREDALE_ORIGIN"), TokenDir: os.Getenv("COLLIE_AIREDALE_TOKEN_DIR")}
+	var writer source.Writer
+	if adapter.Origin != "" {
+		writer = adapter
+	}
+	q := queue.Store{Scope: scope, Reader: writer, Limit: 1, TTL: 30 * time.Second, MaxAttempts: 5}
 	sync := intake.Sync{Scope: scope, Reader: adapter, Binding: os.Getenv("COLLIE_BINDING_ID")}
+	if (adapter.Origin == "") != (adapter.TokenDir == "") || sync.Binding != "" && adapter.Origin == "" {
+		log.Fatal("incomplete Airedale configuration")
+	}
 	path := os.Getenv("COLLIE_ANALYSIS_CONFIG")
 	if path != "" {
-		worker, err := analysisworker.New(ctx, q, adapter, path)
+		worker, err := analysisworker.New(ctx, q, writer, path)
 		if err != nil {
 			log.Fatal("invalid analysis configuration or principal")
 		}
@@ -77,7 +84,7 @@ func main() {
 
 func runSources(ctx context.Context, sync intake.Sync, q *queue.Store, adapter airedale.Reader) {
 	for ctx.Err() == nil {
-		if q != nil {
+		if q != nil && adapter.Origin != "" {
 			if err := q.Deliver(ctx, adapter); err != nil && !errors.Is(err, pgx.ErrNoRows) {
 				log.Print("comment delivery pending or blocked")
 			}

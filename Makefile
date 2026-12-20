@@ -8,7 +8,7 @@ clients := --filter @airedale/airedale-client --filter @airedale/collie-client
 single := $(addprefix build-,$(projects))
 go_modules := dbcheck airedale collie webhook-receiver
 go_tests := $(addprefix test-,$(go_modules))
-collie_commands := collie collie-admin collie-bridge-api collie-inspect collie-management collie-native collie-repair collie-worker
+collie_commands := collie-admin collie-bridge-api collie-inspect collie-management collie-native collie-repair collie-worker
 collie_builds := $(addprefix build-,$(collie_commands))
 probe_builds := build-airedale-dbprobe build-collie-dbprobe build-webhook-receiver-dbprobe
 service_builds := build-airedale build-webhook-receiver build-dbcheck build-collie-vault \
@@ -20,16 +20,24 @@ SERVICE ?= all
 R2_PROJECT ?= dev
 
 .PHONY: $(runtime_builds) $(runtime_tests) test-r6-contracts test-contracts
-.PHONY: bootstrap build build-ts $(service_builds) build-legacy $(single) generate \
+.PHONY: bootstrap build build-ts $(service_builds) $(single) generate \
         check-generated check-boundaries lint test $(go_tests) verify db-init db-manifest
+
+bootstrap_modules := $(addprefix services/,$(go_modules)) $(addprefix runtimes/,$(runtimes))
 
 bootstrap:
 	@node -e 'if (!/^22\.23\./.test(process.versions.node)) throw Error("需要 Node 22.23.x")'
 	@test "$$(pnpm --version)" = 11.25.0 || { echo '需要 pnpm 11.25.0'; exit 1; }
-	pnpm install --frozen-lockfile
-	@set -e; for module in $(addprefix services/,$(go_modules)) $(addprefix runtimes/,$(runtimes)); do $(GO) -C "$$module" mod download; done
+	pnpm install --frozen-lockfile $(if $(filter 1,$(OFFLINE)),--offline)
+ifeq ($(OFFLINE),1)
+	@set -e; for module in $(bootstrap_modules); do \
+		GOPROXY=off $(GO) -C "$$module" list -deps -test ./... >/dev/null; \
+	done
+else
+	@set -e; for module in $(bootstrap_modules); do $(GO) -C "$$module" mod download; done
+endif
 
-build: build-ts $(service_builds) $(runtime_builds) build-legacy
+build: build-ts $(service_builds) $(runtime_builds)
 
 build-ts: check-boundaries
 	pnpm -r run build
@@ -59,9 +67,6 @@ build-agent-runtime:
 build-agent-bridge build-repair-runner: build-%:
 	$(GO) -C runtimes/$* build -o dist/$* .
 
-build-legacy:
-	pnpm run build
-
 generate:
 	pnpm $(clients) --fail-if-no-match run generate
 
@@ -73,7 +78,6 @@ check-boundaries:
 
 lint: check-boundaries
 	pnpm -r run typecheck
-	pnpm run typecheck
 
 $(go_tests): test-%:
 	$(GO) -C services/$* test ./...
@@ -89,7 +93,6 @@ test-contracts:
 
 test: test-contracts $(runtime_tests) $(go_tests)
 	pnpm -r --if-present run test
-	pnpm test
 
 db-init:
 	GO="$(GO)" R2_PROJECT="$(R2_PROJECT)" bash scripts/r2/db-init.sh init "$(SERVICE)"

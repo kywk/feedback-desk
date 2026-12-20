@@ -3,6 +3,11 @@ import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
 
 const read = file => readFileSync(file, 'utf8');
+const root = JSON.parse(read('package.json'));
+if (!root.private || root.bin || root.scripts?.prepare) {
+    throw Error('根套件須維持私有，不得提供 CLI 或安裝時建置入口');
+}
+
 const projects = [
     'apps/airedale-web', 'apps/collie-web', 'apps/airedale-cli', 'apps/collie-cli',
     'packages/ui', 'packages/airedale-client', 'packages/collie-client',
@@ -13,6 +18,9 @@ function check(file, specifier, options = {}) {
     const resolved = ts.resolveModuleName(path, resolve(file), options, ts.sys).resolvedModule;
     const target = resolved?.resolvedFileName ?? resolve(dirname(file), path);
     const privateRoot = /^(services|runtimes|src\/worker)(\/|$)/;
+    if (/^(src|client|migrations)(\/|$)/.test(relative('.', target))) {
+        throw Error(`${file} 不得引用已退役的根目錄模組 ${specifier}`);
+    }
     if (privateRoot.test(relative('.', target)) ||
         privateRoot.test(path.replace(/^(?:\.{1,2}\/|@[^/]+\/|\/)+/, '')) ||
         /^(?:@airedale\/)?(?:airedale|collie|dbcheck|webhook-receiver)\/internal(?:\/|$)/.test(path) ||

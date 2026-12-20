@@ -14,7 +14,7 @@ interface Route {
   output: object
   etag: boolean
 }
-declare const COLLIE_ROUTES: Partial<Record<keyof operations, Route>>
+declare const COLLIE_ROUTES: Record<string, Route>
 const routes = COLLIE_ROUTES
 class CliError extends Error {}
 
@@ -43,7 +43,7 @@ async function readInput() {
 async function main() {
   const [command, ...extra] = process.argv.slice(2)
   if (!command || command === '--help') {
-    console.log('collie <operationId> < JSON，* 為必填。登入需以管線接收 fd 3，詳見 README。')
+    console.log('collie <operationId> < JSON，* 為必填。登入、發碼及交換需以管線接收 fd 3，詳見 README。')
     for (const [name, route] of Object.entries(routes)) {
       const fields = Object.keys(route.input.properties).map(k => k + (route.input.required.includes(k) ? '*' : ''))
       console.log(name, route.summary, fields.join(' '))
@@ -51,14 +51,21 @@ async function main() {
     return
   }
   if (extra.length || !Object.hasOwn(routes, command)) throw new CliError('不支援的命令或參數')
-  const route = routes[command as keyof operations]!
+  const route = routes[command]
   const url = new URL(route.path, origin())
   const headers = new Headers({ Accept: 'application/json' })
-  if (command === 'loginLocal') {
+  const exchange = command === 'exchangeAgentPairing'
+  const issue = command === 'issueAgentPairing'
+  if (command === 'loginLocal' || exchange || issue) {
     let pipe = false
-    try { pipe = fstatSync(3).isFIFO() || fstatSync(3).isSocket() } catch {}
-    if (!pipe) throw new CliError('登入需要 fd 3 私有管線')
-  } else {
+    try {
+      const fd = fstatSync(3)
+      // An unassigned fd 3 can be a read-only internal Node pipe on macOS.
+      pipe = (fd.isFIFO() || fd.isSocket()) && writeSync(3, Buffer.alloc(0)) === 0
+    } catch {}
+    if (!pipe) throw new CliError('需要 fd 3 私有管線')
+  }
+  if (command !== 'loginLocal' && !exchange) {
     const token = process.env.COLLIE_TOKEN
     if (!token || !/^[!-~]+$/.test(token)) throw new CliError('需要 COLLIE_TOKEN')
     headers.set('Authorization', 'Bearer ' + token)
@@ -75,6 +82,7 @@ async function main() {
     if (location === 'query') url.searchParams.set(name, value)
     if (location === 'header') {
       if (!/^[!-~]+$/.test(value)) throw new CliError('無效的標頭')
+      if (name === 'If-Match' && !/^"[^"\s]+"$/.test(value)) throw new CliError('需要強 ETag')
       headers.set(name, value)
     }
   }
@@ -89,6 +97,16 @@ async function main() {
   const etag = route.etag ? response.headers.get('etag') : undefined
   if (!ajv.validate(route.output, data) || (route.etag && !/^"[^"\s]+"$/.test(etag ?? ''))) {
     throw new CliError('回應不符合 API 契約')
+  }
+  if (issue || exchange) {
+    const pairing = data as Record<string, string>
+    const secret = exchange ? pairing.credential : pairing.code
+    if (secret !== undefined) {
+      const bytes = Buffer.from(secret)
+      if (writeSync(3, bytes) !== bytes.length) throw new CliError('無法傳遞配對資料')
+    }
+    console.log(JSON.stringify({ status: response.status, data: issue ? { resourceId: pairing.resourceId } : {} }))
+    return
   }
   if (command === 'loginLocal') {
     const { accessToken, userId, expiresAt } = data as operations['loginLocal']['responses'][200]['content']['application/json']

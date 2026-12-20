@@ -37,3 +37,18 @@
 - controlTicket 與 acceptTicket 沿用上方補件的外層欄位，替換 body。先查 readTicket 的 allowedActions，執行時服務重新驗權。指派用 `{"action":"assign","userId":"<UUID>"}`，不會停止 AI。接手用 `{"action":"takeover"}`，交回用 return_ai，分析用 analyze，暫停用 pause。
 - close、reopen（限內建單）、cancel、reconcile 在 action 外必填 reason。approve、reject 另需 planId、planRevision、policyRevision。報案人驗收用 acceptTicket，body 填 outcome（resolved、unresolved、help）及選填 comment。
 - 用工作中的 taskId 與 workspaceId 查 readTask。取消前確認目標，cancelTask 傳這兩欄、任務本身的 If-Match、Idempotency-Key 和 `{"reason":"人工接手"}` 作為 body。cancelling 仍須追蹤至停止。
+
+## Agent 管理與配對
+
+工作區管理員以 workspaceId 查 listAgentRegistry。registerAgentProvider 用既有 grantId、protocol 登記提供者，defineAgent 指定 role、providerId、capabilities、instructionRevision。兩者都帶 Idempotency-Key，不傳提供者金鑰。
+
+1. 外部 Agent 用定義 id 呼叫 readAgentDefinition，將 etag 原值放入 If-Match。issueAgentPairing 另帶 workspaceId、id、Idempotency-Key 與 body 的 instanceName、concurrency。
+2. 發碼和交換都須預先接好 fd 3 私有管線，交給受信任的接收端。首次發碼只在 fd 3 寫出原始配對碼，標準輸出回傳 data.resourceId。原鍵重送不補發配對碼。
+3. 十分鐘內將 resourceId 作為 instanceRef，與 code 一起放進 body，透過標準輸入呼叫 exchangeAgentPairing。此命令不傳工作階段權杖，只在 fd 3 寫出原始 credential。不要合併到一般輸出或記錄管線內容。
+4. 遺失憑證時用實例 id、workspaceId 查 readAgentInstance，帶回該實例的 If-Match 呼叫 revokeAgentInstance，再以新名稱配對。
+
+## 分析與程式庫
+
+- readAnalysisPolicy 取得 etag 與 data.policy。replaceAnalysisPolicy 用該 If-Match，將完整政策放入 body，costLimit 保留十進位字串。
+- listRepositories 查清單。createRepository 帶 Idempotency-Key 與完整設定，成功回 201。readRepository 另帶 repositoryId。replaceRepository 使用單庫 etag 作 If-Match，body 傳完整 data.config，含全套規則。遠端庫只用無憑證的 HTTPS 或 SSH 位址及 grantId。
+- readAnalysis 帶 workspaceId、ticketId，結果含能力、缺項與可見審查歷史。分析、核准及退回沿用 controlTicket 與 readTicket 的 etag。分析內容限內部查閱，請勿轉貼至公開留言或一般日誌。

@@ -1,3 +1,5 @@
+import r6 from '../../contracts/agents/r6-admin.examples.json' with { type: 'json' }
+import r7 from '../../contracts/agents/r7.examples.json' with { type: 'json' }
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
@@ -16,14 +18,16 @@ const base = '/api/v1/workspaces/' + workspaceId
 const ticket = { workspaceId, ticketId }
 const receipt = { resourceId: ticketId, operationId: fixtureId(), state: 'accepted' }
 
-test('T09、T10 公開 API 與拒絕路徑', async t => {
+const pairingCode = fixtureId(), credential = 'ab'.repeat(32)
+
+async function loopback(t) {
   const requests = []
   let reply
   const server = createServer(async (req, res) => {
     let raw = ''
     for await (const chunk of req) raw += chunk
     requests.push({ method: req.method, url: req.url, headers: req.headers, body: raw && JSON.parse(raw) })
-    res.writeHead(reply.status, { 'Content-Type': 'application/json', ...reply.headers })
+    res.writeHead(reply.status ?? 500, { 'Content-Type': 'application/json', ...reply.headers })
     res.end(JSON.stringify(reply.data))
   })
   server.listen(0, '127.0.0.1')
@@ -31,31 +35,37 @@ test('T09、T10 公開 API 與拒絕路徑', async t => {
   t.after(() => server.close())
   const origin = 'http://127.0.0.1:' + server.address().port
 
-  async function run(command, input, status, data, headers, ok = status === 200 || status === 202) {
+  async function run(command, input, status, data, headers, ok = [200, 201, 202].includes(status), pipe = true) {
     const before = requests.length
     reply = { status, data, headers }
     const child = spawn(process.execPath, ['dist/index.js', command], {
-      env: { COLLIE_URL: origin, COLLIE_TOKEN: token }, stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+      env: { COLLIE_URL: origin, COLLIE_TOKEN: token }, stdio: ['pipe', 'pipe', 'pipe', pipe ? 'pipe' : 'ignore'],
     })
     const output = ['', '', '']
-    child.stdio.slice(1).forEach((stream, i) => stream.setEncoding('utf8').on('data', s => output[i] += s))
+    child.stdio.slice(1).forEach((stream, i) => stream?.setEncoding('utf8').on('data', s => output[i] += s))
     child.stdin.end(JSON.stringify(input))
     const [code] = await once(child, 'close')
     const [out, err, secret] = output
     assert.equal(code, ok ? 0 : 1, err)
     assert.equal(requests.length, before + Number(Boolean(status)))
-    assert.equal(secret, command === 'loginLocal' && ok ? token : '')
-    for (const value of [token, password]) assert.ok(!(out + err).includes(value))
+    const expected = { loginLocal: token, issueAgentPairing: data?.code, exchangeAgentPairing: credential }
+    assert.ok(secret === (ok ? expected[command] ?? '' : ''))
+    for (const value of [token, password, pairingCode, credential]) assert.ok(!(out + err).includes(value))
     if (!ok) assert.equal(out, '')
     if (!status) return
     const request = requests.at(-1)
-    assert.equal(request.headers.authorization, command === 'loginLocal' ? undefined : 'Bearer ' + token)
+    assert.equal(request.headers.authorization, ['loginLocal', 'exchangeAgentPairing'].includes(command) ? undefined : 'Bearer ' + token)
     assert.equal(request.headers['idempotency-key'], input['Idempotency-Key'])
     assert.equal(request.headers['if-match'], input['If-Match'])
     assert.deepEqual(request.body, input.body ?? '')
     return { ...request, result: ok && JSON.parse(out) }
   }
 
+  return run
+}
+
+test('T09、T10 公開 API 與拒絕路徑', async t => {
+  const run = await loopback(t)
   const login = await run('loginLocal', { ...key, body: { login: 'tester', password } }, 200,
     { userId: fixtureId(), accessToken: token, expiresAt: '2030-01-01T00:00:00Z' })
   assert.equal(login.url, '/api/v1/auth/local')
@@ -97,7 +107,7 @@ test('T09、T10 公開 API 與拒絕路徑', async t => {
   await run('postMessage', message, 412, { message: password })
   await run('createTicket', external, 403, { message: token })
   await run('createTicket', external, 409, {})
-  await run('readTicket', ticket, 307, {}, { Location: origin + '/redirect' })
+  await run('readTicket', ticket, 307, {}, { Location: '/redirect' })
   await run('readTicket', ticket, 200, { accessToken: token }, {}, false)
   await run('createTicket', { ...builtin, body: { ...builtin.body, ...external.body } })
   await run('postMessage', { ...message, 'If-Match': '*' })
@@ -132,4 +142,81 @@ test('T09、T10 公開 API 與拒絕路徑', async t => {
   assert.equal((await run('listTicketEvents', ticket, 200, page)).url, path + '/events')
   assert.equal((await run('listTicketJobs', { ...ticket, state: 'leased', eventId: 'a&b' }, 200, page)).url,
     path + '/jobs?state=leased&eventId=a%26b')
+})
+
+test('R6 登記、私有配對管線與撤權', async t => {
+  const run = await loopback(t)
+  const id = fixtureId(), instanceId = fixtureId()
+  const provider = { workspaceId, ...key, body: r6.ProviderInput[0] }
+  const body = r6.DefinitionInput[0]
+  const definition = { id, ...body }
+  const instance = { id: instanceId, definitionId: id, ...r6.Pairing[0], state: 'paired', version: 1, lastSeenAt: null }
+  const created = await run('registerAgentProvider', provider, 200, { resourceId: body.providerId })
+  assert.equal(created.url, base + '/agent-providers')
+  await run('registerAgentProvider', { ...provider, body: r6.ProviderInput[1] })
+  const define = { workspaceId, ...key, body }
+  assert.equal((await run('defineAgent', define, 200, { resourceId: id })).url, base + '/agents')
+  await run('defineAgent', { ...define, body: { ...body, credential } })
+  await run('defineAgent', { ...define, body: r6.DefinitionInput[1] })
+  const registry = { providers: [], definitions: [definition], instances: [instance] }
+  assert.equal((await run('listAgentRegistry', { workspaceId }, 200, registry)).url, base + '/agents')
+  const headers = { ETag: '"v1"' }
+  const agent = { workspaceId, id }
+  const read = await run('readAgentDefinition', agent, 200, definition, headers)
+  assert.equal(read.url, base + '/agents/' + id)
+  const issue = { ...agent, ...key, 'If-Match': read.result.etag, body: r6.Pairing[0] }
+  const resource = { resourceId: instanceId }
+  const issued = await run('issueAgentPairing', issue, 200, { ...resource, code: pairingCode })
+  assert.equal(issued.url, read.url + '/pairings')
+  assert.deepEqual(issued.result.data, resource)
+  await run('issueAgentPairing', issue, 200, resource)
+  await run('issueAgentPairing', issue, 403, { message: pairingCode })
+  await run('issueAgentPairing', issue, undefined, undefined, {}, false, false)
+  const exchange = { body: { instanceRef: instanceId, code: pairingCode } }
+  const paired = await run('exchangeAgentPairing', exchange, 200, { credential })
+  assert.equal(paired.url, '/api/v1/agent-pairings/exchange')
+  assert.deepEqual(paired.result.data, {})
+  await run('exchangeAgentPairing', exchange, 401, { message: credential })
+  const target = { workspaceId, id: instanceId }
+  const current = await run('readAgentInstance', target, 200, instance, headers)
+  assert.equal(current.url, base + '/agent-instances/' + instanceId)
+  const revoke = { ...target, 'If-Match': current.result.etag }
+  const revoked = await run('revokeAgentInstance', revoke, 200, resource)
+  assert.equal(revoked.method, 'DELETE')
+  assert.equal(revoked.url, current.url)
+  await run('revokeAgentInstance', { ...target, 'If-Match': '*' })
+})
+
+test('R7 政策、程式庫、分析與既有工單動作', async t => {
+  const run = await loopback(t)
+  const { Policy: policy, RepositoryInput: config, Analysis, Review } = r7.valid
+  const headers = { ETag: '"v1"' }
+  const view = { policyRevision: '1', policy }
+  const read = await run('readAnalysisPolicy', { workspaceId }, 200, view, headers)
+  assert.equal(read.url, base + '/analysis-policy')
+  const update = { workspaceId, 'If-Match': read.result.etag, body: policy }
+  assert.equal((await run('replaceAnalysisPolicy', update, 200, view, headers)).method, 'PUT')
+  await run('replaceAnalysisPolicy', update, 403, { message: token })
+  await run('replaceAnalysisPolicy', { ...update, body: { ...policy, credential } })
+  const repositoryId = fixtureId()
+  const repo = { repositoryId, ruleVersion: 1, config }
+  const create = { workspaceId, ...key, body: config }
+  const created = await run('createRepository', create, 201, repo, headers)
+  assert.equal(created.url, base + '/repositories')
+  assert.equal(created.method, 'POST')
+  await run('createRepository', { ...create, body: { ...config, locator: 'https://user:pass@fixture.invalid/repo' } })
+  assert.deepEqual((await run('listRepositories', { workspaceId }, 200, [repo])).result.data, [repo])
+  const target = { workspaceId, repositoryId }
+  const current = await run('readRepository', target, 200, repo, headers)
+  assert.equal(current.url, created.url + '/' + repositoryId)
+  const replace = { ...target, 'If-Match': current.result.etag, body: config }
+  assert.equal((await run('replaceRepository', replace, 200, repo, headers)).method, 'PUT')
+  await run('replaceRepository', replace, 412, { message: token })
+  const analysis = await run('readAnalysis', ticket, 200, { ...Analysis, ticketId })
+  assert.equal(analysis.url, base + '/tickets/' + ticketId + '/analysis')
+  await run('readAnalysis', ticket, 404, { message: password })
+  await run('readAnalysis', ticket, 403, { message: token })
+  for (const body of [{ action: 'analyze' }, Review, { ...Review, action: 'reject' }]) {
+    await run('controlTicket', { ...ticket, ...key, ...version, body }, 202, receipt)
+  }
 })

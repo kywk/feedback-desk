@@ -1,0 +1,44 @@
+jira:
+  webhookEvent: jira:issue_updated
+  issue: {id: "101", key: DEMO-1}
+  timestamp: 1767225600000
+jiraComment:
+  webhookEvent: comment_created
+  issue: {id: "101"}
+  comment: {id: "103", updated: "2026-01-01T00:00:00Z"}
+gitlab:
+  object_kind: issue
+  project: {id: 7}
+  object_attributes: {id: 101, iid: 1, action: reopen, updated_at: "2026-01-01T00:00:00Z"}
+gitlabNote:
+  object_kind: note
+  project: {id: 7}
+  object_attributes: {id: 103, noteable_type: Issue, updated_at: "2026-01-01T00:00:00Z"}
+  issue: {id: 101, iid: 1}
+pullDeliveries:
+  items:
+    - deliveryId: &delivery 01900000-0000-7000-8000-000000000015
+      eventId: &event synthetic-1
+      provider: gitlab
+      payload:
+        kind: comment
+        externalId: "101"
+        commentId: "103"
+        occurredAt: "2026-01-01T00:00:00Z"
+        changeRef: note-103-created
+      leaseToken: &lease synthetic-lease
+      leaseUntil: "2026-01-01T00:01:00Z"
+ackDelivery:
+  receiptId: 01900000-0000-7000-8000-000000000016
+  leaseToken: *lease
+readDelivery:
+  deliveryId: *delivery
+  eventId: *event
+  state: quarantined
+  expiresAt: "2026-01-02T00:00:00Z"
+quarantineDelivery: {reason: unverifiable}
+replayDelivery: {reason: reviewed}
+accepted:
+  operationId: 01900000-0000-7000-8000-000000000017
+  resourceId: *delivery
+  state: accepted

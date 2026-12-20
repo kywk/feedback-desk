@@ -6,6 +6,7 @@ import (
 	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -34,6 +35,9 @@ func safe(name string) bool {
 // Walk from / with pinned directory descriptors, never following a link.
 // O_NONBLOCK prevents a substituted FIFO from hanging the inspector.
 func open(dir string, file string) (*os.File, error) {
+	return walk(dir, file, false)
+}
+func walk(dir, file string, directory bool) (*os.File, error) {
 	fd, err := unix.Open("/", unix.O_RDONLY|unix.O_DIRECTORY|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return nil, err
@@ -41,7 +45,7 @@ func open(dir string, file string) (*os.File, error) {
 	parts := strings.Split(strings.TrimPrefix(dir, "/")+"/"+file, "/")
 	for i, p := range parts {
 		flags := unix.O_RDONLY | unix.O_NOFOLLOW | unix.O_CLOEXEC | unix.O_NONBLOCK
-		if i < len(parts)-1 {
+		if directory || i < len(parts)-1 {
 			flags |= unix.O_DIRECTORY
 		}
 		next, e := unix.Openat(fd, p, flags, 0)
@@ -53,7 +57,7 @@ func open(dir string, file string) (*os.File, error) {
 	}
 	f := os.NewFile(uintptr(fd), file)
 	var st unix.Stat_t
-	if unix.Fstat(fd, &st) != nil || st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1 {
+	if unix.Fstat(fd, &st) != nil || !directory && (st.Mode&unix.S_IFMT != unix.S_IFREG || st.Nlink != 1) {
 		f.Close()
 		return nil, denied
 	}
@@ -80,13 +84,16 @@ func hash(b []byte, n int) string {
 	return fmt.Sprintf("%x", sha256.Sum256(b))
 }
 
-// Only loose, content-verified objects. Never load Git config, hooks, filters,
+// Never load Git config, hooks, filters,
 // replacement refs or alternate object stores.
-func object(dir, id, kind string) ([]byte, error) {
+func (store *objects) object(id, kind string) ([]byte, error) {
 	if !oid.MatchString(id) {
 		return nil, denied
 	}
-	data, e := read(dir, ".git/objects/"+id[:2]+"/"+id[2:], 4<<20)
+	data, e := read(store.dir, ".git/objects/"+id[:2]+"/"+id[2:], 4<<20)
+	if errors.Is(e, os.ErrNotExist) {
+		return store.lookup(id, kind, 0)
+	}
 	if e != nil {
 		return nil, e
 	}
@@ -126,6 +133,15 @@ func entry(tree []byte, name string, n int) (string, string, error) {
 }
 
 func verify(dir, branch, base string, paths []string) error {
+	return snapshot(dir, branch, base, paths, nil)
+}
+
+type File struct {
+	Data       []byte
+	Executable bool
+}
+
+func snapshot(dir, branch, base string, paths []string, files map[string]File) error {
 	root := os.Getenv("COLLIE_REPOSITORY_ROOT")
 	if !filepath.IsAbs(root) || root == "/" || filepath.Clean(root) != root || filepath.Clean(dir) != dir || !strings.HasPrefix(dir, root+"/") || !safe(branch) || strings.HasPrefix(branch, "-") || strings.Contains(branch, "..") || !oid.MatchString(base) || len(paths) == 0 {
 		return denied
@@ -139,12 +155,33 @@ func verify(dir, branch, base string, paths []string) error {
 		ref := "refs/heads/" + branch
 		h, e := read(dir, ".git/HEAD", 1100)
 		b, err := read(dir, ".git/"+ref, 65)
-		return e == nil && err == nil && string(h) == "ref: "+ref+"\n" && string(b) == base+"\n"
+		if e != nil || string(h) != "ref: "+ref+"\n" {
+			return false
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return err == nil && string(b) == base+"\n"
+		}
+		packed, err := read(dir, ".git/packed-refs", 4<<20)
+		if err != nil {
+			return false
+		}
+		found := false
+		for line := range strings.SplitSeq(string(packed), "\n") {
+			id, key, _ := strings.Cut(line, " ")
+			if key == ref {
+				if found || id != base {
+					return false
+				}
+				found = true
+			}
+		}
+		return found
 	}
 	if !check() {
 		return denied
 	}
-	commit, e := object(dir, base, "commit")
+	store := objects{dir: dir, budget: 128 << 20}
+	commit, e := store.object(base, "commit")
 	first, _, ok := bytes.Cut(commit, []byte("\n"))
 	tree, found := strings.CutPrefix(string(first), "tree ")
 	if e != nil || !ok || !found || len(tree) != len(base) {
@@ -160,7 +197,7 @@ func verify(dir, branch, base string, paths []string) error {
 		parts := strings.Split(name, "/")
 		for i, part := range parts {
 			if cache[id] == nil {
-				body, e := object(dir, id, "tree")
+				body, e := store.object(id, "tree")
 				total += len(body)
 				if e != nil || total > 16<<20 {
 					return denied
@@ -181,10 +218,13 @@ func verify(dir, branch, base string, paths []string) error {
 			if mode != "100644" && mode != "100755" {
 				return denied
 			}
-			blob, e := object(dir, next, "blob")
+			blob, e := store.object(next, "blob")
 			total += len(blob)
 			if e != nil || total > 16<<20 {
 				return denied
+			}
+			if files != nil {
+				files[name] = File{blob, mode == "100755"}
 			}
 			f, e := open(dir, name)
 			if e != nil {

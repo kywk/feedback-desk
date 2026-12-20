@@ -2,7 +2,9 @@ package inspection
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"collie/internal/source"
@@ -115,14 +117,88 @@ func TestFresh(t *testing.T) {
 			}
 		}
 		var count int
-		if err := tx.QueryRow(ctx, "select count(*) from evidence").Scan(&count); err != nil || count != 1 {
+		if err := tx.QueryRow(ctx, "select count(*) from evidence").Scan(&count); err != nil || count != 2 {
 			t.Fatal("unexpected evidence", err)
 		}
-		_, err := tx.Exec(ctx, "delete from member_roles where member_id=$1", wm)
-		return err
+		return nil
 	})
 	if e != nil {
 		t.Fatal(e)
 	}
+	change := func(query string, args ...any) {
+		t.Helper()
+		if err := s.Within(ctx, func(tx pgx.Tx) error { _, err := tx.Exec(ctx, query, args...); return err }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	recheck := func(proofs map[string]string, want bool) {
+		t.Helper()
+		change("update tickets set phase='repair' where id=$1", tid)
+		for key, pin := range proofs {
+			err := s.Within(ctx, func(tx pgx.Tx) error {
+				files, err := Revalidate(ctx, tx, s, q, rid, "main", key, pin)
+				if err == nil && string(files["src/file"].Data) != "sample" {
+					t.Fatal("wrong snapshot")
+				}
+				return err
+			})
+			if (err == nil) != want {
+				t.Fatalf("revalidation want %v got %v", want, err)
+			}
+		}
+		change("update tickets set phase='analysis' where id=$1", tid)
+	}
+	recheck(pins, true)
+	for key := range pins {
+		recheck(map[string]string{key: "bad"}, false)
+	}
+	if e = os.Rename(dir, filepath.Dir(dir)+"/"+repo); e != nil {
+		t.Fatal(e)
+	}
+	conn := id()
+	change("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'git','demo','https://demo.invalid','git',true,'healthy')", conn, org)
+	approve := func(m mirror) {
+		raw, _ := json.Marshal([]mirror{m})
+		t.Setenv("COLLIE_REPOSITORY_MIRRORS", string(raw))
+	}
+	issue := func() map[string]string {
+		t.Helper()
+		proofs, err := Issue(ctx, s, q)
+		if err != nil || len(proofs) != 1 {
+			t.Fatal(err)
+		}
+		return proofs
+	}
+	for _, loc := range []string{"https://demo.invalid/a", "ssh://demo.invalid/a"} {
+		g := id()
+		change("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,$5,'{read}')", g, org, ws, conn, loc)
+		change("update repositories set mode='remote',locator=$1,grant_id=$2 where id=$3", loc, g, repo)
+		reject(s, q)
+		approve(mirror{repo, "remote", loc, g, "main", base})
+		fresh := issue()
+		recheck(fresh, true)
+		recheck(pins, false)
+		change("update connection_grants set revoked_at=now() where id=$1", g)
+		reject(s, q)
+		recheck(fresh, false)
+	}
+	bridge, invoke, ext, rd, inst := id(), id(), id(), id(), id()
+	change("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'bridge','bridge','https://demo.invalid','bridge',true,'healthy')", bridge, org)
+	change("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'demo','{invoke}')", invoke, org, ws, bridge)
+	change("insert into ai_providers(id,organization_id,workspace_id,grant_id,kind,enabled,config) values($1,$2,$3,$4,'external',true,'{}')", ext, org, ws, invoke)
+	change("insert into agent_definitions(id,organization_id,workspace_id,provider_id,role,name,version,target,capabilities,params,instruction_id) values($1,$2,$3,$4,'rd','bridge',1,'demo','{read}','{}',$5)", rd, org, ws, ext, instruction)
+	change("insert into agent_instances(id,organization_id,workspace_id,definition_id,name,credential_hash) values($1,$2,$3,$4,'demo','synthetic')", inst, org, ws, rd)
+	change("update repositories set mode='external',locator='demo',grant_id=null,instance_id=$1 where id=$2", inst, repo)
+	approve(mirror{repo, "external", "demo", inst, "main", base})
+	reject(s, q)
+	change("update role_routes set definition_id=$1 where definition_id=$2", rd, def)
+	externalPins := issue()
+	recheck(externalPins, true)
+	change("update agent_instances set revoked_at=now() where id=$1", inst)
+	reject(s, q)
+	recheck(externalPins, false)
+	change("update agent_instances set revoked_at=null where id=$1", inst)
+	issue()
+	change("delete from member_roles where member_id=$1", wm)
 	reject(s, q)
 }

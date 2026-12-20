@@ -1,0 +1,418 @@
+openapi: 3.1.0
+info:
+  title: Collie 工作區分析與審查
+  version: 1.0.0
+  description: 內部人員介面。分析限通過來源及工單驗權的工程團隊，設定限工作區管理員。核准沿用 controlTicket 的子集。
+security: [{bearer: []}]
+paths:
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/analysis:
+    parameters: [{$ref: '#/components/parameters/Workspace'}, {$ref: '#/components/parameters/Ticket'}]
+    get:
+      operationId: readAnalysis
+      summary: 讀取目前輸入的分析、能力缺口與審查歷史
+      responses:
+        '200':
+          description: 尚未取得成果時省略相應階段
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Analysis'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/actions:
+    parameters: [{$ref: '#/components/parameters/Workspace'}, {$ref: '#/components/parameters/Ticket'}]
+    post:
+      operationId: controlTicket
+      summary: 人員 Reviewer 核准或退回整份方案，使用 GET 工單的 ETag
+      parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Match'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Review'}
+      responses:
+        '202':
+          description: 已持久受理
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Receipt'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/workspaces/{workspaceId}/analysis-policy:
+    parameters: [{$ref: '#/components/parameters/Workspace'}]
+    get:
+      operationId: readAnalysisPolicy
+      summary: 讀目前政策，未設定時回停用的預設值
+      responses:
+        '200': {$ref: '#/components/responses/Policy'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: replaceAnalysisPolicy
+      summary: 發布新版或停用分析
+      parameters: [{$ref: '#/components/parameters/Match'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Policy'}
+      responses:
+        '200': {$ref: '#/components/responses/Policy'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/workspaces/{workspaceId}/repositories:
+    parameters: [{$ref: '#/components/parameters/Workspace'}]
+    get:
+      operationId: listRepositories
+      summary: 列出工作區程式庫與有效規則
+      responses:
+        '200':
+          description: 含已停用規則的程式庫
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/Repository'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: createRepository
+      summary: 登記已核准的來源與首版規則
+      parameters: [{$ref: '#/components/parameters/Key'}]
+      requestBody:
+        $ref: '#/components/requestBodies/Repository'
+      responses:
+        '201': {$ref: '#/components/responses/Repository'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/workspaces/{workspaceId}/repositories/{repositoryId}:
+    parameters:
+      - {$ref: '#/components/parameters/Workspace'}
+      - {name: repositoryId, in: path, required: true, schema: {$ref: '#/components/schemas/ID'}}
+    get:
+      operationId: readRepository
+      summary: 讀取單庫設定
+      responses:
+        '200': {$ref: '#/components/responses/Repository'}
+        default: {$ref: '#/components/responses/Error'}
+    put:
+      operationId: replaceRepository
+      summary: 更新設定與規則，全部拒絕即停用
+      parameters: [{$ref: '#/components/parameters/Match'}]
+      requestBody:
+        $ref: '#/components/requestBodies/Repository'
+      responses:
+        '200': {$ref: '#/components/responses/Repository'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  parameters:
+    Workspace: {name: workspaceId, in: path, required: true, schema: {$ref: '#/components/schemas/ID'}}
+    Ticket: {name: ticketId, in: path, required: true, schema: {$ref: '#/components/schemas/ID'}}
+    Match: {name: If-Match, in: header, required: true, schema: {$ref: '#/components/schemas/Tag'}}
+    Key: {name: Idempotency-Key, in: header, required: true, schema: {$ref: '#/components/schemas/Text'}}
+  requestBodies:
+    Repository:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RepositoryInput'}
+  responses:
+    Repository:
+      description: 不含憑證
+      headers:
+        ETag: {required: true, schema: {$ref: '#/components/schemas/Tag'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Repository'}
+    Policy:
+      description: 目前設定
+      headers:
+        ETag: {required: true, schema: {$ref: '#/components/schemas/Tag'}}
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/PolicyView'}
+    Error:
+      description: 400 格式、401 未登入、403 無權、404 不可見、409 冪等或狀態衝突、412 過期、422 規則不合法、428 缺條件、429 節流、503 暫不可用
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+  schemas:
+    ID: {type: string, format: uuid}
+    Text: {type: string, pattern: '\S'}
+    Tag: {type: string, pattern: '^"[^"\s]+"$'}
+    List: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/Text'}}
+    Mode: {enum: [observe, collaborative, controlled_repair, autonomous_repair], default: collaborative}
+    Risk: {enum: [R0, R1, R2, R3, R4]}
+    Analysis:
+      type: object
+      additionalProperties: false
+      required: [ticketId, inputRevision, sourceRevision, mode, capabilities, gaps, deliveredRounds, history]
+      properties:
+        ticketId: {$ref: '#/components/schemas/ID'}
+        inputRevision: {type: string, pattern: '^i[1-9][0-9]*$'}
+        sourceRevision: {$ref: '#/components/schemas/Text'}
+        policyRevision: {$ref: '#/components/schemas/Text'}
+        mode: {$ref: '#/components/schemas/Mode'}
+        capabilities: {$ref: '#/components/schemas/List'}
+        gaps: {$ref: '#/components/schemas/List'}
+        deliveredRounds: {type: integer, minimum: 0}
+        pm: {$ref: '#/components/schemas/PM'}
+        rd: {$ref: '#/components/schemas/RD'}
+        plan: {$ref: '#/components/schemas/Plan'}
+        history: {type: array, items: {$ref: '#/components/schemas/Approval'}}
+      dependentRequired:
+        pm: [policyRevision]
+        rd: [pm]
+        plan: [rd]
+      allOf:
+        - if: {required: [rd], properties: {rd: {properties: {decision: {enum: [repair_candidate, approval_required]}}}}}
+          then: {required: [plan], properties: {mode: {enum: [controlled_repair, autonomous_repair]}}}
+        - if: {required: [rd], properties: {rd: {properties: {decision: {const: repair_candidate}}}}}
+          then: {properties: {mode: {const: autonomous_repair}}}
+    PM:
+      type: object
+      additionalProperties: false
+      required: [classification, summary, evidenceRefs, nextAction, questions]
+      properties:
+        classification: {enum: [explanation, needs_information, bug, change_request, environment, data, duplicate, unclassified]}
+        summary: {$ref: '#/components/schemas/Text'}
+        title: {$ref: '#/components/schemas/Text'}
+        steps: {$ref: '#/components/schemas/List'}
+        actual: {$ref: '#/components/schemas/Text'}
+        expected: {$ref: '#/components/schemas/Text'}
+        impact: {$ref: '#/components/schemas/Text'}
+        urgency: {$ref: '#/components/schemas/Text'}
+        missing: {$ref: '#/components/schemas/List'}
+        suggestedRepositories: {$ref: '#/components/schemas/List'}
+        evidenceRefs: {$ref: '#/components/schemas/List'}
+        nextAction: {enum: [ask, reply, technical_analysis, handoff]}
+        questions: {$ref: '#/components/schemas/List'}
+        replyDraft: {$ref: '#/components/schemas/Text'}
+        delivery: {$ref: '#/components/schemas/Delivery'}
+      oneOf:
+        - properties:
+            nextAction: {const: ask}
+            questions: {minItems: 1}
+          not: {required: [replyDraft]}
+        - properties:
+            nextAction: {const: reply}
+            questions: {maxItems: 0}
+          required: [replyDraft]
+        - properties:
+            nextAction: {enum: [technical_analysis, handoff]}
+            questions: {maxItems: 0}
+          not: {anyOf: [{required: [replyDraft]}, {required: [delivery]}]}
+    Delivery:
+      type: object
+      additionalProperties: false
+      required: [operationId, state]
+      properties:
+        operationId: {$ref: '#/components/schemas/ID'}
+        state: {enum: [pending, reconciling, delivered, failed]}
+        receiptRef: {$ref: '#/components/schemas/Text'}
+      if: {properties: {state: {const: delivered}}}
+      then: {required: [receiptRef]}
+      else: {not: {required: [receiptRef]}}
+    PublicMessage:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body: {$ref: '#/components/schemas/Text'}
+    Factor:
+      type: object
+      additionalProperties: false
+      required: [score, reason, evidence_refs]
+      properties:
+        score: {type: integer, minimum: 0, maximum: 2}
+        reason: {$ref: '#/components/schemas/Text'}
+        evidence_refs: {$ref: '#/components/schemas/List'}
+    Assessment:
+      type: object
+      additionalProperties: false
+      required: [cause_or_requirement, implementation, impact, scope_and_checks, verification]
+      properties:
+        cause_or_requirement: {$ref: '#/components/schemas/Factor'}
+        implementation: {$ref: '#/components/schemas/Factor'}
+        impact: {$ref: '#/components/schemas/Factor'}
+        scope_and_checks: {$ref: '#/components/schemas/Factor'}
+        verification: {$ref: '#/components/schemas/Factor'}
+    RD:
+      type: object
+      additionalProperties: false
+      required: [summary, assessment, total, risk, repositories, proposedChanges, verificationPlan, acceptanceCriteria, gaps, decision, independentReview]
+      properties:
+        summary: {$ref: '#/components/schemas/Text'}
+        assessment: {$ref: '#/components/schemas/Assessment'}
+        total: {type: integer, minimum: 0, maximum: 10}
+        risk: {$ref: '#/components/schemas/Risk'}
+        repositories: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/ID'}}
+        proposedChanges: {$ref: '#/components/schemas/List'}
+        verificationPlan: {$ref: '#/components/schemas/List'}
+        acceptanceCriteria: {$ref: '#/components/schemas/List'}
+        gaps: {$ref: '#/components/schemas/List'}
+        decision: {enum: [supplement, engineer_review, proposal, approval_required, repair_candidate, handoff]}
+        independentReview: {type: boolean}
+      allOf:
+        - if: {properties: {total: {maximum: 4}}}
+          then: {properties: {decision: {enum: [supplement, handoff]}}}
+        - if: {properties: {total: {minimum: 5, maximum: 7}}}
+          then: {properties: {decision: {enum: [supplement, engineer_review, handoff]}}}
+        - if: {properties: {risk: {enum: [R0, R4]}}}
+          then: {properties: {decision: {enum: [supplement, engineer_review, proposal, handoff]}}}
+        - if: {properties: {risk: {const: R3}}}
+          then: {properties: {independentReview: {const: true}, decision: {not: {const: repair_candidate}}}}
+        - if: {properties: {decision: {enum: [repair_candidate, approval_required]}}}
+          then:
+            properties:
+              total: {minimum: 8}
+              repositories: {minItems: 1}
+              proposedChanges: {minItems: 1}
+              verificationPlan: {minItems: 1}
+              acceptanceCriteria: {minItems: 1}
+              gaps: {maxItems: 0}
+              assessment:
+                additionalProperties:
+                  properties: {score: {minimum: 1}, evidence_refs: {minItems: 1}}
+    Plan:
+      type: object
+      additionalProperties: false
+      required: [planId, planRevision, digest, scope, strategy, verification, acceptance, targets]
+      properties:
+        planId: {$ref: '#/components/schemas/ID'}
+        planRevision: {$ref: '#/components/schemas/Text'}
+        digest: {$ref: '#/components/schemas/Text'}
+        scope: {$ref: '#/components/schemas/Text'}
+        strategy: {$ref: '#/components/schemas/Text'}
+        verification: {$ref: '#/components/schemas/Text'}
+        acceptance: {$ref: '#/components/schemas/Text'}
+        targets:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/Target'}
+    Target:
+      type: object
+      additionalProperties: false
+      required: [repositoryId, baseCommit, allowedPaths, ruleVersion, deployOrder]
+      properties:
+        repositoryId: {$ref: '#/components/schemas/ID'}
+        baseCommit: {$ref: '#/components/schemas/Text'}
+        allowedPaths: {$ref: '#/components/schemas/List', minItems: 1}
+        ruleVersion: {type: integer, minimum: 1}
+        deployOrder: {type: integer, minimum: 0}
+    Review:
+      type: object
+      additionalProperties: false
+      required: [action, planId, planRevision, policyRevision, reason]
+      properties:
+        action: {enum: [approve, reject]}
+        planId: {$ref: '#/components/schemas/ID'}
+        planRevision: {$ref: '#/components/schemas/Text'}
+        policyRevision: {$ref: '#/components/schemas/Text'}
+        reason: {$ref: '#/components/schemas/Text'}
+    Approval:
+      type: object
+      additionalProperties: false
+      required: [review, reviewerId, inputRevision, planDigest, decidedAt, effective]
+      properties:
+        review: {$ref: '#/components/schemas/Review'}
+        reviewerId: {$ref: '#/components/schemas/ID'}
+        inputRevision: {type: string, pattern: '^i[1-9][0-9]*$'}
+        planDigest: {$ref: '#/components/schemas/Text'}
+        decidedAt: {type: string, format: date-time}
+        effective: {type: boolean}
+    Receipt:
+      type: object
+      additionalProperties: false
+      required: [operationId, resourceId, state]
+      properties:
+        operationId: {$ref: '#/components/schemas/ID'}
+        resourceId: {$ref: '#/components/schemas/ID'}
+        state: {enum: [accepted, recorded, reconciling]}
+    Error:
+      type: object
+      additionalProperties: false
+      required: [code, message, requestId]
+      properties:
+        code: {enum: [invalid_request, unauthorized, forbidden, not_found, conflict, idempotency_conflict, stale_version, invalid_input, endpoint_denied, invalid_scope, precondition_required, rate_limited, unavailable]}
+        message: {$ref: '#/components/schemas/Text'}
+        requestId: {$ref: '#/components/schemas/Text'}
+    PolicyView:
+      type: object
+      additionalProperties: false
+      required: [policyRevision, policy]
+      properties:
+        policyRevision: {$ref: '#/components/schemas/Text'}
+        policy: {$ref: '#/components/schemas/Policy'}
+    RoleRoute:
+      type: object
+      additionalProperties: false
+      required: [role, priority, definitionId, enabled]
+      properties:
+        role: {enum: [pm, rd]}
+        priority: {type: integer, minimum: 0}
+        definitionId: {$ref: '#/components/schemas/ID'}
+        enabled: {type: boolean}
+    Policy:
+      type: object
+      additionalProperties: false
+      required: [routes, enabled, mode, maxRounds, questionsPerRound, autoScore, maxRisk, maxAttempts, minutes, maxParallel, tokenBudget, costLimit]
+      properties:
+        routes: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/RoleRoute'}}
+        enabled: {type: boolean, default: false}
+        mode: {$ref: '#/components/schemas/Mode'}
+        maxRounds: {type: integer, minimum: 0, default: 2}
+        questionsPerRound: {type: integer, minimum: 1, default: 3}
+        autoScore: {type: integer, minimum: 8, maximum: 10, default: 8}
+        maxRisk: {type: integer, minimum: 0, maximum: 4}
+        maxAttempts: {type: integer, minimum: 1, default: 3}
+        minutes: {type: integer, minimum: 1, default: 30}
+        maxParallel: {type: integer, minimum: 1}
+        tokenBudget: {type: integer, minimum: 0}
+        costLimit: {type: string, pattern: '^(0|[1-9][0-9]{0,11})(\.[0-9]{1,8})?$'}
+    Repository:
+      type: object
+      additionalProperties: false
+      required: [repositoryId, ruleVersion, config]
+      properties:
+        repositoryId: {$ref: '#/components/schemas/ID'}
+        ruleVersion: {type: integer, minimum: 1}
+        config: {$ref: '#/components/schemas/RepositoryInput'}
+    RepositoryInput:
+      type: object
+      additionalProperties: false
+      required: [name, mode, locator, baseBranch, purpose, stack, dependencies, rules]
+      properties:
+        name: {$ref: '#/components/schemas/Text'}
+        mode: {enum: [remote, local, external]}
+        locator: {$ref: '#/components/schemas/Text'}
+        grantId: {$ref: '#/components/schemas/ID'}
+        instanceId: {$ref: '#/components/schemas/ID'}
+        baseBranch: {$ref: '#/components/schemas/Text'}
+        purpose: {$ref: '#/components/schemas/Text'}
+        stack: {$ref: '#/components/schemas/List'}
+        dependencies: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/ID'}}
+        rules: {type: array, uniqueItems: true, minItems: 1, items: {$ref: '#/components/schemas/Rule'}}
+      oneOf:
+        - required: [grantId]
+          not: {required: [instanceId]}
+          properties:
+            mode: {const: remote}
+            locator: {pattern: '^(https|ssh)://[^/@?#\s]+/[^?#\s]+$'}
+        - not: {anyOf: [{required: [grantId]}, {required: [instanceId]}]}
+          properties:
+            mode: {const: local}
+            locator: {pattern: '^/(?!.*(?:^|/)\.\.(?:/|$))(?!\.\.(?:/|$)).+'}
+        - required: [instanceId]
+          not: {required: [grantId]}
+          properties:
+            mode: {const: external}
+            locator: {pattern: '^[a-zA-Z0-9_-]+$'}
+    Rule:
+      type: object
+      additionalProperties: false
+      required: [action, effect, pathPattern, riskFloor, sources, modules, keywords]
+      properties:
+        action: {enum: [read, search, modify, command, test, commit, mr]}
+        effect: {enum: [allow, deny]}
+        pathPattern: {type: string, pattern: '^(?!/)(?!.*(?:^|/)\.\.(?:/|$))[^\\\s]+$'}
+        riskFloor: {type: integer, minimum: 0, maximum: 4}
+        sources: {type: array, uniqueItems: true, items: {$ref: '#/components/schemas/ID'}}
+        modules: {$ref: '#/components/schemas/List'}
+        keywords: {$ref: '#/components/schemas/List'}

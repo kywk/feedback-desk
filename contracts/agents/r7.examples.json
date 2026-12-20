@@ -1,0 +1,67 @@
+{
+  "valid": {
+    "Policy": {
+      "enabled": true, "mode": "collaborative", "maxRounds": 2, "questionsPerRound": 3,
+      "autoScore": 8, "maxRisk": 2, "maxAttempts": 3, "minutes": 30, "maxParallel": 1,
+      "tokenBudget": 500, "costLimit": "0.01000000",
+      "routes": [{"role": "pm", "priority": 0, "enabled": true, "definitionId": "01900000-0000-7000-8000-000000000001"}]
+    },
+    "RepositoryInput": {
+      "name": "sample", "mode": "remote", "locator": "ssh://git.invalid/sample",
+      "grantId": "01900000-0000-7000-8000-000000000002",
+      "baseBranch": "main", "purpose": "展示", "stack": ["go"], "dependencies": [],
+      "rules": [{"action": "read", "effect": "allow", "pathPattern": "src/**", "riskFloor": 0,
+        "sources": [], "modules": ["demo"], "keywords": []}]
+    },
+    "PM": {
+      "classification": "needs_information", "summary": "已查閱可見版本，缺少條件",
+      "questions": ["使用哪個篩選條件？"], "nextAction": "ask", "evidenceRefs": ["sample-1"],
+      "delivery": {"operationId": "01900000-0000-7000-8000-000000000003", "state": "delivered", "receiptRef": "receipt-1"}
+    },
+    "PublicMessage": {"body": "請問使用哪個篩選條件？"},
+    "Analysis": {
+      "ticketId": "01900000-0000-7000-8000-000000000004", "inputRevision": "i2",
+      "sourceRevision": "s2", "policyRevision": "3", "mode": "controlled_repair",
+      "capabilities": ["read"], "gaps": [], "deliveredRounds": 1, "history": [],
+      "pm": {"classification": "bug", "summary": "篩選異常", "questions": [], "nextAction": "technical_analysis", "evidenceRefs": ["sample-2"]},
+      "rd": {
+        "summary": "權限判斷錯誤", "total": 10, "risk": "R3", "independentReview": true,
+        "assessment": {
+          "cause_or_requirement": {"score": 2, "reason": "已重現", "evidence_refs": ["a"]},
+          "implementation": {"score": 2, "reason": "已定位", "evidence_refs": ["b"]},
+          "impact": {"score": 2, "reason": "已確認影響", "evidence_refs": ["c"]},
+          "scope_and_checks": {"score": 2, "reason": "變更可隔離", "evidence_refs": ["d"]},
+          "verification": {"score": 2, "reason": "具可重跑案例", "evidence_refs": ["e"]}
+        },
+        "repositories": ["01900000-0000-7000-8000-000000000005"], "gaps": [],
+        "proposedChanges": ["修正篩選權限"], "verificationPlan": ["比對兩角色結果"],
+        "acceptanceCriteria": ["僅顯示授權列"], "decision": "approval_required"
+      },
+      "plan": {
+        "planId": "01900000-0000-7000-8000-000000000006", "planRevision": "1", "digest": "sample-digest",
+        "scope": "篩選", "strategy": "套用角色限制", "verification": "角色測試", "acceptance": "僅回授權列",
+        "targets": [{"repositoryId": "01900000-0000-7000-8000-000000000005", "baseCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "ruleVersion": 1, "allowedPaths": ["src/filter.go"], "deployOrder": 0}]
+      }
+    },
+    "Review": {"action": "approve", "planId": "01900000-0000-7000-8000-000000000006", "planRevision": "1", "policyRevision": "3", "reason": "已確認範圍"},
+    "Receipt": {"operationId": "01900000-0000-7000-8000-000000000007", "resourceId": "01900000-0000-7000-8000-000000000004", "state": "recorded"},
+    "Error": {"code": "stale_version", "message": "請重讀工單與方案", "requestId": "sample-8"}
+  },
+  "invalid": [
+    ["Policy", "questionsPerRound", 0],
+    ["Policy", "routes.0.role", "legacy"],
+    ["RepositoryInput", "locator", "https://name@git.invalid/sample"],
+    ["RepositoryInput", "rules.0.pathPattern", "../private"],
+    ["PM", "questions", []],
+    ["PM", "delivery.receiptRef", null],
+    ["PublicMessage", "evidenceRefs", ["private"]],
+    ["Analysis", "rd.assessment.impact.score", 3],
+    ["Analysis", "rd.assessment.verification", null],
+    ["Analysis", "rd.independentReview", false],
+    ["Analysis", "plan.targets.0.baseCommit", null],
+    ["Review", "policyRevision", null],
+    ["Review", "reviewerId", "agent"],
+    ["Receipt", "state", "approved"],
+    ["Error", "raw", "private"]
+  ]
+}

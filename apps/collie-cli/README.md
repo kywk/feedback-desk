@@ -1,0 +1,32 @@
+# Collie CLI
+
+從儲存庫根目錄執行 `pnpm --filter @airedale/collie-cli test` 建置並跑回送測試。建置使用根目錄已鎖定的 YAML、Ajv 與 ajv-formats，將公開契約的指定操作與驗證器打包。契約變更後需重新建置。
+
+執行 `dist/index.js --help` 查操作與必填欄位。每次只執行一個 OpenAPI operationId。設定 `COLLIE_URL` 為可信任的 HTTPS 原點，本機 HTTP 限 127.0.0.1 或 [::1]。從管線傳入一個 JSON 物件，最多 1 Mi 個字元。路徑、查詢與標頭參數放最外層，請求內容放 `body`。成功輸出 JSON，含 status、data 及契約要求的 etag。失敗退出碼為 1。
+
+## 登入與工作區
+
+在停用命令追蹤的 Bash 子殼層中，將登入 JSON 經標準輸入交給下列命令。輸入含唯一的 `Idempotency-Key` 與 `body.login`、`body.password`。fd 3 專供私有管線接收權杖，CLI 不存檔。請勿將憑證寫進參數、歷史或日誌。
+
+```bash
+(
+  set +x
+  COLLIE_TOKEN=$(dist/index.js loginLocal 3>&1 >/dev/null) || exit 1
+  export COLLIE_TOKEN
+  dist/index.js listOrganizations </dev/null
+)
+```
+
+後續命令在同一子殼層使用 `COLLIE_TOKEN`。以 organizationId 執行 listWorkspaces，以 workspaceId 執行 readWorkspace、readWorkbench 或 listVisibleSources。管理員用 listSources、readSource 查綁定，createSource 需要 connectionRef、projectRef、mode、trigger、permissions。updateSource、deleteSource、importSource 使用 readSource 回傳的 etag。登出用 readSession 取得 etag 後呼叫 logout。
+
+## 接單與補件
+
+- createTicket 傳 workspaceId、Idempotency-Key 和 body。內建單填 summary、description。外部參照只填 connectionId、externalId、sourceRevision。查證失敗不轉建內建單。
+- 202 表示受理。以 data.resourceId 作 ticketId，連同 workspaceId 交給 readTicket。listTickets 可帶 sourceKind、connectionId、limit、cursor 等條件。listMessages 查留言。
+- postMessage 使用 readTicket 的 etag 原值，保留雙引號。下列為輸入格式，請替換識別碼、版本及操作鍵。
+
+```json
+{"workspaceId":"<工作區 UUID>","ticketId":"<工單 UUID>","Idempotency-Key":"<唯一操作鍵>","If-Match":"\"v1\"","body":{"body":"補充重現步驟","visibility":"public"}}
+```
+
+操作鍵使用無空白的可見 ASCII。重送同一操作沿用原鍵、版本及內容。遇 409 或 412 先核對現況。CLI 不自動重試或跟隨重新導向。輸出會省略 webhookUrl，仍須保護查得的工單及留言。

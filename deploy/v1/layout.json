@@ -1,0 +1,260 @@
+{
+  "layoutVersion": 1,
+  "basis": "918c8c4cdfe4c492fcf3a305f498612f5f5a28b7",
+  "entrypoints": {
+    "compose": "deploy/v1/compose.yaml",
+    "build": "scripts/release/build.sh",
+    "local": "scripts/release/local.sh",
+    "ops": "scripts/ops/v1.sh"
+  },
+  "release": {
+    "root": "dist/v1/{sha}/linux-{arch}",
+    "manifest": "manifest.json",
+    "manifestFields": ["layoutVersion", "sha", "platform", "files", "images", "contractVersions"],
+    "runtimeRoot": "/opt/v1",
+    "platform": "linux/arm64",
+    "toolchain": {"node": "22.23.x", "pnpm": "11.25.0", "go": "1.27.4"},
+    "images": {
+      "postgres": {"ref": "postgres:16.11-alpine", "id": "sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2"},
+      "flyway": {"ref": "flyway/flyway:13.13.0", "id": "sha256:53b3979ee3928ffab3019aadac89704dc939d54489e02dc3a600d86a4afb110c"},
+      "s3": {"ref": "quay.io/minio/minio:RELEASE.2024-08-29T01-40-52Z", "id": "sha256:0bd79595dbcf155782860716abf4cf79d5ee32a9508b60fa1a88793bbe55b245"},
+      "go-service": {"ref": "nginx:stable-alpine", "id": "sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"},
+      "proxy": {"ref": "nginx:stable-alpine", "id": "sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"},
+      "prometheus": {"ref": "prom/prometheus:v3.5.0", "id": "sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996"},
+      "runner-sandbox": {"ref": "golang:1.27.5-bookworm", "id": "sha256:d1bc0f00c05a24cd683dedbfc646002be4721ad993f09ea3f3188e55c2bfe319"}
+    },
+    "artifacts": {
+      "airedale-web": {"target": "build-airedale-web", "source": "apps/airedale-web/dist/", "path": "web/airedale/"},
+      "collie-web": {"target": "build-collie-web", "source": "apps/collie-web/dist/", "path": "web/collie/"},
+      "airedale-cli": {"target": "build-airedale-cli", "source": "apps/airedale-cli/dist/", "path": "cli/airedale/"},
+      "collie-cli": {"target": "build-collie-cli", "source": "apps/collie-cli/dist/", "path": "cli/collie/"},
+      "airedale-api": {"target": "build-airedale", "source": "services/airedale/dist/airedale", "path": "bin/airedale"},
+      "collie-management": {"target": "build-collie-management", "source": "services/collie/dist/collie-management", "path": "bin/collie-management"},
+      "collie-worker": {"target": "build-collie-worker", "source": "services/collie/dist/collie-worker", "path": "bin/collie-worker"},
+      "collie-native": {"target": "build-collie-native", "source": "services/collie/dist/collie-native", "path": "bin/collie-native"},
+      "collie-vault": {"target": "build-collie-vault", "source": "services/collie/dist/vault", "path": "bin/collie-vault"},
+      "collie-health": {"target": "build-collie-health", "source": "services/collie/dist/collie-health", "path": "ops/collie-health"},
+      "receiver": {"target": "build-webhook-receiver", "source": "services/webhook-receiver/dist/receiver", "path": "bin/receiver"},
+      "dbcheck": {"target": "build-dbcheck", "source": "services/dbcheck/dist/dbcheck", "path": "ops/dbcheck"},
+      "airedale-admin": {"target": "build-airedale-admin", "source": "services/airedale/dist/airedale-admin", "path": "ops/airedale-admin"},
+      "collie-admin": {"target": "build-collie-admin", "source": "services/collie/dist/collie-admin", "path": "ops/collie-admin"},
+      "collie-attest": {"target": "build-collie-attest", "source": "services/collie/dist/collie-attest", "path": "ops/collie-attest"},
+      "collie-inspect": {"target": "build-collie-inspect", "source": "services/collie/dist/collie-inspect", "path": "ops/collie-inspect"},
+      "collie-repair": {"target": "build-collie-repair", "source": "services/collie/dist/collie-repair", "path": "ops/collie-repair"},
+      "agent-bridge": {"target": "build-agent-bridge", "source": "runtimes/agent-bridge/dist/agent-bridge", "path": "runtime/agent-bridge"},
+      "repair-runner": {"target": "build-repair-runner", "source": "runtimes/repair-runner/dist/repair-runner", "path": "runtime/repair-runner"}
+    },
+    "contracts": "contracts/",
+    "exclude": ["build-legacy", "build-collie", "services/collie/cmd/collie", "services/collie/cmd/collie-bridge-api", "services/collie/Dockerfile", "legacy root dist/", "Workers", "Wrangler", "D1", "legacy polling", "db/fixtures"]
+  },
+  "local": {
+    "runIdPattern": "^[0-9a-f]{24}$",
+    "project": "airedale-v1-{runId}",
+    "root": ".feedback-desk/v1/{runId}",
+    "ownerLabel": "io.airedale.v1.run-id",
+    "volumeName": "{project}_{volume}",
+    "networkName": "{project}_{network}",
+    "publish": {"host": "127.0.0.1", "hostPort": 0},
+    "paths": {
+      "state": "private/state.json",
+      "compose": "private/compose.yaml",
+      "env": "private/env/{service}.env",
+      "config": "private/config/{service}.json",
+      "proxyConfig": "private/config/{service}.conf",
+      "prometheusConfig": "private/config/prometheus.yml",
+      "tls": "private/tls/",
+      "secrets": "private/secrets/",
+      "journal": "private/journal/",
+      "vaultSocket": "private/runtime/vault/vault.sock",
+      "uploads": "private/data/collie/uploads/",
+      "runner": "private/runner/",
+      "report": "evidence/report.json",
+      "audit": "evidence/ops.jsonl"
+    },
+    "stateFields": ["runId", "project", "scenario", "sha", "platform", "manifestSha256", "phase", "resources", "endpoints"],
+    "configMount": "/run/v1",
+    "networks": ["airedale-data", "airedale-edge", "collie-data", "collie-edge", "receiver-data", "dmz-edge", "telemetry"]
+  },
+  "profiles": {
+    "infra": ["airedale-db", "collie-db", "receiver-db", "airedale-s3", "collie-s3"],
+    "airedale": ["airedale-db", "airedale-s3", "airedale-api", "gateway"],
+    "collie": ["collie-db", "collie-s3", "collie-vault", "collie-management", "collie-worker", "collie-native", "gateway"],
+    "receiver": ["receiver-db", "receiver", "dmz-egress"],
+    "runtime": ["runtime-edge"],
+    "runner": ["collie-repair"],
+    "observability": ["prometheus"]
+  },
+  "scenarios": {
+    "airedale": {"profiles": ["airedale"], "databases": ["airedale"], "nativeIngress": null},
+    "collie": {"profiles": ["collie"], "databases": ["collie"], "nativeIngress": "direct"},
+    "dmz": {"profiles": ["collie", "receiver"], "databases": ["collie", "receiver"], "nativeIngress": "receiver"},
+    "all": {"profiles": ["airedale", "collie", "receiver"], "databases": ["airedale", "collie", "receiver"], "nativeIngress": "receiver"}
+  },
+  "databases": {
+    "airedale": {
+      "service": "airedale-db", "sourceDir": "services/airedale/db", "releaseDir": "db/airedale",
+      "roles": {"admin": "postgres", "migrator": "airedale_migrator", "app": "airedale_app"},
+      "volume": "airedale-pgdata"
+    },
+    "collie": {
+      "service": "collie-db", "sourceDir": "services/collie/db", "releaseDir": "db/collie",
+      "roles": {"admin": "postgres", "migrator": "collie_migrator", "app": "collie_app", "vault": "collie_vault"},
+      "volume": "collie-pgdata"
+    },
+    "receiver": {
+      "service": "receiver-db", "sourceDir": "services/webhook-receiver/db", "releaseDir": "db/receiver",
+      "roles": {"admin": "postgres", "migrator": "receiver_migrator", "app": "receiver_app"},
+      "volume": "receiver-pgdata"
+    }
+  },
+  "storage": {
+    "postgresMount": "/var/lib/postgresql/data",
+    "s3Mount": "/data",
+    "s3Region": "us-east-1",
+    "buckets": {
+      "airedale-attachments": {"service": "airedale-s3", "principal": "airedale-attachments"},
+      "collie-evidence": {"service": "collie-s3", "principal": "collie-evidence"},
+      "collie-artifacts": {"service": "collie-s3", "principal": "collie-artifacts"}
+    },
+    "collieUploadMount": "/var/lib/v1/uploads",
+    "vaultSocket": "/run/v1/vault/vault.sock",
+    "cleanupEnabled": false
+  },
+  "routes": {
+    "airedale": {"listener": "airedale", "webRoot": "web/airedale/", "paths": ["/api/v1/", "/mcp", "/readyz"], "upstream": "http://airedale-api:8080"},
+    "collie": {"listener": "collie", "webRoot": "web/collie/", "paths": ["/api/v1/", "/readyz"], "upstream": "http://collie-management:8080"},
+    "directWebhook": {"listener": "collie", "nativeIngress": "direct", "paths": ["/webhooks/jira/", "/webhooks/gitlab/"], "upstream": "https://collie-native:8443"},
+    "receiverWebhook": {"service": "receiver", "paths": ["/webhooks/jira/", "/webhooks/gitlab/"]},
+    "receiverPull": {"service": "dmz-egress", "paths": ["/api/v1/connections/{connectionId}/deliveries", "/api/v1/connections/{connectionId}/deliveries/{deliveryId}/ack"], "origin": "https://dmz-egress:8443"},
+    "agent": {"listener": "collie", "profile": "runtime", "paths": ["/mcp", "/bridge", "/bridge/report"], "upstream": "http://collie-worker:8088"}
+  },
+  "services": {
+    "airedale-db": {
+      "stage": "infra", "image": "postgres", "database": "airedale", "networks": ["airedale-data"],
+      "ports": {"postgres": {"port": 5432, "publish": false}},
+      "health": {"exec": ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "airedale"]}
+    },
+    "collie-db": {
+      "stage": "infra", "image": "postgres", "database": "collie", "networks": ["collie-data"],
+      "ports": {"postgres": {"port": 5432, "publish": false}},
+      "health": {"exec": ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "collie"]}
+    },
+    "receiver-db": {
+      "stage": "infra", "image": "postgres", "database": "receiver", "networks": ["receiver-data"],
+      "ports": {"postgres": {"port": 5432, "publish": false}},
+      "health": {"exec": ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "receiver"]}
+    },
+    "airedale-s3": {
+      "stage": "infra", "image": "s3", "volume": "airedale-objects", "networks": ["airedale-data"],
+      "ports": {"https": {"port": 9000, "publish": false}},
+      "health": {"port": "https", "path": "/minio/health/ready"}
+    },
+    "collie-s3": {
+      "stage": "infra", "image": "s3", "volume": "collie-objects", "networks": ["collie-data"],
+      "ports": {"https": {"port": 9000, "publish": false}},
+      "health": {"port": "https", "path": "/minio/health/ready"}
+    },
+    "gateway": {
+      "stage": "gateway", "image": "proxy", "artifacts": ["airedale-web", "collie-web"], "networks": ["airedale-edge", "collie-edge"],
+      "ports": {
+        "airedale": {"port": 8443, "protocol": "https", "publish": true, "profile": "airedale"},
+        "collie": {"port": 9443, "protocol": "https", "publish": true, "profile": "collie"}
+      },
+      "health": {"liveness": "/healthz", "readiness": "/readyz", "web": "/"}
+    },
+    "airedale-api": {
+      "stage": "api", "artifact": "airedale-api", "database": "airedale", "role": "app", "networks": ["airedale-data", "airedale-edge"],
+      "ports": {"http": {"port": 8080, "publish": false}},
+      "env": {"AIREDALE_ADDR": "0.0.0.0:8080", "AIREDALE_S3_ENDPOINT": "https://airedale-s3:9000", "AIREDALE_S3_BUCKET": "airedale-attachments"},
+      "health": {"port": "http", "path": "/readyz"}
+    },
+    "collie-vault": {
+      "stage": "api", "artifact": "collie-vault", "database": "collie", "role": "vault", "networks": ["collie-data"], "ports": {},
+      "env": {"COLLIE_VAULT_CONFIG": "/run/v1/config/collie-vault.json", "COLLIE_VAULT_SOCKET": "/run/v1/vault/vault.sock"},
+      "health": {"unixSocket": "/run/v1/vault/vault.sock", "readiness": "authorized vault operation"}
+    },
+    "collie-management": {
+      "stage": "api", "artifact": "collie-management", "database": "collie", "role": "app", "networks": ["collie-data", "collie-edge"],
+      "ports": {"http": {"port": 8080, "publish": false}},
+      "env": {"COLLIE_MANAGEMENT_ADDR": "0.0.0.0:8080", "COLLIE_UPLOAD_DIR": "/var/lib/v1/uploads", "COLLIE_VAULT_SOCKET": "/run/v1/vault/vault.sock"},
+      "health": {"port": "http", "path": "/readyz"}
+    },
+    "collie-worker": {
+      "stage": "scoped", "artifact": "collie-worker", "database": "collie", "role": "app", "networks": ["collie-data", "collie-edge"],
+      "ports": {"agent": {"port": 8087, "bind": "127.0.0.1", "publish": false, "profile": "runtime"}},
+      "health": {"process": true, "readiness": "dbcheck, authorized scope and queue progress"}
+    },
+    "collie-native": {
+      "stage": "scoped", "artifact": "collie-native", "database": "collie", "role": "app", "networks": ["collie-data", "collie-edge"],
+      "ports": {"https": {"port": 8443, "publish": false, "nativeIngress": "direct"}},
+      "env": {"COLLIE_NATIVE_CONFIG": "/run/v1/config/collie-native.json"},
+      "health": {"process": true, "readiness": "dbcheck, authorized binding and source probe"}
+    },
+    "receiver": {
+      "stage": "scoped", "artifact": "receiver", "database": "receiver", "role": "app", "networks": ["receiver-data", "dmz-edge"],
+      "ports": {"https": {"port": 8443, "publish": true}},
+      "env": {"RECEIVER_ADDR": "0.0.0.0:8443", "RECEIVER_ROUTES": "/run/v1/config/receiver.json", "TLS_CERT": "/run/v1/tls/server.crt", "TLS_KEY": "/run/v1/tls/server.key"},
+      "health": {"port": "https", "path": "/readyz"}
+    },
+    "dmz-egress": {
+      "stage": "scoped", "image": "proxy", "networks": ["collie-edge", "dmz-edge"],
+      "ports": {
+        "receiver": {"port": 8443, "publish": false, "bindNetwork": "collie-edge", "target": "receiver:8443"},
+        "fixture": {"port": 9443, "publish": false, "bindNetwork": "collie-edge", "target": "source-fixture:9443"}
+      },
+      "health": {"process": true, "readiness": "TLS receiver /readyz and reverse connection denied"}
+    },
+    "runtime-edge": {
+      "stage": "opt-in", "image": "proxy", "networkMode": "service:collie-worker",
+      "ports": {"http": {"port": 8088, "publish": false, "target": "127.0.0.1:8087"}},
+      "health": {"process": true, "readiness": "authorized MCP or Bridge request"}
+    },
+    "collie-repair": {
+      "stage": "job", "artifact": "collie-repair", "database": "collie", "role": "app", "networks": ["collie-data"], "ports": {},
+      "health": {"exitCode": 0, "readiness": "verified attempt receipt and reclamation"}
+    },
+    "prometheus": {
+      "stage": "opt-in", "image": "prometheus", "networks": ["telemetry"],
+      "ports": {"http": {"port": 9090, "publish": false}},
+      "health": {"port": "http", "path": "/-/ready"}
+    }
+  },
+  "nodePrograms": {
+    "agent-bridge": {"profile": "runtime", "artifact": "agent-bridge", "ports": {}, "health": "authorized instance heartbeat and receipt"},
+    "repair-runner": {"profile": "runner", "artifact": "repair-runner", "ports": {}, "health": "attempt result and confirmed reclamation"}
+  },
+  "deferred": {
+    "otel-collector": {
+      "profile": "observability", "reason": "image-not-cached", "network": "telemetry",
+      "ports": {"grpc": 4317, "http": 4318, "health": 13133}
+    }
+  },
+  "qa": {
+    "sourceFixture": {"service": "source-fixture", "protocol": "https", "port": 9443, "network": {"direct": "collie-edge", "receiver": "dmz-edge"}},
+    "acceptance": ["V21", "V22"]
+  },
+  "ops": {
+    "actions": ["init", "bootstrap", "recover-account", "backup", "restore"],
+    "dbJobs": {
+      "flyway": {"service": "{db}-flyway", "image": "flyway", "role": "migrator", "migration": "migrations/V1__init.sql", "mount": "/flyway/sql/V1__init.sql", "target": "1"},
+      "verify": {"service": "{db}-verify", "artifact": "dbcheck", "role": "app", "manifest": "manifest.json", "command": "verify"}
+    },
+    "bootstrap": {
+      "airedale": {"artifact": "airedale-admin", "args": ["bootstrap"], "input": "stdin-json"},
+      "collie": {"artifact": "collie-admin", "args": ["bootstrap", "{login}"], "input": "stdin-password"}
+    },
+    "recoverAccount": {"airedale": "airedale-admin", "collie": "collie-admin"},
+    "auditFields": ["requestId", "operatorId", "runId", "sha", "action", "target", "startedAt", "finishedAt", "result", "reasonCode"],
+    "backup": {
+      "root": "private/backups/{backupId}",
+      "manifest": "manifest.json",
+      "database": "db/{db}.dump",
+      "objects": "objects/{bucket}/",
+      "uploads": "files/collie/uploads/",
+      "journal": "journal/",
+      "config": "config/",
+      "keys": "keys.enc",
+      "externalRefs": "external-refs.json"
+    }
+  }
+}

@@ -32,12 +32,19 @@ let n = 0
 for(const app of ['airedale','collie','integrations']){
   const doc = yaml.parse(load(app+'/openapi.yaml'))
   assert.equal(doc.openapi,'3.1.0')
+  if(app==='collie') require('./collie/verify.cjs')(doc, yaml.parse(load('collie/examples.yaml'), {merge:true}))
   const ids = new Set()
   for(const [path,ops] of Object.entries(doc.paths)){
     for(const op of Object.values(ops)){
       assert(op.operationId && !ids.has(op.operationId))
       ids.add(op.operationId)
-      for(const [,key] of path.matchAll(/{(\w+)}/g)) assert(op.parameters.some(p=>p.name===key && p.in==='path' && p.required))
+      const parameters = op.parameters.map(p => p.$ref ? doc.components.parameters[p.$ref.split('/').pop()] : p)
+      for(const [,key] of path.matchAll(/{(\w+)}/g)) assert(parameters.some(p=>p.name===key && p.in==='path' && p.required))
+      // Collie component schemas and responses are checked together with their examples.
+      if(app==='collie' && op.tags?.includes('WorkspaceAdministration')){
+        n++
+        continue
+      }
       for(const response of Object.values(op.responses)) ajv.compile(response.content['application/json'].schema)
       const ok = op.responses[200]?.content['application/json'].schema
       if(op.operationId==='readTicket'){

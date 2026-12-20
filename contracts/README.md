@@ -18,19 +18,43 @@ R0 定義核心交付邊界。實作與實機驗收仍待各波完成。此處�
 - 其他錯誤包括 400 格式、401 身分、403 已知資源無操作權、404 資源不存在或不可見、422 語意、429 限流、503 暫不可用。僅暫時失敗按 Retry-After 或退避原鍵重試。外部操作結果不明先對帳。
 - 來源通知按綁定與事件 ID 去重，異內容 409。Receiver 持久化後回應，內網按授權連線提取，提交收件交易後逐筆 ACK，遺失確認可重送。通知僅提示變更。重讀來源取得修訂，再建立正規化事件。無可證實修訂或刪除時阻擋寫入並對帳。API 續讀以不透明游標推進，事件落盤後才提交下一游標。按原單、有效輸入版本及階段合併跨通道工作，忽略自身回聲。
 
+## R2 Collie 操作表
+
+[OpenAPI](collie/openapi.yaml) 的 WorkspaceAdministration 共 53 個操作。[合成正例](collie/examples.yaml) 以 schema 名稱索引，[驗證](collie/verify.cjs) 由根目錄 `node contracts/verify.cjs` 執行。P 為 `/api/v1`，O 為 `P/organizations/{organizationId}`，W 為 `P/workspaces/{workspaceId}`。下表的「清單／單筆」對應集合 GET 與附加指定 ID 的 GET。
+
+| 範圍 | 方法與路徑 | 操作限制 |
+| --- | --- | --- |
+| 本機與 OIDC | POST P/auth/local、P/auth/oidc/start、P/auth/oidc/callback | 僅這三個操作免 Bearer。OIDC 限預設供應者，回呼以交易綁定的 issuer、subject 辨識，拒絕失效或重用的證明 |
+| 本人 | GET P/me、GET／DELETE P/auth/session | 登出撤銷目前工作階段 |
+| 組織 | GET／POST P/organizations、GET／PUT O | 平台管理員建立、更名及啟停。首次建立管理員及預設組織只走受控命令 |
+| 成員 | POST O/users、GET O/members 與 W/members、兩者加 /{userId} 可 GET／PUT／DELETE | 本機建帳限組織管理員。各層管理員可讀已核准候選人 eligible 的 ETag 後加入，禁止越組織枚舉與移除最後管理員 |
+| 服務帳號 | GET／POST O/service-accounts、GET／PUT O/service-accounts/{userId} | 組織管理員啟停。服務身分不得互動登入、管理成員或核准方案 |
+| 工作區 | GET／POST O/workspaces、GET／PUT W | 選取後 GET W 重新驗權。組織管理員建立及啟停，不授予客戶原單權限 |
+| 來源身分 | GET／POST W/external-accounts、GET／DELETE W/external-accounts/{accountId} | 限本人。依已授權連線確認來源實例及穩定帳號，拒絕同名或信箱推斷 |
+| Token | GET／POST W/tokens、GET／DELETE W/tokens/{tokenId} | 本人限 api、cli 或巡檢，工作區管理員可為服務成員簽發 service。作用域取用途、成員與當前權限交集 |
+| 範本 | POST W/templates、GET O/templates 清單／單筆 templateId | 工作區管理員發布新版本，建立工作區以 templateId 複製同組織政策快照。指令要檢查夾帶憑證，外部授權逐項重建，缺 AI 仍可人工接單 |
+| 連線 | GET／POST O/connections、GET／PUT O/connections/{connectionId}、單筆加 /probe 可 POST | 組織管理員指定共用或專屬工作區。secretRef 僅為組織內密鑰 ID。探測限唯讀 |
+| 連線授權 | GET／POST W/connection-grants、GET／DELETE W/connection-grants/{grantId} | 組織管理員逐工作區、連線、資源授權及撤權。工作區管理員僅能讀本區範圍。來源 Webhook 設定另依 R5 |
+| 密鑰 | GET／POST O/secrets、GET O/secrets/{secretId}、單筆加 /rotate 可 POST | 組織管理員選內建值或外部參照，讀取僅回版本資訊 |
+| 主金鑰 | GET P/master-key、POST P/master-key/rotate | 平台管理員指定受控版本，保留舊版解密能力 |
+
+登入交易依瀏覽器及一次性交易隔離操作鍵。簽發成功只在首次回應傳送登入或 API 憑證，禁止快取與記錄。重送已兌換的 OIDC 證明回 401，重送已領取憑證的操作鍵回 409，不重發或儲存明文。管理操作先驗權再查收據。PUT、DELETE、探測與輪替使用單筆 GET 的強 ETag。DELETE 同步生效，回 200 recorded。撤權、停用或變更綁定即阻止舊工作寫入。
+
+錯誤範例見 OpenAPI 的 Error400 至 Error503。跨組織存取、專屬連線授予其他工作區回 404，已知資源無權操作回 403，重名、最後管理員或重複綁定回 409，端點未核准回 422。錯誤訊息不得夾帶原始輸入。實際帳號驗證、跨租戶拒絕、撤權、輪替解密及稽核去敏仍須 V06 整合驗收。
+
 ## 後續擴充
 
-本批機讀規格涵蓋核心接單與控制操作。各波先補齊其餘表單、列表、上傳、身分與管理 CRUD 的欄位及案例，再產生用戶端並行開發。R2 定義組織、身分與工作區；R3 定義報案人登入、公開報案、附件、草稿及巡檢；R4～R5 定義政策、來源設定及查詢；R6～R9 定義執行實例管理、修復、驗證與案例關聯。變更同批更新契約、樣本、驗證及消費端。
+機讀規格已涵蓋核心接單、控制及 R2 管理操作。各波先補齊其餘表單、列表、上傳、身分與管理 CRUD 的欄位及案例，再產生用戶端並行開發。R2 定義組織、身分與工作區；R3 定義報案人登入、公開報案、附件、草稿及巡檢；R4～R5 定義政策、來源設定及查詢；R6～R9 定義執行實例管理、修復、驗證與案例關聯。變更同批更新契約、樣本、驗證及消費端。
 
 ## 管理及產品操作契約
 
-下表為補充設計，待各波轉成 OpenAPI 並產生測試。O 表示 `/api/v1/organizations/{organizationId}`，W 表示 `/api/v1/workspaces/{workspaceId}`，T 表示 `W/tickets/{ticketId}`。列表可帶 cursor、limit，回傳 items 與 nextCursor。寫入沿用操作鍵、版本和錯誤規則。回應省略憑證原文。
+下表保留跨批設計摘要，已實作的 R2 契約以上方操作表及 OpenAPI 為準。O 表示 `/api/v1/organizations/{organizationId}`，W 表示 `/api/v1/workspaces/{workspaceId}`，T 表示 `W/tickets/{ticketId}`。列表可帶 cursor、limit，回傳 items 與 nextCursor。寫入沿用操作鍵、版本和錯誤規則。回應省略憑證原文。
 
 | 服務與方法 | 必要輸入及操作 | 授權及例外 |
 | --- | --- | --- |
 | Collie POST O/workspaces | slug、name，可選 templateId | 組織管理員，重名 409，範本不授權 |
 | Collie PUT W/members/{userId} | roles 清單 | 工作區管理員，越組織 404，不可移除最後管理者 |
-| Collie POST O/connections | kind、endpoint、secretRef | 組織管理員，未核准端點 422 |
+| Collie POST O/connections | name、kind、endpoint、secretRef | 組織管理員，未核准端點 422 |
 | Collie POST W/sources | connectionRef、projectRef、mode、trigger、permissions | 工作區管理員，只能使用獲授資源，取得綁定 ID 及 Webhook URL |
 | Collie POST W/repositories | kind、locationRef、baseBranch、readPaths、writePaths、denyPaths | 工作區管理員，本機路徑不符白名單 403 |
 | Collie PUT W/policy | mode、riskCeiling、maxAttempts、deadlineSeconds | 工作區管理員，更新後重驗進行中授權 |

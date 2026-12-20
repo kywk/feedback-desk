@@ -1,6 +1,6 @@
 openapi: 3.1.0
 info:
-  title: collie R0 核心契約
+  title: Collie 核心與工作區契約
   version: 1.0.0
 security:
   - bearer: []
@@ -768,7 +768,3687 @@ paths:
               required:
                 - reason
               additionalProperties: false
+  /api/v1/auth/local:
+    post:
+      operationId: loginLocal
+      summary: 本機人員登入
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocalLogin"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/auth/oidc/start:
+    post:
+      operationId: startOidc
+      summary: 建立短效登入交易，綁定瀏覽器、state、nonce 與 PKCE
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OidcStart"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OidcChallenge"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/auth/oidc/callback:
+    post:
+      operationId: finishOidc
+      summary: 單次驗證交易、簽發者、受眾與主體，不依名稱或信箱合併
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OidcCallback"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/me:
+    get:
+      operationId: readPrincipal
+      summary: 查目前身分
+      parameters: []
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Principal"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/auth/session:
+    get:
+      operationId: readSession
+      summary: 查目前登入身分與工作階段版本
+      parameters: []
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Principal"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    delete:
+      operationId: logout
+      summary: 撤銷目前工作階段
+      parameters:
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 撤銷或移除已生效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations:
+    get:
+      operationId: listOrganizations
+      summary: 列出可見組織
+      parameters:
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    post:
+      operationId: createOrganization
+      summary: 平台管理員建立組織
+      parameters:
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrganizationInput"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}:
+    get:
+      operationId: readOrganization
+      summary: 讀取可見組織
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    put:
+      operationId: updateOrganization
+      summary: 平台管理員更名或啟停組織
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateOrganization"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Organization"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/users:
+    post:
+      operationId: createLocalUser
+      summary: 組織管理員新增本機一般成員
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LocalUser"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationMember"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/members:
+    get:
+      operationId: listOrganizationMembers
+      summary: 組織管理員列出成員
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationMemberPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/members/{userId}:
+    get:
+      operationId: readOrganizationMember
+      summary: 讀取成員或待加入者的資格與版本
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/userId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationMemberView"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    put:
+      operationId: putOrganizationMember
+      summary: 組織管理員設定成員，保留最後一位管理員
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/userId"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OrganizationMembership"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OrganizationMember"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    delete:
+      operationId: removeOrganizationMember
+      summary: 組織管理員移除成員，保留最後一位管理員
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/userId"
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 撤銷或移除已生效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/workspaces/{workspaceId}/members:
+    get:
+      operationId: listWorkspaceMembers
+      summary: 工作區管理員列出成員
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/workspaces/{workspaceId}/members/{userId}:
+    get:
+      operationId: readWorkspaceMember
+      summary: 讀取成員或待加入者的資格與版本
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/userId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MemberView"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    put:
+      operationId: putWorkspaceMember
+      summary: 工作區管理員設定成員，保留最後一位管理員
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/userId"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Membership"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Member"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    delete:
+      operationId: removeWorkspaceMember
+      summary: 工作區管理員移除成員，保留最後一位管理員
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/userId"
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 撤銷或移除已生效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/service-accounts:
+    get:
+      operationId: listServiceAccounts
+      summary: 組織管理員列出服務帳號
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceAccountPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    post:
+      operationId: createServiceAccount
+      summary: 組織管理員建立受限服務成員
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ServiceAccountInput"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceAccount"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/service-accounts/{userId}:
+    get:
+      operationId: readServiceAccount
+      summary: 組織管理員查服務帳號
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/userId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceAccount"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    put:
+      operationId: updateServiceAccount
+      summary: 組織管理員啟停服務帳號，停用立即撤權
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/userId"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccountState"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ServiceAccount"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/workspaces:
+    get:
+      operationId: listWorkspaces
+      summary: 列出可進入的工作區
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkspaceSummaryPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    post:
+      operationId: createWorkspace
+      summary: 組織管理員建立工作區，選用同組織範本快照，逐項重建授權
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkspaceInput"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workspace"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/workspaces/{workspaceId}:
+    get:
+      operationId: readWorkspace
+      summary: 切換時重新驗權，回傳當前角色、政策及缺項
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workspace"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    put:
+      operationId: updateWorkspace
+      summary: 組織管理員更名或啟停工作區
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateWorkspace"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Workspace"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/workspaces/{workspaceId}/external-accounts:
+    post:
+      operationId: bindExternalAccount
+      summary: 本人提交來源證明，依已授權連線的實例與穩定帳號驗證後綁定
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExternalVerification"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalAccount"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    get:
+      operationId: listExternalAccounts
+      summary: 列出本人已驗證的來源帳號
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalAccountPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/workspaces/{workspaceId}/external-accounts/{accountId}:
+    get:
+      operationId: readExternalAccount
+      summary: 讀取本人綁定
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/accountId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExternalAccount"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    delete:
+      operationId: unbindExternalAccount
+      summary: 解除本人綁定並撤權
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/accountId"
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 撤銷或移除已生效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/workspaces/{workspaceId}/tokens:
+    post:
+      operationId: issueToken
+      summary: 本人或管理員為受管服務簽發，限制用途、角色及效期，只顯示一次
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IssueToken"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IssuedToken"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    get:
+      operationId: listTokens
+      summary: 列出本人或受管服務的 Token 中繼資料
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/workspaces/{workspaceId}/tokens/{tokenId}:
+    get:
+      operationId: readToken
+      summary: 查 Token 狀態
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/tokenId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Token"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    delete:
+      operationId: revokeToken
+      summary: 立即撤銷本人或受管服務的 Token
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/tokenId"
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 撤銷或移除已生效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/templates:
+    get:
+      operationId: listTemplates
+      summary: 列出組織內可用的範本版本
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplatePage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/templates/{templateId}:
+    get:
+      operationId: readTemplate
+      summary: 讀取不可變政策快照
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/templateId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/connections:
+    get:
+      operationId: listConnections
+      summary: 組織管理員列出共用與專屬連線
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    post:
+      operationId: createConnection
+      summary: 組織管理員建立核准端點，專屬工作區與密鑰須同組織
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConnectionInput"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connection"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/connections/{connectionId}:
+    get:
+      operationId: readConnection
+      summary: 組織管理員查連線健康度
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/connectionId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connection"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    put:
+      operationId: updateConnection
+      summary: 組織管理員更新連線，變更實例須重新授權
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/connectionId"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateConnection"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connection"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/connections/{connectionId}/probe:
+    post:
+      operationId: probeConnection
+      summary: 組織管理員唯讀探測核准端點，不建立工單
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/connectionId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connection"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/workspaces/{workspaceId}/connection-grants:
+    get:
+      operationId: listConnectionGrants
+      summary: 管理員查本工作區獨立資源與動作範圍
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GrantPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    post:
+      operationId: grantConnection
+      summary: 組織管理員授予同組織連線，專屬連線限指定工作區
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GrantInput"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Grant"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/workspaces/{workspaceId}/connection-grants/{grantId}:
+    get:
+      operationId: readConnectionGrant
+      summary: 管理員查本工作區單一授權
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/grantId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Grant"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    delete:
+      operationId: revokeConnectionGrant
+      summary: 組織管理員撤權並阻止舊工作寫入
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/grantId"
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 撤銷或移除已生效
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Receipt"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/secrets:
+    get:
+      operationId: listSecrets
+      summary: 組織管理員查密鑰版本
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SecretPage"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+    post:
+      operationId: createSecret
+      summary: 組織管理員建立內建加密或外部管理密鑰
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecretInput"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Secret"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/secrets/{secretId}:
+    get:
+      operationId: readSecret
+      summary: 組織管理員查單一密鑰版本
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/secretId"
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Secret"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/organizations/{organizationId}/secrets/{secretId}/rotate:
+    post:
+      operationId: rotateSecret
+      summary: 組織管理員輪替同一供應者的憑證並保留舊版解密能力
+      parameters:
+        - $ref: "#/components/parameters/organizationId"
+        - $ref: "#/components/parameters/secretId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SecretInput"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Secret"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/master-key:
+    get:
+      operationId: readMasterKey
+      summary: 平台管理員查內建主金鑰版本
+      parameters: []
+      responses:
+        "200":
+          description: 成功
+          headers:
+            ETag:
+              required: true
+              schema:
+                type: string
+                pattern: ^"[^"\s]+"$
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MasterKey"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/master-key/rotate:
+    post:
+      operationId: rotateMasterKey
+      summary: 平台管理員切換至受控金鑰版本，保留舊版解密能力
+      parameters:
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RotateMasterKey"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MasterKey"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
+  /api/v1/workspaces/{workspaceId}/templates:
+    post:
+      operationId: createTemplate
+      summary: 工作區管理員發布純政策範本，同名新增版本
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateInput"
+      responses:
+        "200":
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      tags:
+        - WorkspaceAdministration
 components:
+  parameters:
+    Idempotency-Key:
+      name: Idempotency-Key
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: \S
+    If-Match:
+      name: If-Match
+      in: header
+      required: true
+      schema:
+        type: string
+        pattern: ^"[^"\s]+"$
+    cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        pattern: \S
+    limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+    organizationId:
+      name: organizationId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    userId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    workspaceId:
+      name: workspaceId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    accountId:
+      name: accountId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    tokenId:
+      name: tokenId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    templateId:
+      name: templateId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    connectionId:
+      name: connectionId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    grantId:
+      name: grantId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    secretId:
+      name: secretId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+        pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+  responses:
+    Error400:
+      description: 格式錯誤
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - message
+              - requestId
+            properties:
+              code:
+                type: string
+                enum:
+                  - invalid_request
+              message:
+                type: string
+                pattern: \S
+              requestId:
+                type: string
+                pattern: \S
+          example:
+            code: invalid_request
+            message: 格式錯誤
+            requestId: demo-1
+    Error401:
+      description: 身分無效或已撤銷
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - message
+              - requestId
+            properties:
+              code:
+                type: string
+                enum:
+                  - unauthorized
+              message:
+                type: string
+                pattern: \S
+              requestId:
+                type: string
+                pattern: \S
+          example:
+            code: unauthorized
+            message: 身分無效或已撤銷
+            requestId: demo-1
+    Error403:
+      description: 無操作權
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - message
+              - requestId
+            properties:
+              code:
+                type: string
+                enum:
+                  - forbidden
+              message:
+                type: string
+                pattern: \S
+              requestId:
+                type: string
+                pattern: \S
+          example:
+            code: forbidden
+            message: 無操作權
+            requestId: demo-1
+    Error404:
+      description: 資源不存在或不可見
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - message
+              - requestId
+            properties:
+              code:
+                type: string
+                enum:
+                  - not_found
+              message:
+                type: string
+                pattern: \S
+              requestId:
+                type: string
+                pattern: \S
+          example:
+            code: not_found
+            message: 資源不存在或不可見
+            requestId: demo-1
+    Error409:
+      description: 版本以外的衝突
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - message
+              - requestId
+            properties:
+              code:
+                type: string
+                enum:
+                  - conflict
+                  - idempotency_conflict
+                  - duplicate_slug
+                  - last_admin
+                  - already_bound
+              message:
+                type: string
+                pattern: \S
+              requestId:
+                type: string
+                pattern: \S
+          example:
+            code: conflict
+            message: 版本以外的衝突
+            requestId: demo-1
+    Error412:
+      description: 版本過期
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - message
+              - requestId
+            properties:
+              code:
+                type: string
+                enum:
+                  - stale_version
+              message:
+                type: string
+                pattern: \S
+              requestId:
+                type: string
+                pattern: \S
+          example:
+            code: stale_version
+            message: 版本過期
+            requestId: demo-1
+    Error422:
+      description: 輸入或授權範圍無效
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - message
+              - requestId
+            properties:
+              code:
+                type: string
+                enum:
+                  - invalid_input
+                  - endpoint_denied
+                  - invalid_scope
+                  - unverified_identity
+              message:
+                type: string
+                pattern: \S
+              requestId:
+                type: string
+                pattern: \S
+          example:
+            code: invalid_input
+            message: 輸入或授權範圍無效
+            requestId: demo-1
+    Error428:
+      description: 缺少 If-Match
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - message
+              - requestId
+            properties:
+              code:
+                type: string
+                enum:
+                  - precondition_required
+              message:
+                type: string
+                pattern: \S
+              requestId:
+                type: string
+                pattern: \S
+          example:
+            code: precondition_required
+            message: 缺少 If-Match
+            requestId: demo-1
+    Error429:
+      description: 超過流量限制
+      headers:
+        Retry-After:
+          description: 等待秒數
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - message
+              - requestId
+            properties:
+              code:
+                type: string
+                enum:
+                  - rate_limited
+              message:
+                type: string
+                pattern: \S
+              requestId:
+                type: string
+                pattern: \S
+          example:
+            code: rate_limited
+            message: 超過流量限制
+            requestId: demo-1
+    Error503:
+      description: 暫時無法服務
+      headers:
+        Retry-After:
+          description: 等待秒數
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required:
+              - code
+              - message
+              - requestId
+            properties:
+              code:
+                type: string
+                enum:
+                  - unavailable
+              message:
+                type: string
+                pattern: \S
+              requestId:
+                type: string
+                pattern: \S
+          example:
+            code: unavailable
+            message: 暫時無法服務
+            requestId: demo-1
+  schemas:
+    LocalLogin:
+      type: object
+      additionalProperties: false
+      required:
+        - login
+        - password
+      properties:
+        login:
+          type: string
+          pattern: \S
+        password:
+          type: string
+          pattern: \S
+          writeOnly: true
+    OidcStart:
+      type: object
+      additionalProperties: false
+      required:
+        - providerId
+      properties:
+        providerId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    OidcChallenge:
+      type: object
+      additionalProperties: false
+      required:
+        - authorizationUrl
+        - state
+      properties:
+        authorizationUrl:
+          type: string
+          format: uri
+        state:
+          type: string
+          pattern: \S
+    OidcCallback:
+      type: object
+      additionalProperties: false
+      required:
+        - code
+        - state
+      properties:
+        code:
+          type: string
+          pattern: \S
+          writeOnly: true
+        state:
+          type: string
+          pattern: \S
+          writeOnly: true
+    Session:
+      type: object
+      additionalProperties: false
+      required:
+        - accessToken
+        - expiresAt
+        - userId
+      properties:
+        accessToken:
+          type: string
+          pattern: \S
+        expiresAt:
+          type: string
+          format: date-time
+        userId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    Principal:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - displayName
+        - kind
+        - platformAdmin
+      properties:
+        userId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        displayName:
+          type: string
+          pattern: \S
+        kind:
+          type: string
+          enum:
+            - human
+            - service
+        platformAdmin:
+          type: boolean
+        issuer:
+          type: string
+          pattern: \S
+        subject:
+          type: string
+          pattern: \S
+      dependentRequired:
+        issuer:
+          - subject
+        subject:
+          - issuer
+    OrganizationInput:
+      type: object
+      additionalProperties: false
+      required:
+        - slug
+        - name
+      properties:
+        slug:
+          type: string
+          pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+        name:
+          type: string
+          pattern: \S
+    Organization:
+      type: object
+      additionalProperties: false
+      required:
+        - organizationId
+        - slug
+        - name
+        - state
+      properties:
+        organizationId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        slug:
+          type: string
+          pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+        name:
+          type: string
+          pattern: \S
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+    UpdateOrganization:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - state
+      properties:
+        name:
+          type: string
+          pattern: \S
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+    OrganizationMembership:
+      type: object
+      additionalProperties: false
+      required:
+        - role
+        - state
+      properties:
+        role:
+          type: string
+          enum:
+            - organization_admin
+            - member
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+    OrganizationMember:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - displayName
+        - kind
+        - role
+        - state
+      properties:
+        userId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        displayName:
+          type: string
+          pattern: \S
+        kind:
+          type: string
+          enum:
+            - human
+            - service
+        role:
+          type: string
+          enum:
+            - organization_admin
+            - member
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+    LocalUser:
+      type: object
+      additionalProperties: false
+      required:
+        - login
+        - password
+        - displayName
+      properties:
+        login:
+          type: string
+          pattern: \S
+        password:
+          type: string
+          pattern: \S
+          writeOnly: true
+        displayName:
+          type: string
+          pattern: \S
+    ServiceAccountInput:
+      type: object
+      additionalProperties: false
+      required:
+        - displayName
+      properties:
+        displayName:
+          type: string
+          pattern: \S
+    ServiceAccount:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - displayName
+        - state
+      properties:
+        userId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        displayName:
+          type: string
+          pattern: \S
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+    AccountState:
+      type: object
+      additionalProperties: false
+      required:
+        - state
+      properties:
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+    WorkspaceInput:
+      type: object
+      additionalProperties: false
+      required:
+        - slug
+        - name
+      properties:
+        slug:
+          type: string
+          pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+        name:
+          type: string
+          pattern: \S
+        templateId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    WorkspaceSummary:
+      type: object
+      additionalProperties: false
+      required:
+        - workspaceId
+        - organizationId
+        - name
+        - slug
+        - state
+      properties:
+        workspaceId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        organizationId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        name:
+          type: string
+          pattern: \S
+        slug:
+          type: string
+          pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+    Workspace:
+      type: object
+      additionalProperties: false
+      required:
+        - workspaceId
+        - organizationId
+        - name
+        - slug
+        - state
+        - roles
+        - missing
+      properties:
+        workspaceId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        organizationId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        name:
+          type: string
+          pattern: \S
+        slug:
+          type: string
+          pattern: ^[a-z0-9]+(-[a-z0-9]+)*$
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+        roles:
+          type: array
+          items:
+            type: string
+            enum:
+              - workspace_admin
+              - developer
+              - reviewer
+              - viewer
+              - reporter
+          minItems: 0
+          uniqueItems: true
+        templateId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        defaults:
+          $ref: "#/components/schemas/TemplateDefaults"
+        missing:
+          type: array
+          items:
+            type: string
+            enum:
+              - credentials
+              - grants
+              - members
+              - sources
+              - repositories
+              - agents
+              - verification
+          minItems: 0
+          uniqueItems: true
+      dependentRequired:
+        templateId:
+          - defaults
+    UpdateWorkspace:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - state
+      properties:
+        name:
+          type: string
+          pattern: \S
+        state:
+          type: string
+          enum:
+            - active
+            - disabled
+    Membership:
+      type: object
+      additionalProperties: false
+      required:
+        - roles
+      properties:
+        roles:
+          type: array
+          items:
+            type: string
+            enum:
+              - workspace_admin
+              - developer
+              - reviewer
+              - viewer
+              - reporter
+          minItems: 1
+          uniqueItems: true
+    Member:
+      type: object
+      additionalProperties: false
+      required:
+        - userId
+        - displayName
+        - roles
+      properties:
+        userId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        displayName:
+          type: string
+          pattern: \S
+        roles:
+          type: array
+          items:
+            type: string
+            enum:
+              - workspace_admin
+              - developer
+              - reviewer
+              - viewer
+              - reporter
+          minItems: 1
+          uniqueItems: true
+    ExternalVerification:
+      type: object
+      additionalProperties: false
+      required:
+        - connectionId
+        - externalUserId
+        - proof
+      properties:
+        connectionId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        externalUserId:
+          type: string
+          pattern: \S
+        proof:
+          type: string
+          pattern: \S
+          writeOnly: true
+    ExternalAccount:
+      type: object
+      additionalProperties: false
+      required:
+        - accountId
+        - userId
+        - instanceKey
+        - externalUserId
+        - verifiedAt
+      properties:
+        accountId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        userId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        instanceKey:
+          type: string
+          pattern: \S
+        externalUserId:
+          type: string
+          pattern: \S
+        verifiedAt:
+          type: string
+          format: date-time
+    IssueToken:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - userId
+            - kind
+            - scopes
+            - expiresAt
+          properties:
+            userId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            kind:
+              type: string
+              enum:
+                - api
+                - cli
+            scopes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - tickets:read
+                  - tickets:write
+              minItems: 1
+              uniqueItems: true
+            expiresAt:
+              type: string
+              format: date-time
+        - type: object
+          additionalProperties: false
+          required:
+            - userId
+            - kind
+            - scopes
+            - expiresAt
+          properties:
+            userId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            kind:
+              type: string
+              enum:
+                - service
+            scopes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - tickets:read
+                  - tickets:write
+              minItems: 1
+              uniqueItems: true
+            expiresAt:
+              type: string
+              format: date-time
+        - type: object
+          additionalProperties: false
+          required:
+            - userId
+            - kind
+            - scopes
+            - expiresAt
+          properties:
+            userId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            kind:
+              type: string
+              enum:
+                - inspection
+            scopes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - inspection:write
+              minItems: 1
+              uniqueItems: true
+            expiresAt:
+              type: string
+              format: date-time
+    Token:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - tokenId
+            - workspaceId
+            - userId
+            - kind
+            - scopes
+            - expiresAt
+          properties:
+            tokenId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            workspaceId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            userId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            kind:
+              type: string
+              enum:
+                - api
+                - cli
+            scopes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - tickets:read
+                  - tickets:write
+              minItems: 1
+              uniqueItems: true
+            expiresAt:
+              type: string
+              format: date-time
+            revokedAt:
+              type: string
+              format: date-time
+        - type: object
+          additionalProperties: false
+          required:
+            - tokenId
+            - workspaceId
+            - userId
+            - kind
+            - scopes
+            - expiresAt
+          properties:
+            tokenId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            workspaceId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            userId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            kind:
+              type: string
+              enum:
+                - service
+            scopes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - tickets:read
+                  - tickets:write
+              minItems: 1
+              uniqueItems: true
+            expiresAt:
+              type: string
+              format: date-time
+            revokedAt:
+              type: string
+              format: date-time
+        - type: object
+          additionalProperties: false
+          required:
+            - tokenId
+            - workspaceId
+            - userId
+            - kind
+            - scopes
+            - expiresAt
+          properties:
+            tokenId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            workspaceId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            userId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            kind:
+              type: string
+              enum:
+                - inspection
+            scopes:
+              type: array
+              items:
+                type: string
+                enum:
+                  - inspection:write
+              minItems: 1
+              uniqueItems: true
+            expiresAt:
+              type: string
+              format: date-time
+            revokedAt:
+              type: string
+              format: date-time
+    IssuedToken:
+      type: object
+      additionalProperties: false
+      required:
+        - metadata
+        - accessToken
+      properties:
+        metadata:
+          $ref: "#/components/schemas/Token"
+        accessToken:
+          type: string
+          pattern: \S
+    TemplateRoute:
+      type: object
+      additionalProperties: false
+      required:
+        - role
+        - mode
+      properties:
+        role:
+          type: string
+          enum:
+            - pm
+            - rd
+            - reviewer
+            - qa
+        mode:
+          type: string
+          enum:
+            - hosted_llm
+            - mcp_bridge
+            - corgi_a2a
+    TemplateDefaults:
+      type: object
+      additionalProperties: false
+      required:
+        - routes
+        - analysisTriggers
+        - minimumConfidence
+        - riskCeiling
+        - repositorySelection
+        - buildCommands
+        - testCommands
+        - repair
+        - mergeRequest
+        - notifications
+      properties:
+        routes:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateRoute"
+          minItems: 1
+          uniqueItems: true
+          maxItems: 4
+        analysisTriggers:
+          type: array
+          items:
+            type: string
+            enum:
+              - type
+              - label
+              - command
+              - manual
+          minItems: 1
+          uniqueItems: true
+        minimumConfidence:
+          type: number
+          minimum: 0
+          maximum: 1
+        riskCeiling:
+          type: string
+          enum:
+            - low
+            - medium
+            - high
+        repositorySelection:
+          type: array
+          items:
+            type: string
+            enum:
+              - module
+              - keyword
+              - dependency
+              - manual
+          minItems: 1
+          uniqueItems: true
+        buildCommands:
+          type: array
+          items:
+            type: string
+            pattern: \S
+          minItems: 0
+          uniqueItems: true
+          description: 僅允許通過政策檢查、不含憑證的建置指令，不授予執行權
+        testCommands:
+          type: array
+          items:
+            type: string
+            pattern: \S
+          minItems: 0
+          uniqueItems: true
+          description: 僅允許通過政策檢查、不含憑證的測試指令，不授予執行權
+        repair:
+          type: string
+          enum:
+            - disabled
+            - proposal
+            - isolated
+        mergeRequest:
+          type: string
+          enum:
+            - disabled
+            - draft
+            - review
+        notifications:
+          type: array
+          items:
+            type: string
+            enum:
+              - question
+              - review
+              - failure
+              - completion
+          minItems: 0
+          uniqueItems: true
+    TemplateInput:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - defaults
+      properties:
+        name:
+          type: string
+          pattern: \S
+        defaults:
+          $ref: "#/components/schemas/TemplateDefaults"
+    Template:
+      type: object
+      additionalProperties: false
+      required:
+        - templateId
+        - name
+        - version
+        - defaults
+      properties:
+        templateId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        name:
+          type: string
+          pattern: \S
+        version:
+          type: integer
+          minimum: 1
+        defaults:
+          $ref: "#/components/schemas/TemplateDefaults"
+    ConnectionInput:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - kind
+        - endpoint
+        - secretRef
+      properties:
+        name:
+          type: string
+          pattern: \S
+        kind:
+          type: string
+          enum:
+            - airedale
+            - jira
+            - gitlab
+            - git
+            - llm
+            - mcp
+            - bridge
+            - corgi
+            - whippet
+        endpoint:
+          type: string
+          format: uri
+          pattern: ^https://[^/?#@\s]+(/[^?#\s]*)?$
+        secretRef:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+          description: 同組織的密鑰 ID，不接受原文或外部管理路徑
+        privateWorkspaceId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    Connection:
+      type: object
+      additionalProperties: false
+      required:
+        - connectionId
+        - name
+        - kind
+        - endpoint
+        - secretRef
+        - enabled
+        - instanceKey
+        - health
+      properties:
+        connectionId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        name:
+          type: string
+          pattern: \S
+        kind:
+          type: string
+          enum:
+            - airedale
+            - jira
+            - gitlab
+            - git
+            - llm
+            - mcp
+            - bridge
+            - corgi
+            - whippet
+        endpoint:
+          type: string
+          format: uri
+          pattern: ^https://[^/?#@\s]+(/[^?#\s]*)?$
+        secretRef:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+          description: 同組織的密鑰 ID，不接受原文或外部管理路徑
+        privateWorkspaceId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        enabled:
+          type: boolean
+        instanceKey:
+          type: string
+          pattern: \S
+        health:
+          type: string
+          enum:
+            - unknown
+            - healthy
+            - failed
+        checkedAt:
+          type: string
+          format: date-time
+        lastSuccessAt:
+          type: string
+          format: date-time
+        failureReason:
+          type: string
+          enum:
+            - timeout
+            - unauthorized
+            - unavailable
+            - denied
+    UpdateConnection:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - endpoint
+        - secretRef
+        - enabled
+      properties:
+        name:
+          type: string
+          pattern: \S
+        endpoint:
+          type: string
+          format: uri
+          pattern: ^https://[^/?#@\s]+(/[^?#\s]*)?$
+        secretRef:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+          description: 同組織的密鑰 ID，不接受原文或外部管理路徑
+        enabled:
+          type: boolean
+    GrantInput:
+      type: object
+      additionalProperties: false
+      required:
+        - connectionId
+        - resourceRef
+        - actions
+      properties:
+        connectionId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        resourceRef:
+          type: string
+          pattern: \S
+        actions:
+          type: array
+          items:
+            type: string
+            enum:
+              - read
+              - webhook
+              - sync
+              - comment
+              - update
+              - push
+              - merge_request
+              - invoke
+          minItems: 1
+          uniqueItems: true
+        mode:
+          type: string
+          enum:
+            - webhook
+            - api
+            - hybrid
+          description: 省略時採 hybrid
+    Grant:
+      type: object
+      additionalProperties: false
+      required:
+        - grantId
+        - workspaceId
+        - connectionId
+        - resourceRef
+        - actions
+        - mode
+      properties:
+        grantId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        workspaceId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        connectionId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        resourceRef:
+          type: string
+          pattern: \S
+        actions:
+          type: array
+          items:
+            type: string
+            enum:
+              - read
+              - webhook
+              - sync
+              - comment
+              - update
+              - push
+              - merge_request
+              - invoke
+          minItems: 1
+          uniqueItems: true
+        mode:
+          type: string
+          enum:
+            - webhook
+            - api
+            - hybrid
+          description: 省略時採 hybrid
+        revokedAt:
+          type: string
+          format: date-time
+    SecretInput:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required:
+            - provider
+            - value
+          properties:
+            provider:
+              const: builtin
+            value:
+              type: string
+              pattern: \S
+              writeOnly: true
+        - type: object
+          additionalProperties: false
+          required:
+            - provider
+            - secretRef
+          properties:
+            provider:
+              const: external
+            secretRef:
+              type: string
+              pattern: ^[A-Za-z0-9_./:-]+$
+              writeOnly: true
+              description: 已核准外部秘密管理服務內的參照
+    Secret:
+      type: object
+      additionalProperties: false
+      required:
+        - secretId
+        - provider
+        - keyVersion
+      properties:
+        secretId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        provider:
+          type: string
+          enum:
+            - builtin
+            - external
+        keyVersion:
+          type: string
+          pattern: \S
+        rotatedAt:
+          type: string
+          format: date-time
+    MasterKey:
+      type: object
+      additionalProperties: false
+      required:
+        - keyVersion
+      properties:
+        keyVersion:
+          type: string
+          pattern: \S
+    RotateMasterKey:
+      type: object
+      additionalProperties: false
+      required:
+        - targetVersion
+      properties:
+        targetVersion:
+          type: string
+          pattern: ^[A-Za-z0-9._-]{1,64}$
+          description: 已預置的版本代號，不接受主金鑰原文
+    Receipt:
+      type: object
+      additionalProperties: false
+      required:
+        - resourceId
+        - operationId
+        - state
+      properties:
+        resourceId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        operationId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        state:
+          const: recorded
+    OrganizationPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Organization"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    OrganizationMemberPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrganizationMember"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    MemberPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Member"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    ServiceAccountPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ServiceAccount"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    WorkspaceSummaryPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/WorkspaceSummary"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    ExternalAccountPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExternalAccount"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    TokenPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Token"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    TemplatePage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Template"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    ConnectionPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Connection"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    GrantPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Grant"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    SecretPage:
+      type: object
+      additionalProperties: false
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Secret"
+        nextCursor:
+          type:
+            - string
+            - "null"
+          minLength: 1
+    MemberView:
+      oneOf:
+        - $ref: "#/components/schemas/Member"
+        - type: object
+          additionalProperties: false
+          required:
+            - userId
+            - displayName
+            - state
+          properties:
+            userId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            displayName:
+              type: string
+              pattern: \S
+            state:
+              const: eligible
+    OrganizationMemberView:
+      oneOf:
+        - $ref: "#/components/schemas/OrganizationMember"
+        - type: object
+          additionalProperties: false
+          required:
+            - userId
+            - displayName
+            - state
+          properties:
+            userId:
+              type: string
+              format: uuid
+              pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+            displayName:
+              type: string
+              pattern: \S
+            state:
+              const: eligible
   securitySchemes:
     bearer:
       type: http

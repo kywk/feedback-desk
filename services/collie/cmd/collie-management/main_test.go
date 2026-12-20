@@ -77,3 +77,14 @@ func TestResolutionRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestRetentionRoutes(t *testing.T) {
+	mux := managementRoutes(nil, nil)
+	for _, route := range []string{"GET ", "PUT /policy", "PUT /organization-policy", "PUT /hold", "POST /preview", "POST /execute"} {
+		method, path, _ := strings.Cut(route, " ")
+		_, pattern := mux.Handler(httptest.NewRequest(method, "/api/v1/workspaces/w/retention"+path, nil))
+		if pattern != method+" /api/v1/workspaces/{workspaceId}/retention"+path {
+			t.Fatal(route)
+		}
+	}
+}

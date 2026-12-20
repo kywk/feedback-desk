@@ -2,14 +2,18 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"time"
 	"webhook-receiver/internal/platform"
 	"webhook-receiver/internal/relay"
+	"webhook-receiver/internal/retention"
 )
 
 func main() {
@@ -30,6 +34,7 @@ func main() {
 	if e != nil {
 		log.Fatal("invalid routes")
 	}
+	startRetention(pool)
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", platform.Readiness(pool))
 	mux.Handle("/", handler)
@@ -40,5 +45,33 @@ func main() {
 	srv := http.Server{Addr: addr, Handler: mux, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second}
 	if srv.ListenAndServeTLS(os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY")) != nil {
 		log.Fatal("receiver stopped")
+	}
+}
+
+// Only loopback is accepted. Client certificates require a dedicated management CA
+// and an explicit route grant. Never attach these handlers to the relay mux.
+func startRetention(pool *pgxpool.Pool) {
+	addr := os.Getenv("RECEIVER_RETENTION_ADDR")
+	if addr == "" {
+		return
+	}
+	host, _, err := net.SplitHostPort(addr)
+	roots := x509.NewCertPool()
+	pem, readErr := os.ReadFile(os.Getenv("RECEIVER_RETENTION_CA"))
+	grants := retention.Grants(os.Getenv("RECEIVER_RETENTION_GRANTS"))
+	if err != nil || !net.ParseIP(host).IsLoopback() || readErr != nil || !roots.AppendCertsFromPEM(pem) || grants == "" {
+		log.Fatal("invalid receiver retention configuration")
+	}
+	mux := http.NewServeMux()
+	retention.Register(mux, pool, grants)
+	srv := http.Server{Addr: addr, Handler: mux, ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 30 * time.Second,
+		TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}}
+	go func() {
+		if srv.ListenAndServeTLS(os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY")) != nil {
+			log.Fatal("receiver retention stopped")
+		}
+	}()
+	if os.Getenv("RECEIVER_RETENTION_SCHEDULE") == "true" {
+		go retention.Schedule(context.Background(), pool, grants)
 	}
 }

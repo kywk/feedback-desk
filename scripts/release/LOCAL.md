@@ -23,6 +23,10 @@ scripts/release/local.sh up "$run_id"
 
 ## 腳本交界
 
+受控復原期間，`up` 取得 `private/local.lock` 後，先檢查 `private/recovery-hold.json`。只要路徑存在（含失效符號連結）或無法確認不存在，就拒絕啟動，不改寫階段與失敗紀錄，也不操作 Docker。`stop` 仍可執行。請由受控維運流程完成對帳後解除停領，勿手動刪除標記。
+
+復原端建立或解除標記時須與編排共用 `local.lock`。目前 `scripts/ops/v1.py` 的 `private/ops.lock` 只互斥維運操作，無法單獨阻擋 `up`。`up` 持有 `local.lock` 呼叫 `ops init`，因此 `init` 不可重取這把鎖。
+
 - `private/state.json` 保存 layout 定義的欄位，另有發行包絕對路徑 `releaseDir`、`ownerUid`、本機 `dockerHost`、`initializedDatabases`（已成功經 ops init 的庫）及 `databaseOperators`（庫名對 `{db}_operator`）。編排鎖為 `private/local.lock`。狀態採原子寫入，失敗階段與去敏原因追加至 `evidence/local.jsonl`。
 - `resources.labels` 為 `io.airedale.v1.run-id` 對 run ID。`resources.volumes` 以 layout 的卷鍵對應 `{name, createdAt, labels}`。`resources.networks` 以網路鍵對應 `{name, id, subnet, internal, labels}`。`resources.containers` 以 Compose 服務名對應 `{id, labels}`。卷與網路名稱均為 `airedale-v1-{runId}_{鍵}`。
 - 所選 scenario 的 data、edge 與 DMZ 網路均為 internal bridge，使用獨立且無重疊的 IPv4 /28 子網。Gateway 與 Receiver 分別使用 `gateway-publish`、`receiver-publish` 專屬具名 bridge，停用 IP masquerade 並限定回環發布。Renderer 須依 layout 將發布網路各自掛載到對應服務，使用具名外部資源、run 標籤及動態 `127.0.0.1` 發布埠。所有 Compose 操作固定 `-p airedale-v1-{runId} -f <private>/compose.yaml`，分階段指定服務名稱。

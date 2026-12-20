@@ -43,7 +43,16 @@ export function useControl() {
     const label = action === 'stop' ? '取消任務' : labels[action]
     const dismiss = () => { selected.value = undefined }
     return h('dialog', { 'aria-label': label, onCancel: dismiss,
-      onVnodeMounted: node => (node.el as HTMLDialogElement).showModal() }, [
+      onVnodeMounted: node => {
+        const modal = node.el as HTMLDialogElement
+        // WebKit 點擊按鈕時不會自動聚焦，先讓 showModal 記住決策列的觸發按鈕。
+        if (review) {
+          const buttons = modal.previousElementSibling?.querySelectorAll('button')
+          Array.from(buttons ?? []).find(button => button.textContent === label)?.focus({ preventScroll: true })
+        }
+        modal.showModal()
+      },
+      onVnodeBeforeUnmount: node => (node.el as HTMLDialogElement).close() }, [
       form(false, data => {
         dismiss()
         if (action === 'stop') stop(value(data, 'reason'))

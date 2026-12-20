@@ -10,7 +10,7 @@
 | `scripts/ops/v1.sh bootstrap` | 建立首位管理員及預設組織 | 僅使用者與組織皆空時允許，並行執行也只成功一次 |
 | `scripts/ops/v1.sh recover-account` | 驗證維運身分及目標，核發與兌換短效單次救援憑證 | 完成後撤銷帳號 credentials 並稽核操作者與結果 |
 | make doctor | 確認版本、探針、驗庫、來源與佇列 | 唯讀報告可用、缺項與修復方式，敏感值一律遮罩 |
-| `scripts/ops/v1.sh backup`、`scripts/ops/v1.sh restore`（預留） | 備份或還原至指定隔離目的地 | 驗本機 run 歸屬與發行 manifest 後拒絕執行，保留後續實作接點 |
+| `scripts/ops/v1.sh backup`、`scripts/ops/v1.sh restore` | 一致備份或新隔離 run 還原 | 驗本機 run、發行、摘要及資源；停領，對帳核准後復工 |
 
 ## T24 本機維運
 
@@ -48,18 +48,18 @@ cat "$code_file" "$NEW_PASSWORD_FILE" |
 
 入口注入 `DB_MANIFEST`、`AIREDALE_DATABASE_URL` 或 `COLLIE_DATABASE_URL`、對應的 `*_OPS_USER` 與 `*_OPS_PASSWORD`。核發時另注入 `*_RECOVERY_FILE`。首帳成功輸出預設組織 UUID，救援命令成功皆無標準輸出。救援碼限十分鐘、單次使用，核發重送立即撤銷舊碼。兌換在同筆交易中撤銷帳號 credentials、更新密碼與寫入 system_audit。獨立工作區 API token 依工作區權限另行撤銷。完成後依秘密管理程序處理私有救援檔。
 
-### 稽核、失敗與備份接點
+### 稽核、失敗與備份還原
 
-`evidence/ops.jsonl` 以追加方式寫入 request ID、本機 UID、run ID、SHA、動作、目標庫、救援步驟、起訖時間、結果、原因代碼及退出碼。取得維運鎖後先記 `started`，結束追加 `success`、`denied` 或 `failed`。同一 run 的維運工作互斥。若 run 或證據路徑無法安全歸屬，僅以標準錯誤回報去敏原因。密碼、救援碼、登入名、完整連線 URL 與 SQL 參數皆排除於操作日誌。
+`evidence/ops.jsonl` 以追加方式寫入 request ID、本機 UID、run ID、SHA、動作、目標庫、操作步驟、起訖時間、結果、原因代碼及退出碼。取得維運鎖後先記 `started`，結束追加 `success`、`denied` 或 `failed`。同一 run 的維運工作互斥。備份、還原與對帳按 local.lock → ops.lock 取得鎖，持鎖至稽核完成。若 run 或證據路徑無法安全歸屬，僅以標準錯誤回報去敏原因。密碼、救援碼、登入名、完整連線 URL 與 SQL 參數皆排除於操作日誌。
 
-退出碼 1 表示拒絕或執行失敗，2 表示用法、輸入錯誤或預留接點。帳號操作另依 [system_audit](accounts.md#失敗處理與查核) 的 actor、時間、trace ID 及結果對帳。若只見 `started`、救援碼寫入失敗或遷移紀錄中斷，先停止操作並保存私有狀態，對帳後依故障原因處理。新安裝需要新的 run ID 與隔離卷。
+退出碼 1 表示拒絕或執行失敗，2 表示用法或輸入錯誤。帳號操作另依 [system_audit](accounts.md#失敗處理與查核) 的 actor、時間、trace ID 及結果對帳。若只見 `started`、救援碼寫入失敗或遷移紀錄中斷，先停止操作並保存私有狀態，對帳後依故障原因處理。新安裝需要新的 run ID 與隔離卷。
 
 ```sh
-scripts/ops/v1.sh backup "$run_id"
-scripts/ops/v1.sh restore "$new_run_id" "$backup_dir"
+scripts/ops/v1.sh backup "$run_id" < "$CUSTODY_KEY_FILE"
+scripts/ops/v1.sh restore "$new_run_id" "$backup_dir" < "$CUSTODY_KEY_FILE"
 ```
 
-目前兩個接點均回傳非零並記錄 `backup-reserved` 或 `restore-reserved`。後續接入 `private/backups/{backupId}/` 的 manifest、三庫 dump、物件、檔案、journal、設定及分離保管的加密金鑰，以新的 run 驗庫、驗物件和對帳後復工。完整備份與還原、金鑰輪替及組合部署驗收列待整合。
+備份及還原依[復原作業](recovery.md)執行。維運入口建立 `private/recovery-hold.json` 並停領，編排啟動及其他維運操作均須遵守閘門。目的 run 須為全新、空卷、同版且無已初始化容器。完成還原後仍停領，以原操作鍵、租約、收據及 journal 對帳，通過受控 resume 並完成稽核後解除。編排閘門與 V21/V22 組合部署驗收由整合版本確認。
 
 ## 部署順序
 

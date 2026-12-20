@@ -12,11 +12,15 @@
 
 ## T21 review
 
-`COLLIE_REPAIR_MODE=review` 由部署程式向 runWithReview 注入 ReviewGates。預設未安裝，連資料庫前拒絕。Reviewer、Git、交易外查驗遠端基底的 Base、交易內核對實際身分、隔離工作階段、外送及各庫條件推送權限的 Authorize 都必填。Base 只可讀已核准的庫與分支。真實多庫 Reviewer 與 Git Gate 待整合。
+`COLLIE_REPAIR_MODE=review` 使用獨立的私有設定。保留 Plan、Binding 和 Proofs，路由、指引、憑證與額度指定獨立 reviewer。ReviewSummary 是整組核准外送摘要。ReviewerPrincipal 是可信部署端核實的跨別名、跨供應者帳號識別碼。程序每次取得證據都比對設定摘要，刪除或更換設定即停止。
 
-使用另一份私有設定，保留 Plan、Binding 和 Proofs，路由、指引、憑證與額度指定獨立 reviewer。ReviewSummary 是整組核准外送摘要。Targets 每庫只填 Locator（符合遠端庫登錄值）、Branch 和 Approval。遠端庫須已有通過的整組修復證據，本程序不轉換本機庫。
+Targets 每庫指定 Locator、Branch、Approval 與 Delivery。Delivery 必填以下欄位。
 
-只領 running 流程中未嘗試的 review 工作。Delivery.ProcessReview 續租、重驗整組核准並走 R6，固定送審，不豁免。只帶原需求版本及依序封存的差異與報告參照，禁止工具、指令及知識庫。MR 結果未明時停止交人工對帳，不重建。
+- Instance、Origin、ProjectID、ProjectPath、Token 對應 GitLab 實例、HTTPS 來源、數字專案 ID、完整專案路徑及專案憑證。Locator 必須是該專案 HTTPS 位址，可帶 .git。Git 連線須已設憑證及 read、push、merge_request 授權。
+- AuthorDefinition、AuthorPrincipal 為 RD 定義 ID 與核實帳號。Checks 為按順序核准的必要檢查。部署端須逐庫確認 Egress（本次摘要、參照與交付外送）、IsolatedSession（獨立工作階段）、ConditionalPush（支援條件推送）後才可設為 true。不得由模型或工單提供。
+- 基底取自可信部署端維持最新的 COLLIE_REPOSITORY_ROOT/<庫 ID> 唯讀副本。COLLIE_REPAIR_ROOT 指向原封存根。領租後先在交易內驗整組權限，再於交易外預載 diff、report 並核對摘要。Git 路由依各庫目的設定綁定。
+
+只領 running 流程中未嘗試的 review 工作。Delivery.ProcessReview 續租、重驗整組核准並走 R6，固定送審，不豁免。只帶原需求版本及依序封存的差異與報告參照，禁止工具、指令及知識庫。MR 結果未明時，命令在同一租約內重新取證並重入一次。既有意圖僅查回，仍未確認即停止交人工對帳，不重建。
 
 ## 本機物件與回收
 

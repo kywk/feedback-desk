@@ -30,10 +30,12 @@ import (
 )
 
 type target struct {
+	Delivery                                      *projectGrant
 	Directory, Locator, Branch, Approval, Summary string
 	DiffRefs                                      []string
 }
 type config struct {
+	ReviewerPrincipal                                                                string
 	ReviewSummary                                                                    string
 	Plan                                                                             repair.Key
 	Binding, Provider, Definition, Instruction, InstructionRevision, Alias, Currency string
@@ -88,7 +90,7 @@ func (c config) valid(review bool) bool {
 			}
 			continue
 		}
-		if len(t.DiffRefs) == 0 {
+		if t.Delivery != nil || c.ReviewerPrincipal != "" || len(t.DiffRefs) == 0 {
 			return false
 		}
 		for _, ref := range t.DiffRefs {
@@ -107,9 +109,9 @@ func Run(ctx context.Context, scope source.Scope, path, mode string, s repair.Sa
 	if mode != "recover" && (mode != "execute" || s == nil || r == nil) {
 		return repair.ErrStopped
 	}
-	return run(ctx, scope, path, mode, s, r, nil)
+	return run(ctx, scope, path, mode, s, r, "")
 }
-func run(ctx context.Context, scope source.Scope, path, mode string, s repair.Sandbox, r repair.Runner, gates *ReviewGates) error {
+func run(ctx context.Context, scope source.Scope, path, mode string, s repair.Sandbox, r repair.Runner, root string) error {
 	if scope.Pool == nil || !private(path, false) {
 		return repair.ErrStopped
 	}
@@ -117,10 +119,10 @@ func run(ctx context.Context, scope source.Scope, path, mode string, s repair.Sa
 	if err != nil {
 		return err
 	}
-	w := &worker{review: gates, revision: fmt.Sprintf("%x", sha256.Sum256(b)), owner: uuid.Must(uuid.NewV7()).String()}
+	w := &worker{revision: fmt.Sprintf("%x", sha256.Sum256(b)), owner: uuid.Must(uuid.NewV7()).String()}
 	d := json.NewDecoder(bytes.NewReader(b))
 	d.DisallowUnknownFields()
-	if d.Decode(&w.cfg) != nil || d.Decode(new(any)) != io.EOF || !w.cfg.valid(gates != nil) {
+	if d.Decode(&w.cfg) != nil || d.Decode(new(any)) != io.EOF || !w.cfg.valid(mode == "review") {
 		return agent.ErrInvalid
 	}
 	if !valid(scope.Org) || !valid(scope.Workspace) || !valid(scope.User) || w.scope.OrganizationID.Scan(scope.Org) != nil || w.scope.WorkspaceID.Scan(scope.Workspace) != nil || w.scope.UserID.Scan(scope.User) != nil {
@@ -128,6 +130,14 @@ func run(ctx context.Context, scope source.Scope, path, mode string, s repair.Sa
 	}
 	q := queue.Store{Scope: scope, TTL: 30 * time.Second, Limit: 1, MaxAttempts: 1}
 	w.store = repair.Store{Queue: q, Approval: w.cfg.Proofs.Reviews(), Fetch: w.fetch, Route: w.route, Executor: w, Sandbox: s, Runner: r}
+	if mode == "review" {
+		if err := w.bindReview(scope, root, path); err != nil {
+			return err
+		}
+		if !w.review.Ready() {
+			return repair.ErrStopped
+		}
+	}
 	gateway, err := corgi.Restore(w.gateway())
 	if err != nil && mode != "recover" {
 		return err
@@ -163,7 +173,7 @@ func run(ctx context.Context, scope source.Scope, path, mode string, s repair.Sa
 	if !time.Now().Before(w.cfg.Deadline) {
 		return agent.ErrDenied
 	}
-	if gates != nil {
+	if w.review != nil {
 		if state != "running" {
 			return repair.ErrStopped
 		}

@@ -1414,7 +1414,6 @@ DECLARE
     org_tables constant text[] := ARRAY[
         'organization_members',
         'workspaces',
-        'secrets',
         'retention_defaults',
         'audit_logs',
         'workspace_templates',
@@ -1493,3 +1492,98 @@ BEGIN
     END LOOP;
 END
 $policies$;
+
+-- Only the isolated processor can lock the current session and membership
+-- through this function. It cannot enumerate credentials or change roles.
+CREATE POLICY vault_member_check ON organization_members TO CURRENT_USER
+    USING (organization_id = scope_id('app.organization_id') AND user_id = scope_id('app.user_id'))
+    WITH CHECK (false);
+CREATE FUNCTION vault_authorize(uid uuid, cid uuid, proof text, org uuid)
+RETURNS integer LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+DECLARE
+    platform boolean;
+    member_role text;
+    expiry timestamptz;
+BEGIN
+    PERFORM set_config('app.user_id', uid::text, true),
+            set_config('app.organization_id', coalesce(org::text, ''), true);
+    SELECT u.platform_admin, c.expires_at INTO platform, expiry
+      FROM credentials c JOIN users u ON c.user_id=u.id
+      WHERE u.id=uid AND u.kind='human' AND u.disabled_at IS NULL
+        AND c.id=cid AND c.digest=proof AND c.kind='session' AND c.revoked_at IS NULL
+      FOR SHARE;
+    IF NOT FOUND OR expiry <= clock_timestamp() THEN RETURN 401; END IF;
+    IF org IS NULL THEN
+        IF NOT platform THEN RETURN 403; END IF;
+    ELSE
+        SELECT m.role INTO member_role FROM organization_members m
+          JOIN organizations o ON o.id=m.organization_id
+          WHERE m.user_id=uid AND o.id=org AND o.state='active' AND m.state='active'
+          FOR SHARE;
+        IF NOT FOUND THEN RETURN 404; END IF;
+        IF member_role <> 'admin' THEN RETURN 403; END IF;
+    END IF;
+    IF expiry <= clock_timestamp() THEN RETURN 401; END IF;
+    RETURN 200;
+END
+$$;
+REVOKE ALL ON FUNCTION vault_authorize(uuid,uuid,text,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION vault_authorize(uuid,uuid,text,uuid), scope_id(text) TO collie_vault;
+
+CREATE TABLE vault_versions (
+    id uuid PRIMARY KEY CHECK (substring(id::text, 15, 1) = '7' AND substring(id::text, 20, 1) IN ('8','9','a','b')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    organization_id uuid NOT NULL,
+    secret_id uuid NOT NULL,
+    key_version text NOT NULL,
+    ciphertext bytea,
+    secret_ref text,
+    UNIQUE (organization_id, id),
+    UNIQUE (organization_id, secret_id, key_version),
+    FOREIGN KEY (organization_id, secret_id) REFERENCES secrets (organization_id, id),
+    CHECK (num_nonnulls(ciphertext, secret_ref) = 1)
+);
+CREATE TABLE vault_master (
+    id uuid PRIMARY KEY CHECK (substring(id::text, 15, 1) = '7' AND substring(id::text, 20, 1) IN ('8','9','a','b')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    singleton boolean NOT NULL UNIQUE DEFAULT true CHECK (singleton),
+    key_version text NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0)
+);
+CREATE TRIGGER bump_version BEFORE UPDATE ON vault_master FOR EACH ROW EXECUTE FUNCTION advance_version();
+CREATE TABLE vault_receipts (
+    id uuid PRIMARY KEY CHECK (substring(id::text, 15, 1) = '7' AND substring(id::text, 20, 1) IN ('8','9','a','b')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    operation_hash bytea NOT NULL UNIQUE,
+    organization_id uuid REFERENCES organizations(id),
+    actor_id uuid NOT NULL REFERENCES users(id),
+    input_mac bytea NOT NULL,
+    response jsonb NOT NULL,
+    UNIQUE (organization_id, id)
+);
+CREATE INDEX ON vault_receipts (actor_id);
+ALTER TABLE vault_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE vault_versions FORCE ROW LEVEL SECURITY;
+ALTER TABLE vault_receipts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE vault_receipts FORCE ROW LEVEL SECURITY;
+CREATE POLICY vault_scope ON secrets TO collie_vault
+    USING (organization_id = scope_id('app.organization_id') AND scope_id('app.user_id') IS NOT NULL)
+    WITH CHECK (organization_id = scope_id('app.organization_id') AND scope_id('app.user_id') IS NOT NULL);
+CREATE POLICY vault_scope ON vault_versions TO collie_vault
+    USING (organization_id = scope_id('app.organization_id') AND scope_id('app.user_id') IS NOT NULL)
+    WITH CHECK (organization_id = scope_id('app.organization_id') AND scope_id('app.user_id') IS NOT NULL);
+CREATE POLICY vault_scope ON vault_receipts TO collie_vault
+    USING (organization_id IS NOT DISTINCT FROM scope_id('app.organization_id') AND actor_id = scope_id('app.user_id'))
+    WITH CHECK (organization_id IS NOT DISTINCT FROM scope_id('app.organization_id') AND actor_id = scope_id('app.user_id'));
+CREATE POLICY vault_audit ON audit_logs FOR INSERT TO collie_vault
+    WITH CHECK (workspace_id IS NULL AND organization_id = scope_id('app.organization_id')
+                AND actor_ref = scope_id('app.user_id')::text);
+GRANT SELECT, INSERT (id, organization_id, provider, key_version, ciphertext, secret_ref),
+    UPDATE (key_version, ciphertext, secret_ref, rotated_at) ON secrets TO collie_vault;
+GRANT SELECT, INSERT ON vault_versions, vault_receipts TO collie_vault;
+GRANT SELECT, INSERT (id, key_version), UPDATE (key_version) ON vault_master TO collie_vault;
+GRANT INSERT (id, organization_id, actor_ref, action, target_ref, trace_id, outcome) ON audit_logs TO collie_vault;
+GRANT INSERT (id, actor_ref, action, target_ref, trace_id, outcome) ON system_audit TO collie_vault;
+ALTER TABLE secrets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE secrets FORCE ROW LEVEL SECURITY;

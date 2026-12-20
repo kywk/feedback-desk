@@ -359,9 +359,14 @@ func (s *request) mutate() (obj, error) {
 				}
 			case "createSource":
 				s.id = str(out, "connectionId")
-				if _, e = s.getBinding(s.id); e != nil {
-					return nil, e
+				b, err := s.getBinding(s.id)
+				if err != nil {
+					return nil, err
 				}
+				if !b.authorized {
+					return nil, hidden
+				}
+				out = s.view(b, false)
 			case "createAttachment":
 				if digest != s.digest {
 					return nil, conflict

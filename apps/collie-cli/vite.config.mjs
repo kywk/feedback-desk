@@ -6,6 +6,8 @@ const spec = parse(readFileSync('../../contracts/collie/openapi.yaml', 'utf8'))
 const allowed = new Set([
   'loginLocal', 'readPrincipal', 'readSession', 'logout', 'listOrganizations',
   'listWorkspaces', 'createWorkspace', 'readWorkspace', 'updateWorkspace',
+  'listConnections', 'readConnection', 'createConnection', 'updateConnection', 'probeConnection',
+  'listConnectionGrants', 'readConnectionGrant', 'grantConnection', 'revokeConnectionGrant',
   'readWorkbench', 'listVisibleSources', 'listSources', 'createSource',
   'readSource', 'updateSource', 'deleteSource', 'importSource',
   'createTicket', 'listTickets', 'readTicket', 'postMessage', 'listMessages',

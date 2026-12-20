@@ -75,6 +75,8 @@ export function sessionApi(session: Schema['Session']) {
 
   const orgPath = (org: string) => '/organizations/' + segment(org)
   const spacePath = (id: string) => '/workspaces/' + segment(id)
+  const bindings = (id: string) => spacePath(id) + '/sources'
+  const binding = (id: string, bid: string) => bindings(id) + '/' + segment(bid)
   const tickets = (id: string) => spacePath(id) + '/tickets'
   const ticket = (id: string, tid: string) => tickets(id) + '/' + segment(tid)
 
@@ -106,6 +108,31 @@ export function sessionApi(session: Schema['Session']) {
       return rows.filter(c => c.enabled && (!c.privateWorkspaceId || c.privateWorkspaceId === id))
         .map(({ connectionId, name, kind }) => ({ connectionId, name, kind }))
     },
+    async rotateConnection(org: string, cid: string, secretRef: string, approve: (name: string) => boolean) {
+      const path = orgPath(org) + '/connections/' + segment(cid)
+      const response = await request(path, { headers })
+      const item: Schema['Connection'] = await response.json()
+      if (item.connectionId !== cid || !['jira', 'gitlab'].includes(item.kind)) throw new AccessError(404)
+      const { name, endpoint, enabled } = item
+      if (secretRef.toLowerCase() === item.secretRef.toLowerCase()) throw new AccessError(422)
+      const tag = strongTag(response)
+      if (!approve(name + ' · ' + endpoint)) return false
+      await request(path, {
+        method: 'PUT', headers: { ...headers, 'If-Match': tag, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, endpoint, secretRef, enabled }),
+      })
+      return true
+    },
+    async revokeGrant(id: string, gid: string, approve: (item: Schema['Grant']) => boolean) {
+      const path = spacePath(id) + '/connection-grants/' + segment(gid)
+      const response = await request(path, { headers })
+      const item: Schema['Grant'] = await response.json()
+      if (item.workspaceId !== id || item.grantId !== gid || item.revokedAt) throw new AccessError(404)
+      const tag = strongTag(response)
+      if (!approve(item)) return false
+      await request(path, { method: 'DELETE', headers: { ...headers, 'If-Match': tag } })
+      return true
+    },
     async grants(id: string) {
       const rows = await list<Schema['Grant']>(spacePath(id) + '/connection-grants')
       return rows.filter(row => row.workspaceId === id && !row.revokedAt)
@@ -119,6 +146,22 @@ export function sessionApi(session: Schema['Session']) {
       const result = await get<Schema['Workbench']>(spacePath(id) + '/workbench')
       if (result.workspaceId !== id) throw new AccessError(403)
       return result
+    },
+    bindings: (id: string) => list<Schema['Source']>(bindings(id)),
+    async binding(id: string, bid: string) {
+      const response = await request(binding(id, bid), { headers })
+      const item: Schema['Source'] = await response.json()
+      if (item.connectionId !== bid || item.kind === 'builtin') throw new AccessError(404)
+      return { item, tag: strongTag(response) }
+    },
+    createSource: (id: string, input: Schema['SourceInput'], key: string) =>
+      post<Schema['Source']>(bindings(id), input, key, 200),
+    async changeSource(id: string, bid: string, tag: string, input?: Schema['SourceUpdate']) {
+      if (!validTag.test(tag)) throw new AccessError(428)
+      await request(binding(id, bid), {
+        method: input ? 'PUT' : 'DELETE', body: JSON.stringify(input),
+        headers: { ...headers, 'If-Match': tag, ...(input ? { 'Content-Type': 'application/json' } : {}) },
+      })
     },
     sources: (id: string) => list<Schema['SourceSummary']>(spacePath(id) + '/workbench/sources'),
     tickets(id: string, filters: NonNullable<operations['listTickets']['parameters']['query']>) {

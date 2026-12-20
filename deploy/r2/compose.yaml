@@ -1,0 +1,71 @@
+services:
+  db:
+    image: postgres:16.11-alpine
+    environment:
+      POSTGRES_DB: ${R2_DB:?required}
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${R2_ADMIN_PASSWORD:?required}
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C"
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      TZ: UTC
+      R2_MIGRATOR_PASSWORD: ${R2_MIGRATOR_PASSWORD:?required}
+      R2_APP_PASSWORD: ${R2_APP_PASSWORD:?required}
+    labels:
+      io.airedale.r2.project: ${R2_COMPOSE_PROJECT:?required}
+    volumes:
+      - type: volume
+        source: pgdata
+        target: /var/lib/postgresql/data
+        volume:
+          nocopy: true
+      - type: bind
+        source: ./init-roles.sh
+        target: /docker-entrypoint-initdb.d/01-roles.sh
+        read_only: true
+        bind:
+          create_host_path: false
+    ports: ["127.0.0.1::5432"]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "${R2_DB:?required}"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  flyway:
+    image: flyway/flyway:13.13.0
+    environment:
+      FLYWAY_URL: jdbc:postgresql://db:5432/${R2_DB:?required}
+      FLYWAY_USER: ${R2_DB:?required}_migrator
+      FLYWAY_PASSWORD: ${R2_MIGRATOR_PASSWORD:?required}
+      FLYWAY_DEFAULT_SCHEMA: public
+      FLYWAY_SCHEMAS: public
+      FLYWAY_LOCATIONS: filesystem:/flyway/sql
+      FLYWAY_TABLE: flyway_schema_history
+      FLYWAY_TARGET: "1"
+      FLYWAY_CREATE_SCHEMAS: "false"
+      FLYWAY_BASELINE_ON_MIGRATE: "false"
+      FLYWAY_CLEAN_DISABLED: "true"
+      FLYWAY_VALIDATE_ON_MIGRATE: "true"
+      FLYWAY_VALIDATE_MIGRATION_NAMING: "true"
+      FLYWAY_IGNORE_MIGRATION_PATTERNS: ""
+    labels:
+      io.airedale.r2.project: ${R2_COMPOSE_PROJECT:?required}
+    volumes:
+      - type: bind
+        source: ${R2_MIGRATION_FILE:?required}
+        target: /flyway/sql/V1__init.sql
+        read_only: true
+        bind:
+          create_host_path: false
+    command: ["validate"]
+
+volumes:
+  pgdata:
+    external: true
+    name: ${R2_COMPOSE_PROJECT:?required}_pgdata
+
+networks:
+  default:
+    name: ${R2_COMPOSE_PROJECT:?required}_default
+    labels:
+      io.airedale.r2.project: ${R2_COMPOSE_PROJECT:?required}

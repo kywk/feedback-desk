@@ -2,4 +2,9 @@ go 1.25.0
 
 toolchain go1.27.4
 
-use ./services/collie
+use (
+	./services/airedale
+	./services/collie
+	./services/dbcheck
+	./services/webhook-receiver
+)

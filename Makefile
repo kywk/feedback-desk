@@ -6,15 +6,19 @@ unexport GOROOT
 projects := airedale-web collie-web airedale-cli collie-cli ui airedale-client collie-client
 clients := --filter @airedale/airedale-client --filter @airedale/collie-client
 single := $(addprefix build-,$(projects))
+go_modules := dbcheck airedale collie webhook-receiver
+go_tests := $(addprefix test-,$(go_modules))
+SERVICE ?= all
+R2_PROJECT ?= dev
 
 .PHONY: bootstrap build build-ts build-collie build-legacy $(single) generate \
-        check-generated check-boundaries lint test test-collie verify
+        check-generated check-boundaries lint test $(go_tests) verify db-init db-manifest
 
 bootstrap:
 	@node -e 'if (!/^22\.23\./.test(process.versions.node)) throw Error("需要 Node 22.23.x")'
 	@test "$$(pnpm --version)" = 11.25.0 || { echo '需要 pnpm 11.25.0'; exit 1; }
 	pnpm install --frozen-lockfile
-	$(GO) -C services/collie mod download
+	@set -e; for module in $(go_modules); do $(GO) -C "services/$$module" mod download; done
 
 build: build-ts build-collie build-legacy
 
@@ -44,12 +48,18 @@ lint: check-boundaries
 	pnpm -r run typecheck
 	pnpm run typecheck
 
-test-collie:
-	$(GO) -C services/collie test ./...
+$(go_tests): test-%:
+	$(GO) -C services/$* test ./...
 
-test: test-collie
+test: $(go_tests)
 	pnpm -r --if-present run test
 	pnpm test
+
+db-init:
+	GO="$(GO)" R2_PROJECT="$(R2_PROJECT)" bash scripts/r2/db-init.sh init "$(SERVICE)"
+
+db-manifest:
+	GO="$(GO)" bash scripts/r2/db-init.sh snapshot "$(SERVICE)"
 
 verify: lint
 	node contracts/verify.cjs

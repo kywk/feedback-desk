@@ -30,7 +30,7 @@ export function useTask(deny: (status: number) => void) {
       if ([401, 403, 404].includes(status)) deny(status)
       else message.value += ({
         400: '請檢查輸入格式。', 422: '請檢查欄位與選項。',
-        409: '資料衝突，請重新整理後確認。', 412: '版本已變更，請重新開啟工單。',
+        409: '資料衝突，請重新整理後確認。', 412: '版本已變更，請重新載入後再試。',
         428: '無法確認版本，請重新整理。', 429: '請稍後再試。',
       }[status] ?? '無法確認結果，請稍後再試。')
     } finally {

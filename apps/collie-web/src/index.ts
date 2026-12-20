@@ -81,7 +81,7 @@ function workspacePanel(user: Schema['Principal']) {
   }
   async function granted() {
     await access.refresh()
-    if (view.org === org) view.message = '已授予連線權限。'
+    if (view.org === org) view.message = '已更新連線設定。'
   }
   return [
     h('h1', current ? '工作台' : '選擇工作區'),

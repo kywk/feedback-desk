@@ -62,7 +62,12 @@ SourceFilters: &filters
   query: project = DEMO
 SourceTrigger: &trigger { kind: label, value: demo }
 SourcePermissions: &permissions { level: read }
+NativeSource: &native
+  deployment: jira_cloud
+  ingress: receiver
+  verifySecretRef: 01900000-0000-7000-8000-000000000019
 SourceUpdate: &settings
+  native: *native
   mode: hybrid
   trigger: *trigger
   permissions: *permissions
@@ -74,6 +79,7 @@ Source: &external
   <<: *bindingInput
   connectionId: &binding 01900000-0000-7000-8000-000000000007
   kind: jira
+  capabilities: *permissions
   grantId: *id
   webhookUrl: https://hooks.invalid/webhooks/jira/01900000-0000-7000-8000-000000000007
   health: ready

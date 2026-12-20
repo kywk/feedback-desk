@@ -41,6 +41,7 @@ type Config struct {
 type request struct {
 	context.Context
 	Config
+	pool                                                                             *pgxpool.Pool
 	tx                                                                               pgx.Tx
 	r                                                                                *http.Request
 	org, ws, user, member, action, id, tid, op, key, digest, etag, match, sourceETag string
@@ -249,6 +250,7 @@ func (s *request) run(p *pgxpool.Pool, a identity.Principal) (obj, error) {
 	if e != nil {
 		return nil, e
 	}
+	s.pool = p
 	s.tx = tx
 	defer tx.Rollback(s)
 	if e = s.authorize(a); e != nil {
@@ -359,9 +361,14 @@ func (s *request) mutate() (obj, error) {
 				}
 			case "createSource":
 				s.id = str(out, "connectionId")
-				if _, e = s.getBinding(s.id); e != nil {
-					return nil, e
+				b, err := s.getBinding(s.id)
+				if err != nil {
+					return nil, err
 				}
+				if !b.authorized {
+					return nil, hidden
+				}
+				out = s.view(b, false)
 			case "createAttachment":
 				if digest != s.digest {
 					return nil, conflict

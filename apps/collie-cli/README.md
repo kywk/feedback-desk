@@ -37,3 +37,31 @@
 - controlTicket 與 acceptTicket 沿用上方補件的外層欄位，替換 body。先查 readTicket 的 allowedActions，執行時服務重新驗權。指派用 `{"action":"assign","userId":"<UUID>"}`，不會停止 AI。接手用 `{"action":"takeover"}`，交回用 return_ai，分析用 analyze，暫停用 pause。
 - close、reopen（限內建單）、cancel、reconcile 在 action 外必填 reason。approve、reject 另需 planId、planRevision、policyRevision。報案人驗收用 acceptTicket，body 填 outcome（resolved、unresolved、help）及選填 comment。
 - 用工作中的 taskId 與 workspaceId 查 readTask。取消前確認目標，cancelTask 傳這兩欄、任務本身的 If-Match、Idempotency-Key 和 `{"reason":"人工接手"}` 作為 body。cancelling 仍須追蹤至停止。
+
+## Jira 與 GitLab 來源設定
+
+組織管理員用 createConnection、readConnection、updateConnection 管理連線。輪替時以最新強 ETag 作為 If-Match，保留 name、endpoint、enabled，替換 secretRef。輪替會撤銷相關工作區授權並停用綁定。用 grantConnection 授予精確專案與動作，再由工作區管理員重新啟用。撤權用 readConnectionGrant 取版本後執行 revokeConnectionGrant。
+
+以 listConnectionGrants 查工作區有效授權。以下是 createSource 的合成 body，外層另傳 workspaceId 和 Idempotency-Key。
+
+```json
+{
+  "connectionRef": "01900000-0000-7000-8000-000000000001",
+  "projectRef": "DEMO",
+  "native": {
+    "deployment": "jira_cloud",
+    "ingress": "receiver",
+    "verifySecretRef": "01900000-0000-7000-8000-000000000002"
+  },
+  "mode": "hybrid",
+  "intervalSeconds": 300,
+  "trigger": { "kind": "label", "value": "needs-analysis" },
+  "permissions": { "level": "comment" },
+  "filters": {},
+  "enabled": true
+}
+```
+
+updateSource 外層使用綁定 connectionId 與 If-Match，body 移除 connectionRef、projectRef。部署固定，通知密鑰輪替只換綁定專用 verifySecretRef。改用 api 時 native 只留 deployment。capabilities 僅供讀取，缺值禁止回寫。
+
+服務端以 COLLIE_NATIVE_GRANTS 提供可信 JSON，鍵為 grant UUID，值含 endpoint、secretRef、deployment、verifySecretRefs 陣列及選填的 capabilities（最近探測的 SourcePermissions）。只放 ID，不放密鑰原文。每個驗證 ID 限單一授權。direct 使用 COLLIE_PUBLIC_ORIGIN，receiver 使用 COLLIE_RECEIVER_ORIGIN，均須 HTTPS 原點。設定在建立及更新時核對，探測結果變動後須重新套用綁定。probeConnection 只檢查連通性。

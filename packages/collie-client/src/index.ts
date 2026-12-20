@@ -1,5 +1,5 @@
 // Generated from contracts/collie/openapi.yaml. Do not edit.
-// SHA-256: dd12ba2a88eb41c2436d353730118e4928285be7fc09264f64d752b8cb3ab2a0
+// SHA-256: f5b45264099ed22a30582321cfed7eb57db0f6bdc1e40df0c31016be681e7b76
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -1408,6 +1408,18 @@ export interface components {
             fields: string[];
             transitions: string[];
         };
+        /** @description 僅 Jira、GitLab。部署須符合連線且不可變更。api 禁用通知設定，其他模式須同時指定入口與驗證密鑰。 */
+        NativeSource: {
+            /** @enum {string} */
+            deployment: "jira_cloud" | "jira_data_center" | "gitlab_com" | "gitlab_self_managed";
+            /** @enum {string} */
+            ingress?: "direct" | "receiver";
+            /**
+             * Format: uuid
+             * @description 已授權的綁定專用驗證密鑰 ID，與來源 API 憑證分離
+             */
+            verifySecretRef?: string;
+        };
         /** @description connectionRef 與 projectRef 須精確匹配本區 grant。api 對應輪詢。預設 hybrid、留言，Airedale 預選 automatic，Jira 與 GitLab 預選 label。先篩選再觸發。標籤與指令不能核准或升權。 */
         SourceInput: {
             /**
@@ -1421,6 +1433,7 @@ export interface components {
             trigger: components["schemas"]["SourceTrigger"];
             permissions: components["schemas"]["SourcePermissions"];
             filters?: components["schemas"]["SourceFilters"];
+            native?: components["schemas"]["NativeSource"];
             intervalSeconds?: number;
             enabled?: boolean;
         };
@@ -1430,6 +1443,7 @@ export interface components {
             trigger: components["schemas"]["SourceTrigger"];
             permissions: components["schemas"]["SourcePermissions"];
             filters: components["schemas"]["SourceFilters"];
+            native?: components["schemas"]["NativeSource"];
             intervalSeconds?: number;
             enabled: boolean;
         };
@@ -1449,7 +1463,7 @@ export interface components {
             mode: "builtin";
             /** @constant */
             enabled: true;
-        } | {
+        } | ({
             /**
              * Format: uuid
              * @description 工作區來源綁定 ID，供外部參照及篩選使用
@@ -1474,11 +1488,13 @@ export interface components {
             trigger: components["schemas"]["SourceTrigger"];
             permissions: components["schemas"]["SourcePermissions"];
             filters: components["schemas"]["SourceFilters"];
+            native?: components["schemas"]["NativeSource"];
+            capabilities?: components["schemas"]["SourcePermissions"];
             intervalSeconds?: number;
             enabled: boolean;
             /** Format: uri */
             webhookUrl?: string;
-        };
+        } & (unknown & unknown));
         SourceSummary: {
             /** Format: uuid */
             connectionId: string;

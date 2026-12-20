@@ -14,7 +14,27 @@ type Scope struct {
 	Org, Workspace, User string
 }
 
+type readerTxKey struct{}
+type readerTx struct {
+	scope Scope
+	tx    pgx.Tx
+}
+
+// ReadInTx lets synchronous native access checks share the caller's workspace
+// lock. A second connection would wait for the caller to finish the read.
+func (s Scope) ReadInTx(ctx context.Context, tx pgx.Tx, reader Reader, ref Reference) (Snapshot, error) {
+	return reader.Read(context.WithValue(ctx, readerTxKey{}, readerTx{s, tx}), ref)
+}
+
 func (s Scope) Within(ctx context.Context, f func(pgx.Tx) error) error {
+	if parent, ok := ctx.Value(readerTxKey{}).(readerTx); ok {
+		// Never lend the caller's RLS settings to a different delegate.
+		if parent.scope != s {
+			return Hidden
+		}
+		// A savepoint isolates failed probes and retains successful row locks.
+		return pgx.BeginFunc(ctx, parent.tx, f)
+	}
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `select set_config('app.organization_id',$1,true),set_config('app.workspace_id',$2,true),set_config('app.user_id',$3,true)`, s.Org, s.Workspace, s.User)
 		if err != nil {

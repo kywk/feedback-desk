@@ -1,3 +1,4 @@
+import { SourceSettings } from './sources.ts'
 import { defineComponent, h, onMounted, ref, shallowRef } from 'vue'
 import { actions, acceptance, canAccept, useControl } from './control.ts'
 import { useTracking } from './tracking.ts'
@@ -49,6 +50,7 @@ export const Workbench = defineComponent((props: Props) => {
   const page = shallowRef<Schema['TicketSummaryPage']>()
   const detail = shallowRef<Awaited<ReturnType<Client['detail']>>>()
   const messages = shallowRef<Schema['TicketMessage'][]>([])
+  const managing = ref(false)
   const reporting = ref(false)
   const filters = shallowRef<Filters>({})
   const tracking = useTracking(client, id, space, run)
@@ -198,13 +200,15 @@ export const Workbench = defineComponent((props: Props) => {
     return h('div', [
       readiness(space, info),
       notice(),
-      reporting.value ? form(busy.value, report, [
+      managing.value ? h(SourceSettings, { client, id, denied: props.denied,
+        close: () => { managing.value = false; run(start) } }) : reporting.value ? form(busy.value, report, [
         h('h2', '直接報案'), field('標題', 'summary', { placeholder: '簡述遇到的問題' }),
         field('問題說明', 'description', { rows: 6, placeholder: '發生情境、預期結果與實際情形' }, true),
         h('div', { class: 'row' }, [h('button', { class: 'primary' }, '送出報案'),
           action('取消', () => { reporting.value = false; message.value = '' })]),
       ]) : info && detail.value ? conversation(info, detail.value) : [
         h('div', { class: 'row heading' }, [h('h2', '工單清單'),
+          info?.capabilities.includes('manage_sources') && action('來源設定', () => { managing.value = true }),
           info?.capabilities.includes('report') && action('＋ 直接報案', () => { reporting.value = true; message.value = '' }, true)]),
         page.value ? list(page.value) : !busy.value && action('重新載入', () => run(start)),
       ],

@@ -80,15 +80,42 @@ export const Administration = defineComponent((props: Props) => {
     ])
   }
 
+  function finishChange() {
+    if (!active()) return
+    panel.value = ''
+    key = submissionKey()
+    props.granted()
+  }
+
+  function rotateForm() {
+    const available = connections.value.filter(c => ['jira', 'gitlab'].includes(c.kind))
+    return form(busy.value, data => run(async () => {
+      if (await client.rotateConnection(org, value(data, 'connection'), value(data, 'secret'),
+        name => confirm('輪替「' + name + '」會撤銷所有工作區的相關授權並停用來源，確定繼續？'))) finishChange()
+    }), [
+      h('h2', '輪替連線憑證'),
+      select('組織連線', 'connection', available.map(c => [c.connectionId, c.name + ' · ' + c.kind])),
+      field('新 API 密鑰 ID', 'secret', { autocomplete: 'off' }),
+      h('p', '輪替後須重新授權，並逐一啟用來源。'),
+      h('div', { class: 'row' }, [h('button', '確認輪替'), cancel()]),
+    ])
+  }
+
   function grantForm() {
-    const existing = grants.value.map(g => h('p', { key: g.grantId }, [
+    const existing = grants.value.map(g => h('div', { class: 'row', key: g.grantId }, [h('p', [
       connections.value.find(c => c.connectionId === g.connectionId)?.name ?? '未啟用連線',
       g.resourceRef, g.mode, g.actions.map(a => actions[a]).join('、'),
-    ].join(' · ')))
+    ].join(' · ')), connections.value.some(c => c.connectionId === g.connectionId && ['jira', 'gitlab'].includes(c.kind)) &&
+      h('button', { type: 'button', onClick: () => run(async () => {
+        if (space && await client.revokeGrant(space.workspaceId, g.grantId,
+          item => confirm('撤銷「' + item.resourceRef + '」的 ' + item.actions.map(a => actions[a]).join('、') + ' 授權並停用來源？'))) finishChange()
+      }) }, '撤銷授權')]))
     if (!connections.value.length) return h('section', [...existing, h('p', '目前沒有可授權的連線。'), cancel()])
     return form(busy.value, grant, [
       h('h2', '授權給「' + space?.name + '」'),
       ...existing,
+      connections.value.some(c => ['jira', 'gitlab'].includes(c.kind)) &&
+        h('button', { type: 'button', onClick: () => { panel.value = 'rotate' } }, '輪替連線憑證'),
       select('組織連線', 'connection', [['', '請選擇連線'], ...connections.value.map(c => [c.connectionId, c.name + ' · ' + c.kind])], { required: true }),
       field('資源參照', 'resource'),
       select('模式', 'mode', [['hybrid', '混合'], ['api', 'API'], ['webhook', 'Webhook']]),
@@ -106,5 +133,6 @@ export const Administration = defineComponent((props: Props) => {
     notice(),
     panel.value === 'create' && createForm(),
     panel.value === 'grant' && grantForm(),
+    panel.value === 'rotate' && rotateForm(),
   ])
 }, { props: ['client', 'org', 'space', 'denied', 'created', 'granted'] })

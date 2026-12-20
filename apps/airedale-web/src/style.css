@@ -141,3 +141,11 @@ dd { margin: 0; user-select: all }
   .compact { margin-inline: 4px }
   .lightbox button, .panel > .tools button { padding-inline: 7px }
 }
+
+.workflow { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px }
+.workflow button { padding-inline: 10px; font-size: .88rem; border-radius: 8px; box-shadow: none }
+.board .workflow { margin: 8px 0 18px }
+.list .workflow { padding-inline: 18px }
+.workflow-dialog { max-width: 480px }
+.workflow-dialog select { display: block; width: 100%; margin-top: 6px }
+.workflow-dialog .tools { margin: 0 }

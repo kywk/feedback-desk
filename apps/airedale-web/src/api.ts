@@ -1,6 +1,9 @@
 import type { components, operations, CreateTicket } from '@airedale/airedale-client'
 
 type Schema = components['schemas']
+export type Action = Schema['TicketAction']
+export type Decision = operations['acceptTicket']['requestBody']['content']['application/json']
+export type Member = Schema['Member']
 export type Project = Schema['Project']
 export type Row = Schema['TicketRow']
 export type Ticket = operations['readTicket']['responses'][200]['content']['application/json']
@@ -36,7 +39,7 @@ async function request<T>(path: string, token = '', method = 'GET', body?: unkno
     method, headers, body: body instanceof Blob ? body : JSON.stringify(body), mode: 'same-origin', credentials: 'omit',
     cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30000),
   })
-  const accepted = method === 'POST' && /\/(tickets|messages)$/.test(path) && !path.includes('/public/')
+  const accepted = method === 'POST' && /\/(tickets|messages|acceptance)$/.test(path) && !path.includes('/public/')
   if (response.status !== (accepted ? 202 : 200))
     throw new ApiError(response.status)
   return { data: (download ? await response.blob() : await response.json()) as T, etag: response.headers.get('ETag') ?? '' }
@@ -107,6 +110,12 @@ export async function readTicket(project: string, ticketId: string, token: strin
   return {
     data,
     reload: () => readTicket(project, ticketId, token),
+    members: async () => (await pages<Member>(workspace(project) + '/members', token))
+      .filter(m => m.state === 'active' && m.roles.some(r => r !== 'reporter')),
+    handoffs: () => pages<Schema['Handoff']>(path + '/handoffs', token),
+    acceptances: () => pages<Schema['Acceptance']>(path + '/acceptance', token),
+    perform: (input: Action | Decision) =>
+      mutate('action' in input ? '/actions' : '/acceptance', 'POST', input),
     files: (team: boolean) => album(project, ticketId, token, team),
     async conversation(team: boolean) {
       const messages = (await pages<Message>(path + '/messages', token))

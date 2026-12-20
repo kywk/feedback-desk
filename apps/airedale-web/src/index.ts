@@ -1,8 +1,9 @@
 import { createApp, h, nextTick, ref, shallowRef } from 'vue'
-import { album, ApiError, login, readTicket, submission, uuid, type Project, type Row } from './api'
+import { album, ApiError, login, readTicket, submission, uuid, type Project, type Row, type Ticket } from './api'
 import { button, collection, date, detail, type View } from './tickets'
 import { picker, RowAlbum } from './media'
 import { thread } from './thread'
+import { choices, workflow } from './workflow'
 import './style.css'
 
 const entries = ['公開報案', '限單查詢', '登入'] as const
@@ -41,8 +42,44 @@ createApp({
     let expiry: number | undefined
     let opener: HTMLElement | undefined
 
+    const notice = ref('')
+    const actions = workflow(run,
+      ticket => choices(ticket, projects.value.find(p => p.workspaceId === project.value)?.roles ?? [], !auth.value),
+      async ticket => {
+        if (selected.value?.data === ticket) return selected.value
+        if (!auth.value || !rows.value.some(row => row === ticket)) throw new ApiError(403)
+        return readTicket(project.value, ticket.ticketId, auth.value.token)
+      },
+      async (current, accepted) => {
+        notice.value = accepted ? '已受理驗收結果，請以最新案件狀態為準。' : '已記錄操作。'
+        const detailOpen = selected.value === current
+        const account = auth.value
+        const list = rows.value
+        if (detailOpen) {
+          conversation.value = undefined
+          selected.value = undefined
+        }
+        try {
+          const updated = await current.reload()
+          if (auth.value !== account || rows.value !== list) return
+          if (detailOpen) await load(updated)
+          else updateRow(updated.data)
+        } catch (e) {
+          rows.value = []
+          throw e
+        }
+      })
+
+    function updateRow(data: Ticket) {
+      rows.value = rows.value.map(row => row.ticketId === data.ticketId ?
+        { ...row, ...data, assigneeId: data.assigneeId, assigneeName: data.assigneeName } : row)
+    }
+
     function navigate(target: Screen) {
       if (busy.value) return
+      if (!auth.value) clearTimeout(expiry)
+      actions.clear()
+      notice.value = ''
       conversation.value = undefined
       selected.value = undefined
       opener = undefined
@@ -54,7 +91,6 @@ createApp({
     }
 
     function clearSession() {
-      clearTimeout(expiry)
       auth.value = undefined
       projects.value = []
       project.value = ''
@@ -65,12 +101,15 @@ createApp({
     }
 
     function deny(status: number) {
+      actions.clear()
+      notice.value = ''
       conversation.value = undefined
       selected.value = undefined
       rows.value = []
       pending = undefined
       if (auth.value && status === 401) clearSession()
       if (result.value?.receipt) {
+        clearTimeout(expiry)
         result.value = undefined
         screen.value = '限單查詢'
       }
@@ -85,15 +124,20 @@ createApp({
 
     async function run(action: () => Promise<void>) {
       if (busy.value) return
+      if (auth.value && Date.parse(auth.value.session.expiresAt) <= Date.now()) return expire()
+      if (result.value?.receipt && Date.parse(result.value.receipt.expiresAt) <= Date.now()) {
+        deny(401)
+        error.value = messages[401]
+        return
+      }
       busy.value = true
+      notice.value = ''
       error.value = ''
       try {
         await action()
       } catch (e) {
         const status = e instanceof ApiError ? e.status : 0
-        if ([401, 403, 404].includes(status)) {
-          deny(status)
-        }
+        if ([401, 403, 404, 412, 428].includes(status)) deny(status)
         error.value = messages[status] || '無法確認結果，請稍後再試。'
       } finally {
         busy.value = false
@@ -102,14 +146,22 @@ createApp({
     }
 
     function scheduleExpiry() {
-      if (!auth.value) return
-      const delay = Date.parse(auth.value.session.expiresAt) - Date.now()
+      const deadline = auth.value?.session.expiresAt ?? result.value?.receipt?.expiresAt
+      if (!deadline) return
+      const delay = Date.parse(deadline) - Date.now()
       if (delay > 0) expiry = window.setTimeout(scheduleExpiry, Math.min(delay, 2_147_483_647))
-      else expire()
+      else if (auth.value) expire()
+      else {
+        deny(401)
+        error.value = messages[401]
+      }
     }
 
     function expire() {
-      if (busy.value) return
+      if (busy.value) {
+        deny(403)
+        return
+      }
       clearSession()
       error.value = '登入已逾時，請重新登入。'
     }
@@ -126,7 +178,7 @@ createApp({
     async function load(current: Awaited<ReturnType<typeof readTicket>>, previous?: string[]) {
       selected.value = current
       conversation.value = undefined
-      rows.value = rows.value.map(row => row.ticketId === current.data.ticketId ? { ...row, ...current.data } : row)
+      updateRow(current.data)
       try {
         const value = await thread(current, team(), auth.value?.session.userId ?? current.data.reporterRef,
           run, reload, mediaError, previous ?? current.data.attachmentIds ?? [])
@@ -156,14 +208,17 @@ createApp({
       opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
       return run(async () => {
         view.value = '詳情'
+        const list = rows.value
         const before = rows.value.find(row => row.ticketId === id)
         const current = await readTicket(project.value, id, token)
-        if (auth.value?.token === token || !before) await load(current, before?.attachmentIds)
+        if (rows.value === list && (auth.value?.token === token || !auth.value)) await load(current, before?.attachmentIds)
       })
     }
 
     function close() {
       if (busy.value) return
+      actions.clear()
+      notice.value = ''
       conversation.value = undefined
       selected.value = undefined
       error.value = ''
@@ -227,6 +282,7 @@ createApp({
         attachments.files.value = []
         pending = undefined
         screen.value = '已受理'
+        if (result.value.receipt) scheduleExpiry()
       })
     }
 
@@ -303,12 +359,12 @@ createApp({
           button('看板', () => board.value = true, board.value),
           button('重新整理', () => run(refresh)),
         ]),
-        (!busy.value || rows.value.length > 0) && !error.value && (!project.value ? h('p', { class: 'empty' }, '尚無可用專案。') :
-          collection(rows.value, board.value, open, row => row.attachmentCount > 0 && selected.value?.data.ticketId !== row.ticketId && h(RowAlbum, {
+        (rows.value.length > 0 || (!busy.value && !error.value)) && (!project.value ? h('p', { class: 'empty' }, '尚無可用專案。') :
+          collection(rows.value, board.value, open, row => [actions.controls(row), row.attachmentCount > 0 && selected.value?.data.ticketId !== row.ticketId && h(RowAlbum, {
             key: project.value + row.ticketId + row.version,
             load: () => album(project.value, row.ticketId, auth.value!.token, team()),
             fail: mediaError,
-          }))),
+          })])),
       ]
     }
 
@@ -319,7 +375,7 @@ createApp({
 
     return () => {
       const alert = error.value ? h('p', { class: 'error', role: 'alert' }, error.value) :
-        busy.value && h('p', { class: 'notice', role: 'status' }, '處理中…')
+        (busy.value || notice.value) && h('p', { class: 'notice', role: 'status' }, busy.value ? '處理中…' : notice.value)
       const single = selected.value && view.value === '單頁'
       return h('fieldset', { disabled: busy.value }, [
         h('header', [
@@ -342,7 +398,8 @@ createApp({
             if (conversation.value?.albumPage.value) conversation.value.toggle()
             view.value = v
           }, close,
-            selected.value.markRead ? markRead : undefined, alert, conversation.value),
+            selected.value.markRead ? markRead : undefined, alert, conversation.value, actions.controls(selected.value.data)),
+          actions.dialog(error.value),
         ]),
       ])
     }

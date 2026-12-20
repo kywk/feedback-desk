@@ -29,6 +29,7 @@ function heading(ticket: Ticket) {
 function status(ticket: Ticket) {
   return h('span', { class: 'status' }, [
     h('span', { class: ticket.status }, ticket.status ? states[ticket.status] : ticket.sourceState),
+    ticket.control === 'manual_takeover' && h('b', '人工接手中'),
     ticket.replyNeeded && h('b', '待回覆'),
   ])
 }
@@ -60,7 +61,7 @@ export function collection(rows: Row[], board: boolean, open: (id: string) => vo
 export type View = '詳情' | '單頁' | '面板'
 export function detail(ticket: Ticket, view: View, switchTo: (view: View) => void,
   close: () => void, mark: (() => void) | undefined, alert: VNodeChild,
-  conversation?: Awaited<ReturnType<typeof import('./thread').thread>>) {
+  conversation?: Awaited<ReturnType<typeof import('./thread').thread>>, actions?: VNodeChild) {
   const album = view === '面板' && conversation?.albumPage.value
   const content = [
     h('div', { class: 'tools' }, [
@@ -70,10 +71,10 @@ export function detail(ticket: Ticket, view: View, switchTo: (view: View) => voi
     ]),
     alert, h('h1', heading(ticket)), status(ticket),
     !album && [h('dl', [
-      ['分類', ticket.category], ['報案人', ticket.reporterName], ['負責人', ticket.assigneeName],
+      ['分類', ticket.category], ['報案人', ticket.reporterName], ['負責人', ticket.assigneeName || ticket.assigneeId],
       ['建立時間', date(ticket.createdAt)], ['最後更新', date(ticket.latestActivityAt)],
     ].flatMap(([label, value]) => value ? [h('dt', label), h('dd', value)] : [])),
-    h('h2', '報案原文'), h('p', { class: 'original' }, ticket.description),
+    actions, h('h2', '報案原文'), h('p', { class: 'original' }, ticket.description),
     mark && button('標示為已讀', mark)],
     conversation?.render(view),
   ]

@@ -2,6 +2,10 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { login, readTicket, submission } from './src/api.ts'
 
+import { choices, workflow } from './src/workflow.ts'
+import { collection, detail } from './src/tickets.ts'
+import { renderToString } from 'vue/server-renderer'
+
 const project = crypto.randomUUID()
 const ticketId = crypto.randomUUID()
 const root = '/api/v1/workspaces/' + project
@@ -214,4 +218,111 @@ test('團隊相簿與草稿共用面板，公開留言重試沿用操作鍵', as
   await assert.rejects(ticket.post(input), { status: 503 })
   await ticket.post(input)
   assert.equal(calls.at(-1).key, calls.at(-2).key)
+})
+
+const waiting = { ...row, version: '7', displayKey: 'T-8', status: 'waiting', control: 'active' }
+const editor = ticket => choices(ticket, ['developer'], false)
+
+test('清單、看板、詳情、單頁與面板共用操作，已完成、唯讀及限單隔離', async () => {
+  const ui = workflow(() => {}, editor)
+  const controls = await renderToString(ui.controls(waiting))
+  for (const board of [true, false])
+    assert.ok((await renderToString(collection([waiting], board, () => {}, ui.controls))).includes(controls))
+  for (const view of ['詳情', '單頁', '面板'])
+    assert.ok((await renderToString(detail(waiting, view, null, null, null, null, null, ui.controls(waiting)))).includes(controls))
+  assert.deepEqual(editor(waiting), ['claim', 'assign', 'handoff', 'takeover', 'request_confirmation', 'handoffs', 'acceptances'])
+  assert.deepEqual(editor({ ...waiting, assigneeId: project, control: 'manual_takeover' }),
+    ['assign', 'handoff', 'release', 'request_confirmation', 'handoffs', 'acceptances'])
+  assert.deepEqual(choices(waiting, ['viewer'], false), ['handoffs', 'acceptances'])
+  assert.deepEqual(choices(waiting, ['workspace_admin'], true), ['resolved', 'unresolved', 'help', 'acceptances'])
+  for (const status of ['closed', 'resolved']) {
+    assert.deepEqual(editor({ ...waiting, status }), ['handoffs', 'acceptances'])
+    assert.deepEqual(choices({ ...waiting, status }, ['reporter'], false), ['acceptances'])
+  }
+})
+
+test('成員分頁排除失效與純報案人，交接註記與公開確認分流，重試沿用強版本和操作鍵', async t => {
+  const member = { memberId: crypto.randomUUID(), roles: ['developer'], state: 'active' }
+  const calls = mock(t, [
+    [200, waiting, '"v7"'], [200, { items: [{ ...member, state: 'disabled' }], nextCursor: '2' }],
+    page(member, { ...member, roles: ['reporter'] }), [503, {}], [200, {}],
+    page({ body: '內部交接' }), [200, {}],
+  ])
+  const current = await readTicket(project, ticketId, 'team')
+  assert.deepEqual(await current.members(), [member])
+  const input = { action: 'handoff', assigneeId: member.memberId, body: '內部交接' }
+  await assert.rejects(current.perform(input), { status: 503 })
+  await current.perform(input)
+  assert.equal(calls[3].key, calls[4].key)
+  assert.equal(calls[4].version, '"v7"')
+  assert.deepEqual(calls[4].body, input)
+  assert.deepEqual(await current.handoffs(), [{ body: input.body }])
+  await current.perform({ action: 'request_confirmation', body: '請驗收' })
+  assert.deepEqual(calls.slice(3).map(c => c.url.split('/').pop()), ['actions', 'actions', 'handoffs', 'actions'])
+  assert.deepEqual(calls.at(-1).body, { action: 'request_confirmation', body: '請驗收' })
+})
+
+test('限單通過直接受理，退回與協助只寫原單，拒絕失權與過期版本', async t => {
+  const calls = mock(t, [[200, waiting], [202, {}], page({ outcome: 'resolved' }), [202, {}], [202, {}],
+    [403, {}], [412, {}], [200, waiting, '']])
+  const current = await readTicket(project, ticketId, 'single')
+  let task
+  let accepted
+  const ui = workflow(fn => { task = fn() }, ticket => choices(ticket, [], true), async () => current,
+    async (_, result) => { accepted = result })
+  ui.controls(waiting).children[0].props.onClick()
+  await task
+  assert.equal(ui.dialog(''), undefined)
+  assert.equal(accepted, true)
+  assert.deepEqual(calls[1].body, { outcome: 'resolved' })
+  assert.deepEqual(await current.acceptances(), [{ outcome: 'resolved' }])
+  for (const outcome of ['unresolved', 'help']) await current.perform({ outcome, comment: '補充' })
+  for (const status of [403, 412]) await assert.rejects(current.perform({ outcome: 'help' }), { status })
+  assert.ok(calls.slice(1).every(c => c.url === root + '/tickets/' + ticketId + '/acceptance' && c.bearer === 'Bearer single'))
+  const stale = await readTicket(project, ticketId, 'single')
+  await assert.rejects(stale.perform({ outcome: 'resolved' }), { status: 428 })
+  assert.equal(calls.length, 8)
+})
+
+test('確認視窗送出編輯後的公開留言，失權後不顯示晚到的交接紀錄', async t => {
+  const calls = mock(t, [[200, waiting], [200, {}]])
+  const current = await readTicket(project, ticketId, 'team')
+  let task
+  const ui = workflow(fn => { task = fn() }, editor, async () => current, async () => {})
+  const click = choice => ui.controls(waiting).children[editor(waiting).indexOf(choice)].props.onClick()
+  click('request_confirmation')
+  await task
+  const dialog = ui.dialog('')
+  assert.match(await renderToString(dialog), /公開確認留言.*請協助驗收/s)
+  t.mock.method(globalThis, 'FormData', function () {
+    return new Map([['body', '請驗收新版']])
+  })
+  dialog.children[2].props.onSubmit({ preventDefault() {} })
+  await task
+  assert.deepEqual(calls[1].body, { action: 'request_confirmation', body: '請驗收新版' })
+  assert.equal(ui.dialog(''), undefined)
+  const delayed = Promise.withResolvers()
+  current.handoffs = () => delayed.promise
+  click('handoffs')
+  await Promise.resolve()
+  ui.clear()
+  delayed.resolve([{ body: '內部紀錄' }])
+  await task
+  assert.equal(ui.dialog(''), undefined)
+})
+
+test('同列直接通過重試沿用操作鍵，版本改變即停止', async t => {
+  const calls = mock(t, [[200, waiting], [503, {}], [202, {}], [200, { ...waiting, version: '8' }]])
+  let task
+  const ui = workflow(fn => { task = fn() }, ticket => choices(ticket, ['reporter'], false),
+    () => readTicket(project, ticketId, 'reporter'), async () => {})
+  const pass = () => ui.controls(waiting).children[0].props.onClick()
+  pass()
+  await assert.rejects(task, { status: 503 })
+  pass()
+  await task
+  assert.equal(calls[1].key, calls[2].key)
+  pass()
+  await assert.rejects(task, { status: 412 })
+  assert.equal(calls.length, 4)
 })

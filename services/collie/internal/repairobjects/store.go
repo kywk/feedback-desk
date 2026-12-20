@@ -139,6 +139,10 @@ func (s *Store) Seal(ctx context.Context, x repair.Execution, kind string, b []b
 }
 
 func (s *Store) Read(ctx context.Context, x repair.Execution, id string) ([]byte, error) {
+	return s.readObject(ctx, x, id, "")
+}
+
+func (s *Store) readObject(ctx context.Context, x repair.Execution, id, expected string) ([]byte, error) {
 	if !s.accepts(x) || !valid(id) || ctx.Err() != nil {
 		return nil, repair.ErrStopped
 	}
@@ -149,7 +153,7 @@ func (s *Store) Read(ctx context.Context, x repair.Execution, id string) ([]byte
  where id=$1 and bucket=$2 and state='available' and deleted_at is null
  and (expires_at is null or expires_at>clock_timestamp())`, id, bucket).Scan(&key, &kind, &want, &size)
 	})
-	if e != nil || kind != "diff" && kind != "report" || key != s.key(x, kind) {
+	if e != nil || kind != "diff" && kind != "report" || expected != "" && kind != expected || key != s.key(x, kind) {
 		return nil, repair.ErrStopped
 	}
 	b, e := read(ctx, filepath.Join(s.root, id))
@@ -157,4 +161,61 @@ func (s *Store) Read(ctx context.Context, x repair.Execution, id string) ([]byte
 		return nil, repair.ErrStopped
 	}
 	return b, nil
+}
+
+func (s *Store) InScope(org, workspace, user string) bool {
+	return s.scope.Org == org && s.scope.Workspace == workspace && s.scope.User == user
+}
+
+var sourceFile = regexp.MustCompile(`^[a-z][a-z0-9_]*\.go$`)
+
+// Snapshot reads the original immutable base and the supervisor's sealed
+// diff. The Git builder verifies the full tree, parent and resulting diff.
+func (s *Store) Snapshot(ctx context.Context, p repair.Passed) ([]byte, map[string][]byte, []byte, error) {
+	fail := func() ([]byte, map[string][]byte, []byte, error) { return nil, nil, nil, repair.ErrStopped }
+	x := p.Execution
+	if !s.accepts(x) || p.Output.AttemptID != x.Request.AttemptID || p.Output.BaseCommit != x.Target.BaseCommit || p.Output.Status != "passed" || !p.Output.Reclaimed {
+		return fail()
+	}
+	diff, err := s.readObject(ctx, x, p.DiffID, "diff")
+	if err != nil || digest(diff) != p.Output.DiffDigest {
+		return fail()
+	}
+	report, err := s.readObject(ctx, x, p.ReportID, "report")
+	if err != nil || digest(report) != p.Output.ReportDigest {
+		return fail()
+	}
+	dir := filepath.Join(s.root, "input-"+x.TaskID)
+	for _, d := range []string{dir, dir + "/base", dir + "/base/src"} {
+		if !owned(d, os.ModeDir|0500) {
+			return fail()
+		}
+	}
+	commit, err := read(ctx, dir+"/commit")
+	if err != nil {
+		return fail()
+	}
+	top, err := os.ReadDir(dir + "/base")
+	if err != nil || len(top) != 1 || top[0].Name() != "src" {
+		return fail()
+	}
+	entries, err := os.ReadDir(dir + "/base/src")
+	if err != nil || len(entries) > 128 {
+		return fail()
+	}
+	files := make(map[string][]byte, len(entries))
+	size := 0
+	for _, entry := range entries {
+		if !sourceFile.MatchString(entry.Name()) {
+			return fail()
+		}
+		name := "src/" + entry.Name()
+		data, err := read(ctx, dir+"/base/"+name)
+		size += len(data)
+		if err != nil || size > limit {
+			return fail()
+		}
+		files[name] = data
+	}
+	return commit, files, diff, nil
 }

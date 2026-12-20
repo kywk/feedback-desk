@@ -73,7 +73,8 @@
     },
     "stateFields": ["runId", "project", "scenario", "sha", "platform", "manifestSha256", "phase", "resources", "endpoints"],
     "configMount": "/run/v1",
-    "networks": ["airedale-data", "airedale-edge", "collie-data", "collie-edge", "receiver-data", "dmz-edge", "telemetry"]
+    "networks": ["airedale-data", "airedale-edge", "collie-data", "collie-edge", "receiver-data", "dmz-edge", "telemetry", "gateway-publish", "receiver-publish"],
+    "publishNetworks": ["gateway-publish", "receiver-publish"]
   },
   "profiles": {
     "infra": ["airedale-db", "collie-db", "receiver-db", "airedale-s3", "collie-s3"],
@@ -155,7 +156,7 @@
       "health": {"port": "https", "path": "/minio/health/ready"}
     },
     "gateway": {
-      "stage": "gateway", "image": "proxy", "artifacts": ["airedale-web", "collie-web"], "networks": ["airedale-edge", "collie-edge"],
+      "stage": "gateway", "image": "proxy", "artifacts": ["airedale-web", "collie-web"], "networks": ["airedale-edge", "collie-edge", "gateway-publish"],
       "ports": {
         "airedale": {"port": 8443, "protocol": "https", "publish": true, "profile": "airedale"},
         "collie": {"port": 9443, "protocol": "https", "publish": true, "profile": "collie"}
@@ -191,7 +192,7 @@
       "health": {"process": true, "readiness": "dbcheck, authorized binding and source probe"}
     },
     "receiver": {
-      "stage": "scoped", "artifact": "receiver", "database": "receiver", "role": "app", "networks": ["receiver-data", "dmz-edge"],
+      "stage": "scoped", "artifact": "receiver", "database": "receiver", "role": "app", "networks": ["receiver-data", "dmz-edge", "receiver-publish"],
       "ports": {"https": {"port": 8443, "publish": true}},
       "env": {"RECEIVER_ADDR": "0.0.0.0:8443", "RECEIVER_ROUTES": "/run/v1/config/receiver.json", "TLS_CERT": "/run/v1/tls/server.crt", "TLS_KEY": "/run/v1/tls/server.key"},
       "health": {"port": "https", "path": "/readyz"}

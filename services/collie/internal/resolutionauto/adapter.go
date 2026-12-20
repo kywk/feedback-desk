@@ -35,11 +35,12 @@ type Observation struct {
 	Runs                                               []v.Run  // current authorized attempts with ordered artifact references
 }
 type Options struct {
-	DB       platform.Beginner
-	Endpoint string
-	HTTP     *http.Client
-	Check    Check
-	Worker   func(context.Context, platform.Scope, v.Subject, []v.Run) (qa.Worker, error)
+	DB           platform.Beginner
+	Endpoint     string
+	HTTP         *http.Client
+	Check        Check
+	RecoveryUser string // R6 recovery only. Never replaces the engineer for evidence access.
+	Worker       func(context.Context, platform.Scope, v.Subject, []v.Run) (qa.Worker, error)
 }
 type Adapter struct {
 	opts   Options

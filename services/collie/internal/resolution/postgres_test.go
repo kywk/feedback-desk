@@ -22,7 +22,6 @@ import (
 	"collie/internal/ticket"
 	v "collie/internal/verification"
 	proof "collie/internal/verificationproof"
-	"errors"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"

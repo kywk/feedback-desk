@@ -16,6 +16,7 @@ import (
 	"collie/internal/integration/airedale"
 	"collie/internal/native"
 	"collie/internal/queue"
+	"collie/internal/resolutionconfig"
 	"collie/internal/source"
 	"dbcheck"
 	"github.com/google/uuid"
@@ -73,6 +74,10 @@ func main() {
 		worker, err := analysisworker.New(ctx, q, writer, path)
 		if err != nil {
 			log.Fatal("invalid analysis configuration or principal")
+		}
+		worker.AuthorizeComparison, err = resolutionconfig.ComparisonFromEnv()
+		if err != nil {
+			log.Fatal("invalid comparison authorization configuration")
 		}
 		done := make(chan struct{})
 		go func() {

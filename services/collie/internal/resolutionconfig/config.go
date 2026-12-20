@@ -36,7 +36,7 @@ func FromEnv(db platform.Beginner, reader source.Reader) (resolution.Config, err
 	if dir == "" && raw == "" && endpoint == "" {
 		return c, nil
 	}
-	p, err := fromPolicy(db, c)
+	p, err := fromPolicy(db, c.Sources)
 	if err != nil {
 		return resolution.Config{}, err
 	}
@@ -44,7 +44,7 @@ func FromEnv(db platform.Beginner, reader source.Reader) (resolution.Config, err
 	if endpoint != "" {
 		// Dedicated origin (checked by whippet.New), no proxy, redirects or reused connections.
 		client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, Timeout: 12 * time.Second}
-		_, err = auto.Bind(&c, auto.Options{DB: db, Endpoint: endpoint, HTTP: client, Check: p.check, Worker: p.workerFor})
+		_, err = auto.Bind(&c, auto.Options{DB: db, Endpoint: endpoint, HTTP: client, Check: p.check, Worker: p.workerFor, RecoveryUser: p.worker})
 		if err != nil {
 			return resolution.Config{}, err
 		}
@@ -100,12 +100,12 @@ func read[T any](p policy, now time.Time, purpose string, args ...any) (T, error
 	return e.Value, nil
 }
 
-func fromPolicy(db platform.Beginner, c resolution.Config) (policy, error) {
+func fromPolicy(db platform.Beginner, sources map[string]fs.FS) (policy, error) {
 	dir, raw := os.Getenv("COLLIE_RESOLUTION_DIR"), os.Getenv("COLLIE_RESOLUTION_VERIFY_KEY")
 	key, err := base64.StdEncoding.DecodeString(raw)
 	info, statErr := os.Lstat(dir)
 	if err != nil || len(key) != ed25519.PublicKeySize || !filepath.IsAbs(dir) || statErr != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 {
 		return policy{}, v.ErrDenied
 	}
-	return policy{db, dir, key, c.Sources, os.Getenv("COLLIE_WORKER_USER")}, nil
+	return policy{db, dir, key, sources, os.Getenv("COLLIE_WORKER_USER")}, nil
 }

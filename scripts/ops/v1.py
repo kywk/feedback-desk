@@ -186,7 +186,6 @@ class Run:
         self.state = read_private_json(private / "state.json")
         sha = self.state.get("sha")
         require(isinstance(sha, str) and re.fullmatch(r"[0-9a-f]{40}", sha), "invalid-sha")
-        audit.event["sha"] = sha
         require(type(self.state.get("ownerUid")) is int and self.state["ownerUid"] == UID,
                 "owner-mismatch")
         require(self.state.get("runId") == run_id and self.state.get("project") == self.project,
@@ -208,6 +207,7 @@ class Run:
                 and self.manifest.get("layoutVersion") == LAYOUT["layoutVersion"]
                 and isinstance(self.manifest.get("files"), dict)
                 and isinstance(self.manifest.get("images"), dict), "release-version-mismatch")
+        audit.event["sha"] = sha
 
     def file(self, relative):
         path = self.release / relative
@@ -580,6 +580,12 @@ def main(args):
             try:
                 fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
+                # Read-only snapshot for audit only. Never execute against
+                # unlocked state or replace the busy denial if validation fails.
+                try:
+                    Run(private, run_id, request_id, audit)
+                except Exception:
+                    pass
                 raise Refused("local-busy" if name == "local.lock" else "ops-busy") from None
         run = Run(private, run_id, request_id, audit)
         audit.append("started", "pending", None, finished=False)

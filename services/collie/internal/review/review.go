@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"reflect"
 	"regexp"
@@ -20,10 +19,6 @@ import (
 )
 
 var _ repair.Reviewer = Reviewer{}
-
-// ErrManual means a verified negative decision was recorded. Commit the
-// handoff with it. All other errors require rollback.
-var ErrManual = errors.New("review requires manual intervention")
 
 // Policy is resolved by the trusted worker from live grants and canonical
 // principals, never from model output. SkipReason is empty unless explicitly
@@ -40,16 +35,19 @@ type Reviewer struct {
 	Evidence repair.Evidence
 	Job      queue.Job
 	// Preload immutable object bytes outside the transaction.
-	Diff, Report []byte
+	Objects map[string][]byte
 	// Recheck identity, access, isolation and policy inside tx. A nil reviewer
 	// denotes an explicit request to skip, never a failed review.
 	Authorize func(context.Context, pgx.Tx, platform.Scope, repair.Passed, agent.Task, *agent.Task) (Policy, error)
 }
 
+// Verify authenticates one member, including negative results. Delivery owns
+// the group decision, audit events and the final pass gate.
 func (v Reviewer) Verify(ctx context.Context, tx pgx.Tx, s platform.Scope, x repair.Execution, o repair.Output, r repair.Review) error {
 	return v.decide(ctx, tx, s, x, o, &r)
 }
 
+// Skip checks an explicit R1 waiver inside Delivery.Authorize. Delivery records it.
 func (v Reviewer) Skip(ctx context.Context, tx pgx.Tx, s platform.Scope, x repair.Execution, o repair.Output) error {
 	return v.decide(ctx, tx, s, x, o, nil)
 }
@@ -80,30 +78,39 @@ func (v Reviewer) decide(ctx context.Context, tx pgx.Tx, s platform.Scope, x rep
 			return err
 		}
 		ai = &t
+	} else {
+		var dispatched bool
+		if err := tx.QueryRow(ctx, "select exists(select from agent_tasks where work_id=$1)", v.Job.ID).Scan(&dispatched); err != nil {
+			return err
+		}
+		if dispatched {
+			return repair.ErrStopped
+		}
 	}
 	policy, err := v.Authorize(ctx, tx, s, p, rd, ai)
 	if err != nil {
 		return err
 	}
-	if !v.matchesEvidence(p, policy, rd, ai, r) {
+	if !v.matchesEvidence(group, p, policy, rd, ai, r) {
 		return repair.ErrStopped
 	}
-	return v.record(ctx, tx, p, policy, ai, r)
+	return nil
 }
 
 func hash(b []byte) string { return fmt.Sprintf("sha256:%x", sha256.Sum256(b)) }
 
 var checkID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
 
-func (v Reviewer) matchesEvidence(p repair.Passed, policy Policy, rd agent.Task, ai *agent.Task, r *repair.Review) bool {
+func (v Reviewer) matchesEvidence(group []repair.Passed, p repair.Passed, policy Policy, rd agent.Task, ai *agent.Task, r *repair.Review) bool {
 	a, o := p.Request, p.Output
+	diff, report := v.Objects[p.DiffID], v.Objects[p.ReportID]
 	// T20 CheckReview locks the current human approval for every target.
 	if !slices.Contains([]string{"R1", "R2", "R3"}, p.Risk) || p.ApprovalID == "" ||
 		a.Version != "1" || o.Version != a.Version || a.Network != "none" || o.ElapsedMS < 0 ||
 		a.AttemptID == "" || a.AttemptID != o.AttemptID || a.BaseCommit != p.Target.BaseCommit || o.BaseCommit != a.BaseCommit ||
 		o.Status != "passed" || !o.Reclaimed || len(o.ChangedPaths) == 0 || !slices.Equal(a.AllowedPaths, p.Target.AllowedPaths) ||
 		p.DiffID == "" || p.ReportID == "" || p.DiffID == p.ReportID ||
-		len(v.Diff) == 0 || len(v.Report) == 0 || hash(v.Diff) != o.DiffDigest || hash(v.Report) != o.ReportDigest ||
+		len(diff) == 0 || len(report) == 0 || hash(diff) != o.DiffDigest || hash(report) != o.ReportDigest ||
 		len(policy.Checks) == 0 || !slices.Equal(policy.Checks, a.Checks) || !slices.Equal(a.Checks, o.PassedChecks) {
 		return false
 	}
@@ -132,13 +139,14 @@ func (v Reviewer) matchesEvidence(p repair.Passed, policy Policy, rd agent.Task,
 	if json.Unmarshal(ai.Result, &out) != nil {
 		return false
 	}
+	diffs, reports := repair.ReviewRefs(group)
 	for _, ref := range out.Evidence {
-		if ref != p.VersionID && ref != p.DiffID && ref != p.ReportID {
+		if ref != p.VersionID && !slices.Contains(diffs, ref) && !slices.Contains(reports, ref) {
 			return false
 		}
 	}
 	return bound(*ai, p, r.TaskID, "reviewer", "review", &in) && in.Requirement == p.VersionID &&
-		len(in.Evidence) == 0 && slices.Equal(in.Diff, []string{p.DiffID}) && slices.Equal(in.Reports, []string{p.ReportID}) &&
+		len(in.Evidence) == 0 && slices.Equal(in.Diff, diffs) && slices.Equal(in.Reports, reports) &&
 		out.Role == "reviewer" && out.Task == ai.Task && out.Attempt == ai.Attempt &&
 		slices.Equal(out.Diff, in.Diff) && out.Verdict == r.Verdict && slices.Contains([]string{"pass", "changes_requested", "blocked"}, r.Verdict) &&
 		r.Findings != nil && out.Findings != nil && slices.Equal(out.Findings, r.Findings)

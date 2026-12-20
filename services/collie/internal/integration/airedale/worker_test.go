@@ -71,6 +71,7 @@ func TestFreshWorker(t *testing.T) {
 	must(os.Mkdir(dir, 0700))
 	must(os.WriteFile(filepath.Join(dir, fmt.Sprintf("%x", sha256.Sum256([]byte("verified")))), []byte("test"), 0600))
 	version, status, key, remote := "v1", "open", "", id()
+	tag := `"original"`
 	posts := 0
 	changes := `{"changes":[],"nextCursor":"opaque"}`
 	a.transport = transport(func(r *http.Request) (*http.Response, error) {
@@ -86,7 +87,7 @@ func TestFreshWorker(t *testing.T) {
 			posts++
 			raw, e := io.ReadAll(r.Body)
 			must(e)
-			if string(raw) != `{"body":"hello","visibility":"public"}` || r.Header.Get("If-Match") != `"v1"` || !strings.HasSuffix(r.URL.Path, "/messages") {
+			if string(raw) != `{"body":"hello","visibility":"public"}` || r.Header.Get("If-Match") != `"original"` || !strings.HasSuffix(r.URL.Path, "/messages") {
 				t.Fatal("message")
 			}
 			if posts == 1 {
@@ -99,7 +100,7 @@ func TestFreshWorker(t *testing.T) {
 			code = 202
 			body = fmt.Sprintf(`{"operationId":%q,"resourceId":%q,"state":"recorded"}`, remote, ext)
 		}
-		return &http.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
+		return &http.Response{Header: http.Header{"Etag": {tag}}, StatusCode: code, Body: io.NopCloser(strings.NewReader(body))}, nil
 	})
 	sync := intake.Sync{Scope: scope, Binding: b, Reader: a}
 	must(sync.Due(ctx))
@@ -269,9 +270,23 @@ func TestFreshWorker(t *testing.T) {
 	}
 	assert("select state='reconciling' from operation_receipts where id=$1", key)
 	run("update outbox_events set available_at=now()")
+	tag = `"after-write"`
 	restart := queue.Store{Scope: scope, TTL: 10 * time.Second, MaxAttempts: 2}
 	must(restart.Deliver(ctx, a))
 	assert("select count(*)=1 from operation_receipts r join outbox_events o on r.id::text=o.event_key where r.state='recorded' and r.external_ref=$1 and o.delivered_at is not null and attempts=2", remote)
+	changed := send("changed")
+	tag = `"same-revision-new-tag"`
+	if !errors.Is(q.Deliver(ctx, a), queue.ErrFenced) || posts != 2 {
+		t.Fatal("stale precondition")
+	}
+	assert("select state='failed' from operation_receipts where id=$1", changed)
+	takeover := send("takeover")
+	run("update tickets set control='manual_takeover'")
+	if !errors.Is(q.Deliver(ctx, a), queue.ErrFenced) || posts != 2 {
+		t.Fatal("takeover delivery")
+	}
+	assert("select state='failed' from operation_receipts where id=$1", takeover)
+	run("update tickets set control='active'")
 	revoked := send("revoked")
 	run("update connection_grants set revoked_at=now()")
 	if !errors.Is(q.Deliver(ctx, a), source.Hidden) || posts != 2 {

@@ -25,7 +25,7 @@ func (f *fake) Read(_ context.Context, r source.Reference) (source.Snapshot, err
 	if f.hidden || r.Project != "demo" || r.Actor != "verified" {
 		return source.Snapshot{}, source.Hidden
 	}
-	return source.Snapshot{TicketID: r.ExternalID, ReporterRef: "verified", Summary: "demo", Description: "body", Version: "r2", Control: "active", SourceState: "open", Status: "open"}, nil
+	return source.Snapshot{TicketID: r.ExternalID, ReporterRef: "verified", Summary: "demo", Description: "body", Version: "r2", ETag: `"opaque"`, Control: "active", SourceState: "open", Status: "open"}, nil
 }
 
 type tracer struct{ t *testing.T }

@@ -3,7 +3,7 @@ import { SourceSettings } from './sources.ts'
 import { defineComponent, h, onMounted, ref, shallowRef } from 'vue'
 import { actions, acceptance, canAccept, useControl } from './control.ts'
 import { useTracking } from './tracking.ts'
-import type { Client, Report, Schema, Input } from './api.ts'
+import type { Client, Detail, Report, Schema, Input } from './api.ts'
 import { field, form, select, submissionKey, useTask, value } from './forms.ts'
 
 import { analysisView } from './analysis.ts'
@@ -32,9 +32,25 @@ interface Props {
   denied: (status: number) => void
 }
 
-export function canSupplement(board: Board, space: Props['space'], item: Pick<Ticket, 'status'>) {
-  return !['closed', 'cancelled'].includes(item.status) && (board.capabilities.includes('comment') ||
-    (space.roles.includes('reporter') && board.capabilities.includes('report')))
+type SupplementTicket = Pick<Detail, 'status' | 'sourceKind' | 'sourceState' | 'control'>
+
+export function supplementBlock(board: Board, space: Props['space'], item: SupplementTicket) {
+  if (!board.capabilities.includes('comment') &&
+      !(space.roles.includes('reporter') && board.capabilities.includes('report'))) {
+    return '目前沒有公開補件權限。'
+  }
+  const external = item.sourceKind !== 'builtin'
+  if (!item.status || ['closed', 'cancelled'].includes(item.status) ||
+      (external && ['closed', 'cancelled'].includes(item.sourceState))) {
+    return '目前工單狀態不允許公開補件。'
+  }
+  if (external && item.control === 'manual_takeover') {
+    return '此件外部工單已由人工接手，暫時無法公開補件。'
+  }
+  if (item.control !== 'active' &&
+      (external || !['paused', 'blocked', 'manual_takeover'].includes(item.control))) {
+    return '目前控制狀態不允許公開補件。'
+  }
 }
 
 export function readiness(space: Props['space'], info?: Board) {
@@ -112,11 +128,12 @@ export const Workbench = defineComponent((props: Props) => {
     })
   }
 
-  function supplement(data: FormData) {
-    const current = detail.value
+  function supplement(current: NonNullable<typeof detail.value>, data: FormData) {
+    if (current !== detail.value || !board.value) return
+    const blocked = supplementBlock(board.value, space, current.item)
+    if (blocked) return message.value = blocked
     const body = value(data, 'body')
     if (!body) return message.value = '請填寫補件內容。'
-    if (!current) return
     const { item, tag } = current
     run(async () => {
       resolution.reset()
@@ -184,6 +201,7 @@ export const Workbench = defineComponent((props: Props) => {
 
   function conversation(info: Board, current: NonNullable<typeof detail.value>) {
     const { item } = current
+    const blocked = supplementBlock(info, space, item)
     const result = analysis.value
     const review = result?.plan && result.policyRevision ? {
       planId: result.plan.planId, planRevision: result.plan.planRevision, policyRevision: result.policyRevision,
@@ -215,7 +233,7 @@ export const Workbench = defineComponent((props: Props) => {
         h('small', [m.visibility === 'internal' ? '內部' : '公開', m.authorRef, date(m.occurredAt)].join(' · ')), m.body,
       ])),
       !messages.value.length && h('p', '尚無留言。'),
-      item.status && canSupplement(info, space, { status: item.status }) && form(busy.value, supplement, [
+      blocked ? h('p', blocked) : form(busy.value, data => supplement(current, data), [
         field('公開補件', 'body', { placeholder: '補充重現步驟或其他資訊，內容將公開給原單參與者。' }, true),
         h('button', { class: 'primary' }, '送出公開補件'),
       ]),

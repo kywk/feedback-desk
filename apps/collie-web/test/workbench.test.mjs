@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { sessionApi } from '../src/api.ts'
 import { submissionKey } from '../src/forms.ts'
-import { canSupplement } from '../src/workbench.ts'
+import { supplementBlock } from '../src/workbench.ts'
 
 const page = (...items) => ({ items, nextCursor: null })
 const accepted = () => Response.json({ operationId: 'op', resourceId: 't', state: 'accepted' }, { status: 202 })
@@ -67,13 +67,31 @@ test('拒絕錯區、錯單、弱版本與失權，沒有替代寫入', async t 
   assert.ok(calls.every(c => !c.body))
 })
 
-test('補件依角色與能力，結案不顯示', () => {
-  const open = { status: 'open' }
+test('公開補件依角色、能力、工單及來源狀態限制', () => {
+  const open = { status: 'open', sourceKind: 'builtin', control: 'active' }
   const report = { capabilities: ['report'] }
-  assert.equal(canSupplement(report, { roles: ['viewer'] }, open), false)
-  assert.equal(canSupplement(report, { roles: ['reporter'] }, open), true)
-  assert.equal(canSupplement({ capabilities: ['comment'] }, { roles: ['developer'] }, open), true)
-  assert.equal(canSupplement(report, { roles: ['reporter'] }, { status: 'closed' }), false)
+  const reporter = { roles: ['reporter'] }
+  assert.match(supplementBlock(report, { roles: ['viewer'] }, open), /權限/)
+  assert.equal(supplementBlock(report, reporter, open), undefined)
+  for (const status of ['closed', 'cancelled', undefined]) {
+    assert.ok(supplementBlock(report, reporter, { ...open, status }))
+    if (status) assert.ok(supplementBlock(report, reporter, { ...open, sourceKind: 'jira', sourceState: status }))
+  }
+})
+
+test('外部單僅 active 可公開補件，內建單接手、暫停及封鎖仍可補件', () => {
+  const block = (sourceKind, control) => supplementBlock({ capabilities: ['comment'] },
+    { roles: ['developer'] }, { status: 'open', sourceState: 'open', sourceKind, control })
+  for (const kind of ['builtin', 'airedale', 'jira', 'gitlab']) {
+    assert.equal(block(kind, 'active'), undefined)
+    for (const control of ['cancelled', 'reconciling']) assert.ok(block(kind, control))
+    for (const control of ['manual_takeover', 'paused', 'blocked']) {
+      const reason = block(kind, control)
+      if (kind === 'builtin') assert.equal(reason, undefined)
+      else if (control === 'manual_takeover') assert.match(reason, /人工接手/)
+      else assert.ok(reason)
+    }
+  }
 })
 
 test('建區只帶範本 ID，授權排除他區、停用連線及已撤權範圍', async t => {

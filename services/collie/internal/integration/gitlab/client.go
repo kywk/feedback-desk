@@ -174,6 +174,7 @@ type issue struct {
 	Project                   json.Number `json:"project_id"`
 	Author                    person
 	Title, Description, State string
+	Attachments               json.RawMessage
 	Type                      string `json:"issue_type"`
 	Confidential              *bool
 	Labels                    []string

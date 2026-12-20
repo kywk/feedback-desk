@@ -22,8 +22,10 @@ import (
 	"github.com/google/uuid"
 )
 
-// One deployment-approved PM route. No endpoint or secret is taken from task input.
+// Deployment-approved PM route and optional independent RD route. No endpoint or secret is taken from task input.
 type config struct {
+	RD                                                                               *config
+	Proofs                                                                           map[string]string
 	Binding, Provider, Definition, Instruction, Target, Protocol, Endpoint, Currency string
 	Version                                                                          int64
 	SummarySHA256                                                                    []string
@@ -60,6 +62,12 @@ func load(path string) (config, error) {
 		return config{}, agent.ErrInvalid
 	}
 	c.revision = fmt.Sprintf("%x", sha256.Sum256(b))
+	if d := c.RD; d != nil {
+		if d.RD != nil || !d.valid() || d.Binding != c.Binding || d.Currency != c.Currency || d.Definition == c.Definition || (d.Listen != "" && c.Listen != "" && (d.Listen != c.Listen || d.Protocol != c.Protocol)) {
+			return config{}, agent.ErrInvalid
+		}
+		d.revision = c.revision
+	}
 	return c, nil
 }
 

@@ -14,9 +14,9 @@ import (
 )
 
 type facts struct {
-	binding, body, instance   string
-	modules, suggested, tools []string
-	risk                      int64
+	binding, body, instance, definition string
+	modules, suggested, tools           []string
+	risk                                int64
 }
 
 // Use the same first enabled RD route and instance ordering as analysis.dispatch.
@@ -45,7 +45,11 @@ func current(ctx context.Context, tx pgx.Tx, r analysis.Run) (facts, error) {
 	if err != nil {
 		return f, err
 	}
-	err = tx.QueryRow(ctx, `select coalesce((select id::text from agent_instances where definition_id=d.id and a.kind='external'
+	return route(ctx, tx, f)
+}
+
+func route(ctx context.Context, tx pgx.Tx, f facts) (facts, error) {
+	err := tx.QueryRow(ctx, `select d.id::text,coalesce((select id::text from agent_instances where definition_id=d.id and a.kind='external'
  and revoked_at is null and credential_hash is not null order by id limit 1 for share),''),
  array(select unnest(d.capabilities) intersect select unnest(i.allowed_tools))
  from role_routes rr join agent_definitions d on d.id=rr.definition_id and d.role=rr.role
@@ -56,7 +60,7 @@ func current(ctx context.Context, tx pgx.Tx, r analysis.Run) (facts, error) {
  and a.enabled and g.revoked_at is null and 'invoke'=any(g.actions) and c.enabled
  and (c.private_workspace_id is null or c.private_workspace_id=g.workspace_id)
  and ((a.kind='external' and c.kind in ('mcp','bridge') and (a.endpoint_mode is null or a.endpoint_mode=c.kind)) or (a.kind='managed' and c.kind='llm') or (a.kind='corgi' and c.kind='corgi'))
- for share of rr,a,g,c`).Scan(&f.instance, &f.tools)
+ for share of rr,a,g,c`).Scan(&f.definition, &f.instance, &f.tools)
 	return f, err
 }
 
@@ -178,9 +182,6 @@ func candidates(ctx context.Context, tx pgx.Tx, run analysis.Run, instance strin
 // it reports rule coverage only. Analysis executors must use read/search only.
 func Check(ctx context.Context, tx pgx.Tx, run analysis.Run, repo, instance, action, file string) (Permission, error) {
 	var zero Permission
-	if !relative(file) || strings.ContainsAny(file, "*?[]") || slices.ContainsFunc(strings.Split(file, "/"), func(s string) bool { return strings.EqualFold(s, ".git") }) {
-		return zero, agent.ErrDenied
-	}
 	f, err := current(ctx, tx, run)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return zero, agent.ErrDenied
@@ -189,6 +190,14 @@ func Check(ctx context.Context, tx pgx.Tx, run analysis.Run, repo, instance, act
 		return zero, err
 	}
 	if instance != f.instance {
+		return zero, agent.ErrDenied
+	}
+	return checkPath(ctx, tx, f, repo, action, file)
+}
+
+func checkPath(ctx context.Context, tx pgx.Tx, f facts, repo, action, file string) (Permission, error) {
+	var zero Permission
+	if !relative(file) || strings.ContainsAny(file, "*?[]") || slices.ContainsFunc(strings.Split(file, "/"), func(s string) bool { return strings.EqualFold(s, ".git") }) {
 		return zero, agent.ErrDenied
 	}
 	rows, err := load(ctx, tx, repo)
@@ -253,4 +262,53 @@ func covers(patterns []string, file string) bool {
 		}
 	}
 	return false
+}
+
+// Visible checks the original RD inputs for staff reads after the worker
+// lease has ended. It cannot authorize dispatch, review or tool execution.
+func Visible(ctx context.Context, tx pgx.Tx, task string, targets []analysis.Target) (bool, error) {
+	var ids []string
+	var active bool
+	err := tx.QueryRow(ctx, `select array(select jsonb_array_elements_text(a.input->'repositories')),
+ w.stopped_at is null and w.state not in ('cancelled','failed') and p.enabled
+ and not exists(select from policies newer where newer.version>p.version)
+ from agent_tasks a join work_items j on j.id=a.work_id join workflow_runs w on w.id=j.run_id
+ join policies p on p.id=w.policy_id where a.id=$1 and a.role='rd' and a.state='completed'`, task).Scan(&ids, &active)
+	if err != nil || !active || len(ids) == 0 {
+		return false, err
+	}
+	for _, id := range ids {
+		rows, err := load(ctx, tx, id)
+		if err != nil {
+			return false, err
+		}
+		if len(rows) != 1 || !valid(&rows[0].Config) {
+			return false, nil
+		}
+		v := rows[0]
+		if _, err = live(ctx, tx, v.Config); errors.Is(err, invalid) {
+			return false, nil
+		} else if err != nil {
+			return false, err
+		}
+		for _, rule := range v.Config.Rules {
+			if rule.Action == "read" && rule.Effect == "deny" {
+				return false, nil
+			}
+		}
+		for _, target := range targets {
+			if target.RepositoryID != id {
+				continue
+			}
+			if target.RuleVersion != v.RuleVersion {
+				return false, nil
+			}
+			for _, file := range target.AllowedPaths {
+				if v.Config.Mode == "local" && !local(v.Config.Locator, file) {
+					return false, nil
+				}
+			}
+		}
+	}
+	return true, nil
 }

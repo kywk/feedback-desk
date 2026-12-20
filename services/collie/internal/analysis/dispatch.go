@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+var errNoRepositories = errors.New("no readable repositories")
 var errManual = errors.New("analysis requires manual processing")
 
 type planner interface {
@@ -32,9 +33,11 @@ func (e Engine) plan(ctx context.Context, tx pgx.Tx, r Run) (agent.Request, agen
 	j := r.Job
 	var route agent.Route
 	req := agent.Request{Task: id(), Work: j.ID, Version: j.Version, Policy: r.PolicyID, Phase: j.Stage, WorkLease: j.Token, WriterEpoch: j.Epoch, Key: "analysis:" + j.ID, Required: []string{"text"}, MaxTokens: r.Policy.TokenBudget}
+	instance := e.Instance
 	role := "pm"
 	if j.Stage == "analysis" {
 		role = "rd"
+		instance = e.RDInstance
 	}
 	if e.Executor == nil || e.Agents.Auth == nil || e.Agents.DB == nil || req.MaxTokens <= 0 || role == "pm" && e.Conversation == nil || role == "rd" && (e.Decision == nil || e.SelectRepositories == nil) {
 		return req, route, errManual
@@ -50,7 +53,7 @@ func (e Engine) plan(ctx context.Context, tx pgx.Tx, r Run) (agent.Request, agen
  join instructions i on i.id=d.instruction_id join ai_providers a on a.id=d.provider_id
  join connection_grants g on g.id=a.grant_id join connections c on c.id=g.connection_id
  join policies p on p.id=$1 join ticket_versions v on v.id=$2
- where rr.enabled and rr.role=$3 and p.cost_limit>0 order by rr.priority limit 1`, r.PolicyID, j.Version, role, e.Instance).Scan(&route.Source, &route.Protocol, &route.Definition, &route.Instance, &instruction, &req.Currency, &req.MaxCost, &req.Deadline, &summary, &pending)
+ where rr.enabled and rr.role=$3 and p.cost_limit>0 order by rr.priority limit 1`, r.PolicyID, j.Version, role, instance).Scan(&route.Source, &route.Protocol, &route.Definition, &route.Instance, &instruction, &req.Currency, &req.MaxCost, &req.Deadline, &summary, &pending)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return req, route, errManual
 	}
@@ -70,10 +73,17 @@ func (e Engine) plan(ctx context.Context, tx pgx.Tx, r Run) (agent.Request, agen
 			return req, route, err
 		}
 		if len(repos) == 0 {
-			return req, route, errManual
+			return req, route, errNoRepositories
 		}
 		input["repositories"], input["stage"], input["acceptance_criteria"] = repos, "analysis", []string{}
-		req.Required = append(req.Required, "read")
+		// R6 has no trusted path arguments. Only dispatch opaque evidence IDs.
+		if e.Evidence != nil {
+			refs, err := e.Evidence(ctx, tx, r, repos)
+			if err != nil {
+				return req, route, err
+			}
+			input["evidence_refs"] = refs
+		}
 	}
 	req.Input, err = json.Marshal(input)
 	if err != nil {

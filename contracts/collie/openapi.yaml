@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Collie 核心與工作區契約
-  version: 1.0.0
+  version: 1.1.0
 security:
   - bearer: []
 paths:
@@ -5680,6 +5680,25 @@ components:
               uniqueItems: true
               minItems: 1
       description: read 唯讀，comment 加留言，update 再開放指定欄位，transition 僅允許列出的轉換與欄位。逐次重驗來源權限。
+    NativeSource:
+      type: object
+      additionalProperties: false
+      required: [deployment]
+      properties:
+        deployment:
+          type: string
+          enum: [jira_cloud, jira_data_center, gitlab_com, gitlab_self_managed]
+        ingress:
+          type: string
+          enum: [direct, receiver]
+        verifySecretRef:
+          type: string
+          format: uuid
+          description: 已授權的綁定專用驗證密鑰 ID，與來源 API 憑證分離
+      dependentRequired:
+        ingress: [verifySecretRef]
+        verifySecretRef: [ingress]
+      description: 僅 Jira、GitLab。部署須符合連線且不可變更。api 禁用通知設定，其他模式須同時指定入口與驗證密鑰。
     SourceInput:
       type: object
       additionalProperties: false
@@ -5689,6 +5708,20 @@ components:
         - mode
         - trigger
         - permissions
+      if:
+        properties:
+          mode: { const: api }
+      then:
+        properties:
+          native:
+            type: object
+            properties: { ingress: false, verifySecretRef: false }
+      else:
+        properties:
+          native:
+            type: object
+            properties: { ingress: {}, verifySecretRef: {} }
+            required: [ingress, verifySecretRef]
       properties:
         connectionRef:
           type: string
@@ -5709,6 +5742,8 @@ components:
           $ref: "#/components/schemas/SourcePermissions"
         filters:
           $ref: "#/components/schemas/SourceFilters"
+        native:
+          $ref: "#/components/schemas/NativeSource"
         intervalSeconds:
           type: integer
           minimum: 1
@@ -5724,6 +5759,20 @@ components:
         - permissions
         - filters
         - enabled
+      if:
+        properties:
+          mode: { const: api }
+      then:
+        properties:
+          native:
+            type: object
+            properties: { ingress: false, verifySecretRef: false }
+      else:
+        properties:
+          native:
+            type: object
+            properties: { ingress: {}, verifySecretRef: {} }
+            required: [ingress, verifySecretRef]
       properties:
         mode:
           type: string
@@ -5737,6 +5786,8 @@ components:
           $ref: "#/components/schemas/SourcePermissions"
         filters:
           $ref: "#/components/schemas/SourceFilters"
+        native:
+          $ref: "#/components/schemas/NativeSource"
         intervalSeconds:
           type: integer
           minimum: 1
@@ -5832,6 +5883,10 @@ components:
               $ref: "#/components/schemas/SourcePermissions"
             filters:
               $ref: "#/components/schemas/SourceFilters"
+            native:
+              $ref: "#/components/schemas/NativeSource"
+            capabilities:
+              $ref: "#/components/schemas/SourcePermissions"
             intervalSeconds:
               type: integer
               minimum: 1
@@ -5841,6 +5896,31 @@ components:
               type: string
               format: uri
               pattern: ^https://[^/?#@]+/[^?#]*$
+          allOf:
+            - if:
+                properties:
+                  kind: { const: airedale }
+              then:
+                properties: { native: false, capabilities: false }
+              else:
+                required: [native]
+                properties:
+                  native: { type: object }
+            - if:
+                properties:
+                  kind: { const: jira }
+              then:
+                properties:
+                  native:
+                    type: object
+                    properties:
+                      deployment: { enum: [jira_cloud, jira_data_center] }
+              else:
+                properties:
+                  native:
+                    type: object
+                    properties:
+                      deployment: { enum: [gitlab_com, gitlab_self_managed] }
           if:
             properties:
               mode:
@@ -5848,9 +5928,16 @@ components:
           then:
             properties:
               webhookUrl: false
+              native:
+                type: object
+                properties: { ingress: false, verifySecretRef: false }
           else:
             type: object
             properties:
+              native:
+                type: object
+                properties: { ingress: {}, verifySecretRef: {} }
+                required: [ingress, verifySecretRef]
               webhookUrl:
                 type: string
                 pattern: \S

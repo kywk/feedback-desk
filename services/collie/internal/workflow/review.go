@@ -17,6 +17,7 @@ import (
 // Inspect must independently authorize the reviewer, evidence and every
 // requested path and return the trusted current base. Never contact Git here.
 type Reviews struct {
+	Visible func(context.Context, ticket.AnalysisAccess, analysis.Approval, []string) (bool, error)
 	Inspect func(context.Context, pgx.Tx, analysis.Run, analysis.Target) (base string, authorized bool, err error)
 }
 
@@ -105,7 +106,7 @@ func (s Reviews) check(ctx context.Context, tx pgx.Tx, scope platform.Scope, id 
 	err = tx.QueryRow(ctx, `select f.id::text,v.id::text,'i'||v.revision,v.source_revision,p.id::text,p.version::text,p.mode,p.max_risk,b.writer_epoch
  from tickets t join ticket_versions v on v.ticket_id=t.id and v.revision=t.current_revision
  join workflow_runs f on f.ticket_id=t.id and f.version_id=v.id
- join policies p on p.id=f.policy_id and p.enabled and p.mode in ('controlled_repair','autonomous_repair')
+ join policies p on p.id=f.policy_id and p.enabled and not exists(select from policies newer where newer.version>p.version) and p.mode in ('controlled_repair','autonomous_repair')
  join source_bindings b on b.id=t.binding_id and b.enabled_at is not null and not b.filters?'_deleted' and 'read'=any(b.allowed_actions)
  where t.id=$1 and t.workspace_id=$2 and t.phase=$3 and t.control='active' and t.deleted_at is null and t.closed_at is null and t.status not in ('closed','cancelled')
  and f.round=(select max(round) from workflow_runs where ticket_id=t.id) and f.state='paused' and f.stopped_at is null

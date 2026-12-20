@@ -110,7 +110,7 @@ func queryOK(action, k, v string) bool {
 }
 func settings(m obj, create bool) ([]string, error) {
 	if create {
-		if !fields(m, "connectionRef projectRef mode trigger permissions", "filters intervalSeconds enabled") || !valid(str(m, "connectionRef")) || str(m, "projectRef") == "" {
+		if !fields(m, "connectionRef projectRef mode trigger permissions", "filters intervalSeconds enabled native") || !valid(str(m, "connectionRef")) || str(m, "projectRef") == "" {
 			return nil, bad
 		}
 		if m["enabled"] == nil {
@@ -119,7 +119,7 @@ func settings(m obj, create bool) ([]string, error) {
 		if m["filters"] == nil {
 			m["filters"] = obj{}
 		}
-	} else if !fields(m, "mode trigger permissions filters enabled", "intervalSeconds") {
+	} else if !fields(m, "mode trigger permissions filters enabled", "intervalSeconds native") {
 		return nil, bad
 	}
 	if _, ok := m["enabled"].(bool); !ok || m["intervalSeconds"] != nil && !number(m["intervalSeconds"], 1) {

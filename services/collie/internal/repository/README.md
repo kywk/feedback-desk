@@ -2,7 +2,7 @@
 
 基準 `5d978f66a4ccbaf96a66b147bf34f563682bb784`。整合端呼叫
 `repository.Register(mux, pool, cfg)`，並設定
-`Engine.SelectRepositories = repository.Select`。本卡未修改 cmd。
+`Engine.SelectRepositories = repository.Select`。T18 已接入管理端與 worker。
 
 管理限工作區人員管理員 session。POST 用 Idempotency-Key 重取原結果，
 PUT 用單庫 ETag 換版，舊 ETag 回 412。規則、相依、收據、稽核及受影響的
@@ -19,7 +19,7 @@ PUT 用單庫 ETag 換版，舊 ETag 回 412。規則、相依、收據、稽核
 - sources 比 binding UUID，modules 精確比當版 labels、snapshot.module 或
   snapshot.modules，keywords 比標題、描述及標籤子字串，忽略大小寫。
   先取有 read 的庫，PM 建議名稱或 ID、用途、技術、分支與相依只影響排序。
-  同動作有 deny 或規則風險超出政策即整項拒絕。無候選時沿用人工流程。
+  同動作有 deny 或規則風險超出政策即整項拒絕。無候選時保留 PM 初判並交人工。
 
 ## 決策卡
 
@@ -45,4 +45,4 @@ PUT 用單庫 ETag 換版，舊 ETag 回 412。規則、相依、收據、稽核
 從 services/collie 執行 `unset GOROOT; sh internal/repository/test-postgres.sh`。
 使用已快取映像、新建無網路 PostgreSQL 16.11、Flyway 13.13.0 與原版 V1，
 以 collie_app 驗合成案例。成功移除該次容器，失敗保留。未驗真實遠端、
-外部實例、實際 Git 內容、cmd 串接或完整 V16 評分與核准。
+外部實例、實際 Git 內容或實際核准。管理端與 worker 整合另見 internal/analysisapi/README.md。

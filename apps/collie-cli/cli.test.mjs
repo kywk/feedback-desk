@@ -74,14 +74,18 @@ test('T09、T10 公開 API 與拒絕路徑', async t => {
   assert.equal((await run('listWorkspaces', { organizationId }, 200, page)).url,
     '/api/v1/organizations/' + organizationId + '/workspaces')
   assert.equal((await run('listSources', { workspaceId }, 200, page)).url, base + '/sources')
-  const settings = { mode: 'webhook', trigger: { kind: 'manual' }, permissions: { level: 'read' }, filters: {}, enabled: true }
+  const native = { deployment: 'jira_cloud', ingress: 'direct', verifySecretRef: fixtureId() }
+  const settings = { native, mode: 'webhook', trigger: { kind: 'manual' }, permissions: { level: 'read' }, filters: {}, enabled: true }
   const source = { ...settings, connectionRef: fixtureId(), projectRef: 'fixture' }
-  const binding = { ...source, connectionId, grantId: fixtureId(), kind: 'jira', health: 'ready',
+  const binding = { ...source, connectionId, grantId: fixtureId(), kind: 'jira', health: 'ready', capabilities: { level: 'comment' },
     webhookUrl: 'https://fixture.invalid/hook' }
   const createdSource = await run('createSource', { workspaceId, ...key, body: source }, 200, binding)
   assert.equal(createdSource.result.data.webhookUrl, undefined)
+  await run('createSource', { workspaceId, ...key, body: { ...source, mode: 'api' } })
+  await run('listConnectionGrants', { workspaceId }, 200, page)
+  const rotated = { ...native, ingress: 'receiver', verifySecretRef: fixtureId() }
   const updated = await run('updateSource', { workspaceId, connectionId, ...version,
-    body: { ...settings, enabled: false } }, 200, { ...binding, enabled: false })
+    body: { ...settings, native: rotated, enabled: false } }, 200, { ...binding, native: rotated, enabled: false })
   assert.equal(updated.method, 'PUT')
   assert.equal(updated.url, base + '/sources/' + connectionId)
   const deleted = await run('deleteSource', { workspaceId, connectionId, ...version }, 200,

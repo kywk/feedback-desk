@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"collie/internal/analysis"
-	"collie/internal/queue"
 	"collie/internal/ticket"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -176,7 +175,7 @@ func save(ctx context.Context, a ticket.AnalysisAccess, v analysis.Repository) e
 		return err
 	}
 	for _, version := range versions {
-		if err = queue.StopVersion(ctx, tx, version, "repository_changed"); err != nil {
+		if err = ticket.StopAnalysis(ctx, tx, version, "repository_changed"); err != nil {
 			return err
 		}
 	}

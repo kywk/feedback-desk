@@ -13,7 +13,9 @@ import (
 	"collie/internal/analysis"
 	"collie/internal/conversation"
 	"collie/internal/integration/mcp"
+	"collie/internal/policy"
 	"collie/internal/queue"
+	"collie/internal/repository"
 	"collie/internal/source"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -34,6 +36,12 @@ func New(ctx context.Context, q queue.Store, writer source.Writer, path string) 
 		return nil, err
 	}
 	w := &Worker{cfg: c, owner: uuid.Must(uuid.NewV7()).String(), engine: analysis.Engine{Queue: q, Currency: c.Currency, Instance: c.Instance, Writer: writer, Conversation: conversation.Service{}}}
+	w.engine.SelectRepositories = repository.Select
+	w.engine.Decision = policy.Service{Select: repository.Select, Inspect: w.inspect, Visible: w.visible}
+	if c.RD != nil {
+		w.engine.RDInstance = c.RD.Instance
+		w.engine.Evidence = w.evidence
+	}
 	s := &w.engine.Scope
 	if s.OrganizationID.Scan(q.Org) != nil || s.WorkspaceID.Scan(q.Workspace) != nil || s.UserID.Scan(q.User) != nil {
 		return nil, agent.ErrInvalid
@@ -49,7 +57,7 @@ func New(ctx context.Context, q queue.Store, writer source.Writer, path string) 
 		return nil, err
 	}
 	build := authority.New
-	if c.Listen != "" {
+	if w.listener().Listen != "" {
 		build = mcp.NewAuthority
 	}
 	auth, err := build(w.check, w.authenticate)
@@ -64,7 +72,7 @@ func New(ctx context.Context, q queue.Store, writer source.Writer, path string) 
 func (w *Worker) handler() http.Handler {
 	mux := http.NewServeMux()
 	external := mcp.Server{Store: w.engine.Agents, Scope: w.engine.Scope}
-	switch w.cfg.Protocol {
+	switch w.listener().Protocol {
 	case "bridge":
 		mux.Handle("/bridge", external)
 		mux.Handle("/bridge/report", external)
@@ -77,8 +85,8 @@ func (w *Worker) handler() http.Handler {
 func (w *Worker) Run(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	if w.cfg.Listen != "" {
-		l, err := net.Listen("tcp4", w.cfg.Listen)
+	if w.listener().Listen != "" {
+		l, err := net.Listen("tcp4", w.listener().Listen)
 		if err != nil {
 			return err
 		}

@@ -2,7 +2,7 @@
 
 [產品範圍](../requirements/product.md) · [Q1～Q73](../requirements/workspace-refactor.md) · [ADR 0019](../adr/0019-release-boundaries.md) · [驗收矩陣](acceptance-matrix.md) · [目前交接](handoff/current.md)
 
-R0 已交付文件及契約，[R1](devlog/R1.md) 已驗收。[R2](devlog/R2.md) 本機驗收通過，R3～R11 待驗收。Airedale 與 Collie 長期共用儲存庫，兩者須各自建置與部署。V1.0 包含全部 Q1～Q63。
+最新進度見 [R4 驗收紀錄](devlog/R4.md) 與[交接](handoff/current.md)。完成 V09、V10 本機驗收。Airedale 與 Collie 共用儲存庫，各自建置與部署。V1.0 包含全部 Q1～Q63。
 
 | 批次 | 交付 | 前置 | 驗收 |
 | --- | --- | --- | --- |

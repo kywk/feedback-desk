@@ -1,0 +1,291 @@
+Error:
+  code: forbidden
+  message: 無操作權
+  requestId: synthetic
+Receipt:
+  operationId: 01900000-0000-7000-8000-000000000001
+  resourceId: 01900000-0000-7000-8000-000000000001
+  state: recorded
+Login:
+  login: synthetic
+  password: synthetic
+Session:
+  userId: 01900000-0000-7000-8000-000000000001
+  displayName: synthetic
+  expiresAt: 2030-01-01T00:00:00Z
+Credential:
+  accessToken: synthetic
+  expiresAt: 2030-01-01T00:00:00Z
+ProjectInput:
+  name: test.txt
+  slug: synthetic
+  keyPrefix: synthetic
+  publicReporting: false
+  state: active
+Project:
+  workspaceId: 01900000-0000-7000-8000-000000000001
+  organizationId: 01900000-0000-7000-8000-000000000001
+  name: test.txt
+  slug: synthetic
+  keyPrefix: synthetic
+  publicReporting: false
+  state: active
+Member:
+  memberId: 01900000-0000-7000-8000-000000000001
+  displayName: synthetic
+  roles:
+    - workspace_admin
+  state: active
+Membership:
+  roles:
+    - workspace_admin
+  state: active
+TokenInput:
+  kind: api
+  scopes:
+    - tickets:read
+  expiresAt: 2030-01-01T00:00:00Z
+Token:
+  tokenId: 01900000-0000-7000-8000-000000000001
+  memberId: 01900000-0000-7000-8000-000000000001
+  grant:
+    kind: api
+    scopes:
+      - tickets:read
+    expiresAt: 2030-01-01T00:00:00Z
+  createdAt: 2030-01-01T00:00:00Z
+IssuedToken:
+  tokenId: 01900000-0000-7000-8000-000000000001
+  accessToken: synthetic
+  expiresAt: 2030-01-01T00:00:00Z
+Report:
+  summary: 合成報案
+  description: 按下儲存後等待
+PublicReceipt:
+  ticketId: 01900000-0000-7000-8000-000000000001
+  displayKey: TEST-1
+  ticketToken: synthetic
+  expiresAt: 2030-01-01T00:00:00Z
+TicketRow:
+  ticketId: 01900000-0000-7000-8000-000000000001
+  displayKey: TEST-1
+  summary: 合成報案
+  description: 按下儲存後等待
+  sourceState: open
+  progress: received
+  version: v1
+  control: active
+  reporterRef: synthetic
+  status: open
+  unread: false
+  replyNeeded: false
+  latestActivityAt: 2030-01-01T00:00:00Z
+  createdAt: 2030-01-01T00:00:00Z
+  updatedAt: 2030-01-01T00:00:00Z
+  shared: false
+  attachmentCount: 0
+  messageCount: 1
+  attachmentIds: []
+Message:
+  commentId: 01900000-0000-7000-8000-000000000001
+  revision: synthetic
+  authorRef: synthetic
+  authorName: synthetic
+  occurredAt: 2030-01-01T00:00:00Z
+  authorKind: reporter
+  visibility: public
+  body: 請確認測試版本
+  attachmentIds: []
+EditMessage:
+  body: 請確認測試版本
+UploadInput:
+  name: test.txt
+  size: 1
+  mediaType: text/plain
+  digest: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+Upload:
+  attachmentId: 01900000-0000-7000-8000-000000000001
+  uploadToken: synthetic
+  expiresAt: 2030-01-01T00:00:00Z
+UploadState:
+  attachmentId: 01900000-0000-7000-8000-000000000001
+  state: pending
+  expiresAt: 2030-01-01T00:00:00Z
+CompleteUpload:
+  digest: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+Attachment:
+  attachmentId: 01900000-0000-7000-8000-000000000001
+  revision: synthetic
+  name: test.txt
+  mediaType: text/plain
+  size: 1
+  authorRef: synthetic
+  visibility: public
+DraftInput:
+  body: 請確認測試版本
+  attachmentIds: []
+Draft:
+  draftId: 01900000-0000-7000-8000-000000000001
+  body: 請確認測試版本
+  attachmentIds: []
+  authorRef: synthetic
+  authorName: synthetic
+  occurredAt: 2030-01-01T00:00:00Z
+  revision: synthetic
+  state: draft
+DraftAction:
+  action: publish
+ReadPosition:
+  through: 2030-01-01T00:00:00Z
+Handoff:
+  handoffId: 01900000-0000-7000-8000-000000000001
+  authorRef: synthetic
+  authorName: synthetic
+  occurredAt: 2030-01-01T00:00:00Z
+  body: 請確認測試版本
+TicketAction:
+  action: assign
+  assigneeId: 01900000-0000-7000-8000-000000000001
+Acceptance:
+  outcome: resolved
+  reporterRef: synthetic
+  revision: synthetic
+  occurredAt: 2030-01-01T00:00:00Z
+Inspection:
+  ticketId: 01900000-0000-7000-8000-000000000001
+  displayKey: TEST-1
+  status: open
+  replyNeeded: false
+  latestActivityAt: 2030-01-01T00:00:00Z
+  etag: '"v1"'
+InspectionAction:
+  action: reply
+  body: 請確認測試版本
+ProjectPage:
+  items:
+    - workspaceId: 01900000-0000-7000-8000-000000000001
+      organizationId: 01900000-0000-7000-8000-000000000001
+      name: test.txt
+      slug: synthetic
+      keyPrefix: synthetic
+      publicReporting: false
+      state: active
+  nextCursor: null
+MemberPage:
+  items:
+    - memberId: 01900000-0000-7000-8000-000000000001
+      displayName: synthetic
+      roles:
+        - workspace_admin
+      state: active
+  nextCursor: null
+TokenPage:
+  items:
+    - tokenId: 01900000-0000-7000-8000-000000000001
+      memberId: 01900000-0000-7000-8000-000000000001
+      grant:
+        kind: api
+        scopes:
+          - tickets:read
+        expiresAt: 2030-01-01T00:00:00Z
+      createdAt: 2030-01-01T00:00:00Z
+  nextCursor: null
+TicketRowPage:
+  items:
+    - ticketId: 01900000-0000-7000-8000-000000000001
+      displayKey: TEST-1
+      summary: 合成報案
+      description: 按下儲存後等待
+      sourceState: open
+      progress: received
+      version: v1
+      control: active
+      reporterRef: synthetic
+      status: open
+      unread: false
+      replyNeeded: false
+      latestActivityAt: 2030-01-01T00:00:00Z
+      createdAt: 2030-01-01T00:00:00Z
+      updatedAt: 2030-01-01T00:00:00Z
+      shared: false
+      attachmentCount: 0
+      messageCount: 1
+      attachmentIds: []
+  nextCursor: null
+HandoffPage:
+  items:
+    - handoffId: 01900000-0000-7000-8000-000000000001
+      authorRef: synthetic
+      authorName: synthetic
+      occurredAt: 2030-01-01T00:00:00Z
+      body: 請確認測試版本
+  nextCursor: null
+AcceptancePage:
+  items:
+    - outcome: resolved
+      reporterRef: synthetic
+      revision: synthetic
+      occurredAt: 2030-01-01T00:00:00Z
+  nextCursor: null
+MessagePage:
+  items:
+    - commentId: 01900000-0000-7000-8000-000000000001
+      revision: synthetic
+      authorRef: synthetic
+      authorName: synthetic
+      occurredAt: 2030-01-01T00:00:00Z
+      authorKind: reporter
+      visibility: public
+      body: 請確認測試版本
+      attachmentIds: []
+  nextCursor: null
+AttachmentPage:
+  items:
+    - attachmentId: 01900000-0000-7000-8000-000000000001
+      revision: synthetic
+      name: test.txt
+      mediaType: text/plain
+      size: 1
+      authorRef: synthetic
+      visibility: public
+  nextCursor: null
+DraftPage:
+  items:
+    - draftId: 01900000-0000-7000-8000-000000000001
+      body: 請確認測試版本
+      attachmentIds: []
+      authorRef: synthetic
+      authorName: synthetic
+      occurredAt: 2030-01-01T00:00:00Z
+      revision: synthetic
+      state: draft
+  nextCursor: null
+InspectionPage:
+  items:
+    - ticketId: 01900000-0000-7000-8000-000000000001
+      displayKey: TEST-1
+      status: open
+      replyNeeded: false
+      latestActivityAt: 2030-01-01T00:00:00Z
+      etag: '"v1"'
+  nextCursor: null
+McpRequest:
+  jsonrpc: "2.0"
+  id: synthetic
+  method: initialize
+  params:
+    protocolVersion: 2025-06-18
+    clientInfo:
+      name: synthetic-cli
+      version: v1
+    capabilities: {}
+McpResponse:
+  jsonrpc: "2.0"
+  id: synthetic
+  result:
+    protocolVersion: 2025-06-18
+    serverInfo:
+      name: airedale
+      version: v1
+    capabilities:
+      tools: {}

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"collie/internal/agent"
 	"collie/internal/analysis"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -71,4 +72,28 @@ func save(ctx context.Context, tx pgx.Tx, r analysis.Run, task string, d analysi
 		}
 	}
 	return &p, nil
+}
+
+// LatestPlan reconstructs the exact ordered payload for staff reads and T19.
+// Reviewers must lock the run first and independently recheck authority.
+func LatestPlan(ctx context.Context, tx pgx.Tx, r analysis.Run, risk string) (analysis.Plan, error) {
+	var p analysis.Plan
+	err := tx.QueryRow(ctx, `select id::text,version::text,digest,scope,strategy,verification,acceptance
+ from repair_plans where run_id=$1 and 'R'||risk=$2 and version=(select max(version) from repair_plans where run_id=$1)`, r.RunID, risk).Scan(&p.PlanID, &p.PlanRevision, &p.Digest, &p.Scope, &p.Strategy, &p.Verification, &p.Acceptance)
+	if err != nil {
+		return analysis.Plan{}, err
+	}
+	rows, err := tx.Query(ctx, `select repo_id::text,base_commit,allowed_paths,rule_version,deploy_order from repair_targets where plan_id=$1 order by deploy_order`, p.PlanID)
+	if err != nil {
+		return analysis.Plan{}, err
+	}
+	p.Targets, err = pgx.CollectRows(rows, pgx.RowToStructByPos[analysis.Target])
+	if err != nil {
+		return analysis.Plan{}, err
+	}
+	sum, err := Digest(r, risk, p)
+	if err != nil || sum != p.Digest || len(p.Targets) == 0 {
+		return analysis.Plan{}, agent.ErrDenied
+	}
+	return p, nil
 }

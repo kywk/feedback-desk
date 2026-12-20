@@ -17,8 +17,10 @@ import (
 	"collie/internal/analysis"
 	"collie/internal/integration/mcp"
 	"collie/internal/queue"
+	"collie/internal/repository"
 	"collie/internal/source"
 	"collie/internal/ticket"
+	"collie/internal/workflow"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -118,10 +120,12 @@ func TestFresh(t *testing.T) {
 	commit()
 	mux := http.NewServeMux()
 	f := &fake{}
-	cfg := ticket.Config{Reader: f}
+	pins := workflow.Pins{}
+	cfg := ticket.Config{Reader: f, Reviews: pins.Reviews()}
 	ticket.Register(mux, p, cfg)
 	Register(mux, p, cfg)
 	agentadmin.Register(mux, p)
+	repository.Register(mux, p, cfg)
 	call := func(role, method, path, tag, body string, want int) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, "/api/v1/workspaces/"+ws+path, strings.NewReader(body))
@@ -235,10 +239,18 @@ func TestFresh(t *testing.T) {
 	if !strings.Contains(w.Body.String(), def) || !strings.Contains(w.Body.String(), "0.00000001") {
 		t.Fatal(w.Body)
 	}
+	rdInstruction := id()
+	begin()
+	exec("insert into instructions values($1,now(),$2,$3,'rd',1,'demo','{}','{read,modify}','{}')", rdInstruction, org, ws)
+	commit()
+	rd := create("/agents", "", fmt.Sprintf(`{"providerId":%q,"role":"rd","capabilities":["text","read","modify"],"instructionRevision":1}`, provider))["resourceId"].(string)
+	v.Policy.Routes = append(v.Policy.Routes, analysis.RoleRoute{Role: "rd", DefinitionID: rd, Enabled: true})
+	v.Policy.Mode = "controlled_repair"
+	v.Policy.MaxRisk = 3
 	v.Policy.TokenBudget = 10000
 	v.Policy.CostLimit = "1"
 	tag = call("admin", "PUT", path, tag, body(), 200).Header().Get("ETag")
-	testManagedPM(t, source.Scope{Pool: p, Org: org, Workspace: ws, User: id()}, call, ai, provider, def, instruction)
+	testManagedPM(t, pins, source.Scope{Pool: p, Org: org, Workspace: ws, User: id()}, call, ai, provider, def, instruction, rd, rdInstruction)
 	w = call("reporter", "POST", "/tickets", "", `{"summary":"demo","description":"demo"}`, 202)
 	var receipt analysis.Receipt
 	if e = json.Unmarshal(w.Body.Bytes(), &receipt); e != nil {
@@ -250,7 +262,7 @@ func TestFresh(t *testing.T) {
 	call("reporter", "GET", view, "", "", 403)
 	call("developer", "GET", "/tickets/"+id()+"/analysis", "", "", 404)
 	w = call("reviewer", "GET", view, "", "", 200)
-	if !strings.Contains(w.Body.String(), `"capabilities":["read","pm"]`) {
+	if !strings.Contains(w.Body.String(), `"capabilities":["read","pm","rd"]`) {
 		t.Fatal(w.Body)
 	}
 	begin()

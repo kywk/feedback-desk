@@ -7,7 +7,6 @@ import (
 
 	"collie/internal/analysis"
 	"collie/internal/platform"
-	"collie/internal/queue"
 	"collie/internal/ticket"
 	"github.com/jackc/pgx/v5"
 )
@@ -97,9 +96,34 @@ func (Reviews) Invalidate(ctx context.Context, tx pgx.Tx, id, run, plan, digest 
 	if err != nil {
 		return missing(err, stale)
 	}
-	if err = queue.StopVersion(ctx, tx, version, "approval_invalidated"); err != nil {
-		return err
+	return ticket.StopAnalysis(ctx, tx, version, "approval_invalidated")
+}
+
+func (s Reviews) ReadHistory(ctx context.Context, a ticket.AnalysisAccess) ([]analysis.Approval, error) {
+	return s.History(ctx, a, s.Visible)
+}
+
+// Execution identifies the exact approval R8 is about to consume.
+type Execution struct {
+	Ticket, Run, Plan, Digest, Source string
+}
+
+// CheckTarget rechecks the whole approval and a fresh, independently observed
+// base before a single repository step. On drift the caller must COMMIT the
+// stop (nil target, nil error). Unknown or stale events cannot stop newer work.
+func (s Reviews) CheckTarget(ctx context.Context, tx pgx.Tx, scope platform.Scope, x Execution, repo, base string) (*analysis.Target, error) {
+	p, err := s.CheckExecution(ctx, tx, scope, x.Ticket, x.Run, x.Plan, x.Digest, x.Source)
+	if err != nil {
+		return nil, err
 	}
-	_, err = tx.Exec(ctx, "update tickets set phase='handoff',control='blocked' where id=$1", id)
-	return err
+	for _, t := range p.Targets {
+		if t.RepositoryID != repo {
+			continue
+		}
+		if base == "" || base != t.BaseCommit {
+			return nil, s.Invalidate(ctx, tx, x.Ticket, x.Run, x.Plan, x.Digest)
+		}
+		return &t, nil
+	}
+	return nil, stale
 }

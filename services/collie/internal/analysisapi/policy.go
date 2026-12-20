@@ -10,7 +10,6 @@ import (
 	"net/http"
 
 	"collie/internal/analysis"
-	"collie/internal/queue"
 	"collie/internal/ticket"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -22,7 +21,7 @@ func Register(m *http.ServeMux, p *pgxpool.Pool, c ticket.Config) {
 	h := ticket.AnalysisHandler(p, c, policy)
 	m.HandleFunc("GET "+root+"/analysis-policy", h)
 	m.HandleFunc("PUT "+root+"/analysis-policy", h)
-	m.HandleFunc("GET "+root+"/tickets/{ticketId}/analysis", ticket.AnalysisHandler(p, c, read))
+	m.HandleFunc("GET "+root+"/tickets/{ticketId}/analysis", ticket.AnalysisHandler(p, c, func(r *http.Request, a ticket.AnalysisAccess) (any, string, error) { return read(r, a, c.Reviews) }))
 }
 
 func id() string          { return uuid.Must(uuid.NewV7()).String() }
@@ -79,7 +78,7 @@ func publish(ctx context.Context, a ticket.AnalysisAccess, p analysis.Policy, pr
 		return e
 	}
 	for _, v := range versions {
-		if e = queue.StopVersion(ctx, tx, v, "policy_changed"); e != nil {
+		if e = ticket.StopAnalysis(ctx, tx, v, "policy_changed"); e != nil {
 			return e
 		}
 	}

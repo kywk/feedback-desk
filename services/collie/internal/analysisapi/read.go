@@ -13,7 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-func read(r *http.Request, a ticket.AnalysisAccess) (any, string, error) {
+func read(r *http.Request, a ticket.AnalysisAccess, reviews ticket.ReviewPort) (any, string, error) {
 	ctx := r.Context()
 	v, e := current(ctx, a.Tx)
 	if e != nil {
@@ -35,6 +35,19 @@ func read(r *http.Request, a ticket.AnalysisAccess) (any, string, error) {
 		return nil, "", e
 	}
 	out.Pm = pm
+	if pm != nil && pm.NextAction == "technical_analysis" {
+		if e = technical(ctx, a, &out); e != nil {
+			return nil, "", e
+		}
+	}
+	if service, ok := reviews.(interface {
+		ReadHistory(context.Context, ticket.AnalysisAccess) ([]analysis.Approval, error)
+	}); ok {
+		out.History, e = service.ReadHistory(ctx, a)
+	}
+	if e != nil {
+		return nil, "", e
+	}
 	return out, "", nil
 }
 
@@ -81,7 +94,7 @@ func latestPM(ctx context.Context, a ticket.AnalysisAccess, out *analysis.Analys
  join analyses x on x.run_id=w.id
  join agent_tasks t on t.id=x.task_id and t.role='pm' and t.input_version_id=v.id and t.policy_id=p.id and t.state='completed'
  where v.ticket_id=$1 and 'i'||v.revision=$2
- order by w.round desc,x.created_at desc,x.id desc limit 1`, a.Ticket, a.Input).Scan(&raw, &revision, &mode)
+ and w.round=(select max(round) from workflow_runs where ticket_id=v.ticket_id) order by w.round desc,x.created_at desc,x.id desc limit 1`, a.Ticket, a.Input).Scan(&raw, &revision, &mode)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

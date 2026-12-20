@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"collie/internal/identity"
+	"collie/internal/queue"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -102,4 +103,14 @@ type ReviewRequest struct{ Action, PlanID, PlanRevision, PolicyRevision, Reason 
 
 func (s *request) access() AnalysisAccess {
 	return AnalysisAccess{Tx: s.tx, Org: s.org, Workspace: s.ws, User: s.user, Ticket: str(s.detail, "ticketId"), Input: str(s.detail, "inputRevision"), Source: str(s.detail, "sourceRevision"), Builtin: s.binding.kind == "builtin"}
+}
+
+// StopAnalysis makes a fenced approval resumable only via a new input.
+func StopAnalysis(ctx context.Context, tx pgx.Tx, version, reason string) error {
+	if _, err := tx.Exec(ctx, `update tickets t set phase='handoff',control='blocked' from ticket_versions v
+ where v.id=$1 and v.ticket_id=t.id and v.revision=t.current_revision and t.control='active'
+ and t.phase in ('approval','repair') and t.deleted_at is null and t.closed_at is null`, version); err != nil {
+		return err
+	}
+	return queue.StopVersion(ctx, tx, version, reason)
 }

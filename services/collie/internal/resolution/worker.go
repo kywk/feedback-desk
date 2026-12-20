@@ -59,13 +59,18 @@ func Dispatch(ctx context.Context, pool *pgxpool.Pool, scope platform.Scope, h i
 }
 
 type observation struct {
+	Action                               string
 	Scope                                platform.Scope
 	Ticket, Version, Reporter, BindingID string
 	Binding                              source.Binding
 }
 
 func observeBinding(ctx context.Context, tx pgx.Tx, s platform.Scope, ticket string) (observation, error) {
-	o := observation{Scope: s, Ticket: ticket}
+	return observeAction(ctx, tx, s, ticket, "comment")
+}
+
+func observeAction(ctx context.Context, tx pgx.Tx, s platform.Scope, ticket, action string) (observation, error) {
+	o := observation{Scope: s, Ticket: ticket, Action: action}
 	var ext, instance string
 	err := tx.QueryRow(ctx, `select t.binding_id::text,t.external_id,t.instance_key,t.reporter_ref,v.id::text
  from tickets t join ticket_versions v on v.ticket_id=t.id and v.revision=t.current_revision
@@ -73,7 +78,7 @@ func observeBinding(ctx context.Context, tx pgx.Tx, s platform.Scope, ticket str
 	if err != nil {
 		return o, err
 	}
-	o.Binding, err = actor(s).Access(ctx, tx, o.BindingID, ext, "comment")
+	o.Binding, err = actor(s).Access(ctx, tx, o.BindingID, ext, action)
 	if err != nil || !o.Binding.Staff || o.Binding.Instance != instance {
 		return o, cases.Denied
 	}
@@ -85,7 +90,7 @@ func (o observation) access(ctx context.Context, tx pgx.Tx, s platform.Scope, i 
 		if i.TicketID != o.Ticket || s != o.Scope || i.VersionID != o.Version {
 			return cases.Access{}
 		}
-		live, err := observeBinding(ctx, tx, s, i.TicketID)
+		live, err := observeAction(ctx, tx, s, i.TicketID, o.Action)
 		if err != nil || !reflect.DeepEqual(live, o) {
 			return cases.Access{}
 		}
@@ -105,20 +110,27 @@ func (c Config) refresh(ctx context.Context, pool *pgxpool.Pool, s platform.Scop
 		a, err = approval(ctx, tx, s, u)
 		return err
 	})
-	if err == nil && o.Binding.Kind != "builtin" {
+	if err == nil {
+		err = c.checkObservation(ctx, o, u)
+	}
+	return o, a, err
+}
+
+func (c Config) checkObservation(ctx context.Context, o observation, u v.Subject) error {
+	if o.Binding.Kind != "builtin" {
 		if c.Reader == nil {
-			return o, a, cases.Denied
+			return cases.Denied
 		}
-		reader := c.Reader(s)
+		reader := c.Reader(o.Scope)
 		if reader == nil {
-			return o, a, cases.Denied
+			return cases.Denied
 		}
 		snap, e := reader.Read(ctx, o.Binding.Reference)
 		if e != nil || snap.ReporterRef != o.Reporter || snap.Version != u.SourceRevision || snap.TicketID != o.Binding.ExternalID || !snap.Writable() {
-			return o, a, cases.Stale
+			return cases.Stale
 		}
 	}
-	return o, a, err
+	return nil
 }
 
 type observedKey struct{}

@@ -1,6 +1,7 @@
 """Controlled, offline maintenance for a local V1 run."""
 
 import csv
+from contextlib import ExitStack
 import datetime
 import fcntl
 import hashlib
@@ -30,7 +31,11 @@ USAGE = """Usage:
   scripts/ops/v1.sh recover-account RUN_ID SITE issue-recovery LOGIN CODE_FILE
   scripts/ops/v1.sh recover-account RUN_ID SITE recover LOGIN < recovery-input
   scripts/ops/v1.sh backup RUN_ID
-  scripts/ops/v1.sh restore NEW_RUN_ID BACKUP_DIR"""
+  scripts/ops/v1.sh restore NEW_RUN_ID BACKUP_DIR
+  scripts/ops/v1.sh backup RUN_ID --review BACKUP_DIR
+  scripts/ops/v1.sh restore NEW_RUN_ID BACKUP_DIR --review
+  scripts/ops/v1.sh backup RUN_ID --resume BACKUP_DIR PROOF_FILE
+  scripts/ops/v1.sh restore NEW_RUN_ID BACKUP_DIR --resume PROOF_FILE"""
 
 
 class Refused(Exception):
@@ -379,14 +384,18 @@ class Run:
         if result.returncode:
             raise Refused(f"flyway-{action}-failed", "failed")
 
-    def init(self):
-        system_id = self.initialization(required=False)
+    def database_files(self):
         migration = self.file(f"{self.db_release}/migrations/V1__init.sql")
         require(list(migration.parent.iterdir()) == [migration], "migration-set-mismatch")
         db_manifest = self.file(f"{self.db_release}/manifest.json")
         dbcheck = self.artifact("dbcheck")
         for image in ("flyway", "go-service"):
             self.image(image)
+        return migration, db_manifest, dbcheck
+
+    def init(self):
+        system_id = self.initialization(required=False)
+        migration, db_manifest, dbcheck = self.database_files()
         passwords = self.passwords(("postgres", "migrator", "app", "vault", "ops"))
         admin = DATABASES[self.db]["roles"]["admin"]
         catalog = self.psql((HERE / "v1-preflight.sql").read_bytes(), admin, passwords["postgres"],
@@ -406,6 +415,12 @@ class Run:
             self.flyway("migrate", migration, passwords["migrator"])
         else:
             require(live_id == system_id and classification == "history", "existing-history-mismatch")
+        self.verify_database(migration, db_manifest, dbcheck, passwords)
+        if system_id is None:
+            write_new_json(self.verified, marker)
+
+    def verify_database(self, migration, db_manifest, dbcheck, passwords):
+        admin = DATABASES[self.db]["roles"]["admin"]
         self.flyway("validate", migration, passwords["migrator"])
         manifest_mount = f"/opt/v1/{self.db_release}/manifest.json"
         result = self.job("go-service", ["verify", self.db, manifest_mount],
@@ -423,8 +438,6 @@ class Run:
         for role, login in maintenance_roles.items():
             require(self.psql(b"SELECT current_user;", login, passwords[role],
                               reason=f"{role}-login-failed") == login, f"{role}-login-mismatch")
-        if system_id is None:
-            write_new_json(self.verified, marker)
 
     def account(self, operation, login, code_file):
         self.initialization(required=True)
@@ -490,14 +503,27 @@ def account_input(operation):
     return data
 
 
+def recovery_held(private):
+    # Fail closed even for an invalid or dangling marker.
+    try:
+        (private / "recovery-hold.json").lstat()
+    except FileNotFoundError:
+        private_dir(private)
+        return False
+    return True
+
+
 def execute(run, args):
     action, _, *rest = args
-    if action == "backup":
-        require(not rest, "invalid-usage", status=2)
-        raise Refused("backup-reserved", status=2)
-    if action == "restore":
-        require(len(rest) == 1, "invalid-usage", status=2)
-        raise Refused("restore-reserved", status=2)
+    if action in ("backup", "restore"):
+        # -I excludes the script directory. Only load the repository-owned
+        # implementation, using this module's refusal and run types.
+        sys.path.insert(0, str(HERE))
+        sys.dont_write_bytecode = True
+        sys.modules["v1"] = sys.modules[__name__]
+        import recovery
+        return recovery.execute(run, action, rest)
+    require(not recovery_held(run.private), "recovery-held")
     require(rest and rest[0] in DATABASES, "invalid-usage", status=2)
     db, *parameters = rest
     if action == "init":
@@ -521,8 +547,10 @@ def main(args):
     os.umask(0o077)
     request_id = str(uuid.uuid4())
     audit = None
+    run = None
     output = None
     status, result, reason = 0, "success", "ok"
+    locks = ExitStack()
     try:
         require(Path.cwd() == ROOT, "repository-root-required", status=2)
         require(len(args) >= 2 and re.fullmatch(LOCAL["runIdPattern"], args[1]), "invalid-run-id", status=2)
@@ -532,37 +560,50 @@ def main(args):
             private_dir(directory, private=False)
         evidence = run_root / "evidence"
         private_dir(evidence, create=True)
-        target = args[2] if len(args) >= 3 and args[2] in DATABASES else "run"
+        target = args[2] if action in ("init", "bootstrap", "recover-account") and len(args) >= 3 and args[2] in DATABASES else "run"
         operation = args[3] if action == "recover-account" and len(args) >= 4 and args[3] in ("issue-recovery", "recover") else None
+        if action in ("backup", "restore") and "--resume" in args[2:]:
+            operation = "resume"
+        elif action in ("backup", "restore") and "--review" in args[2:]:
+            operation = "review"
         audit = Audit(private_file(run_root / LOCAL["paths"]["audit"], os.O_WRONLY | os.O_CREAT | os.O_APPEND),
                       request_id, action if action in LAYOUT["ops"]["actions"] else "unknown",
                       run_id, target, operation)
         private = run_root / "private"
         private_dir(private)
-        lock_fd = private_file(private / "ops.lock", os.O_WRONLY | os.O_CREAT)
-        try:
+        # local up holds local.lock while invoking init. Only recovery takes
+        # both locks, always in local -> ops order.
+        lock_names = ["local.lock", "ops.lock"] if action in ("backup", "restore") else ["ops.lock"]
+        for name in lock_names:
+            lock_fd = private_file(private / name, os.O_WRONLY | os.O_CREAT)
+            locks.callback(os.close, lock_fd)
             try:
                 fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
-                raise Refused("ops-busy") from None
-            run = Run(private, run_id, request_id, audit)
-            audit.append("started", "pending", None, finished=False)
-            output = execute(run, args)
-        finally:
-            os.close(lock_fd)
+                raise Refused("local-busy" if name == "local.lock" else "ops-busy") from None
+        run = Run(private, run_id, request_id, audit)
+        audit.append("started", "pending", None, finished=False)
+        output = execute(run, args)
     except Refused as err:
         status, result, reason = err.status, err.result, err.reason
-    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+    except Exception:
         status, result, reason = 1, "failed", "invalid-state-or-io"
     except KeyboardInterrupt:
         status, result, reason = 1, "failed", "interrupted"
     if audit is not None:
         try:
             audit.append(result, reason, status)
+            if not status and run is not None and hasattr(run, "after_audit"):
+                try:
+                    run.after_audit()
+                except (OSError, Refused):
+                    status, reason = 1, "recovery-release-failed"
+                    audit.append("failed", reason, status)
         except (OSError, Refused):
             status, reason = 1, "audit-write-failed"
         finally:
             os.close(audit.fd)
+    locks.close()
     if status:
         print(f"v1 ops: {reason} (request {request_id})", file=sys.stderr)
         if reason in ("invalid-run-id", "invalid-usage"):

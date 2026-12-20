@@ -43,9 +43,13 @@ def restore_objects(recovery, directory, objects):
         service = recovery.buckets[bucket]
         for obj in records:
             path = safe_path(directory, obj["file"])
+            target = f"v1/{bucket}/{obj['key']}"
             with os.fdopen(private_file(path), "rb") as stream:
-                recovery.mc(service, "pipe", "--attr", "Content-Type=" + obj["contentType"],
-                            f"v1/{bucket}/{obj['key']}", stdin=stream)
+                recovery.mc(service, "pipe", target, stdin=stream)
+            # The pinned mc pipe ignores Content-Type even with --attr.
+            # A server-side self-copy replaces metadata on this new object.
+            if obj["contentType"] != "application/octet-stream":
+                recovery.mc(service, "cp", "--attr", "Content-Type=" + obj["contentType"], target, target)
     verify_objects(recovery, objects)
 
 

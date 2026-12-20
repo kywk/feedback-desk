@@ -40,6 +40,12 @@ backup_dir="$PWD/.feedback-desk/v1/$run_id/private/backups/$backup_id"
 
 最後再核對停領、資料庫、物件摘要及檔案，完成後才發布 manifest。成功僅輸出備份 ID，來源維持停領，當次結束稽核在原 run 的 `evidence/ops.jsonl`。備份資料本身仍可能含私人案件、加密欄位與證據，整份目錄須受控傳輸及保存。
 
+### MinIO 執行身分與 QA 種子資料
+
+健康檢查以容器 root 使用 `/tmp/mc`。MinIO 服務程序與復原用的 `docker exec --user` 採本機 UID:GID。每次執行 `mc` 都以 `umask 077`、`mktemp -d` 另建私有設定目錄，成功後才匯出 `MC_CONFIG_DIR`，由 shell 在結束時清除。不得修改健康檢查目錄權限或停用 TLS 驗證。備份及還原用當次 run 的 S3 管理身分，分桶驗證則從 stdin 讀取各桶密碼覆寫 `MC_HOST_v1`。本機設定寫入失敗不能當作 S3 拒讀證據。
+
+QA 可沿用 [MC_SCRIPT](../../scripts/ops/recovery.py)，以 `sh -ec "$MC_SCRIPT" sh "$bucket" "$service" ...` 傳入參數，stdin 依序送密碼一行和原始內容。鎖版 `mc pipe` 忽略 `--attr Content-Type=...`，預設寫入 `application/octet-stream`。建立文字測資時，先以桶帳號執行 `pipe "$target"`，再以相同帳號執行 `cp --attr Content-Type=text/plain "$target" "$target"`。用桶帳號 `cat` 讀回內容，從備份的 `objects/index.json` 核對 `contentType`。Collie 桶帳號執行 `mc stat` 會因列桶被拒，禁止為此增授權限。只對新建、未啟用版本控制的隔離物件操作。還原同樣補寫非預設類型，再核對內容與中繼資料。
+
 ## 還原
 
 使用與來源相同 scenario、發行 SHA、manifest 摘要及映像的新隔離 run。目的地只能經 new 配置，尚無容器、初始化歷史、附件或使用過的卷。不得先執行 up。Collie 外部版本須由秘密管理者依 `external-refs.json` 將原版本掛載於目的 run 的 `private/config/vault-external/`，受控維運者須能以私有檔案驗其版本。若任何版本缺失或有變動，停止。

@@ -7,18 +7,19 @@ import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from contextlib import redirect_stderr, redirect_stdout
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.dont_write_bytecode = True
 import v1
 import recovery as r
-from restore import check_proof
+from restore import check_proof, restore_objects
 
 
 class PrivateTest(unittest.TestCase):
@@ -94,6 +95,49 @@ class PrivateTest(unittest.TestCase):
         recovery.local = SimpleNamespace(resources=resources)
         with self.assertRaises(v1.Refused):
             recovery.require_new({"source": {"runId": "2" * 24}})
+
+    def test_mc_private_config_and_stream(self):
+        probe = self.root / "mc"
+        probe.write_text("""#!/bin/sh
+set -eu
+test "$MC_HOST_v1" = "$EXPECTED"
+test -z "${MINIO_ROOT_PASSWORD-}${MINIO_ROOT_USER-}"
+test -d "$MC_CONFIG_DIR"
+echo "$MC_CONFIG_DIR"
+touch "$MC_CONFIG_DIR/config.json"
+cat
+exit "$STATUS"
+""")
+        probe.chmod(0o700)
+        paths = set()
+        for principal, status in (("", 0), ("bucket", 9)):
+            env = dict(PATH=f"{self.root}:{os.defpath}", MC_CONFIG_DIR="/tmp/mc",
+                       MINIO_ROOT_USER="admin", MINIO_ROOT_PASSWORD="fixture",
+                       MC_HOST_v1="admin-alias", STATUS=str(status),
+                       EXPECTED="https://bucket:fixture@storage:9000" if principal else "admin-alias")
+            payload = b"binary\x00\n"
+            result = subprocess.run(["/bin/sh", "-ec", r.MC_SCRIPT, "sh", principal, "storage", "pipe"],
+                                    env=env, input=(b"fixture\n" if principal else b"") + payload,
+                                    capture_output=True)
+            self.assertEqual(result.returncode, status)
+            path, data = result.stdout.split(b"\n", 1)
+            self.assertEqual(data, payload)
+            self.assertTrue(path.startswith(b"/tmp/v1-mc."))
+            self.assertFalse(os.path.exists(path))
+            paths.add(path)
+        self.assertEqual(len(paths), 2)
+
+    def test_restore_content_type_after_pipe(self):
+        client = Mock(buckets={"bucket": "storage"})
+        client.bucket_inventory.return_value = {}
+        r.new_bytes(self.root / "payload", b"fixture")
+        objects = {"bucket": [{"key": "sample", "file": "payload", "contentType": "text/plain"}]}
+        with patch("restore.verify_objects") as verify:
+            restore_objects(client, self.root, objects)
+        target = "v1/bucket/sample"
+        self.assertEqual(client.mc.call_args_list[0].args, ("storage", "pipe", target))
+        client.mc.assert_called_with("storage", "cp", "--attr", "Content-Type=text/plain", target, target)
+        verify.assert_called_once_with(client, objects)
 
     def test_storage_denial_is_not_missing_object(self):
         result = SimpleNamespace(returncode=1, stderr=b"", stdout=r.canonical({

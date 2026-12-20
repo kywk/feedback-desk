@@ -251,7 +251,7 @@ func exercise(t *testing.T, protocol, mode string) {
 	submit := Object{"attemptId": attempt, "leaseToken": a.Lease, "operationKey": "submit", "result": out}
 	want := "completed"
 	switch mode {
-	case "revoke":
+	case "revoke", "mismatch":
 		if err := server.Store.RevokeInstance(ctx, scope, instance); err != nil {
 			t.Fatal(err)
 		}
@@ -284,10 +284,23 @@ func exercise(t *testing.T, protocol, mode string) {
 	if err != nil || state.State != want {
 		t.Fatal(state.State, want, err)
 	}
-	if mode == "revoke" || mode == "lost" {
+	if mode == "revoke" || mode == "lost" || mode == "mismatch" {
 		action, status, key := "found_failed", "failed", attempt
-		if mode == "revoke" {
+		if mode != "lost" {
 			action, status, key = "cancelled", "cancelled", "cancel"
+		}
+		checkCleanup := func(state, proof string) {
+			t.Helper()
+			if err := server.scoped(ctx, func(tx pgx.Tx) error {
+				var n int
+				return tx.QueryRow(ctx, `select 1 from operation_receipts where action='external.cleanup'
+				 and actor_ref=$1 and state=$2 and coalesce(external_ref,'')=$3
+				 and (state!='recorded' or checked_at is not null)`, "cleanup:"+attempt, state, proof).Scan(&n)
+			}); err != nil {
+				t.Fatal(state, err)
+			}
+		}
+		{
 			report, _ := json.Marshal(Object{"attemptId": attempt, "leaseToken": a.Lease, "stopRef": strings.Repeat("a", 32), "releaseRef": strings.Repeat("b", 32), "exitCode": -1})
 			req, _ := http.NewRequest("POST", h.URL+"/bridge/report", bytes.NewReader(report))
 			req.Header.Set("Authorization", "Bearer "+token)
@@ -299,14 +312,12 @@ func exercise(t *testing.T, protocol, mode string) {
 			if resp.StatusCode != 200 {
 				t.Fatal(resp.StatusCode)
 			}
-			if err = server.scoped(ctx, func(tx pgx.Tx) error {
-				var n int
-				return tx.QueryRow(ctx, "select 1 from operation_receipts where action='external.cleanup' and state='reconciling'").Scan(&n)
-			}); err != nil {
-				t.Fatal(err)
-			}
+			checkCleanup("reconciling", "")
 		}
-		e := agent.Event{Action: action, Attempt: attempt, Lease: a.Lease, Instance: instance, OperationKey: key, External: attempt, Context: instance, Proof: "proof", Stop: "stop", Release: "release"}
+		e := agent.Event{Action: action, Attempt: attempt, Lease: a.Lease, Instance: instance, OperationKey: key, External: attempt, Context: instance, Proof: "proof", Stop: strings.Repeat("a", 32), Release: strings.Repeat("b", 32)}
+		if mode == "mismatch" {
+			e.Release = strings.Repeat("c", 32)
+		}
 		lookup := func(_ context.Context, h agent.Handle) (agent.Event, error) {
 			if h.Attempt != attempt {
 				t.Fatal("wrong handle")
@@ -317,14 +328,37 @@ func exercise(t *testing.T, protocol, mode string) {
 			t.Fatal("unverified cleanup")
 		}
 		verified = authority.Receipt{Source: "external", Protocol: protocol, Provider: provider, Attempt: attempt, OperationKey: key, External: attempt, Context: instance, Proof: e.Proof, Stop: e.Stop, Release: e.Release, Status: status}
+		verified.OperationKey = "wrong"
+		if _, err = server.Reconcile(ctx, task, lookup); err == nil {
+			t.Fatal("wrong operation")
+		}
+		checkCleanup("reconciling", "")
+		verified.OperationKey = key
 		resolved, err := server.Reconcile(ctx, task, lookup)
 		if err != nil || resolved.State != status {
 			t.Fatal("reconcile", err, resolved.State)
 		}
+		if mode == "mismatch" {
+			checkCleanup("reconciling", "")
+			return
+		}
+		checkCleanup("recorded", e.Proof)
+		// Simulate a pre-fix worker that committed only the dispatch receipt.
+		if err := server.scoped(ctx, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `update operation_receipts set state='reconciling', external_ref=null
+				where action='external.cleanup' and actor_ref=$1`, "cleanup:"+attempt)
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := server.Reconcile(ctx, task, nil); err != nil {
+			t.Fatal(err)
+		}
+		checkCleanup("recorded", e.Proof)
 	}
 }
 func TestPostgres(t *testing.T) {
-	for _, mode := range []string{"process", "complete", "revoke", "expired", "lost"} {
+	for _, mode := range []string{"process", "complete", "revoke", "mismatch", "expired", "lost"} {
 		t.Run(mode, func(t *testing.T) {
 			protocol := "bridge"
 			if mode == "complete" {

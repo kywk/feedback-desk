@@ -22,10 +22,19 @@ import (
 	"collie/internal/agent"
 )
 
+const responseLimit = 4 << 20
 const extension = "receipt/v1"
 
 var segment = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,199}$`)
 var ErrUnknown = errors.New("corgi: reconcile before proceeding")
+
+// MessageQuery identifies the original send within one configured provider.
+// MessageID is also the dispatch operation key.
+type MessageQuery struct {
+	Organization, Workspace, Provider string
+	Version                           int64
+	Project, Alias, MessageID         string
+}
 
 // Config is resolved by the server for one authorized workspace and provider.
 // Key must resolve the credential at Version, never the latest by default.
@@ -34,6 +43,9 @@ type Config struct {
 	Version                                                int64
 	PublicKey                                              ed25519.PublicKey
 	Key                                                    func(context.Context) (string, error)
+	// LookupMessage is an optional trusted, read-only resolver. Return the
+	// original signed task response, never an inferred handle or a new send.
+	LookupMessage func(context.Context, MessageQuery) ([]byte, error)
 }
 type Gateway struct {
 	recovery          bool
@@ -124,9 +136,8 @@ func (g *Gateway) call(ctx context.Context, path, key string, body any, a2a bool
 	default:
 		return nil, ErrUnknown
 	}
-	const limit = 4 << 20
-	raw, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
-	if err != nil || len(raw) > limit {
+	raw, err := io.ReadAll(io.LimitReader(res.Body, responseLimit+1))
+	if err != nil || len(raw) > responseLimit {
 		return nil, ErrUnknown
 	}
 	return raw, nil

@@ -38,7 +38,7 @@ func (g *Gateway) proof(t agent.Task, raw []byte) string {
 	return id(g.binding(), g.project, t.Task, t.Attempt, t.Route.Provider, t.Route.Target, t.Authorization, digest(raw))
 }
 
-func (g *Gateway) verify(t agent.Task, raw []byte) (authority.Receipt, error) {
+func (g *Gateway) verifyResponse(t agent.Task, raw []byte) (authority.Receipt, error) {
 	var zero authority.Receipt
 	var env envelope
 	if !g.matches(t) || json.Unmarshal(raw, &env) != nil {
@@ -87,7 +87,7 @@ func (g *Gateway) verify(t agent.Task, raw []byte) (authority.Receipt, error) {
 		return zero, agent.ErrInvalid
 	}
 	if t.State == "cancelling" && r.Status == "running" {
-		return zero, ErrUnknown
+		return r, nil
 	}
 	if r.Status == "cancelled" {
 		if t.State != "cancelling" {
@@ -127,5 +127,9 @@ func (g *Gateway) Authenticate(_ context.Context, _ pgx.Tx, t agent.Task, ref st
 	if err != nil || g.proof(t, raw) != ref {
 		return authority.Receipt{}, agent.ErrInvalid
 	}
-	return g.verify(t, raw)
+	r, err := g.verifyResponse(t, raw)
+	if t.State == "cancelling" && r.Status == "running" {
+		return authority.Receipt{}, ErrUnknown
+	}
+	return r, err
 }

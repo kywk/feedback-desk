@@ -1,0 +1,244 @@
+openapi: 3.1.0
+info:
+  title: Collie Agent 管理
+  version: 1.0.0
+  description: |
+    agentadmin.Register(mux, pool) 掛在 collie-management，使用 collie_app。除交換外只接受真人工作階段及當前工作區管理員。
+    先透過 R2 建立連線與 invoke 授權，再登記提供者。金鑰由連線的 secret_id 參照，目標取自授權的 resource_ref。
+    定義引用已存在的同角色 instructions.version。R7 依定義 ID 建立 role_routes，使用 kind、protocol、定義 ID 與已配對實例 ID 組成 Route。
+    只有 external 使用實例。先 GET 定義取得 ETag，再發碼。將 code 與 resourceId 私下交給操作員，十分鐘內用 resourceId 作為 instanceRef 交換。
+    credential 供指定 MCP 或 Bridge 使用。不得記錄本文。遺失時 GET 實例取得最新 ETag，撤權後以新名稱重建。
+    管理 POST 原鍵重送只回原 resourceId，異內容 409。所有回應 no-store。拒絕重複鍵及超過 8192 bytes 的請求本文。
+security:
+  - session: []
+paths:
+  /api/v1/workspaces/{workspaceId}/agent-providers:
+    parameters: [{$ref: '#/components/parameters/Workspace'}]
+    post:
+      operationId: registerAgentProvider
+      parameters: [{$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ProviderInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Created'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/workspaces/{workspaceId}/agents:
+    parameters: [{$ref: '#/components/parameters/Workspace'}]
+    get:
+      operationId: listAgentRegistry
+      responses:
+        '200':
+          description: 工作區登記清單，執行前須重驗授權。
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Registry'}
+        default: {$ref: '#/components/responses/Error'}
+    post:
+      operationId: defineAgent
+      parameters: [{$ref: '#/components/parameters/Key'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DefinitionInput'}
+      responses:
+        '200': {$ref: '#/components/responses/Created'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/workspaces/{workspaceId}/agents/{id}:
+    parameters: [{$ref: '#/components/parameters/Workspace'}, {$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readAgentDefinition
+      responses:
+        '200':
+          description: 不可變角色定義
+          headers:
+            ETag: {required: true, schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Definition'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/workspaces/{workspaceId}/agents/{id}/pairings:
+    parameters: [{$ref: '#/components/parameters/Workspace'}, {$ref: '#/components/parameters/Id'}]
+    post:
+      operationId: issueAgentPairing
+      parameters: [{$ref: '#/components/parameters/Key'}, {$ref: '#/components/parameters/Match'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Pairing'}
+      responses:
+        '200':
+          description: 新實例及僅首次回傳的配對碼
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Issued'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/agent-pairings/exchange:
+    post:
+      operationId: exchangeAgentPairing
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/Exchange'}
+      responses:
+        '200':
+          description: 僅回傳該實例憑證
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Credential'}
+        default: {$ref: '#/components/responses/Error'}
+  /api/v1/workspaces/{workspaceId}/agent-instances/{id}:
+    parameters: [{$ref: '#/components/parameters/Workspace'}, {$ref: '#/components/parameters/Id'}]
+    get:
+      operationId: readAgentInstance
+      responses:
+        '200':
+          description: 實例狀態
+          headers:
+            ETag: {required: true, schema: {type: string}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Instance'}
+        default: {$ref: '#/components/responses/Error'}
+    delete:
+      operationId: revokeAgentInstance
+      description: 封鎖憑證並對未結束任務記錄取消意圖，後續由工作程序對帳。
+      parameters: [{$ref: '#/components/parameters/Match'}]
+      responses:
+        '200': {$ref: '#/components/responses/Created'}
+        default: {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session: {type: http, scheme: bearer}
+  parameters:
+    Workspace: {in: path, name: workspaceId, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    Id: {in: path, name: id, required: true, schema: {$ref: '#/components/schemas/Id'}}
+    Key: {in: header, name: Idempotency-Key, required: true, schema: {type: string, pattern: '\S', maxLength: 200}}
+    Match: {in: header, name: If-Match, required: true, schema: {type: string}}
+  responses:
+    Created:
+      description: 已落盤的資源 ID
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Resource'}
+    Error:
+      description: 400 格式、401 身分或無效配對、403 非管理員、404 不可見、409 衝突、412 過期版本、422 能力或參照無效、428 缺版本、503 暫不可用
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [code, message, requestId]
+            properties:
+              code: {type: string}
+              message: {type: string}
+              requestId: {$ref: '#/components/schemas/Id'}
+  schemas:
+    Id: {type: string, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'}
+    Protocol: {enum: [responses, chat_completions, bridge, mcp, 'a2a_1.0']}
+    Positive: {type: integer, minimum: 1, maximum: 2147483647}
+    ProviderInput:
+      type: object
+      additionalProperties: false
+      required: [grantId, protocol]
+      properties:
+        grantId: {$ref: '#/components/schemas/Id'}
+        protocol: {$ref: '#/components/schemas/Protocol'}
+    DefinitionFields:
+      type: object
+      required: [role, providerId, capabilities, instructionRevision]
+      properties:
+        role: {enum: [pm, rd, reviewer, qa]}
+        providerId: {$ref: '#/components/schemas/Id'}
+        instructionRevision: {$ref: '#/components/schemas/Positive'}
+        capabilities:
+          type: array
+          uniqueItems: true
+          items: {enum: [text, image, structured, read, search, command, test, modify, commit, mr]}
+          contains: {const: text}
+      allOf:
+        - if: {properties: {role: {const: pm}}}
+          else: {properties: {capabilities: {type: array, contains: {const: read}}}}
+        - if: {properties: {role: {const: rd}}}
+          else: {properties: {capabilities: {type: array, items: {not: {enum: [modify, commit, mr]}}}}}
+    DefinitionInput:
+      type: object
+      $ref: '#/components/schemas/DefinitionFields'
+      unevaluatedProperties: false
+    Definition:
+      $ref: '#/components/schemas/DefinitionFields'
+      type: object
+      required: [id]
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+      unevaluatedProperties: false
+    Pairing:
+      type: object
+      required: [instanceName, concurrency]
+      additionalProperties: false
+      properties:
+        instanceName: {type: string, pattern: '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$'}
+        concurrency: {$ref: '#/components/schemas/Positive'}
+    Exchange:
+      type: object
+      required: [code, instanceRef]
+      additionalProperties: false
+      properties:
+        code: {type: string, minLength: 1, writeOnly: true}
+        instanceRef: {$ref: '#/components/schemas/Id'}
+    Credential:
+      type: object
+      required: [credential]
+      additionalProperties: false
+      properties:
+        credential: {type: string, pattern: '^[0-9a-f]{64}$'}
+    Resource:
+      type: object
+      required: [resourceId]
+      additionalProperties: false
+      properties:
+        resourceId: {$ref: '#/components/schemas/Id'}
+    Issued:
+      type: object
+      required: [resourceId]
+      additionalProperties: false
+      properties:
+        resourceId: {$ref: '#/components/schemas/Id'}
+        code: {type: string, minLength: 1}
+    Instance:
+      type: object
+      required: [id, definitionId, instanceName, concurrency, state, version, lastSeenAt]
+      additionalProperties: false
+      properties:
+        id: {$ref: '#/components/schemas/Id'}
+        definitionId: {$ref: '#/components/schemas/Id'}
+        instanceName: {type: string}
+        concurrency: {$ref: '#/components/schemas/Positive'}
+        state: {enum: [pending, expired, paired, revoked]}
+        version: {type: integer, minimum: 1}
+        lastSeenAt: {type: [string, 'null']}
+    Registry:
+      type: object
+      required: [providers, definitions, instances]
+      additionalProperties: false
+      properties:
+        definitions: {type: array, items: {$ref: '#/components/schemas/Definition'}}
+        instances: {type: array, items: {$ref: '#/components/schemas/Instance'}}
+        providers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, grantId, kind, protocol, enabled]
+            properties:
+              id: {$ref: '#/components/schemas/Id'}
+              grantId: {$ref: '#/components/schemas/Id'}
+              kind: {enum: [managed, external, corgi]}
+              protocol: {$ref: '#/components/schemas/Protocol'}
+              enabled: {type: boolean}

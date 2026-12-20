@@ -9,7 +9,7 @@
 3. R7 持續續租 work_items。先在 platform.WithScope 內 Plan，再呼叫 Store.Dispatch。交易成功後由客戶端領取，禁止額外 Send。Server{Store, Scope, Run} 掛在受保護的 TLS 入口，僅信任非瀏覽器客戶端。配對後使用 Authorization Bearer。互動端向 /mcp POST JSON-RPC initialize、notifications/initialized、tools/list、tools/call。採無狀態 Streamable HTTP JSON 回應，GET 回 405。Bridge 使用 /bridge 的相同 tools/call 封裝。
 4. task_pair → task_list → task_claim → task_heartbeat → task_submit。每次寫入使用獨立穩定 operationKey。首次領件才交付 Assignment。30 秒心跳，90 秒租約受 deadline 限制。拒絕或 stop 即停，失聯最遲在上次租約到期停止。task_submit 的 validating 收據供 R7 查回，僅採用重驗後的 completed。
 5. task_tool_call 的 arguments 須含 repository，命令另帶 command。check 透過 Arguments(ctx) 檢查完整參數、工作目錄與逐庫核准。Run 在交易後呼叫隔離 Runner，執行端須限制路徑、遵守 context、監看撤權。相同操作只查回 recorded 證據，pending 交對帳。未注入 Run 即拒絕。
-6. 定期 Sweep 將失聯任務轉入 reconciling。管理員用 Store.RevokeInstance 原子撤權並記錄 cancelling。Bridge 只可向 /bridge/report 投遞原嘗試的停止與回收參照，存為 external.cleanup 待驗收據。撤權後此入口也不回傳任務資訊。受信程序呼叫 Server.Reconcile，lookup 用原 Handle 取得查證結果，authenticate 在交易內從可信證據驗原始位元組、來源、用量、操作鍵及停止回收。取消使用獨立操作鍵。未驗證前維持原狀，禁止重派或切換來源。正式查證器、隔離環境證明與工單採用由 R7 接入。
+6. 定期 Sweep 將失聯任務轉入 reconciling。管理員用 Store.RevokeInstance 原子撤權並記錄 cancelling。Bridge 只可向 /bridge/report 投遞原嘗試的停止與回收參照，存為 external.cleanup 待驗收據。撤權後此入口也不回傳任務資訊。受信程序呼叫 Server.Reconcile，lookup 用原 Handle 取得查證結果，authenticate 在交易內從可信證據驗原始位元組、來源、用量、操作鍵及停止回收。取消使用獨立操作鍵。查證通過且嘗試、實例、租約、停止及回收參照相符時，同一交易將 external.cleanup 記為 recorded 並保留查證參照。對已取消或失敗的 Bridge 任務再呼叫 Reconcile，可依已提交證明補登舊收據。終態後的回報不再新增待驗收據。未驗證前維持原狀，禁止重派或切換來源。正式查證器、隔離環境證明與工單採用由 R7 接入。
 
 ## 啟動與驗證
 

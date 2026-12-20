@@ -8,7 +8,7 @@ R6 T16 以 `101f03dc94900cd5bb9d92fa1144e1caeaa71a01`、[調度契約 1.0](../..
 2. 在交易外呼叫 Open，先存建案鍵，再依組織與工作區穩定外部 ID 建立或取回子案。比對母案、權限及已存子案 ID。用 Discover(ctx, alias, role, required) 篩選目標。換金鑰須提升版本並重新 Open、探索及授權。
 3. R7 先持有工作租約。Store.Dispatch 選 corgi、a2a_1.0，Route.Target 為 alias。成功提交後用 Gateway.Bind(task, check)，只交付一次 Send(ctx, task.Assignment())。Check 須核對執行身分、工作區與來源、授權摘要、目標、版本、租約、操作與外送。只讓恢復身分依原授權範圍查回或停止，失權後禁止再送件。送件前會重做探索。
 4. 將事件交 Store.Apply。authority.New 的 Authenticate 按租戶與固定提供者版本轉給 Gateway.Authenticate，在交易內只讀原件並重驗。接入端比對成果原始位元組與角色、任務、版本，Store.Apply 再驗完整角色欄位及可用參照。只有成功提交的 completed 可採用。running 查詢回 usage，R7 另依契約每 30 秒續租。
-5. 失聯或送件結果不明先 Apply unknown。Store.Recover 後用 Restore(config) 讀原綁定，再 Bind 最新快照及 Lookup(ctx, task.Handle())。reconciling 回 found、found_completed 或 found_failed。即使尚未 Apply started，也可由已落盤的 Handle 查回。若在遠端接收後、本機保存 Handle 前中斷，缺少依 messageId 查詢的契約，維持對帳並交人工，禁止重送或切換來源。
+5. 失聯或送件結果不明先 Apply unknown。Store.Recover 後用 Restore(config) 讀原綁定，再 Bind 最新快照及 Lookup(ctx, task.Handle())。reconciling 回 found、found_completed 或 found_failed。即使尚未 Apply started，也可由已落盤的 Handle 查回。若在遠端接收後、本機保存 Handle 前中斷，可由受信工作程序注入唯讀 Config.LookupMessage，按組織、工作區、提供者版本、子案、alias 與原 messageId（Attempt）查回簽署的 Task 原件。僅在 reconciling 或 cancelling 且送件紀錄吻合、Handle 檔不存在時使用。驗章及核對操作鍵後才保存 Handle。預設未設定，未假定實機有此介面。缺證維持對帳並交人工，禁止重送或切換來源。
 6. 先 Apply cancel 或確認已是 cancelling，再 Cancel。重啟先 Lookup，仍執行中會回 ErrUnknown，可用同一取消鍵重試 Cancel。缺停止或回收證明、簽章不符、收據過期及晚到成果均不得結案。任務逾期仍能收有效取消證明。無效原件留在私有目錄。
 
 ## 替身假設與未驗項目

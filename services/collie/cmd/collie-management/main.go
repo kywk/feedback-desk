@@ -7,6 +7,7 @@ import (
 	"os"
 	"time"
 
+	"collie/internal/agentadmin"
 	"collie/internal/identity"
 	"collie/internal/integration/airedale"
 	"collie/internal/platform"
@@ -50,6 +51,10 @@ func managementMux(ctx context.Context, pool *pgxpool.Pool, manifest string) (*h
 	if err := dbcheck.Verify(ctx, pool, "collie", manifest); err != nil {
 		return nil, err
 	}
+	return managementRoutes(pool), nil
+}
+
+func managementRoutes(pool *pgxpool.Pool) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", platform.Readiness(pool))
 	identity.Register(mux, pool)
@@ -62,8 +67,9 @@ func managementMux(ctx context.Context, pool *pgxpool.Pool, manifest string) (*h
 		},
 	})
 	workspace.Register(mux, pool)
+	agentadmin.Register(mux, pool)
 	template.Register(mux, pool)
 	workspace.RegisterConnections(mux, pool)
 	secrets.Register(mux, pool)
-	return mux, nil
+	return mux
 }

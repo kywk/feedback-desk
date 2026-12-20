@@ -122,6 +122,15 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(404)
 		return
 	}
+	task := f.response(mode)
+	if r.Method == "GET" {
+		enc.Encode(task)
+	} else {
+		enc.Encode(object{"task": task})
+	}
+}
+
+func (f *fixture) response(mode string) object {
 	n := int64(2)
 	c := claims{ProjectID: "child", Alias: "triage", AttemptID: f.task.Attempt, OperationKey: f.task.Attempt, TaskID: "job", ContextID: "ctx", State: "TASK_STATE_WORKING", Currency: "TWD", Tokens: &n, Cost: &n, ExpiresAt: time.Now().Add(time.Minute)}
 	task := object{"id": "job", "contextId": "ctx"}
@@ -161,11 +170,7 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	}
 	task["status"] = object{"state": c.State}
 	task["metadata"] = object{"receipt": object{"payload": payload, "signature": sig}}
-	if r.Method == "GET" {
-		enc.Encode(task)
-	} else {
-		enc.Encode(object{"task": task})
-	}
+	return task
 }
 
 func (f *fixture) bind(t *testing.T, task agent.Task) *Executor {
@@ -216,6 +221,84 @@ func TestUnknown(t *testing.T) {
 	}
 	if _, err := x.Lookup(ctx, f.task.Handle()); !errors.Is(err, ErrUnknown) || f.sends.Load() != 1 {
 		t.Fatal("replayed")
+	}
+}
+
+func TestUnknownMessageRecovery(t *testing.T) {
+	for _, state := range []string{"reconciling", "cancelling"} {
+		t.Run(state, func(t *testing.T) {
+			ctx, f := t.Context(), setup(t)
+			f.mode.Store("lost")
+			if _, err := f.bind(t, f.task).Send(ctx, f.task.Assignment()); !errors.Is(err, ErrUnknown) {
+				t.Fatal(err)
+			}
+			task := f.task
+			task.State = state
+			g, err := Restore(f.cfg)
+			must(t, err)
+			unconfigured, err := g.Bind(task, allow)
+			must(t, err)
+			if _, err := unconfigured.Lookup(ctx, task.Handle()); !errors.Is(err, ErrUnknown) {
+				t.Fatal("expected unresolved message", err)
+			}
+			cfg := f.cfg
+			mode := ""
+			cfg.LookupMessage = func(_ context.Context, q MessageQuery) ([]byte, error) {
+				if q != (MessageQuery{"org", "ws", "provider", 1, "child", "triage", task.Attempt}) {
+					t.Fatal("wrong message scope")
+				}
+				if mode == "" {
+					return nil, nil
+				}
+				return json.Marshal(f.response(mode))
+			}
+			restore := func() *Executor {
+				g, err := Restore(cfg)
+				must(t, err)
+				x, err := g.Bind(task, allow)
+				must(t, err)
+				return x
+			}
+			x := restore()
+			h := task.Handle()
+			for _, invalid := range []string{"", "signature", "foreign", "expired"} {
+				mode = invalid
+				if _, err := x.Lookup(ctx, h); err == nil {
+					t.Fatal("accepted invalid lookup", invalid)
+				}
+			}
+			mode = "running"
+			event, err := x.Lookup(ctx, h)
+			cfg.LookupMessage = nil
+			restarted := restore()
+			if state == "cancelling" {
+				if !errors.Is(err, ErrUnknown) {
+					t.Fatal("running acknowledged cancellation", err)
+				}
+				f.mode.Store("cancelled")
+				event, err = restarted.Cancel(ctx, h)
+				must(t, err)
+				if event.Action != "cancelled" || f.cancels.Load() != 1 {
+					t.Fatal("missing cancel")
+				}
+			} else {
+				must(t, err)
+				if event.Action != "found" || event.External != "job" || event.Context != "ctx" {
+					t.Fatal("missing handle")
+				}
+				f.mode.Store("completed")
+				event, err = restarted.Lookup(ctx, h)
+				must(t, err)
+				if event.Action != "found_completed" || f.reads.Load() != 1 {
+					t.Fatal("missing completion")
+				}
+			}
+			_, err = restarted.gateway.Authenticate(ctx, nil, task, event.Proof)
+			must(t, err)
+			if f.sends.Load() != 1 {
+				t.Fatal("replayed send")
+			}
+		})
 	}
 }
 

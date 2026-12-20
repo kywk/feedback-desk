@@ -39,3 +39,16 @@ func TestManagementStartup(t *testing.T) {
 		t.Fatalf("missing authentication got %d", out.Code)
 	}
 }
+
+func TestAgentManagementRoutes(t *testing.T) {
+	mux := managementRoutes(nil)
+	for method, path := range map[string]string{
+		"GET":    "/api/v1/workspaces/w/agents",
+		"POST":   "/api/v1/agent-pairings/exchange",
+		"DELETE": "/api/v1/workspaces/w/agent-instances/i",
+	} {
+		if _, pattern := mux.Handler(httptest.NewRequest(method, path, nil)); pattern == "" {
+			t.Fatal("missing route", path)
+		}
+	}
+}

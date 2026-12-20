@@ -102,6 +102,17 @@ func (x *Executor) read(ctx context.Context, h agent.Handle, cancel bool) (agent
 	}
 	var saved agent.Handle
 	b, err := os.ReadFile(filepath.Join(g.cfg.Dir, "handle-"+x.record()))
+	if os.IsNotExist(err) && !cancel && g.cfg.LookupMessage != nil && (t.State == "reconciling" || t.State == "cancelling") {
+		raw, err := g.cfg.LookupMessage(ctx, MessageQuery{
+			Organization: g.cfg.Organization, Workspace: g.cfg.Workspace,
+			Provider: t.Route.Provider, Version: t.Route.ProviderVersion,
+			Project: g.project, Alias: t.Route.Target, MessageID: t.Attempt,
+		})
+		if err != nil || len(raw) == 0 || len(raw) > responseLimit {
+			return agent.Event{}, ErrUnknown
+		}
+		return x.receive(raw)
+	}
 	if err != nil || json.Unmarshal(b, &saved) != nil || saved.Attempt != t.Attempt || !segment.MatchString(saved.External) || h.External != "" && h != saved {
 		return agent.Event{}, ErrUnknown
 	}
@@ -115,22 +126,31 @@ func (x *Executor) read(ctx context.Context, h agent.Handle, cancel bool) (agent
 }
 
 func (x *Executor) exchange(ctx context.Context, path, key string, body any) (agent.Event, error) {
-	g, t := x.gateway, x.task
-	raw, err := g.call(ctx, path, key, body, true)
+	raw, err := x.gateway.call(ctx, path, key, body, true)
 	if err != nil {
 		return agent.Event{}, err
 	}
+	return x.receive(raw)
+}
+
+func (x *Executor) receive(raw []byte) (agent.Event, error) {
+	g, t := x.gateway, x.task
 	ref := g.proof(t, raw)
-	if err = g.publish("proof-"+ref, raw, true); err != nil {
+	if err := g.publish("proof-"+ref, raw, true); err != nil {
 		return agent.Event{}, err
 	}
-	r, err := g.verify(t, raw)
+	r, err := g.verifyResponse(t, raw)
 	if err != nil {
 		return agent.Event{}, err
 	}
 	h, _ := json.Marshal(agent.Handle{Attempt: t.Attempt, External: r.External, Context: r.Context})
 	if err = g.publish("handle-"+x.record(), h, true); err != nil {
 		return agent.Event{}, err
+	}
+	// A verified running task supplies the handle needed to stop it, but
+	// cannot acknowledge an outstanding cancellation.
+	if t.State == "cancelling" && r.Status == "running" {
+		return agent.Event{}, ErrUnknown
 	}
 	action := r.Status
 	if action == "running" {

@@ -35,6 +35,7 @@ func (s Server) report(w http.ResponseWriter, r *http.Request) {
  select $1,a.organization_id,a.workspace_id,'cleanup:'||a.id::text,'report','external.cleanup',i.id::text,$2,'reconciling',$3
  from agent_attempts a join agent_instances i on a.instance_id=i.id join operation_receipts o on o.id=a.receipt_id
  where i.credential_hash=$4 and a.id::text=$5 and a.lease_token=$6 and o.result#>>'{Route,Protocol}'='bridge'
+ and a.state not in ('cancelled','failed','completed') for share of a
  on conflict do nothing`, id, digest(raw), v, digest([]byte(token)), v.AttemptID, v.LeaseToken)
 			return err
 		})
@@ -46,6 +47,22 @@ func (s Server) report(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(200)
 }
 
+// Only trusted stop and release evidence can settle the corresponding report.
+// A missing or conflicting report must never block a verified stop.
+func recordCleanup(ctx context.Context, tx pgx.Tx, t agent.Task, proof, stop, release string) error {
+	if t.Route.Source != "external" || t.Route.Protocol != "bridge" || proof == "" || stop == "" || release == "" || stop == release {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `update operation_receipts
+ set state='recorded', checked_at=clock_timestamp(), external_ref=$1
+ where organization_id=scope_id('app.organization_id') and workspace_id=scope_id('app.workspace_id')
+ and action='external.cleanup' and actor_ref=$2 and operation_key='report' and target_ref=$3
+ and state='reconciling' and result->>'AttemptID'=$4 and result->'LeaseToken'=to_jsonb($5::bigint)
+ and result->>'StopRef'=$6 and result->>'ReleaseRef'=$7`,
+		proof, "cleanup:"+t.Attempt, t.Route.Instance, t.Attempt, t.Lease, stop, release)
+	return err
+}
+
 type Lookup func(context.Context, agent.Handle) (agent.Event, error)
 
 // Reconcile runs only in the trusted worker. Lookup uses the original handle,
@@ -54,6 +71,12 @@ func (s Server) Reconcile(ctx context.Context, id string, lookup Lookup) (agent.
 	t, err := s.Store.Recover(ctx, s.Scope, id)
 	if err != nil {
 		return agent.Task{}, err
+	}
+	// Repair reports left pending by earlier workers using the committed proof.
+	if t.Route.Source == "external" && t.Route.Protocol == "bridge" && (t.State == "cancelled" || t.State == "failed") {
+		return t, s.scoped(ctx, func(tx pgx.Tx) error {
+			return recordCleanup(ctx, tx, t, t.Proof, t.Stop, t.Release)
+		})
 	}
 	if lookup == nil || t.Route.Source != "external" || t.State != "cancelling" && t.State != "reconciling" {
 		return agent.Task{}, agent.ErrConflict

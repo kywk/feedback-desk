@@ -1,0 +1,38 @@
+\getenv migrator_password V1_MIGRATOR_PASSWORD
+\getenv app_password V1_APP_PASSWORD
+\getenv ops_password V1_OPS_PASSWORD
+\if :create_vault
+\getenv vault_password V1_VAULT_PASSWORD
+\endif
+
+BEGIN;
+SET LOCAL log_statement = 'none';
+SET LOCAL log_min_duration_statement = -1;
+SET LOCAL log_min_error_statement = 'panic';
+SET LOCAL password_encryption = 'scram-sha-256';
+
+CREATE ROLE :"migrator" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+    NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'migrator_password';
+CREATE ROLE :"app" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+    NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'app_password';
+CREATE ROLE :"group" NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+    NOINHERIT NOREPLICATION NOBYPASSRLS;
+CREATE ROLE :"operator" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+    INHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'ops_password' IN ROLE :"group";
+
+SELECT format('REVOKE ALL ON DATABASE %I FROM PUBLIC', datname)
+FROM pg_catalog.pg_database
+\gexec
+
+ALTER DATABASE :"db" OWNER TO :"migrator";
+ALTER SCHEMA public OWNER TO :"migrator";
+REVOKE ALL ON SCHEMA public FROM PUBLIC;
+GRANT CONNECT ON DATABASE :"db" TO :"app", :"group";
+GRANT USAGE ON SCHEMA public TO :"app";
+\if :create_vault
+CREATE ROLE :"vault" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+    NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'vault_password';
+GRANT CONNECT ON DATABASE :"db" TO :"vault";
+GRANT USAGE ON SCHEMA public TO :"vault";
+\endif
+COMMIT;

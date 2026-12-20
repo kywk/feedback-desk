@@ -10,9 +10,7 @@ const labels = {
 type Choice = keyof typeof labels
 type Roles = NonNullable<Project['roles']>
 
-// A ticket grant and a reporter-only project can read only the reporter's own tickets.
-// Session userId and workspace reporterRef are different identifiers.
-export function choices(ticket: Ticket, roles: Roles, single: boolean): Choice[] {
+export function choices(ticket: Ticket, roles: Roles, single: boolean, userId?: string): Choice[] {
   const team = !single && roles.some(r => r !== 'reporter')
   const actions: Choice[] = []
   const status = ticket.status ?? ticket.sourceState
@@ -23,8 +21,10 @@ export function choices(ticket: Ticket, roles: Roles, single: boolean): Choice[]
       if (ticket.control === 'manual_takeover') actions.push('release')
       else if (ticket.control === 'active') actions.push('takeover')
       actions.push('request_confirmation')
-    } else if (single || (!team && roles.includes('reporter'))) {
-      actions.push('resolved', 'unresolved', 'help')
+    }
+    if (single || (userId && ticket.reporterRef === userId)) {
+      actions.push('resolved')
+      if (status === 'waiting') actions.push('unresolved', 'help')
     }
   }
   if (team) actions.push('handoffs')

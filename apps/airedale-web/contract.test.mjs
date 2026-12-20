@@ -220,7 +220,7 @@ test('團隊相簿與草稿共用面板，公開留言重試沿用操作鍵', as
   assert.equal(calls.at(-1).key, calls.at(-2).key)
 })
 
-const waiting = { ...row, version: '7', displayKey: 'T-8', status: 'waiting', control: 'active' }
+const waiting = { ...row, reporterRef: 'self', version: '7', displayKey: 'T-8', status: 'waiting', control: 'active' }
 const editor = ticket => choices(ticket, ['developer'], false)
 
 test('清單、看板、詳情、單頁與面板共用操作，已完成、唯讀及限單隔離', async () => {
@@ -314,7 +314,7 @@ test('確認視窗送出編輯後的公開留言，失權後不顯示晚到的�
 test('同列直接通過重試沿用操作鍵，版本改變即停止', async t => {
   const calls = mock(t, [[200, waiting], [503, {}], [202, {}], [200, { ...waiting, version: '8' }]])
   let task
-  const ui = workflow(fn => { task = fn() }, ticket => choices(ticket, ['reporter'], false),
+  const ui = workflow(fn => { task = fn() }, ticket => choices(ticket, ['reporter'], false, 'self'),
     () => readTicket(project, ticketId, 'reporter'), async () => {})
   const pass = () => ui.controls(waiting).children[0].props.onClick()
   pass()
@@ -325,4 +325,55 @@ test('同列直接通過重試沿用操作鍵，版本改變即停止', async t 
   pass()
   await assert.rejects(task, { status: 412 })
   assert.equal(calls.length, 4)
+})
+
+test('混合角色依本人原單顯示完成或驗收，保留團隊操作，非本人不可驗收', () => {
+  const roles = ['developer', 'reporter']
+  const own = ticket => choices(ticket, roles, false, 'self')
+  assert.deepEqual(own({ ...waiting, reporterRef: 'other' }), editor(waiting))
+  assert.deepEqual(choices(waiting, ['reporter'], false, 'other'), ['acceptances'])
+  assert.ok(own(waiting).includes('request_confirmation'))
+  assert.deepEqual(own(waiting).filter(x => !editor(waiting).includes(x)), ['resolved', 'unresolved', 'help'])
+  for (const status of ['open', 'reopened', 'in_progress']) {
+    const ticket = { ...waiting, status }
+    assert.deepEqual(own(ticket).filter(x => !editor(ticket).includes(x)), ['resolved'])
+    assert.deepEqual(choices(ticket, [], true), ['resolved', 'acceptances'])
+  }
+  assert.deepEqual(own({ ...waiting, status: 'resolved' }), ['handoffs', 'acceptances'])
+})
+
+for (const retry of [false, true]) test((retry ? '手動重試' : '開窗自動') + '標讀後對話立即回覆使用新強版本', async t => {
+  const { openThread, thread } = await import('./src/thread.ts')
+  const calls = mock(t, [
+    [200, row], ...(retry ? [page(), page(), [503, {}]] : []),
+    page(message), page(), [200, {}], [200, { ...row, unread: false }, '"v2"'],
+    page(message), page(), [202, {}],
+  ])
+  let task
+  const build = ticket => thread(ticket, false, 'self', fn => { task = fn() }, async () => {}, assert.fail, [])
+  const current = await readTicket(project, ticketId, 'single')
+  if (retry) await assert.rejects(openThread(current, build, () => true), { status: 503 })
+  const opened = await openThread(current, build, () => true)
+  assert.equal(opened.current.data.unread, false)
+  assert.equal(calls.at(-4).version, '"v1"')
+  assert.deepEqual(calls.at(-4).body, { through: row.latestActivityAt })
+  const form = opened.value.render('詳情').flat().find(node => node?.type === 'form')
+  const label = form.children.find(node => node?.type === 'label')
+  label.children.find(node => node?.type === 'textarea').props.onInput({ target: { value: '補充' } })
+  form.props.onSubmit({ preventDefault() {} })
+  await task
+  assert.equal(calls.at(-1).version, '"v2"')
+  assert.equal(calls.at(-1).body.body, '補充')
+})
+
+test('對話載入不完整或已離開不標讀，標讀後新增活動保留未讀', async t => {
+  const { openThread } = await import('./src/thread.ts')
+  const calls = mock(t, [[200, row], [200, {}], [200, { ...row, latestActivityAt: '2026-01-02T00:00:00Z' }, '"new"']])
+  const current = await readTicket(project, ticketId, 'single')
+  await assert.rejects(openThread(current, async () => { throw Error('failed') }, () => true))
+  await openThread(current, async () => ({}), () => false)
+  assert.equal(calls.length, 1)
+  const opened = await openThread(current, async () => ({}), () => true)
+  assert.equal(opened.current.data.unread, true)
+  assert.deepEqual(calls.map(c => c.method), ['GET', 'PUT', 'GET'])
 })

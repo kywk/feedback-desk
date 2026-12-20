@@ -315,6 +315,16 @@ func (s Store) Apply(ctx context.Context, scope platform.Scope, id string, e Eve
 		if err = t.advance(now, e, g); err != nil {
 			return err
 		}
+		if e.Action == "heartbeat" && t.Route.Source == "external" && t.CanContinue() {
+			tag, err := tx.Exec(ctx, `update agent_instances set last_seen_at=$1
+ where id=$2 and definition_id=$3 and credential_hash is not null and revoked_at is null`, now, t.Route.Instance, t.Route.Definition)
+			if err != nil {
+				return err
+			}
+			if tag.RowsAffected() != 1 {
+				return ErrDenied
+			}
+		}
 		if e.Action == "tool" && t.State == "running" {
 			receipt, err := uuid.NewV7()
 			if err != nil {

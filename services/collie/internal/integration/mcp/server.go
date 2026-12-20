@@ -201,7 +201,7 @@ func (s Server) call(ctx context.Context, name string, f fields) (Object, error)
 	switch name {
 	case "task_heartbeat":
 		decision := "stop"
-		if updated.State == "running" || updated.State == "waiting_input" {
+		if updated.CanContinue() {
 			decision = "continue"
 		}
 		return Object{"decision": decision, "expiresAt": updated.Until}, nil

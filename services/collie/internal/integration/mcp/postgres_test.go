@@ -165,6 +165,24 @@ func exercise(t *testing.T, protocol, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	lastSeen := func() time.Time {
+		t.Helper()
+		var seen *time.Time
+		if err := server.scoped(ctx, func(tx pgx.Tx) error {
+			return tx.QueryRow(ctx, "select last_seen_at from agent_instances where id=$1", instance).Scan(&seen)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if seen == nil {
+			return time.Time{}
+		}
+		return *seen
+	}
+	token = code
+	call("task_heartbeat", Object{"attemptId": attempt, "leaseToken": 1}, 403)
+	if !lastSeen().IsZero() {
+		t.Fatal("unpaired heartbeat recorded")
+	}
 	call("task_pair", Object{"code": "expired"}, 403)
 	dir := t.TempDir()
 	if mode == "process" {
@@ -234,9 +252,20 @@ func exercise(t *testing.T, protocol, mode string) {
 	beat := Object{"attemptId": attempt, "leaseToken": a.Lease}
 	beat["leaseToken"] = a.Lease + 1
 	call("task_heartbeat", beat, 409)
+	if !lastSeen().IsZero() {
+		t.Fatal("heartbeat recorded before valid lease")
+	}
 	beat["leaseToken"] = a.Lease
 	if call("task_heartbeat", beat, 200)["decision"] != "continue" {
 		t.Fatal("unexpected stop")
+	}
+	first := lastSeen()
+	if first.IsZero() || call("task_heartbeat", beat, 200)["decision"] != "continue" {
+		t.Fatal("missing heartbeat or renewal")
+	}
+	seen := lastSeen()
+	if !seen.After(first) {
+		t.Fatal("heartbeat did not refresh last_seen_at")
 	}
 	tool := Object{"attemptId": attempt, "leaseToken": a.Lease, "operationKey": "tool", "tool": "read", "arguments": Object{"repository": repo}}
 	call("task_tool_call", tool, 200)
@@ -255,6 +284,10 @@ func exercise(t *testing.T, protocol, mode string) {
 		if err := server.Store.RevokeInstance(ctx, scope, instance); err != nil {
 			t.Fatal(err)
 		}
+		call("task_heartbeat", beat, 403)
+		if !lastSeen().Equal(seen) {
+			t.Fatal("revoked heartbeat recorded")
+		}
 		call("task_list", list, 403)
 		call("task_submit", submit, 403)
 		want = "cancelling"
@@ -269,6 +302,11 @@ func exercise(t *testing.T, protocol, mode string) {
 		})
 		if err != nil {
 			t.Fatal(err)
+		}
+		if mode == "expired" {
+			if call("task_heartbeat", beat, 200)["decision"] != "stop" || !lastSeen().Equal(seen) {
+				t.Fatal("expired heartbeat renewed")
+			}
 		}
 		if mode == "lost" {
 			if err = server.Sweep(ctx); err != nil {

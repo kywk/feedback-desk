@@ -137,6 +137,11 @@ func (t Task) allowed(g Grant, e Event) bool {
 	return true
 }
 
+// CanContinue reports whether a heartbeat may renew the current attempt.
+func (t Task) CanContinue() bool {
+	return t.State == "running" || t.State == "waiting_input"
+}
+
 func (t Task) terminal() bool {
 	return slices.Contains([]string{"completed", "failed", "cancelled"}, t.State)
 }
@@ -220,7 +225,7 @@ func (t *Task) advance(now time.Time, e Event, g Grant) error {
 			t.Result = e.Result
 		}
 	case "heartbeat", "tool", "wait", "resume", "usage":
-		if t.State != "running" && t.State != "waiting_input" {
+		if !t.CanContinue() {
 			return ErrConflict
 		}
 		switch e.Action {

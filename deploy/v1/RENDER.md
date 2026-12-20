@@ -1,0 +1,30 @@
+# T24 Renderer 交界
+
+從儲存庫根目錄執行，由 `scripts/release/local.sh` 持有 run 鎖及資源所有權。
+
+```sh
+python3 -I deploy/v1/render.py <runId>
+python3 -I deploy/v1/render.py <runId> storage
+```
+
+第一個命令依同版發行 manifest、run 狀態及 [layout](layout.json) 產生 `private/compose.yaml`。原始 Compose 範本採 JSON 相容的 YAML，讓 Python 隔離模式使用標準函式庫。資料庫 env 與密碼由 local 卡建立。第二個命令在 DB 驗證及 S3 啟動後執行，透過當次 data 網路內的一次性容器查核 TLS readiness、建立私桶及授予各桶身分的 GetObject、PutObject。重新執行沿用當次密碼與資料。
+
+## 網路與 TLS
+
+- data、edge、DMZ 及選配 telemetry 均使用 local 卡建立的具名 internal bridge。Gateway 與 Receiver 分別另連 `gateway-publish`、`receiver-publish`，各自關閉 masquerade、限定 127.0.0.1 動態發布。兩個對主機發布的程序在啟動時移除預設路由，再以一般身分執行。
+- DMZ 轉接使用 collie-edge 子網內的固定 IP，僅於該介面監聽 8443 與 9443，轉接固定 Receiver 與合成來源，IP forwarding 關閉。Docker DNS 只解析當次網路服務。
+- CA 為 `private/tls/ca.crt`，各 TLS 服務使用獨立憑證及私鑰。Receiver 與 DMZ 合成來源憑證另涵蓋 `dmz-egress`。合成來源的憑證在 `private/tls/source-fixture/`。本機 PostgreSQL 連線限定各自 data 網路，採 SCRAM 身分與應用角色。
+- Gateway `/healthz` 驗代理存活，`/readyz` 轉至實際 API。MinIO 快取映像內建的 `mc ready` 負責 Compose 健康檢查，storage 另使用鎖版代理映像的 curl 查核 TLS `/minio/health/ready`。Vault socket 健康檢查供啟動順序使用，授權操作、Worker 及原生來源的業務就緒需逐次受控查核。
+
+## 設定與選配
+
+- local 取得 `endpoints["gateway/collie"]` 後重新 render，更新 `COLLIE_PUBLIC_ORIGIN`。既有 CA、服務金鑰、Vault MAC／主金鑰及路由 JSON 沿用。
+- `private/env/{service}.env` 使用 Compose raw 格式。受控寫入的 Collie 工作區身分、Binding、原生授權、分析及修復設定鍵在重新 render 時保留。native 與 Receiver 路由檔初始為空陣列，取得授權及逐綁定設定後依 local 入口重啟。native direct 模式具 direct 路由設定才產生 Webhook 代理路徑。
+- `private/config/native/` 掛載到 `/run/v1/native`，Airedale 整合權杖目錄為 `private/config/airedale-tokens/`。DMZ 取件的 ReceiverOrigin 為 `https://dmz-egress:8443`，合成來源面向 Receiver 的 origin 為 `https://receiver:8443`。Receiver 路由中的 Webhook、Pull 及 Ops 憑證由受控設定按綁定分離配置。
+- worker 分析設定使用 `/run/v1/config/collie-analysis.json`、journal 使用 `/run/v1/journal`。修復設定使用 `/run/v1/config/collie-repair.json`、可信執行目錄使用 `/run/v1/runner`。runtime、runner 與 observability 依 layout 明確啟用，runtime-edge 共用 worker 網路命名空間。telemetry 為觀測選配所需的私有外部網路。Prometheus 先提供自身探針，應用指標待整合。Bridge 與 repair-runner 由專屬執行節點配置。
+- Vault 使用獨立程序 UID 與共用 socket 群組，主金鑰及 MAC 的私有設定在 `private/config/collie-vault.json`。外部秘密版本的受控掛載目錄為 `private/config/vault-external/`，容器內為 `/run/v1/vault-external`。外部版本檔使用專屬 Vault 身分可讀的權限。
+
+## S3 私有資料
+
+- 伺服器根身分檔為 `private/secrets/{service}-root-user.txt`、`{service}-root-password.txt`，由該 S3 程序及受控 storage 初始化工作使用。
+- 各桶的 access key 固定為桶名，私密金鑰檔為 `private/secrets/{bucket}.txt`。管理 API 掛載 evidence 金鑰，修復工作掛載 artifacts 金鑰，兩者的 CA 掛載於 `/run/secrets/collie-s3-ca.pem`。Airedale API 使用 attachments 專屬身分。保存清理維持停用。

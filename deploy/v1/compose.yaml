@@ -1,0 +1,67 @@
+{
+  "services": {
+    "airedale-db": {
+      "command": ["postgres", "-c", "password_encryption=scram-sha-256"]
+    },
+    "collie-db": {
+      "command": ["postgres", "-c", "password_encryption=scram-sha-256"]
+    },
+    "receiver-db": {
+      "command": ["postgres", "-c", "password_encryption=scram-sha-256"]
+    },
+    "airedale-s3": {
+      "command": ["minio", "server", "--address", ":9000", "--console-address", "127.0.0.1:9001", "--certs-dir", "/run/v1/minio-certs", "/data"]
+    },
+    "collie-s3": {
+      "command": ["minio", "server", "--address", ":9000", "--console-address", "127.0.0.1:9001", "--certs-dir", "/run/v1/minio-certs", "/data"]
+    },
+    "gateway": {
+      "command": ["nginx", "-e", "stderr", "-c", "/run/v1/config/gateway.conf", "-g", "daemon off;"]
+    },
+    "airedale-api": {
+      "entrypoint": ["/opt/v1/bin/airedale"],
+      "healthcheck": {
+        "test": ["CMD-SHELL", "curl -fsS --max-time 10 http://127.0.0.1:8080/readyz >/dev/null"]
+      }
+    },
+    "collie-vault": {
+      "healthcheck": {
+        "test": ["CMD-SHELL", "test -S /run/v1/vault/vault.sock && test \"$(stat -c %a /run/v1/vault/vault.sock)\" = 660 && curl -sS --max-time 3 --unix-socket /run/v1/vault/vault.sock http://localhost/ >/dev/null"]
+      }
+    },
+    "collie-management": {
+      "entrypoint": ["/opt/v1/bin/collie-management"],
+      "healthcheck": {
+        "test": ["CMD-SHELL", "curl -fsS --max-time 10 http://127.0.0.1:8080/readyz >/dev/null"]
+      }
+    },
+    "collie-worker": {
+      "entrypoint": ["/opt/v1/bin/collie-worker"]
+    },
+    "collie-native": {
+      "entrypoint": ["/opt/v1/bin/collie-native"]
+    },
+    "receiver": {
+      "command": ["/opt/v1/bin/receiver"],
+      "healthcheck": {
+        "test": ["CMD-SHELL", "curl -fsS --max-time 10 --cacert /run/v1/tls/ca.crt https://receiver:8443/readyz >/dev/null"]
+      }
+    },
+    "dmz-egress": {
+      "entrypoint": ["nginx", "-e", "stderr", "-c", "/run/v1/config/dmz-egress.conf", "-g", "daemon off;"]
+    },
+    "runtime-edge": {
+      "entrypoint": ["nginx", "-e", "stderr", "-c", "/run/v1/config/runtime-edge.conf", "-g", "daemon off;"],
+      "network_mode": "service:collie-worker"
+    },
+    "collie-repair": {
+      "entrypoint": ["/opt/v1/ops/collie-repair"]
+    },
+    "prometheus": {
+      "command": ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.path=/prometheus", "--web.listen-address=0.0.0.0:9090"],
+      "healthcheck": {
+        "test": ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9090/-/ready"]
+      }
+    }
+  }
+}

@@ -9,6 +9,11 @@ import { analysisView } from './analysis.ts'
 import { AgentSettings } from './agent-settings.ts'
 import type { Analysis } from './agent-api.ts'
 import { icon } from './icons.ts'
+import { workspacePermissions, supplementBlock } from './workbench/permissions.ts'
+import { boardColumns, columnOf, matchesQueue, moveActionChoices, moveAllowed,
+  type BoardColumnId, type MoveIntent, type QueueTab, type Ticket } from './workbench/board-rules.ts'
+
+export { columnOf, supplementBlock }
 
 const statuses: Record<string, string> = {
   new: '新進', open: '待處理', in_progress: '處理中', waiting: '等待回覆',
@@ -42,38 +47,9 @@ const statusTone = (status?: string) => {
 }
 const date = (iso: string) => new Date(iso).toLocaleString('zh-TW', { dateStyle: 'short', timeStyle: 'short' })
 
-type Ticket = Schema['TicketSummary'] & { control?: string, progress?: string }
 type Board = Schema['Workbench']
 type Filters = Parameters<Client['tickets']>[1]
-type QueueTab = 'all' | 'hitl' | 'ai' | 'manual' | 'resolved'
 type ViewMode = 'list' | 'board'
-type BoardColumnId = 'triage' | 'ai' | 'human' | 'done'
-
-interface BoardColumn {
-  id: BoardColumnId
-  title: string
-  hint: string
-}
-
-const boardColumns: BoardColumn[] = [
-  { id: 'triage', title: '新進／待分診', hint: '尚未啟動分析或剛重開的工單' },
-  { id: 'ai', title: 'AI 協作／分析中', hint: 'AI 代理分析、提案或等待審查' },
-  { id: 'human', title: '人工接手／暫停', hint: '已封鎖 AI 舊寫入或暫停自動化' },
-  { id: 'done', title: '已解決／已結案', hint: '已完成修復驗證、待驗收或已結案' },
-]
-
-export function columnOf(ticket: Ticket | Detail): BoardColumnId {
-  if (ticket.status === 'resolved' || ticket.status === 'closed' || ticket.status === 'cancelled') return 'done'
-  if (ticket.control === 'manual_takeover' || ticket.control === 'paused' || ticket.control === 'blocked') return 'human'
-  if (ticket.control === 'active' && (ticket.status === 'in_progress' || ticket.status === 'waiting')) return 'ai'
-  return 'triage'
-}
-
-type MoveIntent = {
-  ticket: Ticket
-  from: BoardColumnId
-  to: BoardColumnId
-}
 
 export type WorkbenchSection = 'tickets' | 'sources' | 'agents'
 
@@ -83,27 +59,6 @@ interface Props {
   denied: (status: number) => void
   section?: WorkbenchSection
   onSelectSection?: (section: WorkbenchSection) => void
-}
-
-type SupplementTicket = Pick<Detail, 'status' | 'sourceKind' | 'sourceState' | 'control'>
-
-export function supplementBlock(board: Board, space: Props['space'], item: SupplementTicket) {
-  if (!board.capabilities.includes('comment') &&
-      !(space.roles.includes('reporter') && board.capabilities.includes('report'))) {
-    return '目前沒有公開補件權限。'
-  }
-  const external = item.sourceKind !== 'builtin'
-  if (!item.status || ['closed', 'cancelled'].includes(item.status) ||
-      (external && ['closed', 'cancelled'].includes(item.sourceState))) {
-    return '目前工單狀態不允許公開補件。'
-  }
-  if (external && item.control === 'manual_takeover') {
-    return '此件外部工單已由人工接手，暫時無法公開補件。'
-  }
-  if (item.control !== 'active' &&
-      (external || !['paused', 'blocked', 'manual_takeover'].includes(item.control))) {
-    return '目前控制狀態不允許公開補件。'
-  }
 }
 
 export function readiness(space: Props['space'], info?: Board) {
@@ -122,7 +77,7 @@ export const Workbench = defineComponent((props: Props) => {
   const taskState = useTask(props.denied)
   const { busy, notice, run, message, active } = taskState
   const resolution = useResolution(client, id, taskState)
-  const engineer = space.roles.some(role => role === 'developer' || role === 'workspace_admin')
+  const { engineer, internal, manager, report: mayReport } = workspacePermissions(space)
   const board = shallowRef<Board>()
   const sources = shallowRef<Schema['SourceSummary'][]>([])
   const page = shallowRef<Schema['TicketSummaryPage']>()
@@ -138,7 +93,6 @@ export const Workbench = defineComponent((props: Props) => {
   const pendingMove = shallowRef<MoveIntent>()
   const tracking = useTracking(client, id, space, run)
   const analysis = shallowRef<Analysis>()
-  const internal = space.roles.some(r => ['developer', 'reviewer', 'workspace_admin'].includes(r))
   const control = useControl()
   let key = submissionKey()
 
@@ -231,82 +185,16 @@ export const Workbench = defineComponent((props: Props) => {
     return sources.value.find(s => s.connectionId === ticket.connectionId)?.name || (ticket.sourceKind && kinds[ticket.sourceKind]) || '未知來源'
   }
 
-  function matchesQueue(ticket: Ticket, tab: QueueTab) {
-    if (tab === 'all') return true
-    if (tab === 'hitl') return (ticket.progress === 'approval' || ticket.progress?.includes('審查') || ticket.progress?.includes('核准') || ticket.status === 'waiting')
-    if (tab === 'ai') return ticket.control === 'active' && !['resolved', 'closed', 'cancelled'].includes(ticket.status)
-    if (tab === 'manual') return ticket.control === 'manual_takeover' || ticket.control === 'paused'
-    if (tab === 'resolved') return ticket.status === 'resolved' || ticket.status === 'closed'
-    return true
-  }
-
   function requestMove(ticket: Ticket, to: BoardColumnId) {
     const from = columnOf(ticket)
     if (!engineer || busy.value || from === to) return
     pendingMove.value = { ticket, from, to }
   }
 
-  function moveActionChoices(intent: MoveIntent): { options: [string, string][], needsReason: boolean, note: string } {
-    const { ticket, from, to } = intent
-    const isBuiltin = ticket.sourceKind === 'builtin'
-    if (to === 'human') {
-      return {
-        options: [
-          ['takeover', '人工接手（封鎖舊 AI 寫入）'],
-          ['pause', '暫停自動化流程'],
-        ],
-        needsReason: true,
-        note: '移入人工接手／暫停後，將封鎖舊有 AI 工作寫入，請說明接手或暫停原因。',
-      }
-    }
-    if (to === 'ai') {
-      return {
-        options: from === 'human'
-          ? [['return_ai', '交回 AI 繼續協作'], ['analyze', '交回並立即啟動分析']]
-          : [['analyze', '啟動 AI 分析與評估'], ['return_ai', '交回 AI 協作']],
-        needsReason: false,
-        note: '交由 AI 處理前將重新檢查來源修訂、輸入與分析政策。',
-      }
-    }
-    if (to === 'done') {
-      if (isBuiltin) {
-        return {
-          options: [
-            ['close', '直接結案（內建工單）'],
-            ...(space.roles.includes('reporter') && ticket.progress === 'acceptance' ? [['accept_resolved', '以報案人身分驗收通過並結案'] as [string, string]] : []),
-          ],
-          needsReason: true,
-          note: '結案將停止後續自動化作業，請填寫結案原因或驗收說明。',
-        }
-      }
-      return {
-        options: [['reconcile', '立即與外部來源對帳（外部單須由原單關單）']],
-        needsReason: true,
-        note: '外部來源工單無法由 Collie 直接結案，可先送出對帳以同步原單最新狀態。',
-      }
-    }
-    // to === 'triage'
-    if (from === 'done' && isBuiltin) {
-      return {
-        options: [['reopen', '重開工單並排回待分診']],
-        needsReason: true,
-        note: '重開已結案工單須留存原因，供稽核與後續追蹤。',
-      }
-    }
-    return {
-      options: [
-        ['reconcile', '對帳並重整狀態'],
-        ['return_ai', '交回待分診佇列'],
-      ],
-      needsReason: true,
-      note: '請填寫調整狀態的原因，系統將取得最新強版本後執行。',
-    }
-  }
-
   function submitMove(intent: MoveIntent, data: FormData) {
     const chosen = value(data, 'moveAction')
     const reason = value(data, 'reason')
-    const meta = moveActionChoices(intent)
+    const meta = moveActionChoices(intent, space)
     if (!engineer || !meta.options.some(([action]) => action === chosen)) return
     if (meta.needsReason && !reason) {
       const input = document.querySelector<HTMLTextAreaElement>('dialog:modal textarea[name=reason]')
@@ -322,10 +210,7 @@ export const Workbench = defineComponent((props: Props) => {
       const latest = await client.detail(id, tid)
       if (!active()) return
       const { tag, item } = latest
-      if (!board.value || item.sourceKind !== intent.ticket.sourceKind || columnOf(item) !== intent.from ||
-          (chosen === 'accept_resolved'
-            ? !canAccept(item, space, client.userId)
-            : !actions(item, space, board.value).some(action => action === chosen))) {
+      if (!board.value || !moveAllowed(intent, chosen, item, space, board.value, client.userId)) {
         message.value = '工單狀態或可用操作已變更，請重新載入後再試。'
         return
       }
@@ -351,7 +236,7 @@ export const Workbench = defineComponent((props: Props) => {
     if (!intent) return null
     const fromCol = boardColumns.find(c => c.id === intent.from)!
     const toCol = boardColumns.find(c => c.id === intent.to)!
-    const meta = moveActionChoices(intent)
+    const meta = moveActionChoices(intent, space)
     const dismiss = () => { pendingMove.value = undefined }
 
     return h('dialog', {
@@ -763,7 +648,7 @@ export const Workbench = defineComponent((props: Props) => {
       readiness(space, info),
       notice(),
 
-      currentSection === 'sources' && space.roles.includes('workspace_admin')
+      currentSection === 'sources' && manager
         ? h(SourceSettings, {
             client,
             id,
@@ -775,7 +660,7 @@ export const Workbench = defineComponent((props: Props) => {
             },
           })
         : currentSection === 'agents'
-          ? (info && space.roles.includes('workspace_admin')
+          ? (info && manager
               ? h(AgentSettings, { client, id, denied: props.denied })
               : h('section', { class: 'panel' }, [h('p', '僅工作區管理員可檢視與調整 AI 代理與政策設定。')]))
           : reporting.value
@@ -815,11 +700,11 @@ export const Workbench = defineComponent((props: Props) => {
                       ]),
                       !props.section && info?.capabilities.includes('manage_sources') &&
                         action('來源設定', () => { managing.value = true }),
-                      space.roles.some(role => role !== 'viewer') && info?.capabilities.includes('report') &&
+                      mayReport && info?.capabilities.includes('report') &&
                         action('＋ 直接報案', () => { reporting.value = true; message.value = '' }, 'primary'),
                     ]),
                   ]),
-                  !props.section && info && space.roles.includes('workspace_admin') &&
+                  !props.section && info && manager &&
                     h(AgentSettings, { client, id, denied: props.denied }),
                   page.value ? list(page.value) : !busy.value && action('重新載入', () => run(start)),
                 ],

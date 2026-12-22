@@ -1,3 +1,4 @@
+import { workspacePermissions } from './workbench/permissions.ts'
 import { h, shallowRef, type VNodeChild } from 'vue'
 import type { Client, Schema } from './api.ts'
 import { field, form, value } from './forms.ts'
@@ -18,7 +19,7 @@ export function useTracking(client: Client, id: string, space: Schema['Workspace
   const task = shallowRef<Awaited<ReturnType<Client['task']>>>()
   const heading = shallowRef('')
   const rows = shallowRef<Row[]>()
-  const team = space.roles.some(role => ['viewer', 'developer', 'workspace_admin', 'reviewer'].includes(role))
+  const { trackTeam, cancelTask } = workspacePermissions(space)
   function reset() {
     rows.value = undefined
     task.value = undefined
@@ -38,7 +39,7 @@ export function useTracking(client: Client, id: string, space: Schema['Workspace
       form(busy, data => lookup(value(data, 'operationId')), [
         field('操作 ID', 'operationId', uuid), h('button', '查詢收據'),
       ]),
-      team && h('div', { class: 'row' }, [
+      trackTeam && h('div', { class: 'row' }, [
         button('事件紀錄', () => query('事件紀錄', () => client.events(id, tid))),
         button('排程工作', () => query('排程工作', () => client.jobs(id, tid))),
         button('工單收據', () => query('工單收據', () => client.receipts(id, tid))),
@@ -61,7 +62,7 @@ export function useTracking(client: Client, id: string, space: Schema['Workspace
           })),
           'taskId' in row && current && current.taskId === row.taskId && [
             h('strong', current.role + ' · ' + current.state),
-            space.roles.includes('developer') && !['completed', 'failed', 'cancelled', 'cancelling'].includes(current.state)
+            cancelTask && !['completed', 'failed', 'cancelled', 'cancelling'].includes(current.state)
               && button('取消任務', stop),
           ],
         ]),

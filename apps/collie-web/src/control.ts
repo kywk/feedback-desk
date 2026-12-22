@@ -1,3 +1,4 @@
+import { workspacePermissions } from './workbench/permissions.ts'
 import { h, ref } from 'vue'
 import type { Detail, Input, Schema } from './api.ts'
 import { field, form, select, value } from './forms.ts'
@@ -11,10 +12,10 @@ const labels = {
 }
 
 export function actions(item: Detail, space: Space, board: Schema['Workbench']) {
-  const staff = space.roles.includes('developer') || space.roles.includes('workspace_admin')
+  const { engineer, reviewer } = workspacePermissions(space)
   return (item.allowedActions ?? []).filter(action => {
-    if (action === 'approve' || action === 'reject') return space.roles.includes('reviewer')
-    if (!staff || !Object.hasOwn(labels, action)) return false
+    if (action === 'approve' || action === 'reject') return reviewer
+    if (!engineer || !Object.hasOwn(labels, action)) return false
     if ((action === 'close' || action === 'reopen') && item.sourceKind !== 'builtin') return false
     if ((action === 'analyze' || action === 'return_ai') && !board.aiConfigured) return false
     if (action === 'assign' || action === 'takeover' || action === 'analyze') return board.capabilities.includes(action)
@@ -77,7 +78,7 @@ export function useControl() {
 }
 
 export function canAccept(item: Detail, space: Space, userId: string) {
-  return space.roles.includes('reporter') && item.sourceKind === 'builtin' && item.reporterRef === userId &&
+  return workspacePermissions(space).reporter && item.sourceKind === 'builtin' && item.reporterRef === userId &&
     !!item.status && !['closed', 'cancelled'].includes(item.status) &&
     (item.progress === 'acceptance' || item.status === 'resolved')
 }

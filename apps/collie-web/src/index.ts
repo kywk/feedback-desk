@@ -3,6 +3,7 @@ import { createApp, h, reactive, ref, watch } from 'vue'
 import { authenticate, beginOidc, consumeCallback, type Client, type Schema } from './api.ts'
 import { createAccess } from './access.ts'
 import RetentionPanel from './retention/RetentionPanel.ts'
+import { workspacePermissions } from './workbench/permissions.ts'
 import { Administration } from './admin.ts'
 import { Workbench, readiness, type WorkbenchSection } from './workbench.ts'
 import { createDemoClient, demoOrganizations, demoPrincipal, demoWorkspaces } from './demo-client.ts'
@@ -221,7 +222,7 @@ export function mountCollieApp(initialDemo = false) {
       if (view.org === org) view.message = '已更新連線設定。'
     }
 
-    const isWsAdmin = !!current?.roles.includes('workspace_admin')
+    const isWsAdmin = workspacePermissions(current).manager
     const wsSettingsItems: { id: NavTab, label: string, iconName: 'sources' | 'agents' | 'retention', show: boolean }[] = [
       { id: 'sources', label: '來源連線設定', iconName: 'sources', show: isWsAdmin },
       { id: 'agents', label: 'AI 代理與政策', iconName: 'agents', show: isWsAdmin },
@@ -463,7 +464,7 @@ export function mountCollieApp(initialDemo = false) {
             }),
           ]),
 
-          nav.value === 'retention' && current?.roles.includes('workspace_admin') && !busy && h(RetentionPanel, {
+          nav.value === 'retention' && current && isWsAdmin && !busy && h(RetentionPanel, {
             key: 'retention:' + current.workspaceId,
             workspaceId: current.workspaceId,
             token: client.retentionToken(),

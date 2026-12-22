@@ -45,6 +45,9 @@
       "repair-runner": {"target": "build-repair-runner", "source": "runtimes/repair-runner/dist/repair-runner", "path": "runtime/repair-runner"}
     },
     "contracts": "contracts/",
+    "buildInputs": "ops/build-inputs.json",
+    "sdkSource": "contracts/agents/corgi/sdks/go",
+    "aiWorkers": ["collie-management", "collie-worker", "collie-repair"],
     "exclude": ["build-legacy", "build-collie", "services/collie/cmd/collie", "services/collie/cmd/collie-bridge-api", "services/collie/Dockerfile", "legacy root dist/", "Workers", "Wrangler", "D1", "legacy polling", "db/fixtures"]
   },
   "local": {
@@ -127,6 +130,7 @@
     "directWebhook": {"listener": "collie", "nativeIngress": "direct", "paths": ["/webhooks/jira/", "/webhooks/gitlab/"], "upstream": "https://collie-native:8443"},
     "receiverWebhook": {"service": "receiver", "paths": ["/webhooks/jira/", "/webhooks/gitlab/"]},
     "receiverPull": {"service": "dmz-egress", "paths": ["/api/v1/connections/{connectionId}/deliveries", "/api/v1/connections/{connectionId}/deliveries/{deliveryId}/ack"], "origin": "https://dmz-egress:8443"},
+    "trial": {"listener": "collie", "prefix": "/trial", "upstream": "http://collie-management:8080"},
     "agent": {"listener": "collie", "profile": "runtime", "paths": ["/mcp", "/bridge", "/bridge/report"], "upstream": "http://collie-worker:8088"}
   },
   "services": {

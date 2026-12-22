@@ -79,7 +79,7 @@ def sha256(path):
 
 
 def seed_pnpm(work):
-    # pnpm 11 uses a SQLite store index, CAS files and two metadata caches.
+    # pnpm 12 uses a SQLite store index, CAS files and two metadata caches.
     # Seed only the cache data, so each build performs its own policy checks.
     home = Path.home()
     if sys.platform == "darwin":
@@ -95,14 +95,14 @@ def seed_pnpm(work):
     cache_seed = Path(os.environ.get("AIREDALE_V1_PNPM_CACHE", default_cache))
     if store_seed.name != "v11":
         store_seed /= "v11"
-    if cache_seed.name != "v11":
-        cache_seed /= "v11"
+    if cache_seed.name != "v12":
+        cache_seed /= "v12"
 
     store = work / "pnpm-store"
     cache = work / "pnpm-cache"
     print("準備私人 pnpm store 與 metadata", file=sys.stderr, flush=True)
     for name in ("metadata", "metadata-full"):
-        shutil.copytree(cache_seed / name, cache / "v11" / name)
+        shutil.copytree(cache_seed / name, cache / "v12" / name)
     shutil.copytree(store_seed / "files", store / "v11/files")
     # The source index is opened immutable/read-only. Never copy store links,
     # project registrations, auth settings or lockfile-verified.jsonl.
@@ -161,7 +161,36 @@ process.stdout.write(JSON.stringify(versions));
     return {Path(path).relative_to(stage).as_posix(): version for path, version in versions.items()}
 
 
-def assemble(layout, sha, source, stage, go, env, images):
+def build_inputs(release, source, go, env):
+    sdk = relative(release["sdkSource"])
+    workspace = json.loads(output([go, "work", "edit", "-json"], source, env))
+    modules = {relative(item["DiskPath"]) for item in workspace["Use"]}
+    require({sdk, Path("contracts/agents/routing"), Path("runtimes/agent-runtime"),
+             Path("services/collie")} <= modules, "Go workspace 缺少 AI 模組")
+    check = output([sys.executable, "-I", "-B", "contracts/agents/check-sdk.py"], source, env)
+    match = re.fullmatch(r"Corgi SDK ([0-9a-f]{40}) ([0-9a-f]{40})", check)
+    require(match, "SDK 版本驗證失敗")
+    version = re.search(r"(?m)^\s*github.com/whippet/corgi/sdks/go (v0\.0\.0-\d{14}-[a-f0-9]{12})$",
+                        (source / "services/collie/go.mod").read_text())
+    require(version and version[1].endswith(match[1][:12]), "SDK 模組與來源版本不符")
+    inputs = [Path("go.work"), Path("go.work.sum"), Path("pnpm-lock.yaml")]
+    inputs.extend(module / "go.mod" for module in modules)
+    inputs.extend(module / "go.sum" for module in modules if (source / module / "go.sum").is_file())
+    return {"corgi": {"commit": match[1], "tree": match[2], "version": version[1]},
+            "sha256": {str(path): sha256(source / path) for path in inputs},
+            "workers": {name: release["artifacts"][name]["path"] for name in release["aiWorkers"]}}
+
+
+def copy_contracts(release, source, stage):
+    # The upstream SDK is a build input only. Do not redistribute its source.
+    sdk = relative(release["sdkSource"])
+    for path in regular_files(source / relative(release["contracts"])):
+        rel = path.relative_to(source)
+        if sdk not in rel.parents:
+            copy_file(path, stage / rel)
+
+
+def assemble(layout, sha, source, stage, go, env, images, inputs):
     release = layout["release"]
     for name, artifact in release["artifacts"].items():
         origin = source / relative(artifact["source"])
@@ -192,8 +221,12 @@ def assemble(layout, sha, source, stage, go, env, images):
         copy_file(migration, destination / "migrations/V1__init.sql")
         copy_file(origin / "manifest.json", destination / "manifest.json")
 
-    contracts = relative(release["contracts"])
-    copy_tree(source / contracts, stage / contracts)
+    copy_contracts(release, source, stage)
+    inventory = stage / relative(release["buildInputs"])
+    with inventory.open("x") as stream:
+        json.dump({"sha": sha, **inputs}, stream, indent=2, sort_keys=True)
+        stream.write("\n")
+    inventory.chmod(0o644)
     manifest = {
         "layoutVersion": layout["layoutVersion"],
         "sha": sha,
@@ -283,6 +316,7 @@ def build(sha):
     env.update(pnpm_config_store_dir=str(store), pnpm_config_cache_dir=str(cache),
                GOOS="linux", GOARCH="arm64", CGO_ENABLED="0", GOCACHE=str(work / "go-cache"),
                GOTMPDIR=str(work / "tmp"), GOMODCACHE=str(work / "go-mod"), GOPROXY=proxy.resolve().as_uri())
+    inputs = build_inputs(release, source, go, env)
     log = work / "build.log"
     logged(["pnpm", "install", "--offline", "--frozen-lockfile"], source, env, log, "離線安裝 workspace")
     targets = [artifact["target"] for artifact in release["artifacts"].values()]
@@ -295,7 +329,8 @@ def build(sha):
         require(not directory.is_symlink(), f"拒絕發行目錄的符號連結：{directory}")
         directory.mkdir(exist_ok=True)
     stage = Path(tempfile.mkdtemp(prefix=".pending-", dir=final.parent))
-    assemble(layout, sha, source, stage, go, env, images)
+    require(inputs == build_inputs(release, source, go, env), "建置期間依賴已變更")
+    assemble(layout, sha, source, stage, go, env, images, inputs)
     require(not os.path.lexists(final), f"發行目錄已存在：{final}")
     stage.rename(final)
     print(final)

@@ -43,6 +43,15 @@ with operator_member as (
 ), tasks as (
     select state,count(*) total,count(*) filter(where deadline<=now() and state not in
         ('completed','cancelled','failed')) overdue from agent_tasks group by state
+), agent_health as (
+    select count(*) filter(where state='reconciling') pending_lookup,
+           count(*) filter(where state='cancelling') pending_stop_or_release,
+           count(*) filter(where ended_at is null and lease_until<=now()) expired_leases,
+           (select count(*) from agent_instances where revoked_at is not null) revoked_instances,
+           (select count(*) from audit_logs where organization_id=$1 and workspace_id=$2
+              and action like 'agent.%' and outcome in ('denied','rejected')) denied_operations,
+           (select count(*) from agent_attempt_events) recorded_events
+    from agent_attempts
 ), receipts as (
     select state,count(*) total,min(updated_at) oldest_update from operation_receipts group by state
 ), links as (
@@ -53,6 +62,7 @@ select jsonb_build_object(
     'requests',coalesce((select jsonb_agg(r order by created_at desc) from requests r),'[]'),
     'receipts',coalesce((select jsonb_agg(r order by state) from receipts r),'[]'),
     'queue',coalesce((select jsonb_agg(q order by state) from queue q),'[]'),
+    'agentHealth',(select to_jsonb(h) from agent_health h),
     'agents',coalesce((select jsonb_agg(i order by id) from instances i),'[]'),
     'tasks',coalesce((select jsonb_agg(t order by state) from tasks t),'[]'),
     'sources',coalesce((select jsonb_agg(s order by id) from sources s),'[]'),

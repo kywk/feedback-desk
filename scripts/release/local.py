@@ -629,6 +629,7 @@ class Run:
         env = config[name].get("environment", {})
         scope = [env.get(key) for key in ("COLLIE_ORG_ID", "COLLIE_WORKSPACE_ID", "COLLIE_WORKER_USER")]
         if not any(scope):
+            require(not env.get("COLLIE_ANALYSIS_CONFIG"), "分析 Worker 缺少工作區身分")
             return False
         require(all(value and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value)
                     for value in scope), f"{name} 工作區身分設定不完整")

@@ -1,5 +1,6 @@
 """Synthetic application renders only. No Docker, network or existing runs."""
 from pathlib import Path
+import json
 import secrets
 import tempfile
 import unittest
@@ -44,7 +45,7 @@ class ScopeTest(unittest.TestCase):
             "collie-management": {"COLLIE_CONNECTION_ENDPOINTS", "COLLIE_EXTERNAL_VERIFIER_KEY",
                                   "COLLIE_OIDC_CLIENT_SECRET", "COLLIE_NATIVE_GRANTS",
                                   "COLLIE_RETENTION_INTERVAL", "COLLIE_RETENTION_USER"},
-            "collie-worker": {"COLLIE_BINDING_ID", "COLLIE_ANALYSIS_CONFIG"},
+            "collie-worker": {"COLLIE_BINDING_ID"},
             "collie-native": set(),
             "collie-repair": {"COLLIE_REPAIR_MODE"},
             "collie-vault": set(),
@@ -83,6 +84,74 @@ class ScopeTest(unittest.TestCase):
                         self.assertEqual(values["METRICS_ADDR"], "127.0.0.1:9464")
                     else:
                         self.assertNotIn("METRICS_ADDR", values)
+
+    def test_ai_scope(self):
+        r = self.run_config
+        inputs = {"COLLIE_AI_PROBE_CIDRS": "192.0.2.1/32"}
+        files = {
+            "collie-management": {"COLLIE_AGENT_SERVICES": "collie-agent-services.json",
+                                  "COLLIE_TRIAL_PULL": "collie-trial-pull.json"},
+            "collie-worker": {"COLLIE_ANALYSIS_CONFIG": "collie-analysis.json"},
+            "collie-repair": {"COLLIE_REPAIR_CONFIG": "collie-repair.json"},
+        }
+        for mapping in files.values():
+            for key, filename in mapping.items():
+                inputs[key] = "/run/v1/config/" + filename
+                render.write_private(r.config / filename, b"{}")
+        for name, mapping in files.items():
+            path = r.env / (name + ".env")
+            for enabled in (False, True, True, False):
+                render.write_env(path, inputs if enabled else {})
+                env, mounts = self.application(name)
+                expected = set(mapping)
+                if name == "collie-management":
+                    expected.add("COLLIE_AI_PROBE_CIDRS")
+                self.assertEqual(inputs.keys() & env.keys(), expected if enabled else set())
+                for key in inputs:
+                    if key != "COLLIE_AI_PROBE_CIDRS":
+                        self.assertEqual(any(m["target"] == inputs[key] and m["read_only"] for m in mounts),
+                                         enabled and key in mapping)
+                self.assertEqual(render.bind(r.private / "journal" / name, "/run/v1/journal", False) in mounts,
+                                 enabled)
+                self.assertEqual(any(m["target"] == "/run/v1/agent-keys" for m in mounts),
+                                 enabled and name == "collie-management")
+        path = r.env / "collie-management.env"
+        for invalid in ({"COLLIE_TRIAL_PULL": inputs["COLLIE_TRIAL_PULL"]},
+                        {"COLLIE_AGENT_SERVICES": self.marker}):
+            render.write_env(path, invalid)
+            with self.assertRaises(render.RenderError):
+                self.application("collie-management")
+        render.write_env(path, inputs)
+        (r.config / "agent-keys/bad").symlink_to(path)
+        with self.assertRaises(render.RenderError):
+            self.application("collie-management")
+
+    def test_ai_inventory(self):
+        r = self.run_config
+        release = render.LAYOUT["release"]
+        workers = {name: release["artifacts"][name]["path"] for name in release["aiWorkers"]}
+        r.manifest = {"sha": "a" * 40, "files": dict.fromkeys(workers.values())}
+        inputs = {"sha": r.manifest["sha"], "workers": workers,
+                  "sha256": dict.fromkeys(["go.work", "go.work.sum", release["sdkSource"] + "/go.mod",
+                                           "contracts/agents/routing/go.mod"])}
+        path = r.release_path(release["buildInputs"])
+        path.write_text(json.dumps(inputs))
+        r.verify_ai_inputs()
+        r.manifest["sha"] = "b" * 40
+        with self.assertRaises(render.RenderError):
+            r.verify_ai_inputs()
+        r.manifest["sha"] = inputs["sha"]
+        del r.manifest["files"][workers["collie-worker"]]
+        with self.assertRaises(render.RenderError):
+            r.verify_ai_inputs()
+
+    def test_trial_routes(self):
+        for enabled in (True, False):
+            config = render.gateway_config(["collie"], False, enabled)
+            for path in ("/mcp", "/bridge", "/bridge/report"):
+                self.assertIn("location = " + path + " {", config)
+                self.assertEqual("location = /trial" + path + " {" in config, enabled)
+                self.assertEqual("http://collie-management:8080" + path + "$is_args$args" in config, enabled)
 
     def test_reject_unsafe_inputs(self):
         r = self.run_config

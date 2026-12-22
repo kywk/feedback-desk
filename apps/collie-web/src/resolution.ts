@@ -43,8 +43,8 @@ export function useResolution(client: Client, workspace: string, task: ReturnTyp
       const pair = { planId, environmentId }
       const verify = (mode: 'inspect' | 'whippet') => send({ path: 'verifications', body: { ...pair, mode } })
       const testable = writable && deploymentDigest && ['deployed', 'failed', 'inconclusive'].includes(state)
-      return h('section', { key: planId + environmentId, 'aria-label': '方案 ' + planId + ' 環境 ' + environmentId }, [
-        h('h4', states[state]), h('p', '方案 ' + planId), h('p', '環境 ' + environmentId),
+      return h('section', { class: 'source-form-section', key: planId + environmentId, 'aria-label': '方案 ' + planId + ' 環境 ' + environmentId }, [
+        h('h4', [h('span', { class: 'badge badge-' + (state === 'passed' ? 'ok' : state === 'failed' ? 'danger' : 'neutral') }, states[state])]), h('p', '方案 ' + planId), h('p', '環境 ' + environmentId),
         writable && state !== 'verifying' && button('查證部署', () => verify('inspect')),
         testable && button('啟動 Whippet 實測', () => verify('whippet')),
         testable && deploymentDigest && h('details', [
@@ -83,12 +83,12 @@ export function useResolution(client: Client, workspace: string, task: ReturnTyp
 
     return h('div', [
       button(current ? '更新案例與驗證' : '查看案例與驗證', () => run(() => read(tid))),
-      current && h('section', { key: current.tag }, [
+      current && h('section', { class: 'sources-shell', key: current.tag }, [
         h('h3', '共用案例'),
         h('p', writable ? '只列出可見工單。操作時會重新確認權限。' : '目前工單僅供查閱。'),
         ...current.item.cases.map(({ caseId, ticketIds }) => {
           const linked = ticketIds.includes(tid)
-          return h('article', { key: caseId, 'aria-label': '案例 ' + caseId }, [
+          return h('article', { class: 'source-form-section', key: caseId, 'aria-label': '案例 ' + caseId }, [
             h('strong', '案例 ' + caseId), h('p', '可見工單 ' + ticketIds.join('、')),
             writable && button(linked ? '解除本單關聯' : '確認關聯本單', () =>
               send({ path: 'case-links', body: { action: linked ? 'release' : 'confirm', caseId } })),

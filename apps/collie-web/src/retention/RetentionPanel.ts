@@ -134,7 +134,7 @@ export default defineComponent({
 
     function editor(policy: Policy, org = false) {
       const scope = org ? '組織' : '工作區'
-      return h('form', { key: scope, onSubmit(event: SubmitEvent) {
+      return h('form', { class: 'source-form-section source-form-grid', key: scope, onSubmit(event: SubmitEvent) {
         event.preventDefault()
         const data = new FormData(event.currentTarget as HTMLFormElement)
         save(org ? 'organization-policy' : 'policy', {
@@ -147,7 +147,7 @@ export default defineComponent({
         h('label', [scope + '定期清理', h('select', { name: 'enabled', value: policy.enabled ? 'yes' : 'no' }, [
           h('option', { value: 'no' }, '關閉'), h('option', { value: 'yes' }, '允許'),
         ])]),
-        h('button', { disabled: busy.value }, '儲存' + scope + '政策'),
+        h('button', { class: 'primary', disabled: busy.value }, '儲存' + scope + '政策'),
       ])
     }
 
@@ -156,7 +156,7 @@ export default defineComponent({
       const org = data.organizationPolicy
       const plan = preview.value
       return [
-        h('div', { class: 'usage' }, data.categories.map(c => h('article', [
+        h('div', { class: 'usage' }, data.categories.map(c => h('article', { class: 'source-form-section', key: c.category }, [
           h('strong', labels.get(c.category) ?? '其他'),
           h('p', Number(c.count) + ' 筆 · ' + bytes(c.bytes)),
           h('small', (c.days === null ? '長期保存' : '保存 ' + Number(c.days) + ' 天') +
@@ -169,7 +169,7 @@ export default defineComponent({
           : h('p', '組織預設值為 ' + Number(org.days) + ' 天，' + schedule(org.enabled) + '。'),
         log && editor(log),
         h('h3', '案件保留'),
-        h('form', { onSubmit(event: SubmitEvent) {
+        h('form', { class: 'source-form-section source-form-grid', onSubmit(event: SubmitEvent) {
           event.preventDefault()
           const caseId = String(new FormData(event.currentTarget as HTMLFormElement).get('caseId')).toLowerCase()
           save('hold', { caseId, held: true })
@@ -206,13 +206,13 @@ export default defineComponent({
       ]
     }
 
-    return () => h('details', { class: 'retention', onToggle(event: Event) {
+    return () => h('details', { class: 'retention panel', onToggle(event: Event) {
       opened.value = (event.target as HTMLDetailsElement).open
       if (opened.value) refresh()
       else reset()
     } }, [
       h('summary', '資料保存與清理'),
-      opened.value && h('section', [
+      opened.value && h('section', { class: 'sources-shell' }, [
         h('div', { class: 'row heading' }, [h('h2', '工作區用量'), button('重新整理用量', refresh)]),
         h('div', { role: 'status' }, busy.value ? '處理中…' : message.value),
         cleaned.value && items('實際清理', cleaned.value),

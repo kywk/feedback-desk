@@ -16,6 +16,7 @@ const names = {
 export function useTracking(client: Client, id: string, space: Schema['Workspace'],
   run: (job: () => Promise<void>) => void) {
   const task = shallowRef<Awaited<ReturnType<Client['task']>>>()
+  const heading = shallowRef('')
   const rows = shallowRef<Row[]>()
   const team = space.roles.some(role => ['viewer', 'developer', 'workspace_admin', 'reviewer'].includes(role))
   function reset() {
@@ -25,11 +26,12 @@ export function useTracking(client: Client, id: string, space: Schema['Workspace
 
   function render(tid: string, busy: boolean, stop: () => void) {
     const button = (label: string, onClick: () => void) => h('button', { type: 'button', disabled: busy, onClick }, label)
-    const query = (load: () => Promise<Row[]>) => run(async () => {
+    const query = (title: string, load: () => Promise<Row[]>) => run(async () => {
       reset()
+      heading.value = title
       rows.value = await load()
     })
-    const lookup = (op: string) => query(async () => [await client.operation(id, op)])
+    const lookup = (op: string) => query('操作收據', async () => [await client.operation(id, op)])
     const current = task.value?.item
     const result: VNodeChild[] = [
       h('h3', '操作追蹤'),
@@ -37,17 +39,20 @@ export function useTracking(client: Client, id: string, space: Schema['Workspace
         field('操作 ID', 'operationId', uuid), h('button', '查詢收據'),
       ]),
       team && h('div', { class: 'row' }, [
-        button('事件紀錄', () => query(() => client.events(id, tid))),
-        button('排程工作', () => query(() => client.jobs(id, tid))),
-        button('工單收據', () => query(() => client.receipts(id, tid))),
+        button('事件紀錄', () => query('事件紀錄', () => client.events(id, tid))),
+        button('排程工作', () => query('排程工作', () => client.jobs(id, tid))),
+        button('工單收據', () => query('工單收據', () => client.receipts(id, tid))),
       ]),
+      rows.value && h('h4', { role: 'status' }, heading.value + '（' + rows.value.length + ' 筆）'),
       rows.value?.length === 0 && h('p', '尚無紀錄。'),
     ]
     for (const row of rows.value ?? []) {
       const fields = Object.entries(names).flatMap(([key, name]) =>
-        Object.hasOwn(row, key) ? [name + ' ' + row[key as keyof Row]] : [])
+        Object.hasOwn(row, key) ? [h('dt', name), h('dd', key === 'state'
+          ? h('span', { class: 'badge badge-neutral' }, String(Reflect.get(row, key)))
+          : String(Reflect.get(row, key)))] : [])
       result.push(h('article', [
-        fields.join('\n'),
+        h('dl', { class: 'source-specs' }, fields),
         h('div', { class: 'row' }, [
           row.operationId && button('查看最新收據', () => lookup(row.operationId!)),
           'taskId' in row && row.taskId && button('查看任務', () => run(async () => {

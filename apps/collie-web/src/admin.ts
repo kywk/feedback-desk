@@ -73,7 +73,9 @@ export const Administration = defineComponent((props: Props) => {
   function createForm() {
     return form(busy.value, create, [
       h('h2', '建立工作區'),
-      field('名稱', 'name'), field('識別碼', 'slug', { pattern: '[a-z0-9]+(-[a-z0-9]+)*', placeholder: '小寫英數，可用連字號分隔' }),
+      h('div', { class: 'source-form-grid' }, [
+        field('名稱', 'name'), field('識別碼', 'slug', { pattern: '[a-z0-9]+(-[a-z0-9]+)*', placeholder: '小寫英數，可用連字號分隔' }),
+      ]),
       select('套用範本', 'template', [['', '不套用'], ...templates.value.map(t => [t.templateId, t.name + ' · v' + t.version])]),
       h('p', '只複製政策設定。成員、憑證與連線授權需另行設定。'),
       h('div', { class: 'row' }, [h('button', { class: 'primary' }, '建立工作區'), cancel()]),
@@ -97,16 +99,16 @@ export const Administration = defineComponent((props: Props) => {
       select('組織連線', 'connection', available.map(c => [c.connectionId, c.name + ' · ' + c.kind])),
       field('新 API 密鑰 ID', 'secret', { autocomplete: 'off' }),
       h('p', '輪替後須重新授權，並逐一啟用來源。'),
-      h('div', { class: 'row' }, [h('button', '確認輪替'), cancel()]),
+      h('div', { class: 'row' }, [h('button', { class: 'danger' }, '確認輪替'), cancel()]),
     ])
   }
 
   function grantForm() {
-    const existing = grants.value.map(g => h('div', { class: 'row', key: g.grantId }, [h('p', [
+    const existing = grants.value.map(g => h('div', { class: 'source-form-section', key: g.grantId }, [h('p', [
       connections.value.find(c => c.connectionId === g.connectionId)?.name ?? '未啟用連線',
       g.resourceRef, g.mode, g.actions.map(a => actions[a]).join('、'),
     ].join(' · ')), connections.value.some(c => c.connectionId === g.connectionId && ['jira', 'gitlab'].includes(c.kind)) &&
-      h('button', { type: 'button', onClick: () => run(async () => {
+      h('button', { type: 'button', class: 'danger', onClick: () => run(async () => {
         if (space && await client.revokeGrant(space.workspaceId, g.grantId,
           item => confirm('撤銷「' + item.resourceRef + '」的 ' + item.actions.map(a => actions[a]).join('、') + ' 授權並停用來源？'))) finishChange()
       }) }, '撤銷授權')]))
@@ -119,15 +121,18 @@ export const Administration = defineComponent((props: Props) => {
       select('組織連線', 'connection', [['', '請選擇連線'], ...connections.value.map(c => [c.connectionId, c.name + ' · ' + c.kind])], { required: true }),
       field('資源參照', 'resource'),
       select('模式', 'mode', [['hybrid', '混合'], ['api', 'API'], ['webhook', 'Webhook']]),
-      h('div', { class: 'row' }, Object.entries(actions).map(([value, text]) =>
+      h('fieldset', { class: 'source-form-section' }, [h('legend', '允許的動作（至少一項）'),
+        h('div', { class: 'row' }, Object.entries(actions).map(([value, text]) =>
         h('label', { class: 'check' }, [h('input', { type: 'checkbox', name: 'action', value }), text]))),
+      ]),
       h('div', { class: 'row' }, [h('button', { class: 'primary' }, '確認授權'), cancel()]),
     ])
   }
 
-  return () => h('div', [
-    admin.value && !panel.value && h('div', { class: 'row admin' }, [
-      h('button', { disabled: busy.value, onClick: () => open('create') }, '＋ 建立工作區'),
+  return () => h('div', { class: 'sources-shell' }, [
+    admin.value && !panel.value && h('div', { class: 'source-form-section' }, [
+      h('p', '建立工作區，或管理目前工作區可使用的組織連線。'),
+      h('button', { class: 'primary', disabled: busy.value, onClick: () => open('create') }, '＋ 建立工作區'),
       space && h('button', { disabled: busy.value, onClick: () => open('grant') }, '連線授權'),
     ]),
     notice(),

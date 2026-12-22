@@ -231,10 +231,17 @@ export const AgentSettings = defineComponent(({ client, id, denied }: Props) => 
     ]
   }
 
-  return () => h('section', { class: 'agents' }, [
-    h('div', { class: 'row' }, [
-      ...['Agent 管理', '分析政策', '程式庫'].map(name => button(name, () => open(name))),
-      tab.value && button('收合設定', () => open('')),
+  return () => h('section', { class: 'panel agents' }, [
+    h('div', { class: 'segmented-tabs', role: 'tablist', 'aria-label': 'AI 代理與政策分頁' }, [
+      ...['Agent 管理', '分析政策', '程式庫'].map(name => h('button', {
+        type: 'button',
+        role: 'tab',
+        disabled: busy.value,
+        'aria-selected': tab.value === name,
+        class: 'tab-btn' + (tab.value === name ? ' is-active' : ''),
+        onClick: () => open(name),
+      }, name)),
+      tab.value && h('button', { type: 'button', class: 'tab-btn', disabled: busy.value, onClick: () => open('') }, '收合設定'),
     ]),
     notice(),
     issued.value && h('aside', [

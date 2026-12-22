@@ -1,12 +1,7 @@
 .retention { margin-top: 1rem }
-.retention summary { color: var(--teal); cursor: pointer; font-weight: 600; padding-block: .65rem }
+.retention summary { color: var(--accent); cursor: pointer; font-weight: 600; padding-block: .65rem }
 .retention .usage, .retention .records { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)) }
 .retention .records { padding: 0; list-style: none; margin: 0 }
 .retention li { border-top: 1px solid var(--line); padding-block: .7rem }
-.retention form { display: flex; flex-wrap: wrap; align-items: end; gap: .75rem }
-.retention form label { flex: 1 1 11rem }
-.retention dialog { color: inherit; width: min(36rem, 92vw); border: none; border-radius: .9rem; padding: var(--pad) }
-.retention dialog::backdrop { background: #102d30a8 }
 .retention dialog p { margin-block: 1rem }
-.retention .danger { background: #992f24; color: white }
-.retention .danger:hover:enabled { background: #79251d }
+.retention { overflow-wrap: anywhere }

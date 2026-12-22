@@ -5,9 +5,12 @@ import { createAccess } from './access.ts'
 import RetentionPanel from './retention/RetentionPanel.ts'
 import { workspacePermissions } from './workbench/permissions.ts'
 import { Administration } from './admin.ts'
-import { Workbench, readiness, type WorkbenchSection } from './workbench.ts'
+import { Workbench, readiness } from './workbench.ts'
 import { createDemoClient, demoOrganizations, demoPrincipal, demoWorkspaces } from './demo-client.ts'
 import { icon } from './icons.ts'
+import { useNavigation } from './shell/navigation.ts'
+import { sidebar } from './shell/Sidebar.ts'
+import { workspaceHeader } from './shell/WorkspaceHeader.ts'
 import '@airedale/ui/style.css'
 import './style.css'
 
@@ -15,22 +18,9 @@ const access = createAccess()
 const { view } = access
 const provider = import.meta.env.VITE_COLLIE_OIDC_PROVIDER_ID
 
-const roles: Record<Schema['Workspace']['roles'][number], string> = {
-  workspace_admin: '工作區管理員',
-  developer: '開發人員',
-  reviewer: '審查人員',
-  viewer: '檢視人員',
-  reporter: '報案人',
-}
-
-type NavTab = WorkbenchSection | 'retention' | 'admin'
-
 export function mountCollieApp(initialDemo = false) {
-  const nav = ref<NavTab>('tickets')
-  const sidebarCollapsed = ref(false)
-  const mobileNavOpen = ref(false)
-  const accountMenuOpen = ref(false)
-  const wsMenuOpen = ref(false)
+  const navigation = useNavigation()
+  const { nav, sidebarCollapsed, mobileNavOpen, accountMenuOpen, wsMenuOpen, dismissMenus } = navigation
   const workspacesByOrg = reactive<Record<string, Schema['WorkspaceSummary'][]>>({})
 
   const demo = reactive({
@@ -223,169 +213,22 @@ export function mountCollieApp(initialDemo = false) {
     }
 
     const isWsAdmin = workspacePermissions(current).manager
-    const wsSettingsItems: { id: NavTab, label: string, iconName: 'sources' | 'agents' | 'retention', show: boolean }[] = [
-      { id: 'sources', label: '來源連線設定', iconName: 'sources', show: isWsAdmin },
-      { id: 'agents', label: 'AI 代理與政策', iconName: 'agents', show: isWsAdmin },
-      { id: 'retention', label: '保存與合規', iconName: 'retention', show: isWsAdmin && !isDemo },
-    ]
-    const visibleWsSettings = wsSettingsItems.filter(item => item.show)
     const showOrgAdmin = !!org && (user.platformAdmin || organizationAdmin.value)
-    const inWsSetting = nav.value === 'sources' || nav.value === 'agents' || nav.value === 'retention'
-
-    const selectNav = (id: NavTab) => {
-      nav.value = id
-      mobileNavOpen.value = false
-      wsMenuOpen.value = false
-    }
-
     const currentOrg = orgs.find(o => o.organizationId === org)
-    const userInitial = (user.displayName.trim()[0] || 'U').toUpperCase()
 
     return h('div', {
       class: 'app-shell' +
         (sidebarCollapsed.value ? ' is-collapsed' : '') +
         (mobileNavOpen.value ? ' nav-open' : ''),
     }, [
-      h('aside', { class: 'sidebar', 'aria-label': '主導覽' }, [
-        h('div', { class: 'sidebar-head' }, [
-          h('div', { class: 'sidebar-brand' }, [
-            h('span', { class: 'brand-mark', 'aria-hidden': 'true' }),
-            !sidebarCollapsed.value && h('div', [
-              h('strong', 'Collie'),
-              h('small', 'Issue & AI Ops'),
-            ]),
-          ]),
-          h('button', {
-            type: 'button',
-            class: 'icon-btn sidebar-toggle-btn',
-            title: sidebarCollapsed.value ? '展開左側欄' : '收合左側欄',
-            'aria-label': sidebarCollapsed.value ? '展開左側欄' : '收合左側欄',
-            'aria-expanded': !sidebarCollapsed.value,
-            onClick: () => { sidebarCollapsed.value = !sidebarCollapsed.value },
-          }, [icon('sidebarToggle', 16)]),
-        ]),
-
-        /* 主區域：直接攤平組織與工作區，點選即直達該工作區工單佇列 */
-        h('div', { class: 'sidebar-scroll' }, [
-          h('nav', { class: 'sidebar-section', 'aria-label': '組織與工作區工單' }, [
-            ...orgs.map(o => {
-              const spaces = orgSpaces(o.organizationId)
-              return h('div', { class: 'sidebar-org-group', key: o.organizationId }, [
-                !sidebarCollapsed.value && h('div', { class: 'sidebar-org-label' }, [
-                  icon('building', 13),
-                  h('span', o.name),
-                ]),
-                !isDemo && !spaces.length && workspacesByOrg[o.organizationId] && h('button', {
-                  class: 'nav-item', disabled: busy, title: o.name,
-                  onClick: async () => {
-                    await access.selectOrg(o.organizationId)
-                    nav.value = 'tickets'
-                  },
-                }, '選取組織'),
-                ...spaces.map(w => {
-                  const isCurrent = current?.workspaceId === w.workspaceId
-                  const isActiveTickets = isCurrent && nav.value === 'tickets'
-                  return h('button', {
-                    type: 'button',
-                    key: w.workspaceId,
-                    disabled: busy,
-                    title: `${o.name} · ${w.name}（工單佇列）`,
-                    class: 'nav-item workspace-nav-item' + (isActiveTickets ? ' is-active' : isCurrent ? ' is-selected' : ''),
-                    'aria-current': isActiveTickets ? 'page' : undefined,
-                    onClick: () => switchWorkspace(o.organizationId, w.workspaceId),
-                  }, [
-                    sidebarCollapsed.value
-                      ? h('span', { class: 'ws-mini-badge', 'aria-hidden': 'true' }, w.name.slice(0, 1))
-                      : [
-                          icon('inbox', 16),
-                          h('span', { class: 'workspace-nav-text' }, w.name),
-                        ],
-                  ])
-                }),
-              ])
-            }),
-          ]),
-
-          showOrgAdmin && h('nav', { class: 'sidebar-section sidebar-admin-section', 'aria-label': '組織管理' }, [
-            !sidebarCollapsed.value && h('div', { class: 'sidebar-section-label' }, '組織管理'),
-            h('button', {
-              type: 'button',
-              title: '組織與授權',
-              class: 'nav-item' + (nav.value === 'admin' ? ' is-active' : ''),
-              'aria-current': nav.value === 'admin' ? 'page' : undefined,
-              onClick: () => selectNav('admin'),
-            }, [
-              icon('admin', 16),
-              !sidebarCollapsed.value && h('span', '組織與授權'),
-            ]),
-          ]),
-        ]),
-
-        /* 底部：帳號資訊與登出選單 */
-        h('div', { class: 'sidebar-footer' }, [
-          h('div', { class: 'account-menu-wrap' }, [
-            accountMenuOpen.value && h('div', {
-              class: 'account-popover',
-              role: 'menu',
-              'aria-label': '帳號與操作選單',
-            }, [
-              h('div', { class: 'popover-header' }, [
-                h('strong', user.displayName),
-                h('small', (user.platformAdmin ? '平台管理員' : '團隊成員') + (currentOrg ? ' · ' + currentOrg.name : '')),
-                current && h('div', { class: 'role-tags' },
-                  current.roles.length
-                    ? current.roles.map(r => h('span', { class: 'role-tag', key: r }, roles[r]))
-                    : [h('span', { class: 'role-tag' }, '未授予角色')],
-                ),
-              ]),
-              h('div', { class: 'popover-actions' }, [
-                h('button', {
-                  type: 'button',
-                  role: 'menuitem',
-                  class: 'popover-item',
-                  disabled: busy,
-                  onClick: refresh,
-                }, [icon('refresh', 15), h('span', '重新整理權限')]),
-                h('button', {
-                  type: 'button',
-                  role: 'menuitem',
-                  class: 'popover-item popover-danger',
-                  disabled: busy,
-                  onClick: () => {
-                    accountMenuOpen.value = false
-                    if (isDemo) exitDemo()
-                    else access.logout()
-                  },
-                }, [icon('logout', 15), h('span', isDemo ? '離開預覽返回登入' : '登出')]),
-              ]),
-            ]),
-
-            h('button', {
-              type: 'button',
-              class: 'account-trigger' + (accountMenuOpen.value ? ' is-open' : ''),
-              'aria-haspopup': 'menu',
-              'aria-expanded': accountMenuOpen.value,
-              title: user.displayName,
-              onClick: () => { accountMenuOpen.value = !accountMenuOpen.value },
-            }, [
-              h('span', { class: 'avatar-badge', 'aria-hidden': 'true' }, userInitial),
-              !sidebarCollapsed.value && h('span', { class: 'account-trigger-meta' }, [
-                h('strong', user.displayName),
-                h('small', user.platformAdmin ? '平台管理員' : '團隊成員'),
-              ]),
-              !sidebarCollapsed.value && icon('chevrons', 15),
-            ]),
-          ]),
-        ]),
-      ]),
-
+      sidebar({
+        navigation, user, current, currentOrg, orgs, busy, isDemo, showOrgAdmin, orgSpaces,
+        loaded: id => !!workspacesByOrg[id], selectOrg: access.selectOrg, switchWorkspace, refresh,
+        logout: isDemo ? exitDemo : access.logout,
+      }),
       (mobileNavOpen.value || accountMenuOpen.value || wsMenuOpen.value) && h('div', {
         class: mobileNavOpen.value ? 'sidebar-scrim' : 'menu-backdrop',
-        onClick: () => {
-          mobileNavOpen.value = false
-          accountMenuOpen.value = false
-          wsMenuOpen.value = false
-        },
+        onClick: dismissMenus,
       }),
 
       h('div', { class: 'workspace-frame' }, [
@@ -398,53 +241,7 @@ export function mountCollieApp(initialDemo = false) {
           h('button', { type: 'button', class: 'ghost-sm', onClick: exitDemo }, '切換至登入頁'),
         ]),
 
-        h('header', { class: 'topbar' }, [
-          h('div', { class: 'row compact' }, [
-            h('button', {
-              type: 'button',
-              class: 'icon-btn mobile-menu-btn',
-              'aria-label': '切換導覽選單',
-              'aria-expanded': mobileNavOpen.value,
-              onClick: () => { mobileNavOpen.value = !mobileNavOpen.value },
-            }, [icon('menu', 18)]),
-            h('div', { class: 'topbar-title' }, [
-              h('h1', current ? current.name : '選擇工作區'),
-              current && h('code', current.slug),
-            ]),
-          ]),
-          h('div', { class: 'row compact' }, [
-            current && visibleWsSettings.length > 0 && h('div', { class: 'ws-menu-wrap' }, [
-              h('button', {
-                type: 'button',
-                class: inWsSetting || wsMenuOpen.value ? 'ws-settings-btn is-active' : 'ws-settings-btn',
-                disabled: busy,
-                'aria-haspopup': 'menu',
-                'aria-expanded': wsMenuOpen.value,
-                onClick: () => { wsMenuOpen.value = !wsMenuOpen.value },
-              }, [
-                icon('settings', 15),
-                h('span', '工作區設定'),
-              ]),
-              wsMenuOpen.value && h('div', {
-                class: 'ws-popover',
-                role: 'menu',
-                'aria-label': '工作區設定選單',
-              }, [
-                h('div', { class: 'popover-section-label ws-popover-title' }, current.name),
-                ...visibleWsSettings.map(item => h('button', {
-                  type: 'button',
-                  role: 'menuitem',
-                  key: item.id,
-                  class: 'popover-item' + (nav.value === item.id ? ' is-active' : ''),
-                  onClick: () => selectNav(item.id),
-                }, [
-                  h('span', { class: 'row compact' }, [icon(item.iconName, 15), h('span', item.label)]),
-                  nav.value === item.id && icon('check', 14),
-                ])),
-              ]),
-            ]),
-          ]),
-        ]),
+        workspaceHeader(navigation, current, busy, isDemo),
 
         h('main', { class: 'desk-content' }, [
           statusMsg && h('div', { role: 'status', class: 'status-banner' }, statusMsg),

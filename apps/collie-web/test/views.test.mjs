@@ -1,0 +1,51 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { ref } from 'vue'
+import { renderToString } from 'vue/server-renderer'
+import { useNavigation } from '../src/shell/navigation.ts'
+import { workspaceHeader } from '../src/shell/WorkspaceHeader.ts'
+import { sidebar } from '../src/shell/Sidebar.ts'
+import { useTicketList } from '../src/workbench/TicketList.ts'
+
+test('切換工作區設定會收合抽屜和選單，關閉遮罩不會改變所在頁', () => {
+  const state = useNavigation()
+  state.mobileNavOpen.value = state.wsMenuOpen.value = true
+  state.selectNav('sources')
+  assert.equal(state.mobileNavOpen.value, false)
+  assert.equal(state.wsMenuOpen.value, false)
+  state.accountMenuOpen.value = true
+  state.dismissMenus()
+  assert.equal(state.accountMenuOpen.value, false)
+  assert.equal(state.nav.value, 'sources')
+})
+
+test('工作區管理入口隨角色切換清除，預覽不發出保存請求', async () => {
+  const nav = useNavigation()
+  nav.wsMenuOpen.value = true
+  const header = (roles, demo = false) => renderToString(workspaceHeader(nav, { name: 'A', roles }, false, demo))
+  assert.match(await header(['workspace_admin']), /來源連線設定.*AI 代理與政策.*保存與合規/)
+  assert.doesNotMatch(await header(['workspace_admin'], true), /保存與合規/)
+  for (const role of ['developer', 'reviewer', 'viewer', 'reporter'])
+    assert.doesNotMatch(await header([role]), /工作區設定|來源連線|AI 代理|保存與合規/)
+})
+
+test('空組織載入後提供選取入口，組織管理只隨組織授權顯示', async () => {
+  const props = { navigation: useNavigation(), user: { displayName: 'Demo' },
+    orgs: [{ organizationId: 'o', name: 'Org' }], orgSpaces: () => [], loaded: () => false }
+  assert.doesNotMatch(await renderToString(sidebar(props)), /選取組織|組織與授權/)
+  assert.match(await renderToString(sidebar({ ...props, loaded: () => true, showOrgAdmin: true })), /選取組織.*組織與授權/)
+})
+
+test('清單與看板共用工單資料，唯讀角色不會顯示移動控制項', async () => {
+  const viewMode = ref('list')
+  const list = useTicketList({ filters: ref({}), sources: ref([]), viewMode, busy: ref(false),
+    pendingMove: ref(), engineer: false, source: () => '來源' })
+  const page = { items: [{ ticketId: 't', displayKey: 'T1', summary: '測試', status: 'open',
+    control: 'active', sourceKind: 'builtin', updatedAt: '2026-01-02T00:00:00Z' }] }
+  assert.match(await renderToString(list({ items: [] })), /目前沒有符合條件/)
+  assert.match(await renderToString(list(page)), /<table.*T1.*測試.*來源/)
+  viewMode.value = 'board'
+  const html = await renderToString(list(page))
+  assert.match(html, /工單看板.*T1/)
+  assert.doesNotMatch(html, /kanban-move-select|<table/)
+})

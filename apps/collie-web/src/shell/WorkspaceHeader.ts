@@ -1,0 +1,64 @@
+import { h } from 'vue'
+import type { Schema } from '../api.ts'
+import { icon } from '../icons.ts'
+import { workspacePermissions } from '../workbench/permissions.ts'
+import type { Navigation, NavTab } from './navigation.ts'
+
+export function workspaceHeader(navigation: Navigation, current: Schema['Workspace'] | undefined, busy: boolean, isDemo: boolean) {
+  const { nav, mobileNavOpen, wsMenuOpen, selectNav } = navigation
+  const isWsAdmin = workspacePermissions(current).manager
+  const wsSettingsItems: { id: NavTab, label: string, iconName: 'sources' | 'agents' | 'retention', show: boolean }[] = [
+    { id: 'sources', label: '來源連線設定', iconName: 'sources', show: isWsAdmin },
+    { id: 'agents', label: 'AI 代理與政策', iconName: 'agents', show: isWsAdmin },
+    { id: 'retention', label: '保存與合規', iconName: 'retention', show: isWsAdmin && !isDemo },
+  ]
+  const visibleWsSettings = wsSettingsItems.filter(item => item.show)
+  const inWsSetting = nav.value === 'sources' || nav.value === 'agents' || nav.value === 'retention'
+  return h('header', { class: 'topbar' }, [
+    h('div', { class: 'row compact' }, [
+      h('button', {
+        type: 'button',
+        class: 'icon-btn mobile-menu-btn',
+        'aria-label': '切換導覽選單',
+        'aria-expanded': mobileNavOpen.value,
+        onClick: () => { mobileNavOpen.value = !mobileNavOpen.value },
+      }, [icon('menu', 18)]),
+      h('div', { class: 'topbar-title' }, [
+        h('h1', current ? current.name : '選擇工作區'),
+        current && h('code', current.slug),
+      ]),
+    ]),
+    h('div', { class: 'row compact' }, [
+      current && visibleWsSettings.length > 0 && h('div', { class: 'ws-menu-wrap' }, [
+        h('button', {
+          type: 'button',
+          class: inWsSetting || wsMenuOpen.value ? 'ws-settings-btn is-active' : 'ws-settings-btn',
+          disabled: busy,
+          'aria-haspopup': 'menu',
+          'aria-expanded': wsMenuOpen.value,
+          onClick: () => { wsMenuOpen.value = !wsMenuOpen.value },
+        }, [
+          icon('settings', 15),
+          h('span', '工作區設定'),
+        ]),
+        wsMenuOpen.value && h('div', {
+          class: 'ws-popover',
+          role: 'menu',
+          'aria-label': '工作區設定選單',
+        }, [
+          h('div', { class: 'popover-section-label ws-popover-title' }, current.name),
+          ...visibleWsSettings.map(item => h('button', {
+            type: 'button',
+            role: 'menuitem',
+            key: item.id,
+            class: 'popover-item' + (nav.value === item.id ? ' is-active' : ''),
+            onClick: () => selectNav(item.id),
+          }, [
+            h('span', { class: 'row compact' }, [icon(item.iconName, 15), h('span', item.label)]),
+            nav.value === item.id && icon('check', 14),
+          ])),
+        ]),
+      ]),
+    ]),
+  ])
+}

@@ -33,10 +33,12 @@ func (s Server) report(w http.ResponseWriter, r *http.Request) {
 		err = s.scoped(r.Context(), func(tx pgx.Tx) error {
 			_, err := tx.Exec(r.Context(), `insert into operation_receipts(id,organization_id,workspace_id,actor_ref,operation_key,action,target_ref,request_digest,state,result)
  select $1,a.organization_id,a.workspace_id,'cleanup:'||a.id::text,'report','external.cleanup',i.id::text,$2,'reconciling',$3
- from agent_attempts a join agent_instances i on a.instance_id=i.id join operation_receipts o on o.id=a.receipt_id
- where i.credential_hash=$4 and a.id::text=$5 and a.lease_token=$6 and o.result#>>'{Route,Protocol}'='bridge'
+ from agent_attempts a join agent_instances i on
+ ((not $7 and not a.trial and a.instance_id=i.id) or ($7 and a.trial and a.dispatch_snapshot#>>'{route,Instance}'=i.id::text))
+ join operation_receipts o on o.id=a.receipt_id
+ where i.credential_hash=$4 and a.id::text=$5 and a.lease_token=$6 and (case when $7 then a.dispatch_snapshot#>>'{route,Protocol}' else o.result#>>'{Route,Protocol}' end)='bridge'
  and a.state not in ('cancelled','failed','completed') for share of a
- on conflict do nothing`, id, digest(raw), v, digest([]byte(token)), v.AttemptID, v.LeaseToken)
+ on conflict do nothing`, id, digest(raw), v, digest([]byte(token)), v.AttemptID, v.LeaseToken, onlyTrials(r.Context()))
 			return err
 		})
 	}

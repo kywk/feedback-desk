@@ -131,6 +131,9 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "tools/list":
 		var tools []Object
 		for name := range schemas {
+			if onlyTrials(r.Context()) && (name == "task_pair" || name == "task_tool_call") {
+				continue
+			}
 			spec, _ := schema(name, nil)
 			tools = append(tools, Object{"name": name, "inputSchema": spec})
 		}
@@ -144,6 +147,10 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	name, f := req.Params.Name, req.Params.Arguments
 	if _, ok := schema(name, f); !ok {
 		reply(422, nil)
+		return
+	}
+	if onlyTrials(r.Context()) && (name == "task_pair" || name == "task_tool_call") {
+		reply(403, nil)
 		return
 	}
 	var result Object

@@ -36,7 +36,7 @@ R6_POSTGRES=1 go test -count=1 ./services/collie/internal/integration/mcp ./serv
 
 ## R13 合成試跑
 
-在支援試跑的工作區入口掛載 `server.WithTrials(integration, check)`，沿用 /mcp 或 /bridge 的 JSON-RPC。integration 由 agentadmin.Load 載入[試跑核准設定](../../agentadmin/README.md#MCP-與-Bridge-合成試跑)。Store.Auth 使用 NewAuthority。check 是受信的 authority.Check，須逐次核對服務帳號、來源、實例憑證、資料層級與外送範圍，回傳當版 Revision。缺少核准即拒絕。原 Server.ServeHTTP 與限定單一正式工單的 collie-bridge-api 維持原有範圍。
+collie-management 依[私有工作區領件入口](../../agentadmin/README.md#私有工作區領件入口)裝配 TrialsOnly 並只執行 SweepTrials。其他支援試跑的工作區入口可掛載 `server.WithTrials(integration, check)`，沿用 /mcp 或 /bridge 的 JSON-RPC。integration 由 agentadmin.Load 載入[試跑核准設定](../../agentadmin/README.md#MCP-與-Bridge-合成試跑)。Store.Auth 使用 NewAuthority。check 是受信的 authority.Check，須逐次核對服務帳號、來源、實例憑證、資料層級與外送範圍，回傳當版 Revision。缺少核准即拒絕。原 Server.ServeHTTP 與限定單一正式工單的 collie-bridge-api 維持原有範圍。
 
 - 配對實例主動 task_list、task_claim、task_heartbeat、task_submit。租約 90 秒，總期限取政策分鐘數與 5 分鐘的較短者。定期執行 Server.Sweep。撤權或租約逾期後拒絕舊提交，掃描轉入 reconciling，保留給受信程序核對，禁止重派。
 - 只交付合成輸入、指引識別與空工具清單。task_tool_call 一律拒絕。Runner 仍須隔離檔案、網路與憑證。提交須符合角色與版本，沒有可引用的真實證據。Reviewer 僅可用 synthetic-diff，RD 限 synthetic-counter，QA 無執行證據不能宣告通過。

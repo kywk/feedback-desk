@@ -16,6 +16,26 @@ collie-management 可選設 COLLIE_AGENT_SERVICES，值為私有 JSON 檔的絕�
 
 管理員在 agent-trials 確認 synthetic_basic 或 synthetic_deep。管理端重驗工作區權限、內建來源、定義及政策，選擇已配對且有額度的實例，建立一次試跑後回傳 taskId。操作收據記錄完成後才可領件。同一操作鍵只回原結果。無可用實例時不派送。
 
-試跑以 dispatch_snapshot.route.Instance 固定實例。正式撤權流程只讀 agent.dispatch 收據，試跑保留 agent.trial 收據，避免兩者混用。試跑計入工作區並行數。正式派工的實例額度查詢只統計 instance_id，整合時須同步納入未結束的試跑。試跑端每次取用都會檢查合計數量。
+試跑以 dispatch_snapshot.route.Instance 固定實例。正式撤權流程只讀 agent.dispatch 收據，試跑保留 agent.trial 收據，避免兩者混用。試跑計入工作區並行數。正式選件、派工與試跑共用工作區交易鎖。選件遇鎖回報衝突，派工重新核對實例額度。正式 instance_id 和試跑固定實例合計占用名額，待核對的試跑在 ended_at 寫入前仍占額度。
 
 領件端裝配與驗證見 [MCP 試跑](../integration/mcp/README.md#r13-合成試跑)。
+
+### 私有工作區領件入口
+
+每個 collie-management 行程最多開放一個工作區領件。除了 COLLIE_AGENT_SERVICES 和 COLLIE_CONNECTION_ENDPOINTS，設定 COLLIE_TRIAL_PULL 指向私有 JSON 一般檔案的絕對路徑，權限設為 0600，不使用符號連結。以下四個識別值須換成小寫標準格式的 UUIDv7。
+
+```json
+{
+  "Organization": "<組織>",
+  "Workspace": "<工作區>",
+  "ServiceUser": "<工作區服務帳號>",
+  "Binding": "<內建來源綁定>",
+  "AllowDeep": false
+}
+```
+
+服務帳號須有工作區開發者權限與該內建來源讀權。預設只允許 basic，核准 deep 後才開啟 AllowDeep。未設定 COLLIE_TRIAL_PULL 時不掛載入口。設定後缺少服務設定或檔案格式錯誤會阻止啟動。變更後重啟。管理端確認前須核對工作區、來源及層級與領件設定一致，否則已確認的試跑可能無法領取。
+
+1. 保留管理服務的私有監聽位址。透過受控 TLS 代理只向實例開放所需的 POST /mcp 或 /bridge，Bridge 另需 /bridge/report。不要公開整個管理服務。
+2. 由管理員 POST /api/v1/workspaces/{workspaceId}/agents/{id}/pairings。透過私有管理通道 POST /api/v1/agent-pairings/exchange，以回傳的 resourceId 作為 instanceRef 並提供一次性 code。將 credential 存入實例私有檔案，權限 0600，內容不加換行。已配對實例沿用有效憑證。
+3. 確認合成樣本後由實例主動領件，不推送。此入口拒絕 task_pair 和 task_tool_call，也無法列出或領取正式工單。每 15 秒掃描試跑。Bridge 清理報告僅供核對，不直接釋放名額。

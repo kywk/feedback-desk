@@ -16,6 +16,21 @@ import (
 )
 
 type trialsKey struct{}
+type onlyTrialsKey struct{}
+
+func onlyTrials(ctx context.Context) bool {
+	only, _ := ctx.Value(onlyTrialsKey{}).(bool)
+	return only
+}
+
+// TrialsOnly prevents a management listener from falling through to any
+// formal ticket transport, including pairing and cleanup.
+func TrialsOnly(handler http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		handler.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), onlyTrialsKey{}, true)))
+	})
+}
+
 type trialAccess struct {
 	integration *agentadmin.Integration
 	check       authority.Check
@@ -147,7 +162,7 @@ func (s Server) trialCall(ctx context.Context, access trialAccess, p principal, 
 
 // Unknown execution remains fenced until a trusted reconciliation. Never
 // change a formal dispatch or make a lost sample claimable again.
-func (s Server) sweepTrials(ctx context.Context) error {
+func (s Server) SweepTrials(ctx context.Context) error {
 	return s.scoped(ctx, func(tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `with stale as (
  update agent_attempts a set state='reconciling',lease_until=null

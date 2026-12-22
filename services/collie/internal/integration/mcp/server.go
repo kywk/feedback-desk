@@ -102,7 +102,7 @@ func (s Server) list(ctx context.Context, cursor string) (Object, error) {
 	err := s.scoped(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select a.trial,a.task_id::text,a.id::text,case when not a.trial then r.result end
  from agent_attempts a join operation_receipts r on r.id=a.receipt_id
- where ((not a.trial and a.instance_id=$1) or ($3 and a.trial and r.state='recorded' and a.dispatch_snapshot#>>'{route,Instance}'=$1::uuid::text)) and a.state='dispatched' and a.lease_until>clock_timestamp() and a.task_id::text>$2 order by a.task_id limit 51`, p.instance, cursor, access.integration != nil)
+ where ((not $4 and not a.trial and a.instance_id=$1) or ($3 and a.trial and r.state='recorded' and a.dispatch_snapshot#>>'{route,Instance}'=$1::uuid::text)) and a.state='dispatched' and a.lease_until>clock_timestamp() and a.task_id::text>$2 order by a.task_id limit 51`, p.instance, cursor, access.integration != nil, onlyTrials(ctx))
 		if err != nil {
 			return err
 		}
@@ -164,6 +164,9 @@ func (s Server) call(ctx context.Context, name string, f fields) (Object, error)
 		if out, matched, err := s.trialCall(ctx, access, p, name, f); matched || err != nil {
 			return out, err
 		}
+	}
+	if onlyTrials(ctx) {
+		return nil, agent.ErrDenied
 	}
 	var t agent.Task
 	err := s.scoped(ctx, func(tx pgx.Tx) error {
@@ -321,7 +324,7 @@ func (s Server) toolReceipt(ctx context.Context, t agent.Task, e agent.Event, re
 
 // Sweep never issues a second permit. Only a trusted lookup can resolve unknown work.
 func (s Server) Sweep(ctx context.Context) error {
-	if err := s.sweepTrials(ctx); err != nil {
+	if err := s.SweepTrials(ctx); err != nil {
 		return err
 	}
 	var ids []string

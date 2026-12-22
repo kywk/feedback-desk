@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"collie/internal/agent/authority"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 
@@ -86,7 +87,11 @@ func exercise(t *testing.T, protocol, mode string) {
 	seed("source_bindings", "kind,sync_mode,trigger_mode,filters,allowed_actions,enabled_at,writer_epoch", binding+"|'builtin','builtin','manual','{}','{read}',now(),1")
 	seed("tickets", "binding_id,instance_key,external_id,display_key,reporter_ref,status,phase,control,current_revision", ticket+"|'"+binding+"','a','a','a','a','open','triage','active',42")
 	seed("ticket_versions", "ticket_id,revision,source_revision,input_digest,title,description,labels,snapshot", version+"|'"+ticket+"',42,'42','digest','test','','{}','{}'")
-	seed("policies", "version,max_risk,max_parallel,enabled,token_budget", policy+"|1,1,1,true,10")
+	parallel := "1"
+	if mode == "capacity" {
+		parallel = "2"
+	}
+	seed("policies", "version,max_risk,max_parallel,enabled,token_budget", policy+"|1,1,"+parallel+",true,10")
 	seed("instructions", "role,version,body,knowledge_refs,allowed_tools,allowed_commands", instruction+"|'pm',1,'test','{}','{read}','{}'")
 	_, err = db.Exec(ctx, "insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'"+protocol+"','test','synthetic','test',true,'healthy')", connection, org)
 	if err != nil {
@@ -226,9 +231,96 @@ func exercise(t *testing.T, protocol, mode string) {
 	if err != nil {
 		t.Fatal("plan", err)
 	}
+	if mode == "capacity" {
+		// A trial awaiting reconciliation consumes only the instance's last
+		// slot. The workspace policy still has capacity for one more job.
+		trial, trialAttempt := id(), id()
+		trialWork, trialTicket, trialVersion := id(), id(), id()
+		err = server.scoped(ctx, func(tx pgx.Tx) error {
+			b := &pgx.Batch{}
+			b.Queue(`insert into tickets(id,organization_id,workspace_id,binding_id,instance_key,external_id,display_key,reporter_ref,status,phase,control,current_revision,closed_at,deleted_at)
+ values($1,$2,$3,$4,'agent-trial','sample','sample','synthetic','closed','completed','cancelled',1,now(),now())`, trialTicket, org, ws, binding)
+			b.Queue(`insert into ticket_versions(id,organization_id,workspace_id,ticket_id,revision,source_revision,input_digest,title,description,labels,snapshot)
+ values($1,$2,$3,$4,1,'1','sample','sample','sample','{}','{}')`, trialVersion, org, ws, trialTicket)
+			b.Queue(`insert into work_items(id,organization_id,workspace_id,stage,dedup_key,state,priority,available_at,attempts,lease_token,writer_epoch)
+ values($1,$2,$3,'agent_trial','trial','reconciling',0,now(),1,1,1)`, trialWork, org, ws)
+			b.Queue(`insert into agent_tasks(id,organization_id,workspace_id,work_id,role,input_version_id,policy_id,operation_key,authorization_digest,input,state,deadline)
+ values($1,$2,$3,$4,'pm',$5,$6,'trial','sample','{}','reconciling',now()+interval '1 minute')`, trial, org, ws, trialWork, trialVersion, policy)
+			b.Queue(`insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,trial,dispatch_snapshot,lease_token,state,started_at)
+ values($1,$2,$3,$4,1,$5,true,$6,1,'reconciling',now())`, trialAttempt, org, ws, trial, def, Object{"route": Object{"Instance": instance, "Protocol": protocol}})
+			return tx.SendBatch(ctx, b).Close()
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		choose := func() error {
+			return server.scoped(ctx, func(tx pgx.Tx) error {
+				selected, err := agent.AvailableInstance(ctx, tx, scope, def, instance)
+				if err == nil && selected != instance {
+					return agent.ErrInvalid
+				}
+				return err
+			})
+		}
+		other, err := pgx.ConnectConfig(ctx, db.Config().Copy())
+		if err != nil {
+			t.Fatal("lock test connection")
+		}
+		defer other.Close(ctx)
+		lock, err := other.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = lock.Exec(ctx, "select pg_advisory_xact_lock(hashtextextended($1,0))", ws); err != nil {
+			t.Fatal(err)
+		}
+		if err := choose(); !errors.Is(err, agent.ErrConflict) {
+			t.Fatal("workspace lock", err)
+		}
+		if err = lock.Rollback(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := choose(); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal("selection ignored trial", err)
+		}
+		if _, err := server.Store.Dispatch(ctx, scope, r, route, ""); !errors.Is(err, pgx.ErrNoRows) {
+			t.Fatal("admission ignored trial", err)
+		}
+		err = server.scoped(ctx, func(tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, "update agent_attempts set state='cancelled',ended_at=now() where id=$1", trialAttempt)
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := choose(); err != nil {
+			t.Fatal("slot not released", err)
+		}
+	}
 	a, err := server.Store.Dispatch(ctx, scope, r, route, "")
 	if err != nil {
 		t.Fatal("dispatch", err)
+	}
+	if mode == "capacity" {
+		// A valid paired credential cannot see or claim a formal dispatch
+		// on the management trial listener.
+		only := TrialsOnly(server)
+		for _, name := range []string{"task_list", "task_claim"} {
+			args := Object{"cursor": ""}
+			if name == "task_claim" {
+				args = Object{"taskId": task, "operationKey": "formal"}
+			}
+			b, _ := json.Marshal(Object{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": Object{"name": name, "arguments": args}})
+			req := httptest.NewRequest("POST", "/bridge", bytes.NewReader(b))
+			req.Header.Set("Authorization", "Bearer "+token)
+			w := httptest.NewRecorder()
+			only.ServeHTTP(w, req)
+			if name == "task_list" && (w.Code != 200 || !strings.Contains(w.Body.String(), `"taskIds":[]`)) || name == "task_claim" && w.Code != 403 {
+				t.Fatal("formal scope", name, w.Code)
+			}
+		}
+		call("task_claim", Object{"taskId": task, "operationKey": "formal"}, 200)
+		return
 	}
 	if mode == "process" {
 		out := Object{}
@@ -429,6 +521,8 @@ func exercise(t *testing.T, protocol, mode string) {
 		checkCleanup("recorded", e.Proof)
 	}
 }
+func TestTrialCapacity(t *testing.T) { exercise(t, "bridge", "capacity") }
+
 func TestPostgres(t *testing.T) {
 	for _, mode := range []string{"process", "complete", "revoke", "mismatch", "expired", "lost"} {
 		protocol := "bridge"

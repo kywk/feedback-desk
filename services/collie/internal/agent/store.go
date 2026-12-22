@@ -74,6 +74,31 @@ func (s Store) Recover(ctx context.Context, scope platform.Scope, id string) (Ta
 	return t, nil
 }
 
+// Both selection and admission count unresolved pulls, including trials
+// whose immutable route binds the instance instead of a dispatch receipt.
+const instanceCapacity = `x.max_parallel > (select count(*) from agent_attempts a
+ where a.ended_at is null and (a.instance_id=x.id or
+ (a.trial and a.dispatch_snapshot#>>'{route,Instance}'=x.id::text)))`
+
+// AvailableInstance is a planning hint. Dispatch rechecks under the same
+// workspace lock before inserting the permit in its own transaction.
+func AvailableInstance(ctx context.Context, tx pgx.Tx, scope platform.Scope, definition, preferred string) (string, error) {
+	// Planning already holds the work row. Do not wait behind a dispatcher
+	// that took the workspace lock first and may be waiting for that row.
+	var locked bool
+	if err := tx.QueryRow(ctx, "select pg_try_advisory_xact_lock(hashtextextended($1,0))", scope.WorkspaceID.String()).Scan(&locked); err != nil {
+		return "", err
+	}
+	if !locked {
+		return "", ErrConflict
+	}
+	var instance string
+	err := tx.QueryRow(ctx, `select x.id::text from agent_instances x where x.definition_id=$1
+ and x.revoked_at is null and x.credential_hash is not null and ($2::text='' or x.id::text=$2)
+ and `+instanceCapacity+` order by x.id limit 1`, definition, preferred).Scan(&instance)
+	return instance, err
+}
+
 // check locks mutable policy, provider and ticket rows until commit.
 func check(ctx context.Context, tx pgx.Tx, t *Task, admit bool) error {
 	p := parse(t.Input)
@@ -110,8 +135,8 @@ func check(ctx context.Context, tx pgx.Tx, t *Task, admit bool) error {
 	}
 	if route.Instance != "" {
 		var ok bool
-		err = tx.QueryRow(ctx, `select true from agent_instances where id=$1 and definition_id=$2 and revoked_at is null and credential_hash is not null
- and (not $3 or max_parallel>(select count(*) from agent_attempts where instance_id=$1 and ended_at is null)) for share`, route.Instance, route.Definition, admit).Scan(&ok)
+		err = tx.QueryRow(ctx, `select true from agent_instances x where id=$1 and definition_id=$2 and revoked_at is null and credential_hash is not null
+ and (not $3 or `+instanceCapacity+`) for share`, route.Instance, route.Definition, admit).Scan(&ok)
 		if err != nil {
 			return err
 		}

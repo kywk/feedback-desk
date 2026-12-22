@@ -80,8 +80,7 @@ func (e Engine) plan(ctx context.Context, tx pgx.Tx, r Run, previous *agent.Task
 			return req, route, err
 		}
 		if route.Claim() {
-			err = tx.QueryRow(ctx, `select id::text from agent_instances x where definition_id=$1 and revoked_at is null and credential_hash is not null and ($2::text='' or id::text=$2)
- and max_parallel>(select count(*) from agent_attempts where instance_id=x.id and ended_at is null) order by id limit 1`, c.Definition, instance).Scan(&route.Instance)
+			route.Instance, err = agent.AvailableInstance(ctx, tx, e.Scope, c.Definition, instance)
 			if errors.Is(err, pgx.ErrNoRows) {
 				continue
 			}

@@ -233,7 +233,7 @@ export const Workbench = defineComponent((props: Props) => {
 
   function matchesQueue(ticket: Ticket, tab: QueueTab) {
     if (tab === 'all') return true
-    if (tab === 'hitl') return (ticket.progress?.includes('審查') || ticket.progress?.includes('核准') || ticket.status === 'waiting')
+    if (tab === 'hitl') return (ticket.progress === 'approval' || ticket.progress?.includes('審查') || ticket.progress?.includes('核准') || ticket.status === 'waiting')
     if (tab === 'ai') return ticket.control === 'active' && !['resolved', 'closed', 'cancelled'].includes(ticket.status)
     if (tab === 'manual') return ticket.control === 'manual_takeover' || ticket.control === 'paused'
     if (tab === 'resolved') return ticket.status === 'resolved' || ticket.status === 'closed'

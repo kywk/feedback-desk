@@ -13,7 +13,7 @@ for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromiu
       page.setDefaultTimeout(4000)
       const space = { organizationId: 'o', workspaceId: 'w', name: '工作區', roles: [role], state: 'active', missing: [] }
       const ticket = { ticketId: 't', displayKey: 'T1', summary: '測試', status: 'open', sourceKind: 'jira',
-        control: 'active', updatedAt: '2026-01-01T00:00:00Z', allowedActions: ['reconcile'] }
+        control: 'active', progress: 'approval', updatedAt: '2026-01-01T00:00:00Z', allowedActions: ['reconcile'] }
       const data = {
         local: { accessToken: 'synthetic', userId: 'u', expiresAt: new Date(Date.now() + 600000).toISOString() },
         me: { displayName: '測試', kind: 'human', userId: 'u' }, organizations: { items: [space] },
@@ -49,6 +49,8 @@ for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromiu
       assert.equal(await page.locator('.ws-settings-btn').count(), Number(role === 'workspace_admin'))
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       if (width === 1280) assert.ok(await page.locator('.table-wrapper').evaluate(el => el.scrollWidth <= el.clientWidth))
+      await page.getByRole('tab', { name: /待人工介入/ }).click()
+      assert.equal(await page.locator('.ticket-row').count(), 1, 'approval 工單須列入待人工介入')
       await click('看板')
       assert.equal(await page.locator('.kanban-col').count(), 4)
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))

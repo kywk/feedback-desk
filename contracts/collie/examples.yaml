@@ -161,7 +161,9 @@ AgentTarget: {alias: demo, definitions: [{role: pm, definitionId: *id}], name: D
 AgentCandidate: &candidateRule {definitionId: *id, priority: 1, ticketTypes: [bug], repositoryIds: [], capabilities: [text], dataLevel: basic, tools: [], fallback: false, tokenLimit: 100, costLimit: 0, currency: TWD}
 AgentRules: {role: pm, phase: analysis, candidates: [*candidateRule]}
 AgentActivation: {role: pm, phase: analysis, version: 1}
-AgentChoice: {role: pm, phase: analysis, definitionId: *id, policyVersion: 1}
+AgentChoiceItem: &choice {definitionId: *id, name: 測試助手, role: pm, phase: triage, policyVersion: 1, dataLevel: basic, mode: execution}
+AgentChoicePage: {items: [*choice]}
+AgentChoice: {role: pm, phase: triage, definitionId: *id, policyVersion: 1}
 AgentTrial: {definitionId: *id, sampleId: synthetic_basic, confirmed: true}
 AgentDecision: {reason: selected, mode: consultation, taskId: *id}
 AgentEvent: {attemptId: *id, eventKey: event1, summary: 待查回, nextAction: reconcile, occurredAt: *time, stopVerified: false, releaseVerified: false}

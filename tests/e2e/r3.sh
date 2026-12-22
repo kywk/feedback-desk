@@ -3,7 +3,22 @@ set +x
 set -euo pipefail
 unset GOROOT
 umask 077
-run=$(mktemp -d /tmp/airedale-r3.XXXXXXXX)
+root=${AIREDALE_E2E_ROOT:-"$HOME/workspace/tests/airedale/r3"}
+root=$(python3 -B -c 'import os,sys;print(os.path.realpath(sys.argv[1]))' "$root")
+[[ "$root" == "$HOME/workspace/tests/airedale/"* && ! -L "$root/docker" ]] || exit 1
+mkdir -p "$root/docker"
+host=${DOCKER_HOST:-}
+if [[ -n ${DOCKER_CONTEXT:-} || -z "$host" ]]; then
+  host=$(docker context inspect "$(docker context show)" --format '{{.Endpoints.docker.Host}}')
+fi
+case "$host" in
+  unix:///*) ;;
+  *) echo "R3 requires local Docker" >&2; exit 1 ;;
+esac
+run=$(mktemp -d "$root/r3.XXXXXXXX")
+export TMPDIR="$run"
+data="$root/docker/${run##*/}"
+mkdir "$data"
 echo "R3 artifacts: $run"
 arch=$(docker version --format '{{.Server.Arch}}')
 CGO_ENABLED=0 GOOS=linux GOARCH="$arch" GOPROXY=off GOTOOLCHAIN=local \
@@ -17,14 +32,16 @@ app_password=$(password)
 ops_password=$(password)
 acceptance="$PWD/deploy/acceptance/airedale"
 
-# Docker allocates a new anonymous volume. Only stop our own container.
+# Each run owns a fresh bind directory. Never reuse an existing cluster.
 pg=$(POSTGRES_PASSWORD="$postgres_password" R2_MIGRATOR_PASSWORD="$migrator_password" R2_APP_PASSWORD="$app_password" \
-  docker run -d --pull=never --network none -e POSTGRES_DB=airedale -e POSTGRES_PASSWORD \
+  docker run -d --mount "type=bind,source=$data,target=/var/lib/postgresql/data" --pull=never --network none -e POSTGRES_DB=airedale -e POSTGRES_PASSWORD \
   -e 'POSTGRES_INITDB_ARGS=--encoding=UTF8 --locale=C --auth-host=scram-sha-256' \
   -e POSTGRES_HOST_AUTH_METHOD=scram-sha-256 -e R2_MIGRATOR_PASSWORD -e R2_APP_PASSWORD \
   --mount "type=bind,source=$PWD/deploy/r2/init-roles.sh,target=/docker-entrypoint-initdb.d/01-roles.sh,readonly" \
   postgres:16.11-alpine)
 trap 'docker stop "$pg" >/dev/null' EXIT
+mount=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Type}}:{{.Source}}{{end}}{{end}}' "$pg")
+[[ "$mount" == "bind:$data" ]] || exit 1
 echo "R3 PostgreSQL: $pg"
 for ((i=0; i<60; i++)); do
   if docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres -d airedale >/dev/null; then break; fi
@@ -36,7 +53,7 @@ pg_sql() { docker exec -i "$pg" psql -X --no-password -qAt -v ON_ERROR_STOP=1 -U
 AIREDALE_OPS_PASSWORD="$ops_password" docker exec -i -e AIREDALE_OPS_PASSWORD "$pg" \
   psql -X --no-password -q -v ON_ERROR_STOP=1 -v VERBOSITY=terse -U postgres -d airedale \
   < "$acceptance/account-ops.sql" > "$run/account-ops.log" 2>&1
-FLYWAY_PASSWORD="$migrator_password" docker run --pull=never --network "container:$pg" -e FLYWAY_PASSWORD \
+FLYWAY_PASSWORD="$migrator_password" docker run --rm --pull=never --network "container:$pg" -e FLYWAY_PASSWORD \
   --mount "type=bind,source=$PWD/services/airedale/db/migrations,target=/flyway/sql,readonly" \
   flyway/flyway:13.13.0 -url=jdbc:postgresql://127.0.0.1:5432/airedale \
   -user=airedale_migrator -cleanDisabled=true -target=1 migrate

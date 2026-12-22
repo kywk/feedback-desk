@@ -2,9 +2,9 @@
 
 從根目錄執行 `make e2e`，只跑本波可獨立驗證的主流程。全系統驗收另依[同版矩陣](../../docs/testing/README.md)執行三組 PostgreSQL、瀏覽器、部署、復原與受控實站測試。單跑本卡可用 `make e2e-r3`。
 
-需本機 Docker、Bash、Node 22.23.x、pnpm 11.25.0、Go 1.27.4 以上的 1.27 版，並預備 Go 模組快取與本機映像 `postgres:16.11-alpine`、`flyway/flyway:13.13.0`。乾淨工作樹先跑 `pnpm install --offline --frozen-lockfile`。缺映像或 Go 模組時停止。
+需本機 Docker、Python 3、Bash、Node 26.15.x、pnpm 12.30.1、Go 1.27.5，並預備 Go 模組快取與本機映像 `postgres:16.11-alpine`、`flyway/flyway:13.13.0`。乾淨工作樹先跑 `pnpm install --offline --frozen-lockfile`。缺映像或 Go 模組時停止。
 
-每次建置 CLI 與 Linux Go API。PostgreSQL 使用全新匿名卷及 `--network none`，重用 [R2 角色初始化](../../deploy/r2/init-roles.sh)與空庫檢查，TCP 登入使用 SCRAM-SHA-256 與當次隨機密碼。Flyway 共用該網路，驗證歷史只有成功的 V1。
+每次建置 CLI 與 Linux Go API。PostgreSQL 使用每次新建的 bind 目錄及 `--network none`，重用 [R2 角色初始化](../../deploy/r2/init-roles.sh)與空庫檢查，TCP 登入使用 SCRAM-SHA-256 與當次隨機密碼。Flyway 共用該網路，驗證歷史只有成功的 V1。
 
 依 [Q67 帳號維運契約](../../docs/deployment/accounts.md) 於 V1 外建立 NOLOGIN 群組 `airedale_account_ops` 與獨立合成登入 `airedale_qa_ops`，僅授予該庫 CONNECT。以尚未加入群組的合法登入執行 JSON bootstrap，確認拒絕後由 DBA 直接授予群組成員資格，重試須成功並核對 `system_audit` 的兩筆紀錄及操作者。維運密碼僅透過環境注入角色配置與 bootstrap 程序。
 
@@ -12,4 +12,4 @@ Go API 以獨立程序在 PG 容器內使用 airedale_app，通過 readyz 後，
 
 合成報案人建單，管理員認領並交接給開發者，開發者請求確認，報案人驗收後讀回 resolved。另驗報案人認領及讀取交接紀錄都遭 403。任一步失敗皆回傳非零。未涵蓋瀏覽器、MinIO 或完整 V07、V08。
 
-正常結束或測試失敗時只停止當次 PG 容器，保留容器、卷及暫存建置檔。輸出列出 PG 容器 ID 和暫存目錄。勿將保留資料用於後續驗收。
+正常結束或測試失敗時只停止當次 PG 容器，保留容器、資料及暫存建置檔。預設根目錄為 `~/workspace/tests/airedale/r3/`，可用 `AIREDALE_E2E_ROOT` 指定該專案測試目錄下的其他子目錄。資料在根目錄的 `docker/<暫存目錄名>/`。輸出列出 PG 容器 ID 和暫存目錄。勿將保留資料用於後續驗收。

@@ -18,3 +18,11 @@ PNPM_CONFIG_STORE_DIR="${STORE_COPY:?}" PNPM_CONFIG_CACHE_DIR="${CACHE_COPY:?}" 
 ```
 
 套件內容存在時，政策檢查仍可能需要完整發布時間。缺件即停止，保留錯誤與副本，交準備端依鎖檔補齊。禁止改寫 JSONL 或跳過政策。
+
+R13 以 Python 3.13.15 及 pnpm 12.30.1 準備。若已安裝成功，私人副本仍報 ERR_PNPM_NO_OFFLINE_META，先在獲准連線的隔離準備端，用同版 git archive 和空白專用快取執行下列命令。額外檢查會取用完整發布資料。保留既有專案政策。
+
+```sh
+pnpm install --frozen-lockfile --ignore-scripts --config.trust-policy=no-downgrade
+```
+
+將這次 v12/metadata-full 和同版 v12/metadata 分別複製到全新種子目錄，保留原檔。以私人副本離線驗證，禁止沿用 lockfile-verified.jsonl。準備端與正式離線建置分開。

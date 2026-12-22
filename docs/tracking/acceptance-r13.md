@@ -2,7 +2,7 @@
 
 [任務卡](tasks/R13.md) · [需求](../requirements/ai-integration.md) · [執行紀錄](devlog/R13.md) · [既有實站門檻](release/RC-matrix.md#L58)
 
-AI01～AI12 為本批驗收編號。以下均待工程實測，不能沿用舊 SHA 的 PASS。每列分開登記契約、替身、本機整合及授權實站，無適用環境註明原因。
+AI01～AI12 為本批驗收編號。下表為通過條件，實際覆蓋與待驗範圍見文末候選版核對。每列分開登記契約、替身、本機整合及授權實站，無適用環境註明原因。
 
 | ID | R13 決策 | 操作與通過條件 | 去敏證據 |
 | --- | --- | --- | --- |
@@ -26,3 +26,28 @@ AI01～AI12 為本批驗收編號。以下均待工程實測，不能沿用舊 S
 - 本機拓撲包含 Collie、合成原單、兩種相容模型端點、MCP／Bridge、外部 A2A 與 Corgi Gateway、獨立 PG／Redis 及可觀察退出與釋放的測試 Worker。Corgi 的 integration/gateway-v1.sh 僅供參考，先核對掛載和清理。Gateway 背景回收程序不能代替上游 Worker。
 - 故障點涵蓋遠端受理後本地落盤前、取消後回應前、成果驗證後採用前。重啟後比較遠端任務、工單事件及副作用數量。故障測試只在專屬環境執行。失敗保留現場，正常結束先保留去敏證據再清理本次資源。
 - 實站須有指定範圍、帳號、資料、費用與停止條件，逐一記錄兩種模型、MCP、Bridge、外部 A2A 及 Corgi。未授權不送件，缺站台僅阻擋對應能力及依賴簽核。
+
+## 2026-12-22 候選版核對
+
+整合基準以 Airedale `208ccd775d48ae6d0407419b7e17369a8f50b47d` 與 Corgi `872434964e2efabc7c05486f423a22094f1c5d24` 為準。發行候選為 `a612d65934ae55ee5c6a9b0f01a152ad1edec310`。各卡先驗的範圍與缺陷複驗版見[工程紀錄](devlog/R13.md)。本機報告根目錄為 ~/workspace/tests/airedale/r13/。下表分列已取得的證據，不將分段通過推論為端到端通過。所有涉及外部服務的實站欄均為 **BLOCKED**，欠缺指定站台、身分、費用、資料和停止條件。純本機契約、介面與建置不需要實站帳號。
+
+| ID | 契約與替身 | 本機整合與證據 | 待驗邊界與負責卡 |
+| --- | --- | --- | --- |
+| AI01 | 來源協定矩陣、反例、四角色及 143 操作通過 | 01、qa1、pm/fresh.log 驗新庫與固定 SDK，pm/final-verify.log 驗產生檔及相依邊界 | 01 維持新裝限制，禁止就地升級舊庫 |
+| AI02 | TestActivationAndCatalog、TestProbeAndRotation、TestAuthorization | 05、qa2/retest-6c8ab18 驗授權撤回、卡片差異拒派。跨庫另驗子案綁定 | 02、05 在指定母案補併發、斷線及換 Key 的長期重用驗收 |
+| AI03 | TestReceipts、TestUnknownMessageRecovery、TestRecoveryIsolation | 參見下方 Gateway 證據 | 02 只接受原始成果與受信簽章，待實站 |
+| AI04 | TestFormal、TestIsolation、TestDenied、TestForgery、TestSignedMismatches | 03 驗兩種認證、諮詢隔離、偽造及復原。通用端點為替身 | 03 待授權 HTTP 服務及實際副作用計數 |
+| AI05 | 兩種模型協定及受控工具、用量與權限反例 | 04、06 驗試跑與跨嘗試限制，模型端點為合成 | 04 待兩種服務獨立授權，未產生真實費用 |
+| AI06 | MCP 與 Bridge 協定、撤權、租約、實例與重啟案例 | 04 驗共用額度，pm/final-verify.log 驗兩個 runtime | 04 仍須常駐 Bridge 及互動端實站的完整重連驗收 |
+| AI07 | 角色候選、人工指定、備援及不明結果禁止重送 | 05、06、pm/fresh.log、qa2 複驗 RD 路由與兩種 A2A 授權 | 05、06 待同單混合三來源四角色的實站證據 |
+| AI08 | 任務寫入屏障、拒收舊結果、停止與對帳 | Corgi 修正舊連線失權回報，見 ~/workspace/tests/corgi/r13/qac/REPORT.md 末段 | 02、06 限受信觀測，其他節點缺證一律維持待確認 |
+| AI09 | 合成管理 API，試跑先取消再確認、配對撤銷、核准焦點 | qa3/agents.browser.log 雙引擎三寬度通過 | 07 仍需實際授權端點與試跑前後送件核對 |
+| AI10 | 監控單元、角色與工作台替身 | qa3/r12.browser.log 共 12 組角色案例，pm/final-e2e.log 驗報案與人工交接 | 08、09 待實站比對平台用量與實際帳務 |
+| AI11 | 模擬沙箱與交付、合成核准及驗證資料 | 參見下方工單證據 | 10 僅分段驗證，真 Gateway 未串同一張工單，不得視為實際 MR |
+| AI12 | 組態及發行輸入，見 09 和發行手冊 | 見[第五波紀錄](devlog/R13.md) | 11 尚未部署，V13、V14、V23、V24 依原門檻維持暫緩 |
+
+### Gateway 與工單證據
+
+- 兩個入口及限制見[重跑說明](../../tests/e2e/v1/r13/README.md)與[工單說明](../../tests/e2e/v1/r13/lifecycle/README.md)。qa4/REPORT.md 與 10/smoke-s4u0cc7l.json 對應同一候選。真正的 Gateway、PG、Redis 搭配合成 Outbound 程序。兩件共送兩次，查回一次。取消與程序退出皆未解除阻擋，槽位釋放後才成立。第二件核驗收據後中斷，重啟再驗成功，過期寫入遭拒。
+- 同一工單 i1 至 i2，公開追問、補件、審查、兩個交付目標、兩筆驗證、一次驗收。另有六項協定控制通過。模型決策、沙箱、Git、部署證據均為合成或替身，未驗人工作業核准 API、正式 Worker 全服務重啟與對外送件。
+- 後續只改兩個測試替身、人工交回介面與授權顯示契約。最終候選及定向複驗見[第五波紀錄](devlog/R13.md)，不將前版報告改標為新版測試。

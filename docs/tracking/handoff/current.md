@@ -1,13 +1,15 @@
-# Airedale｜R13 第四波已整合交接
+# Airedale｜R13 五波本機整合完成交接
 
-第四波兩套跨庫驗證已通過。第五波沿用候選 208ccd775d48ae6d0407419b7e17369a8f50b47d 及固定 Corgi 872434964e2efabc7c05486f423a22094f1c5d24，補齊發行檢查及獨立 QA 限制。詳見[工程紀錄](../devlog/R13.md)。實站與 V1.0 簽核暫緩。
+五波已完成本機整合。Airedale 發行候選 `a612d65934ae55ee5c6a9b0f01a152ad1edec310`，Corgi `872434964e2efabc7c05486f423a22094f1c5d24`。各版獨立 QA 與分段回歸見[工程紀錄](../devlog/R13.md)及[逐項驗收](../acceptance-r13.md)。本機離線包位於 ~/workspace/tests/airedale/r13/pm/release/，未部署或推送。
+
+下一步依 AI01～AI12 補受控站台與同版復原演練。真 Gateway 與工單生命週期已分開驗證，不能當作同單全鏈路、真實 Git 交付或常駐 Worker 重啟證據。取得環境、帳號、資料、費用及停止條件前不得對外送件。V13、V14、V23、V24 與 V1.0 發行簽核暫緩。
 
 ## 下一位 Agent
 
 1. 先讀 [AGENTS.md](../../../AGENTS.md)、個人規則、[產品](../../requirements/product.md)、[路線圖](../roadmap.md)、[R13 任務卡](../tasks/R13.md)與[派工手冊](dispatch.md)。再依序讀[規格](../../requirements/ai-integration.md)、[ADR 0020](../../adr/0020-external-a2a-corgi-sdk.md)、[架構流程](../../architecture/ai-integration.md)、[SDK 對照](../../integrations/corgi.md)、[UI 要求](../../requirements/collie-ui-design.md#r13-ai-服務管理)及[驗收矩陣](../acceptance-r13.md)。
 2. 核對 Airedale 與 ~/workspace/corgi 的實體路徑、規則、分支、工作樹、未提交變更、完整 SHA、SDK 來源與現有派工。規格前基準及登錄表在 [R13 紀錄](../devlog/R13.md)。本機追蹤分支不保證是遠端最新版本。保留其他人的修改。
 3. 第一波已盤點 contracts/agents、contracts/collie、Collie V1、agentadmin、analysisworker、repairworker、integration 及 apps/collie-web/src/agents。對照 Corgi sdks/go 與消費端指南，凍結來源與協定矩陣、資料與 API 差異、版本及錯誤範例，建立可重現 SDK 建置和 AI01 證據。外部 A2A 與 Corgi 不能只靠協定字串分流。
-4. 接續按卡分波實作及獨立驗收。已同意必要的 Corgi 通用缺口修正，先拿反例並遵循該庫規則。連線檢查不產生付費任務。禁止用取消回應代替停止及回收證據。每波更新紀錄與本檔，交代實機缺口。未另行授權不推送、部署、發布 Issue、付費或送真實資料。
+4. 後續依矩陣缺口逐項獨立複驗。已同意必要的 Corgi 通用缺口修正，先拿反例並遵循該庫規則。連線檢查不產生付費任務。禁止用取消回應代替停止及回收證據。每波更新紀錄與本檔，交代實機缺口。未另行授權不推送、部署、發布 Issue、付費或送真實資料。
 
 ## 隔離環境
 
@@ -17,7 +19,7 @@
 
 R12 已在本機完成三波整合，基準為 `29a8d95` 與交接時的工具鏈及介面修改。詳見 [R12 驗收紀錄](../devlog/R12.md)。V1.0 發行簽核維持暫緩，未推送或部署。
 
-RF01～RF05 已完成。導覽、工單、代理設定分別位於 `apps/collie-web/src/` 下的 `shell/`、`workbench/`、`agents/`。Collie Web 現有 45 項單元測試，詳見 [結構整理與回歸](../devlog/R12.md#rf01rf05-結構整理與回歸)。
+RF01～RF05 已完成。導覽、工單、代理設定分別位於 `apps/collie-web/src/` 下的 `shell/`、`workbench/`、`agents/`。R12 當時 Collie Web 有 45 項單元測試，詳見 [結構整理與回歸](../devlog/R12.md#rf01rf05-結構整理與回歸)。
 
 ### R12 後續注意事項
 

@@ -1,10 +1,10 @@
 # Airedale × Collie｜V1.0 文件入口
 
-**[R12](tracking/devlog/R12.md) 已完成本機整合，[R13](tracking/tasks/R13.md) 已定案待開工。V1.0 暫緩發行簽核。** Airedale 管理報案與驗收，Collie 支援接單、分析、隔離修復和部署驗證。兩站可各自啟動，也可使用 DMZ 與整合環境。詳見[目前交接](tracking/handoff/current.md)。隔離測試使用專屬目錄掛載。
+**[R12](tracking/devlog/R12.md) 已完成本機整合，[R13](tracking/tasks/R13.md) 已完成五波本機整合，實站待驗。V1.0 暫緩發行簽核。** Airedale 管理報案與驗收，Collie 支援接單、分析、隔離修復和部署驗證。兩站可各自啟動，也可使用 DMZ 與整合環境。詳見[目前交接](tracking/handoff/current.md)。隔離測試使用專屬目錄掛載。
 
 | 想了解 | 閱讀順序 |
 | --- | --- |
-| R13 開工 | [需求](requirements/ai-integration.md) · [機制與流程圖](architecture/ai-integration.md) · [分工](tracking/tasks/R13.md) · [驗收](tracking/acceptance-r13.md) · [紀錄](tracking/devlog/R13.md) |
+| R13 整合 | [需求](requirements/ai-integration.md) · [機制與流程圖](architecture/ai-integration.md) · [分工](tracking/tasks/R13.md) · [驗收](tracking/acceptance-r13.md) · [紀錄](tracking/devlog/R13.md) |
 | 產品與邊界 | [產品規格](requirements/product.md) · [73 項決策](requirements/workspace-refactor.md) · [詞彙](../GLOSSARY.md) · [交付 ADR](adr/0019-release-boundaries.md) |
 | 使用與管理 | [工作區與授權](requirements/workspace.md) · [接單與同步](requirements/ticket-intake.md) · [AI 決策](requirements/ai-workflow.md) · [Collie 設計規格](requirements/collie-ui-design.md) · [Collie 功能規格](requirements/collie-workbench-spec.md) |
 | 系統設計 | [部署與收件圖](architecture/overview.md) · [Monorepo](architecture/monorepo.md) · [Collie 工作區架構](architecture/collie-workspace-ui.md) · [ER 圖](architecture/domain-model.md) · [三庫資料字典](architecture/database.md) |

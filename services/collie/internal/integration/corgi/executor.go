@@ -162,17 +162,31 @@ func (x *Executor) read(ctx context.Context, h agent.Handle, cancel bool) (agent
 	}
 	copyX := *x
 	copyX.task.External, copyX.task.Context = saved.External, saved.Context
+	if !cancel && t.State == "cancelling" {
+		// Only GetTask can supply stop evidence. Even a complete CancelTask
+		// response must never enter this path.
+		return copyX.receiveLookup(ctx, tr.raw)
+	}
 	return copyX.receive(ctx, tr.raw)
+}
+
+func (x *Executor) remember(raw []byte) (remoteTask, error) {
+	g, t := x.gateway, x.task
+	var task remoteTask
+	if json.Unmarshal(raw, &task) != nil || !segment.MatchString(task.ID) || !segment.MatchString(task.ContextID) || t.External != "" && (t.External != task.ID || t.Context != task.ContextID) {
+		return remoteTask{}, agent.ErrInvalid
+	}
+	h, _ := json.Marshal(agent.Handle{Attempt: t.Attempt, External: task.ID, Context: task.ContextID})
+	if err := g.publish("handle-"+x.record(), h, true); err != nil {
+		return remoteTask{}, err
+	}
+	return task, nil
 }
 
 func (x *Executor) receive(ctx context.Context, raw []byte) (agent.Event, error) {
 	g, t := x.gateway, x.task
-	var task remoteTask
-	if json.Unmarshal(raw, &task) != nil || !segment.MatchString(task.ID) || !segment.MatchString(task.ContextID) || t.External != "" && (t.External != task.ID || t.Context != task.ContextID) {
-		return agent.Event{}, agent.ErrInvalid
-	}
-	h, _ := json.Marshal(agent.Handle{Attempt: t.Attempt, External: task.ID, Context: task.ContextID})
-	if err := g.publish("handle-"+x.record(), h, true); err != nil {
+	task, err := x.remember(raw)
+	if err != nil {
 		return agent.Event{}, err
 	}
 	ref := g.proof(t, raw)

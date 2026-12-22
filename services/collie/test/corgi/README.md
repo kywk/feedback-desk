@@ -17,3 +17,7 @@ R10 已移除本目錄的 Go 測試。舊版兩個測試及操作程序僅供追
 | AI08 | TestRestart、TestRecoveryIsolation 及取消中的訊息查回驗重啟、拒絕晚到成果、取消成功仍待確認 |
 
 [裝配及另派缺口](../../internal/integration/corgi/README.md)列出 10 的反例。此處未重跑真 Gateway、PG、Worker 或實站。05 的目錄失效與角色裝配、06 的接手及失權交易、10 的完整停止與回收仍待整合驗收。
+
+### 02c 交界驗證
+
+在相同隔離條件執行 `go test -race -count=1 -v -run '^(TestStopLookup|TestUnknownMessageRecovery|TestRestart|TestRecoveryIsolation)$' ./services/collie/internal/integration/corgi`。TestStopLookup 讓 CancelTask 和 GetTask 回傳相同完整觀測，僅後者能通過。另驗錯任務、嘗試、節點、單項缺漏、時間逆序、未來及小數毫秒、未核對副作用或子任務、重啟後原件及對帳變更。僅使用合成的獨立領件及對帳紀錄，未驗實際監督程序、正式 Resolver 或 Store.Apply 交易。

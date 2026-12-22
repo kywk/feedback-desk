@@ -1,6 +1,6 @@
 # R13-02｜Collie 的 Corgi 接入
 
-使用 [01 固定的 Go SDK](../../../../../contracts/agents/R13.md)。基準為 Airedale `ca331f5070ad8ca2fb88ecaa425b80422e28493e` 與 Corgi `5fd9834fd63ffe2bcfe45e7a7b9da382954687a1`。套件提供串接介面，正式服務裝配和獨立實機驗收另追。
+使用 [01 固定的 Go SDK](../../../../../contracts/agents/R13.md)。基準為 Airedale `c38a20599468557185dc9914117f0aa582318c7e` 與 Corgi `872434964e2efabc7c05486f423a22094f1c5d24`。套件提供串接介面，正式服務裝配和獨立實機驗收另追。
 
 ## 05 管理與派工裝配
 
@@ -15,10 +15,17 @@
 
 - Restore 只載入已確認的原綁定。Bind 最新快照後 Lookup。已知 ID 用 GetTask，遺失 Handle 時由 SDK GetTaskByMessageID 內建 SupportsRecovery 檢查，Transport 在 SDK 採用能力前驗簽。查到後以 GetTask 重取收據並核對 task.id、contextId。不支援、查無、拒權或不一致均不能判定未送達。
 - 單次操作獨立 Transport，限制回應大小、逾時與重新導向。卡片驗證限定固定 Gateway 的 JCS 子集，僅 ASCII 欄名、物件、陣列、布林及字串，拒絕 U+2028、U+2029、替代字元和未知必要擴充。JWKS 必須與固定公鑰吻合。Task 與 data 值保存原始 JSON。Authenticate 在交易內僅讀本機原件和金鑰快照，重驗摘要及 SDK VerifyReceipt。Store.Apply 另驗完整角色 Schema、有效版本及引用。
-- receipt/v1 的 attemptId 是上游嘗試，與 Collie attempt_ref 分開核對。收據未簽署用量，保留既有累計值，監控應標示未知。執行中狀態僅供追蹤。取消中所有回應、取消終態與失敗終態均缺完整清理證據，保留 ErrUnknown，禁止寫回、重派及宣稱已回收。
+- receipt/v1 的 attemptId 是上游嘗試，與 Collie attempt_ref 分開核對。收據未簽署用量，保留既有累計值，監控應標示未知。執行中狀態僅供追蹤。失敗終態或取消缺證時保留 ErrUnknown，禁止寫回、重派及宣稱已回收。
 
-## 請 PM 另派 Corgi 停止與回收契約
+## 02c 停止與回收裝配
 
-R13-10 `work/air-r13-10` 的 `tests/e2e/v1/r13/README.md` 在該分支。以其 smoke.py 的合成 Outbound Worker 讓送件與取消回應遺失，查回同一任務，觀察程序與檔案鎖。已讀 `~/workspace/tests/airedale/r13/10/smoke-56wagiq6.json`，Airedale 測試基準 `7c45d6d9ddb58ba111fc73020e9eff50ac0d9378`，Corgi 同上。僅一筆任務及一次已結束嘗試。取消 HTTP 200 且查回 TASK_STATE_CANCELED 時，2026-12-22 UTC 07:16:52.670878 程序仍能回應並持鎖，.671120 測試端送 SIGTERM 並確認退出時仍持鎖，.671136 才重新取得槽位。此為測試端干預，不能證明 Gateway 已停止上游。
+- 維持 05 既有呼叫介面。取消前先進入 cancelling。Cancel 只要求取消，回應即使附完整觀測也不結案。由恢復身分呼叫 Lookup，遺失 ID 時先按訊息鍵定位，再由原憑證對正式子案及 alias 執行 GetTask。只有該 GET 的原始 Task 可進入停止驗證。
+- 05 須在查回與交易驗證兩處配置 `Config.ResolveStop`，型別為 `func(context.Context, pgx.Tx, StopScope) (StopExpectation, error)`。Lookup 傳 nil 交易，Store.Apply 傳現有交易。只讀可信本機資料。依組織、工作區、提供者版本、正式子案、alias、本機任務、嘗試、授權、遠端 ID 和 context 核對唯一 Outbound 領件紀錄，提供遠端 AttemptID、NodeID、DispatchedAtMs（UTC Unix 毫秒）。不得從待驗 stop/v1 自填，不得把本機 Attempt 當作遠端嘗試。
+- Resolver 必須核實外部副作用與子任務均已對帳，回傳可追溯的 EffectsRef 和 SubtasksRef。確認沒有副作用或子任務也要有查核紀錄。識別及參照使用套件 segment 格式。未配置、查無、仍在執行、多次嘗試或尚未核實均應拒絕。內建 SDK 不提供獨立領件紀錄或副作用對帳，需由整合端另接可信來源。
+- SDK ConfirmedStop 核對任務、嘗試、節點與取消終態。另以原始整數毫秒核對派工、取消、程序退出、槽位釋放依序發生且不在未來。若有狀態時間戳，須與取消時間同毫秒。原件先同步落盤，完整通過後以硬連結原子發布 get-stop 清單，綁定原身分、原件摘要與對帳紀錄。程序退出及槽位釋放各有獨立欄位參照。Authenticate 重驗送件意圖、Handle、原件、清單及本機對帳。雜湊供本機關聯，stop/v1 無離線簽章，依賴受信 Gateway、受管監督程序及私有日誌的完整性。
 
-建議 Corgi 唯一寫入人先定義受權查回的持久證據。分開記錄取消受理、Task 終態、上游程序退出及槽位釋放。後兩者各需可信狀態或可驗證參照，綁定正式專案、任務、嘗試、節點與時間，跨重啟可重查。測試應覆蓋僅取消、僅退出、完整回收、錯節點及舊嘗試。由 01 重新固定 SDK，06 驗證完整證據後才允許結束取消。現版無此通用證據，未新增假端點。
+## 舊版反例與驗收邊界
+
+R13-10 `work/air-r13-10` 的 `tests/e2e/v1/r13/README.md` 在該分支。以其 smoke.py 的合成 Outbound Worker 讓送件與取消回應遺失，查回同一任務，觀察程序與檔案鎖。已讀 `~/workspace/tests/airedale/r13/10/smoke-56wagiq6.json`，Airedale 測試基準 `7c45d6d9ddb58ba111fc73020e9eff50ac0d9378`，Corgi `5fd9834fd63ffe2bcfe45e7a7b9da382954687a1`。僅一筆任務及一次已結束嘗試。取消 HTTP 200 且查回 TASK_STATE_CANCELED 時，2026-12-22 UTC 07:16:52.670878 程序仍能回應並持鎖，.671120 測試端送 SIGTERM 並確認退出時仍持鎖，.671136 才重新取得槽位。此為測試端干預，不能證明 Gateway 已停止上游。
+
+新版已提供單次本地 Outbound 停止查證。Direct、遠端、缺監督回報或無獨立證據時仍待確認。上述舊版反例不能作為新版實機驗收。

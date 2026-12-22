@@ -38,6 +38,8 @@ type Config struct {
 	Project string
 	// Approve checks the pinned publication, business schema, role and capabilities.
 	Approve func(context.Context, Target, string, []string) bool
+	// ResolveStop is required to adopt cancellation evidence.
+	ResolveStop StopResolver
 }
 type Gateway struct {
 	recovery          bool

@@ -9,12 +9,17 @@ export function useTicketBoard(queue: TicketSession['queue']) {
   const draggingId = ref<string>()
   const dragOverCol = ref<BoardColumnId>()
 
+  const columns = () => queue.board?.value?.aiConfigured === false
+    ? boardColumns.filter(c => c.id !== 'ai').map(c => c.id === 'triage'
+        ? { ...c, title: '待處理／處理中', hint: '由團隊分診與跟進' } : c)
+    : boardColumns
+
   function moveDialog() {
     const intent = pendingMove.value
     if (!intent) return null
-    const fromCol = boardColumns.find(c => c.id === intent.from)!
-    const toCol = boardColumns.find(c => c.id === intent.to)!
-    const meta = moveActionChoices(intent, space)
+    const fromCol = columns().find(c => c.id === intent.from)!
+    const toCol = columns().find(c => c.id === intent.to)!
+    const meta = moveActionChoices(intent, space, queue.board?.value?.aiConfigured)
     const dismiss = () => { pendingMove.value = undefined }
 
     return h('dialog', {
@@ -100,14 +105,14 @@ export function useTicketBoard(queue: TicketSession['queue']) {
             selectEl.value = column
             requestMove(ticket, target)
           },
-        }, boardColumns.map(c => h('option', { key: c.id, value: c.id }, c.id === column ? '移動至…' : '移至 ' + c.title))),
+        }, columns().map(c => h('option', { key: c.id, value: c.id }, c.id === column ? '移動至…' : '移至 ' + c.title))),
       ]),
     ])
   }
 
   function renderKanban(items: Ticket[]) {
-    return h('div', { class: 'kanban-board', role: 'region', 'aria-label': '工單看板' }, boardColumns.map(col => {
-      const colTickets = items.filter(t => columnOf(t) === col.id)
+    return h('div', { class: ['kanban-board', { 'manual-board': queue.board?.value?.aiConfigured === false }], role: 'region', 'aria-label': '工單看板' }, columns().map(col => {
+      const colTickets = items.filter(t => columnOf(t, queue.board?.value?.aiConfigured) === col.id)
       const isTarget = dragOverCol.value === col.id
 
       return h('section', {

@@ -19,10 +19,10 @@ export const boardColumns: BoardColumn[] = [
   { id: 'done', title: '已解決／已結案', hint: '已完成修復驗證、待驗收或已結案' },
 ]
 
-export function columnOf(ticket: Ticket | Detail): BoardColumnId {
+export function columnOf(ticket: Ticket | Detail, aiConfigured = true): BoardColumnId {
   if (ticket.status === 'resolved' || ticket.status === 'closed' || ticket.status === 'cancelled') return 'done'
   if (ticket.control === 'manual_takeover' || ticket.control === 'paused' || ticket.control === 'blocked') return 'human'
-  if (ticket.control === 'active' && (ticket.status === 'in_progress' || ticket.status === 'waiting')) return 'ai'
+  if (aiConfigured && ticket.control === 'active' && (ticket.status === 'in_progress' || ticket.status === 'waiting')) return 'ai'
   return 'triage'
 }
 
@@ -41,7 +41,7 @@ export function matchesQueue(ticket: Ticket, tab: QueueTab) {
   return true
 }
 
-export function moveActionChoices(intent: MoveIntent, space: Schema['Workspace']): { options: [string, string][], needsReason: boolean, note: string } {
+export function moveActionChoices(intent: MoveIntent, space: Schema['Workspace'], aiConfigured = true): { options: [string, string][], needsReason: boolean, note: string } {
   const { ticket, from, to } = intent
   const isBuiltin = ticket.sourceKind === 'builtin'
   if (to === 'human') {
@@ -91,7 +91,7 @@ export function moveActionChoices(intent: MoveIntent, space: Schema['Workspace']
   return {
     options: [
       ['reconcile', '對帳並重整狀態'],
-      ['return_ai', '交回待分診佇列'],
+      ...(aiConfigured ? [['return_ai', '交回待分診佇列'] as [string, string]] : []),
     ],
     needsReason: true,
     note: '請填寫調整狀態的原因，系統將取得最新強版本後執行。',
@@ -101,7 +101,7 @@ export function moveActionChoices(intent: MoveIntent, space: Schema['Workspace']
 
 export function moveAllowed(intent: MoveIntent, chosen: string, item: Detail,
   space: Schema['Workspace'], board: Schema['Workbench'], userId: string) {
-  if (item.sourceKind !== intent.ticket.sourceKind || columnOf(item) !== intent.from) return false
+  if (item.sourceKind !== intent.ticket.sourceKind || columnOf(item, board.aiConfigured) !== intent.from) return false
   return chosen === 'accept_resolved'
     ? canAccept(item, space, userId)
     : actions(item, space, board).some(action => action === chosen)

@@ -9,7 +9,7 @@ export const kinds: Record<string, string> = {
   builtin: '內建', airedale: 'Airedale', jira: 'Jira', gitlab: 'GitLab',
 }
 export const controlLabels: Record<string, { label: string, tone: string }> = {
-  active: { label: 'AI 協作中', tone: 'accent' },
+  active: { label: '處理中', tone: 'neutral' },
   manual_takeover: { label: '人工接手', tone: 'warn' },
   paused: { label: '已暫停', tone: 'neutral' },
   blocked: { label: '已封鎖', tone: 'danger' },

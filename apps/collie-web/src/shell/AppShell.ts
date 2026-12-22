@@ -2,6 +2,7 @@ import { h } from 'vue'
 import type { Client } from '../api.ts'
 import { sidebar, type SidebarProps } from './Sidebar.ts'
 import { workspaceHeader } from './WorkspaceHeader.ts'
+import { AgentMonitoring } from '../monitoring/index.ts'
 import RetentionPanel from '../retention/RetentionPanel.ts'
 import { workspacePermissions } from '../workbench/permissions.ts'
 import { Administration } from '../admin.ts'
@@ -38,6 +39,10 @@ function content(props: ShellProps) {
         client, org, space: current, denied, created, granted,
       }),
     ]),
+
+    nav.value === 'monitoring' && current && isWsAdmin && !props.isDemo && !busy && h(AgentMonitoring, {
+      key: current.workspaceId, client, id: current.workspaceId, denied,
+    }),
 
     nav.value === 'retention' && current && isWsAdmin && !busy && h(RetentionPanel, {
       key: 'retention:' + current.workspaceId,

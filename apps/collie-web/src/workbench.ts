@@ -23,7 +23,7 @@ export function readiness(space: Props['space'], info?: Board) {
   if (!info && !gaps.length) return null
   return h('aside', { class: 'readiness-bar' }, [
     h('span', { class: 'readiness-dot ' + (info?.aiConfigured ? 'dot-ok' : 'dot-warn'), 'aria-hidden': 'true' }),
-    info && h('strong', info.aiConfigured ? 'AI 調度已就緒' : '未設定 AI，維持人工處理'),
+    info && h('strong', info.aiConfigured ? '已設定 AI' : '未設定 AI，維持人工處理'),
     h('span', { class: 'readiness-meta' }, gaps.length ? '尚缺 ' + gaps.map(k => missing[k] ?? k).join('、') : '目前無設定缺項'),
   ])
 }
@@ -74,7 +74,6 @@ export const Workbench = defineComponent((props: Props) => {
                   h('div', { class: 'view-toolbar' }, [
                     h('div', [
                       h('h2', '多來源工單佇列'),
-                      h('p', { class: 'toolbar-sub' }, '集中處理 Airedale、Jira、GitLab 與內建報案，支援列表檢視與看板拖曳狀態轉換。'),
                     ]),
                     h('div', { class: 'row compact' }, [
                       h('div', { class: 'view-switch', role: 'group', 'aria-label': '檢視模式切換' }, [
@@ -97,8 +96,6 @@ export const Workbench = defineComponent((props: Props) => {
                         action('＋ 直接報案', () => { reporting.value = true; message.value = '' }, 'primary'),
                     ]),
                   ]),
-                  !props.section && info && manager &&
-                    h(AgentSettings, { client, id, denied: props.denied }),
                   page.value ? list(page.value) : !busy.value && action('重新載入', () => run(start)),
                 ],
     ])

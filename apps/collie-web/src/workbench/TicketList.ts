@@ -73,7 +73,9 @@ export function useTicketList(queue: TicketSession['queue']) {
   return function list(result: Schema['TicketSummaryPage']) {
     const query = filters.value
     const allItems = result.items as Ticket[]
-    const filtered = viewMode.value === 'board' ? allItems : allItems.filter(t => matchesQueue(t, queueTab.value))
+    const manualOnly = queue.board?.value?.aiConfigured === false
+    const selected = manualOnly && queueTab.value === 'ai' ? 'all' : queueTab.value
+    const filtered = viewMode.value === 'board' ? allItems : allItems.filter(t => matchesQueue(t, selected))
     const counts: Record<QueueTab, number> = {
       all: allItems.length,
       hitl: allItems.filter(t => matchesQueue(t, 'hitl')).length,
@@ -100,12 +102,12 @@ export function useTicketList(queue: TicketSession['queue']) {
       ),
 
       h('section', { class: 'panel queue-panel' }, [
-        viewMode.value === 'list' && h('div', { class: 'segmented-tabs', role: 'tablist', 'aria-label': '工單佇列分類' }, tabs.map(([keyTab, label]) =>
+        viewMode.value === 'list' && h('div', { class: 'segmented-tabs', role: 'tablist', 'aria-label': '工單佇列分類' }, tabs.filter(([key]) => !manualOnly || key !== 'ai').map(([keyTab, label]) =>
           h('button', {
             type: 'button',
             role: 'tab',
-            'aria-selected': queueTab.value === keyTab,
-            class: 'tab-btn' + (queueTab.value === keyTab ? ' is-active' : ''),
+            'aria-selected': selected === keyTab,
+            class: 'tab-btn' + (selected === keyTab ? ' is-active' : ''),
             onClick: () => { queueTab.value = keyTab },
           }, [
             label,

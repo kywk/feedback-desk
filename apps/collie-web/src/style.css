@@ -1049,6 +1049,11 @@ fieldset {
 }
 
 /* Kanban Board */
+@media (width > 72rem) {
+  .kanban-board.manual-board {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
 .kanban-board {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -1583,6 +1588,16 @@ fieldset {
   border-top: 1px solid var(--line);
 }
 
+.tracking-card summary {
+  cursor: pointer;
+  padding-block: 0.5rem;
+}
+.tracking-card section {
+  display: grid;
+  gap: 0.5rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .tracking-card article {
   padding: 0.7rem 0.8rem;
   border-radius: var(--radius-sm);

@@ -4,8 +4,8 @@ from pathlib import Path
 from subprocess import check_output
 import sys
 
-COMMIT = "5fd9834fd63ffe2bcfe45e7a7b9da382954687a1"
-TREE = "08087fe1d04fe6422795f9775b054312d1dac657"
+COMMIT = "872434964e2efabc7c05486f423a22094f1c5d24"
+TREE = "51c592dae3144abf7e0edc851831dfa240321d9e"
 
 
 def git_object(kind, data):

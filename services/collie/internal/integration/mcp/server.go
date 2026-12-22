@@ -96,23 +96,46 @@ func (s Server) authenticate(ctx context.Context, token, protocol string) (conte
 
 func (s Server) list(ctx context.Context, cursor string) (Object, error) {
 	p := ctx.Value(identityKey{}).(principal)
+	access, _ := ctx.Value(trialsKey{}).(trialAccess)
 	ids := []string{}
 	next := ""
 	err := s.scoped(ctx, func(tx pgx.Tx) error {
-		rows, err := tx.Query(ctx, `select r.result from agent_attempts a join operation_receipts r on r.id=a.receipt_id
- where a.instance_id=$1 and a.state='dispatched' and a.lease_until>clock_timestamp() and a.task_id::text>$2 order by a.task_id limit 51`, p.instance, cursor)
+		rows, err := tx.Query(ctx, `select a.trial,a.task_id::text,a.id::text,case when not a.trial then r.result end
+ from agent_attempts a join operation_receipts r on r.id=a.receipt_id
+ where ((not a.trial and a.instance_id=$1) or ($3 and a.trial and r.state='recorded' and a.dispatch_snapshot#>>'{route,Instance}'=$1::uuid::text)) and a.state='dispatched' and a.lease_until>clock_timestamp() and a.task_id::text>$2 order by a.task_id limit 51`, p.instance, cursor, access.integration != nil)
 		if err != nil {
 			return err
 		}
-		tasks, err := pgx.CollectRows(rows, pgx.RowTo[agent.Task])
+		type item struct {
+			trial       bool
+			id, attempt string
+			task        *agent.Task
+		}
+		tasks, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (item, error) {
+			var v item
+			err := row.Scan(&v.trial, &v.id, &v.attempt, &v.task)
+			return v, err
+		})
 		if err != nil {
 			return err
 		}
-		for i, t := range tasks {
+		for i, v := range tasks {
 			if i == 50 {
-				next = tasks[i-1].Task
+				next = tasks[i-1].id
 				break
 			}
+			if v.trial {
+				if _, err := s.authorizeTrial(ctx, tx, access, p, v.attempt, "started"); err == nil {
+					ids = append(ids, v.id)
+				} else if !errors.Is(err, agent.ErrDenied) && !errors.Is(err, pgx.ErrNoRows) {
+					return err
+				}
+				continue
+			}
+			if v.task == nil {
+				return agent.ErrDenied
+			}
+			t := *v.task
 			if t.Route.Instance != p.instance || t.Route.Protocol != p.protocol {
 				continue
 			}
@@ -137,6 +160,11 @@ func (s Server) call(ctx context.Context, name string, f fields) (Object, error)
 		return s.list(ctx, f.str("cursor"))
 	}
 	p := ctx.Value(identityKey{}).(principal)
+	if access, _ := ctx.Value(trialsKey{}).(trialAccess); access.integration != nil {
+		if out, matched, err := s.trialCall(ctx, access, p, name, f); matched || err != nil {
+			return out, err
+		}
+	}
 	var t agent.Task
 	err := s.scoped(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `select r.result from agent_attempts a join operation_receipts r on r.id=a.receipt_id
@@ -293,6 +321,9 @@ func (s Server) toolReceipt(ctx context.Context, t agent.Task, e agent.Event, re
 
 // Sweep never issues a second permit. Only a trusted lookup can resolve unknown work.
 func (s Server) Sweep(ctx context.Context) error {
+	if err := s.sweepTrials(ctx); err != nil {
+		return err
+	}
 	var ids []string
 	err := s.scoped(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `select task_id::text from agent_attempts where instance_id is not null and state in ('running','waiting_input','dispatched') and lease_until<=clock_timestamp()`)

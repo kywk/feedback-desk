@@ -24,6 +24,10 @@ func (h *Integration) permitSample(p provider, mode string) error {
 		return problem(403)
 	}
 	switch p.Executor {
+	case routing.Claim:
+		if mode != "execution" || site.Trial.Cost != 0 {
+			return problem(422)
+		}
 	case routing.Managed:
 		l := site.Trial
 		if l.InputPrice == nil || l.OutputPrice == nil || *l.InputPrice < 0 || *l.OutputPrice < 0 {
@@ -51,7 +55,7 @@ type runSample func(Site, context.Context, sampleRun, func(context.Context) erro
 
 func (h *Integration) start(ctx context.Context, t Trial, execute runSample) (string, error) {
 	site, err := h.site(t.Provider)
-	if err != nil || site.Trial == nil || t.Provider.Executor == routing.Claim {
+	if err != nil || site.Trial == nil || t.Provider.Executor == routing.Claim && (site.Trial.Cost != 0 || t.Mode != "execution") {
 		return "", agent.ErrDenied
 	}
 	run := sampleRun{Trial: t}
@@ -65,6 +69,9 @@ func (h *Integration) start(ctx context.Context, t Trial, execute runSample) (st
 	}
 	if err = h.authorized(ctx, &run, true); err != nil {
 		return "", err
+	}
+	if t.Provider.Executor == routing.Claim {
+		return run.task.Task, nil
 	}
 	check := func(ctx context.Context) error { return h.authorized(ctx, &run, false) }
 	job, cancel := context.WithDeadline(ctx, run.task.Deadline)
@@ -123,12 +130,12 @@ func (h *Integration) authorized(ctx context.Context, r *sampleRun, create bool)
 			}
 		}
 		var policy, rev, binding string
-		var epoch int64
-		err = s.row(`select p.id::text,p.version::text,b.id::text,b.writer_epoch from policies p cross join source_bindings b
+		var epoch, minutes int64
+		err = s.row(`select p.id::text,p.version::text,b.id::text,b.writer_epoch,p.minutes from policies p cross join source_bindings b
  where p.enabled and b.kind='builtin' and b.enabled_at is not null and 'read'=any(b.allowed_actions) and not b.filters?'_deleted'
  and (p.token_budget is null or p.token_budget>=$1) and (p.cost_limit is null or p.cost_limit>=$2::bigint/100000000::numeric)
  and (not $3 or p.max_parallel>(select count(*) from agent_attempts where ended_at is null))
- order by p.version desc limit 1 for share of p,b`, l.Tokens, l.Cost, create).Scan(&policy, &rev, &binding, &epoch)
+ order by p.version desc limit 1 for share of p,b`, l.Tokens, l.Cost, create).Scan(&policy, &rev, &binding, &epoch, &minutes)
 		if err != nil {
 			return err
 		}
@@ -149,6 +156,25 @@ func (h *Integration) authorized(ctx context.Context, r *sampleRun, create bool)
 		t.Until = t.Deadline
 		t.MaxTokens, t.MaxCost, t.Currency = l.Tokens, l.Cost, l.Currency
 		t.Route = agent.Route{Definition: r.Definition, Instruction: instruction, Source: p.Kind, Protocol: p.Protocol, Provider: p.Provider, ProviderVersion: p.ProviderVersion, Target: alias, Pin: agent.Pin{Reason: "confirmed_sample", Level: level, Connection: p.Connection, Grant: p.Grant, ConnectionVersion: p.ConnectionVersion, GrantVersion: p.GrantVersion, Scope: p.Scope, Card: card, Candidates: []string{r.Definition}}}
+		if p.Executor == routing.Claim {
+			// Keep the immutable instance binding separate from agent.dispatch
+			// receipts, which are the only rows the formal Store can recover.
+			err = s.row(`select i.id::text from agent_instances i
+ where i.definition_id=$1 and i.revoked_at is null and i.credential_hash is not null
+ and exists(select from agent_definitions d where d.id=i.definition_id and 'text'=any(d.capabilities))
+ and i.max_parallel>(select count(*) from agent_attempts a where a.ended_at is null
+ and (a.instance_id=i.id or a.trial and a.dispatch_snapshot#>>'{route,Instance}'=i.id::text))
+ order by i.id limit 1 for share of i`, r.Definition).Scan(&t.Route.Instance)
+			if err != nil {
+				return err
+			}
+			t.Deadline = time.Now().UTC().Add(time.Duration(min(minutes, 5)) * time.Minute)
+			if minutes > 1 {
+				t.Until = time.Now().UTC().Add(90 * time.Second)
+			} else {
+				t.Until = t.Deadline
+			}
+		}
 		t.Required = []string{"text"}
 		ticket := id()
 		input := object{"schema_version": "1.0", "role": role, "ticket_ref": ticket, "input_revision": "1", "policy_revision": rev, "instruction_revision": revision, "task_ref": t.Task, "attempt_ref": t.Attempt, "summary": r.summary, "evidence_refs": []string{}}
@@ -169,8 +195,7 @@ func (h *Integration) authorized(ctx context.Context, r *sampleRun, create bool)
 		if err != nil {
 			return err
 		}
-		snapshot, _ := json.Marshal(t.Route)
-		t.Authorization = hashParts(r.Actor, r.Operation, r.Sample, r.Mode, string(snapshot), string(t.Input), policy, fmt.Sprint(epoch), fmt.Sprint(l.Tokens), fmt.Sprint(l.Cost), l.Currency)
+		t.Authorization = r.authorization()
 		return s.persistTrial(r, ticket)
 	})
 }
@@ -179,6 +204,10 @@ func (s *request) persistTrial(r *sampleRun, ticket string) error {
 	t := r.task
 	// V1 requires ticket_versions and work_items FKs. The synthetic anchor is
 	// born deleted and closed. No workflow, outbox or claimable job is created.
+	snapshot := object{"route": t.Route, "sample": r.Sample, "mode": r.Mode, "authorizationDigest": t.Authorization, "inputDigest": digest(string(t.Input)), "policyRevision": r.policyRevision, "tokenLimit": t.MaxTokens, "costLimit": t.MaxCost, "currency": t.Currency}
+	if t.Route.Claim() {
+		snapshot["sessionRef"] = r.credential
+	}
 	b := &pgx.Batch{}
 	b.Queue(`insert into tickets(id,organization_id,workspace_id,binding_id,instance_key,external_id,display_key,reporter_ref,status,phase,control,current_revision,closed_at,deleted_at)
  values($1,$2,$3,$4,'agent-trial',$5,$5,'synthetic','closed','completed','cancelled',1,now(),now())`, ticket, s.org, s.ws, r.binding, t.Key)
@@ -189,9 +218,15 @@ func (s *request) persistTrial(r *sampleRun, ticket string) error {
 	b.Queue(`insert into agent_tasks(id,organization_id,workspace_id,work_id,role,input_version_id,policy_id,operation_key,authorization_digest,input,state,deadline)
  values($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'dispatched',$11)`, t.Task, s.org, s.ws, t.Work, r.role, t.Version, t.Policy, t.Key, t.Authorization, t.Input, t.Deadline)
 	b.Queue(`insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,message_id,trial,dispatch_snapshot,lease_token,lease_until,state,started_at,receipt_id)
- values($1,$2,$3,$4,1,$5,$6,true,$7,1,$8,'dispatched',now(),$9)`, t.Attempt, s.org, s.ws, t.Task, r.Definition, t.Attempt, object{"route": t.Route, "sample": r.Sample, "mode": r.Mode, "authorizationDigest": t.Authorization, "inputDigest": digest(string(t.Input)), "policyRevision": r.policyRevision, "tokenLimit": t.MaxTokens, "costLimit": t.MaxCost, "currency": t.Currency}, t.Deadline, r.Operation)
+ values($1,$2,$3,$4,1,$5,$6,true,$7,1,$8,'dispatched',now(),$9)`, t.Attempt, s.org, s.ws, t.Task, r.Definition, t.Attempt, snapshot, t.Until, r.Operation)
 	for _, unit := range []string{"tokens", "cost"} {
 		b.Queue(`insert into agent_usage(id,organization_id,workspace_id,attempt_id,meter_key,source,quality,unit) values($1,$2,$3,$4,$5,$6,'unknown',$5)`, id(), s.org, s.ws, t.Attempt, unit, t.Route.Source)
 	}
 	return s.SendBatch(s.Context, b).Close()
+}
+
+func (r sampleRun) authorization() string {
+	t := r.task
+	snapshot, _ := json.Marshal(t.Route)
+	return hashParts(r.Actor, r.Operation, r.Sample, r.Mode, string(snapshot), string(t.Input), t.Policy, fmt.Sprint(t.WriterEpoch), fmt.Sprint(t.MaxTokens), fmt.Sprint(t.MaxCost), t.Currency)
 }

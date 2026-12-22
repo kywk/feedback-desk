@@ -36,3 +36,28 @@ test('兼任審查不會略過來源、AI 設定或工作區能力限制', () =>
   assert.deepEqual(actions(ticket, { roles: ['reviewer'] }, board), ['approve'])
   assert.deepEqual(actions(ticket, space, { ...board, aiConfigured: true }), ['approve', 'analyze', 'takeover', 'return_ai', 'reconcile'])
 })
+
+test('執行中不重複送出，失權交回上層，衝突與限流保留各自提示', async () => {
+  const { useTask } = await import('../src/forms.ts')
+  const { AccessError } = await import('../src/api.ts')
+  const denied = []
+  let task
+  await renderToString(h({ setup() {
+    task = useTask(status => denied.push(status))
+    return () => task.notice()
+  } }))
+  const waiting = Promise.withResolvers()
+  const pending = task.run(() => waiting.promise)
+  let duplicates = 0
+  await task.run(async () => { duplicates++ })
+  assert.equal(duplicates, 0)
+  waiting.resolve()
+  await pending
+  for (const [status, hint] of [[409, '資料衝突'], [412, '版本已變更'], [428, '無法確認版本'], [429, '請稍後']]) {
+    await task.run(async () => { throw new AccessError(status) })
+    assert.ok(task.message.value.includes(hint))
+    assert.equal(task.busy.value, false)
+  }
+  for (const status of [401, 403, 404]) await task.run(async () => { throw new AccessError(status) })
+  assert.deepEqual(denied, [401, 403, 404])
+})

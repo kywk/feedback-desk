@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -122,7 +123,16 @@ func exercise(t *testing.T, protocol, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := Server{Store: agent.Store{DB: db, Auth: auth}, Scope: scope, Run: func(context.Context, agent.Task, agent.Event, json.RawMessage) ([]string, error) {
+	store := agent.Store{DB: db, Auth: auth}
+	var runs atomic.Int32
+	server := Server{Store: store, Scope: scope, Run: func(_ context.Context, task agent.Task, e agent.Event, _ json.RawMessage) ([]string, error) {
+		runs.Add(1)
+		if mode == "cancel_tool" {
+			_, err := store.Apply(ctx, scope, task.Task, agent.Event{Action: "cancel", Attempt: e.Attempt, Instance: e.Instance, Lease: e.Lease, OperationKey: "cancel"})
+			if err != nil {
+				return nil, err
+			}
+		}
 		return []string{"test"}, nil
 	}}
 	finished := make(chan bool, 1)
@@ -139,11 +149,12 @@ func exercise(t *testing.T, protocol, mode string) {
 		}
 	}))
 	defer h.Close()
+	path := protocol
 	token := ""
 	call := func(name string, args Object, status int) Object {
 		t.Helper()
 		b, _ := json.Marshal(Object{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": Object{"name": name, "arguments": args}})
-		req, _ := http.NewRequest("POST", h.URL+"/"+protocol, bytes.NewReader(b))
+		req, _ := http.NewRequest("POST", h.URL+"/"+path, bytes.NewReader(b))
 		req.Header.Set("Authorization", "Bearer "+token)
 		res, err := h.Client().Do(req)
 		if err != nil {
@@ -184,6 +195,9 @@ func exercise(t *testing.T, protocol, mode string) {
 		t.Fatal("unpaired heartbeat recorded")
 	}
 	call("task_pair", Object{"code": "expired"}, 403)
+	path = map[string]string{"mcp": "bridge", "bridge": "mcp"}[protocol]
+	call("task_pair", Object{"code": code}, 403)
+	path = protocol
 	dir := t.TempDir()
 	if mode == "process" {
 		build := exec.Command("go", "build", "-o", dir+"/bridge", ".")
@@ -249,6 +263,9 @@ func exercise(t *testing.T, protocol, mode string) {
 		t.Fatal("projection")
 	}
 	call("task_claim", claim, 409)
+	if len(call("task_list", list, 200)["taskIds"].([]any)) != 0 {
+		t.Fatal("redelivery")
+	}
 	beat := Object{"attemptId": attempt, "leaseToken": a.Lease}
 	beat["leaseToken"] = a.Lease + 1
 	call("task_heartbeat", beat, 409)
@@ -267,11 +284,24 @@ func exercise(t *testing.T, protocol, mode string) {
 	if !seen.After(first) {
 		t.Fatal("heartbeat did not refresh last_seen_at")
 	}
-	tool := Object{"attemptId": attempt, "leaseToken": a.Lease, "operationKey": "tool", "tool": "read", "arguments": Object{"repository": repo}}
+	tool := Object{"attemptId": attempt, "leaseToken": a.Lease, "operationKey": "tool", "tool": "read", "arguments": Object{"repository": id()}}
+	call("task_tool_call", tool, 403)
+	tool["arguments"] = Object{"repository": repo}
+	if mode == "cancel_tool" {
+		call("task_tool_call", tool, 403)
+		state, err := store.Recover(ctx, scope, task)
+		if err != nil || state.State != "cancelling" || runs.Load() != 1 {
+			t.Fatal(state.State, err)
+		}
+		return
+	}
 	call("task_tool_call", tool, 200)
 	call("task_tool_call", tool, 200)
 	tool["arguments"] = Object{"repository": repo, "path": "different"}
 	call("task_tool_call", tool, 409)
+	if runs.Load() != 1 {
+		t.Fatal("tool replay")
+	}
 	out := got["input"].(map[string]any)
 	delete(out, "ticket_ref")
 	out["classification"] = "bug"
@@ -317,10 +347,14 @@ func exercise(t *testing.T, protocol, mode string) {
 		want = "reconciling"
 	default:
 		call("task_submit", submit, 200)
+		call("task_submit", submit, 403)
 	}
 	state, err := server.Store.Recover(ctx, scope, task)
 	if err != nil || state.State != want {
 		t.Fatal(state.State, want, err)
+	}
+	if protocol == "mcp" {
+		return
 	}
 	if mode == "revoke" || mode == "lost" || mode == "mismatch" {
 		action, status, key := "found_failed", "failed", attempt
@@ -397,12 +431,14 @@ func exercise(t *testing.T, protocol, mode string) {
 }
 func TestPostgres(t *testing.T) {
 	for _, mode := range []string{"process", "complete", "revoke", "mismatch", "expired", "lost"} {
-		t.Run(mode, func(t *testing.T) {
-			protocol := "bridge"
-			if mode == "complete" {
-				protocol = "mcp"
-			}
-			exercise(t, protocol, mode)
-		})
+		protocol := "bridge"
+		if mode == "complete" {
+			protocol = "mcp"
+		}
+		t.Run(mode, func(t *testing.T) { exercise(t, protocol, mode) })
+	}
+	t.Run("bridge_complete", func(t *testing.T) { exercise(t, "bridge", "complete") })
+	for _, mode := range []string{"revoke", "expired", "lost", "cancel_tool"} {
+		t.Run("mcp_"+mode, func(t *testing.T) { exercise(t, "mcp", mode) })
 	}
 }

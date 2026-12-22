@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"collie/internal/agent"
+	sdk "github.com/whippet/corgi/sdks/go"
 )
 
 // Check revalidates worker identity, live scope, lease and operation immediately before I/O.
@@ -29,7 +30,7 @@ func (g *Gateway) Bind(t agent.Task, check Check) (*Executor, error) {
 		Attempt string `json:"attempt_ref"`
 		Version string `json:"schema_version"`
 	}
-	if check == nil || !g.matches(t) || t.Task == "" || t.Authorization == "" || t.Lease < 1 || json.Unmarshal(t.Input, &in) != nil || in.Task != t.Task || in.Attempt != t.Attempt || in.Version != "1.0" {
+	if check == nil || !g.matches(t) || t.Task == "" || t.Authorization == "" || t.Lease < 1 || !uniqueJSON(t.Input) || json.Unmarshal(t.Input, &in) != nil || in.Task != t.Task || in.Attempt != t.Attempt || in.Version != "1.0" {
 		return nil, agent.ErrDenied
 	}
 	t.Input = slices.Clone(t.Input)
@@ -40,7 +41,7 @@ func (x *Executor) record() string {
 	g, t := x.gateway, x.task
 	return id(g.binding(), g.project, t.Route.Provider, t.Route.Target, t.Task, t.Attempt, t.Authorization)
 }
-func cancelKey(t agent.Task) string { return id("cancel", t.Attempt) }
+
 func (x *Executor) Send(ctx context.Context, a agent.Assignment) (agent.Event, error) {
 	t := x.task
 	if x.gateway.recovery || t.State != "dispatched" || t.External != "" || t.Context != "" || !reflect.DeepEqual(a, t.Assignment()) || a.RemainingTokens < 0 || a.RemainingCost < 0 || !time.Now().Before(t.Until) || !time.Now().Before(t.Deadline) {
@@ -58,9 +59,14 @@ func (x *Executor) Send(ctx context.Context, a agent.Assignment) (agent.Event, e
 	if err != nil {
 		return agent.Event{}, err
 	}
-	payload := map[string]any{
-		"message":  map[string]any{"messageId": t.Attempt, "role": "ROLE_USER", "parts": []any{map[string]any{"data": a.Input}}},
-		"metadata": map[string]any{"operationKey": t.Attempt, "instructionId": a.Instruction, "tools": a.Tools, "deadline": a.Deadline, "remainingTokens": a.RemainingTokens, "remainingCost": a.RemainingCost, "currency": a.Currency},
+	payload := sdk.Object{
+		"configuration": sdk.Object{"returnImmediately": true},
+		"message":       map[string]any{"messageId": t.Attempt, "role": "ROLE_USER", "parts": []any{map[string]any{"data": a.Input}}},
+		"metadata":      map[string]any{"operationKey": t.Attempt, "instructionId": a.Instruction, "tools": a.Tools, "deadline": a.Deadline, "remainingTokens": a.RemainingTokens, "remainingCost": a.RemainingCost, "currency": a.Currency},
+	}
+	client, tr, err := g.client(ctx)
+	if err != nil {
+		return agent.Event{}, err
 	}
 	if err = g.publish("send-"+id(t.Attempt), []byte(x.record()+" "+path), false); err != nil {
 		return agent.Event{}, err
@@ -71,7 +77,15 @@ func (x *Executor) Send(ctx context.Context, a agent.Assignment) (agent.Event, e
 	if !time.Now().Before(t.Until) || !time.Now().Before(t.Deadline) {
 		return agent.Event{}, agent.ErrConflict
 	}
-	return x.exchange(ctx, path+"/v1/message:send", t.Attempt, payload)
+	_, err = client.SendMessage(ctx, g.agent(t.Route.Target), payload)
+	if err != nil {
+		return agent.Event{}, remoteError(err)
+	}
+	var env map[string]json.RawMessage
+	if json.Unmarshal(tr.raw, &env) != nil || env["task"] == nil || env["message"] != nil {
+		return agent.Event{}, ErrUnknown
+	}
+	return x.receive(ctx, env["task"])
 }
 func (x *Executor) Lookup(ctx context.Context, h agent.Handle) (agent.Event, error) {
 	return x.read(ctx, h, false)
@@ -97,60 +111,98 @@ func (x *Executor) read(ctx context.Context, h agent.Handle, cancel bool) (agent
 		return agent.Event{}, ErrUnknown
 	}
 	record, base, ok := strings.Cut(string(path), " ")
-	if !ok || record != x.record() {
+	a := g.agent(t.Route.Target)
+	if !ok || record != x.record() || base != a.CardURL {
 		return agent.Event{}, agent.ErrDenied
 	}
-	var saved agent.Handle
-	b, err := os.ReadFile(filepath.Join(g.cfg.Dir, "handle-"+x.record()))
-	if os.IsNotExist(err) && !cancel && g.cfg.LookupMessage != nil && (t.State == "reconciling" || t.State == "cancelling") {
-		raw, err := g.cfg.LookupMessage(ctx, MessageQuery{
-			Organization: g.cfg.Organization, Workspace: g.cfg.Workspace,
-			Provider: t.Route.Provider, Version: t.Route.ProviderVersion,
-			Project: g.project, Alias: t.Route.Target, MessageID: t.Attempt,
-		})
-		if err != nil || len(raw) == 0 || len(raw) > responseLimit {
-			return agent.Event{}, ErrUnknown
-		}
-		return x.receive(raw)
-	}
-	if err != nil || json.Unmarshal(b, &saved) != nil || saved.Attempt != t.Attempt || !segment.MatchString(saved.External) || h.External != "" && h != saved {
-		return agent.Event{}, ErrUnknown
-	}
-	xcopy := *x
-	xcopy.task.External, xcopy.task.Context = saved.External, saved.Context
-	endpoint := base + "/v1/tasks/" + saved.External
-	if cancel {
-		return xcopy.exchange(ctx, endpoint+":cancel", cancelKey(t), struct{}{})
-	}
-	return xcopy.exchange(ctx, endpoint, "", nil)
-}
-
-func (x *Executor) exchange(ctx context.Context, path, key string, body any) (agent.Event, error) {
-	raw, err := x.gateway.call(ctx, path, key, body, true)
+	c, tr, err := g.client(ctx)
 	if err != nil {
 		return agent.Event{}, err
 	}
-	return x.receive(raw)
+	var saved agent.Handle
+	b, err := os.ReadFile(filepath.Join(g.cfg.Dir, "handle-"+x.record()))
+	switch {
+	case os.IsNotExist(err) && !cancel && (t.State == "reconciling" || t.State == "cancelling"):
+		if h.External != "" {
+			saved = h
+		} else {
+			keys, err := c.FetchJWKS(ctx)
+			if err != nil {
+				return agent.Event{}, ErrUnknown
+			}
+			key, err := g.pinned(keys)
+			if err != nil {
+				return agent.Event{}, ErrUnknown
+			}
+			tr.card = func(raw []byte) error { _, e := verifyCard(raw, key, a); return e }
+			obj, err := c.GetTaskByMessageID(ctx, a, t.Attempt)
+			if err != nil || obj == nil {
+				return agent.Event{}, ErrUnknown
+			}
+			saved.Attempt = t.Attempt
+			saved.External, _ = obj["id"].(string)
+			saved.Context, _ = obj["contextId"].(string)
+		}
+	case err != nil || json.Unmarshal(b, &saved) != nil:
+		return agent.Event{}, ErrUnknown
+	}
+	if saved.Attempt != t.Attempt || !segment.MatchString(saved.External) || !segment.MatchString(saved.Context) || (h.External != "" || h.Context != "") && saved != h {
+		return agent.Event{}, ErrUnknown
+	}
+	if err = x.check(ctx, t, action); err != nil {
+		return agent.Event{}, err
+	}
+	if cancel {
+		_, err = c.CancelTask(ctx, a, saved.External)
+	} else {
+		_, err = c.GetTask(ctx, a, saved.External)
+	}
+	if err != nil {
+		return agent.Event{}, ErrUnknown
+	}
+	copyX := *x
+	copyX.task.External, copyX.task.Context = saved.External, saved.Context
+	return copyX.receive(ctx, tr.raw)
 }
 
-func (x *Executor) receive(raw []byte) (agent.Event, error) {
+func (x *Executor) receive(ctx context.Context, raw []byte) (agent.Event, error) {
 	g, t := x.gateway, x.task
+	var task remoteTask
+	if json.Unmarshal(raw, &task) != nil || !segment.MatchString(task.ID) || !segment.MatchString(task.ContextID) || t.External != "" && (t.External != task.ID || t.Context != task.ContextID) {
+		return agent.Event{}, agent.ErrInvalid
+	}
+	h, _ := json.Marshal(agent.Handle{Attempt: t.Attempt, External: task.ID, Context: task.ContextID})
+	if err := g.publish("handle-"+x.record(), h, true); err != nil {
+		return agent.Event{}, err
+	}
 	ref := g.proof(t, raw)
 	if err := g.publish("proof-"+ref, raw, true); err != nil {
 		return agent.Event{}, err
 	}
-	r, err := g.verifyResponse(t, raw)
+	if t.State == "cancelling" || task.Status.State == "TASK_STATE_CANCELED" || task.Status.State == "TASK_STATE_FAILED" {
+		return agent.Event{}, ErrUnknown
+	}
+	if task.Status.State == "TASK_STATE_COMPLETED" {
+		c, _, err := g.client(ctx)
+		if err != nil {
+			return agent.Event{}, err
+		}
+		keys, err := c.FetchJWKS(ctx)
+		if err != nil {
+			return agent.Event{}, remoteError(err)
+		}
+		key, err := g.pinned(keys)
+		if err != nil {
+			return agent.Event{}, err
+		}
+		b, _ := json.Marshal(key)
+		if err = g.publish("key-"+ref, b, true); err != nil {
+			return agent.Event{}, err
+		}
+	}
+	r, err := g.Authenticate(ctx, nil, t, ref)
 	if err != nil {
 		return agent.Event{}, err
-	}
-	h, _ := json.Marshal(agent.Handle{Attempt: t.Attempt, External: r.External, Context: r.Context})
-	if err = g.publish("handle-"+x.record(), h, true); err != nil {
-		return agent.Event{}, err
-	}
-	// A verified running task supplies the handle needed to stop it, but
-	// cannot acknowledge an outstanding cancellation.
-	if t.State == "cancelling" && r.Status == "running" {
-		return agent.Event{}, ErrUnknown
 	}
 	action := r.Status
 	if action == "running" {

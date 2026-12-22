@@ -195,17 +195,22 @@ func (c Config) Run(ctx context.Context, j Job, h Hooks) (json.RawMessage, error
 		if err != nil || len(calls) == 0 {
 			return result, err
 		}
-		if turn+1 == c.MaxTurns {
-			return nil, ErrBudget
-		}
 		for _, call := range calls {
 			if strings.TrimSpace(call.ID) == "" || seen[call.ID] || !slices.Contains(j.Tools, call.Name) {
 				return nil, ErrProtocol
 			}
 			seen[call.ID] = true
 		}
+		// A tool needs a following exchange. Reserve at least one input
+		// and one output token before permitting any side effects.
+		if turn+1 == c.MaxTurns || j.Tokens < 2 || j.Cost < c.InputPrice || j.Cost-c.InputPrice < c.OutputPrice {
+			return nil, ErrBudget
+		}
 		history = append(history, items...)
 		for _, call := range calls {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
 			refs, err := h.Tool(ctx, call)
 			if err != nil {
 				return nil, err

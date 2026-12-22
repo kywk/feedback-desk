@@ -148,7 +148,7 @@ func (s Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	var result Object
 	if name == "task_pair" {
-		result, err = s.pair(r.Context(), f.str("code"))
+		result, err = s.pair(r.Context(), f.str("code"), r.URL.Path[1:])
 	} else {
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 		if !ok || len(token) != 64 {

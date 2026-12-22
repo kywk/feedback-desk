@@ -69,7 +69,7 @@ func database(t *testing.T) *pgx.Conn {
 }
 
 func TestHosted(t *testing.T) {
-	for _, mode := range []string{"chat_completions", "responses", "deny", "lost", "cancel", "execute", "pending", "before", "interrupt", "budget", "badresult"} {
+	for _, mode := range []string{"chat_completions", "responses", "deny", "lost", "cancel", "execute", "pending", "before", "interrupt", "budget", "knowledge", "badresult"} {
 		t.Run(mode, func(t *testing.T) { hosted(t, mode) })
 	}
 }
@@ -201,10 +201,17 @@ func hosted(t *testing.T, mode string) {
 		}
 	}))
 	defer server.Close()
-	f := &fixture{url: server.URL, pending: mode == "pending"}
+	f := &fixture{url: server.URL, denyKnowledge: mode == "knowledge", pending: mode == "pending"}
 	x, err := New(s, scope, a, f, f, j)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if mode == "knowledge" {
+		got, err := x.Execute(ctx)
+		if err == nil || got.State != "failed" || count.Load() != 0 || f.runs != 0 {
+			t.Fatal(got.State, err)
+		}
+		return
 	}
 	if mode == "before" {
 		e, err := x.Cancel(ctx, a.Handle())
@@ -241,7 +248,7 @@ func hosted(t *testing.T, mode string) {
 	}
 	if mode == "budget" {
 		got, err := x.Execute(ctx)
-		if err == nil || got.State != "failed" || got.Cost != 6 || count.Load() != 1 {
+		if err == nil || got.State != "failed" || got.Cost != 6 || f.runs != 0 || count.Load() != 1 {
 			t.Fatal(got.State, err)
 		}
 		return
@@ -319,17 +326,18 @@ func hosted(t *testing.T, mode string) {
 }
 
 type fixture struct {
-	url     string
-	runs    int
-	pending bool
-	permit  agent.Event
+	url           string
+	runs          int
+	denyKnowledge bool
+	pending       bool
+	permit        agent.Event
 }
 
 func (f *fixture) Resolve(_ context.Context, _ platform.Scope, r agent.Route) (rt.Config, string, error) {
 	return rt.Config{BaseURL: f.url + "/v1", Model: r.Target, Protocol: r.Protocol, Currency: "USD", InputPrice: 1, OutputPrice: 2, MaxOutput: 2, MaxTurns: 3, Capabilities: []string{"text", "read"}, Key: func(context.Context) (string, error) { return "synthetic-key", nil }, Bound: func(string, []byte) (int64, error) { return 2, nil }}, "pinned", nil
 }
 func (f *fixture) Knowledge(_ context.Context, _ platform.Scope, k string) (string, error) {
-	if k != "guide" {
+	if f.denyKnowledge || k != "guide" {
 		return "", agent.ErrDenied
 	}
 	return "scoped", nil
@@ -366,5 +374,18 @@ func TestReadAfterRestart(t *testing.T) {
 	e.Cost++
 	if _, err = j.Verify(a, e); err == nil {
 		t.Fatal("tampered receipt")
+	}
+}
+
+func TestToolArguments(t *testing.T) {
+	for _, raw := range []string{
+		`{"repository":"other","repository":"repo"}`,
+		`{"repository":"repo","payload":null}`,
+		`{"repository":"repo","command":"unexpected"}`,
+		`{"repository":"repo"} {}`,
+	} {
+		if _, err := toolArgs(rt.Call{Name: "read", Arguments: raw}); err != agent.ErrInvalid {
+			t.Fatal(raw)
+		}
 	}
 }

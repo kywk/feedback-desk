@@ -13,3 +13,4 @@ database/
 public/
 storage/
 vendor/
+/local/

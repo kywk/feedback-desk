@@ -6,6 +6,7 @@
 
 - 依[技術](.agent-rules/tech-stack.md)、[結構](.agent-rules/project-structure.md)、[派工](.agent-rules/tracking.md)、[驗證](.agent-rules/verification.md)執行。任務前固定基準及契約，未完成的整合如實標記。
 - 只改任務範圍。授權提交時，每次 commit 前載入 smart-commit，完成雙掃描，只暫存本卡明確檔案。沒有另行授權不推送、不部署、不向外部送件。
+- 本地實驗環境的測試與部署資訊及腳本放在專案根目錄的 `local/`，不納入 Git 版控。
 - [歷史封存](docs/history/README.md)只供追溯。W、G、C 批次不再派工。C3-05 僅保留 Corgi 實機驗收責任。
 
 ## 建置入口

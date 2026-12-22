@@ -29,7 +29,8 @@ WITH rel AS (
  ) grants CROSS JOIN LATERAL aclexplode(permissions) acl
  JOIN vault v ON v.oid=acl.grantee
 )
-SELECT current_database()=$1::text AND current_user=session_user
+-- $1 identifies the release and its roles. $2 is the expected PostgreSQL database.
+SELECT current_database()=$2::text AND current_user=session_user
  AND current_user=$1||'_app'
  AND current_setting('server_version_num')::int BETWEEN 160000 AND 169999
  AND current_setting('row_security')='on'

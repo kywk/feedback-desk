@@ -92,12 +92,11 @@ func Snapshot(ctx context.Context, db DB, name, path string) error {
 	return nil
 }
 
-func inspect(ctx context.Context, db DB, name string) (manifest, error) {
+func inspect(ctx context.Context, db DB, service string) (manifest, error) {
 	var m manifest
-	switch name {
-	case "airedale", "collie", "receiver":
-	default:
-		return m, errors.New("unknown database")
+	database, err := physicalDatabase(service)
+	if err != nil {
+		return m, err
 	}
 	tx, err := db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
@@ -108,7 +107,7 @@ func inspect(ctx context.Context, db DB, name string) (manifest, error) {
 		return m, errors.New("cannot isolate catalog lookup")
 	}
 	var ok bool
-	if err = tx.QueryRow(ctx, guard, name).Scan(&ok); err != nil {
+	if err = tx.QueryRow(ctx, guard, service, database).Scan(&ok); err != nil {
 		return m, errors.New("cannot inspect database permissions")
 	}
 	if !ok {
@@ -117,12 +116,12 @@ func inspect(ctx context.Context, db DB, name string) (manifest, error) {
 	err = tx.QueryRow(ctx, `
  SELECT checksum FROM public.flyway_schema_history
  WHERE installed_rank=1 AND version='1' AND type='SQL' AND success
- AND script='V1__init.sql' AND description='init' AND installed_by=current_database()||'_migrator'
- AND (SELECT count(*) FROM public.flyway_schema_history)=1`).Scan(&m.Checksum)
+ AND script='V1__init.sql' AND description='init' AND installed_by=$1::text||'_migrator'
+ AND (SELECT count(*) FROM public.flyway_schema_history)=1`, service).Scan(&m.Checksum)
 	if err != nil {
 		return m, errors.New("expected exactly one successful Flyway V1")
 	}
-	rows, err := tx.Query(ctx, catalog)
+	rows, err := tx.Query(ctx, catalog, service)
 	if err != nil {
 		return m, errors.New("cannot read catalog")
 	}
@@ -141,7 +140,7 @@ func inspect(ctx context.Context, db DB, name string) (manifest, error) {
 	if tx.Commit(ctx) != nil {
 		return m, errors.New("cannot finish database check")
 	}
-	m.Database = name
+	m.Database = service
 	m.Fingerprint = fmt.Sprintf("%x", h.Sum(nil))
 	return m, nil
 }

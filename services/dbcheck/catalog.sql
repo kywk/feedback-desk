@@ -53,7 +53,7 @@ WITH rel AS (
    UNION ALL
    SELECT 'schema',nspname,nspacl FROM pg_namespace WHERE nspname='public'
  ) grants CROSS JOIN LATERAL aclexplode(permissions)
- WHERE current_database()='collie' AND grantee=(SELECT oid FROM pg_roles WHERE rolname='collie_vault')
+ WHERE $1::text='collie' AND grantee=(SELECT oid FROM pg_roles WHERE rolname='collie_vault')
  UNION ALL
  SELECT json_build_array('grant',relname,attname,pg_get_userbyid(grantor),
    pg_get_userbyid(grantee),privilege_type,is_grantable)

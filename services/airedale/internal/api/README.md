@@ -2,6 +2,10 @@
 
 從 services/airedale 執行。先用專用 Flyway 建立空庫 V1，透過受控環境提供 airedale_app 的 DATABASE_URL。預設讀 db/manifest.json，可用 DB_MANIFEST 指定受信任版本。兩個入口都先驗庫。
 
+若 PostgreSQL 實體庫名不同，將 `AIREDALE_DB_CONFIG` 指向唯讀 JSON 檔，例如 `{"database":"support_qa"}`。未設定時預期庫名為 `airedale`。API、dbprobe、airedale-admin 與 dbcheck 都要掛載相同設定。連線字串仍由 `DATABASE_URL` 或維運端的 `AIREDALE_DATABASE_URL` 提供，Flyway 也要指向同一庫。每次驗庫會比對實際連線的庫名，設定檔無法讀取、格式錯誤或庫名不符時拒絕服務。
+
+發行識別與 `dbcheck verify airedale <manifest>` 的參數固定為 `airedale`。沿用原版 V1、manifest、`airedale_app`、`airedale_migrator` 和獨立維運身分。庫名設定不改變權限檢查，也不建立或更名資料庫。
+
 - `go run ./cmd/airedale bootstrap` 只收標準輸入 JSON。必填 organization、project、slug、keyPrefix、admin。admin 含 login、displayName、password（至少 12 位元組）。可選 publicReporting 與 members 陣列，成員格式同 admin，服務成員只填 displayName 與 service=true。已有帳號或組織即拒絕。只輸出組織、工作區與組織成員 ID，順序為管理員再接 members。
 - `go run ./cmd/airedale` 預設監聽 127.0.0.1:8080，可設 AIREDALE_ADDR。GET /readyz 驗庫。外層須保護傳輸及停用憑證和本文記錄。
 - `sh internal/api/test.sh` 用本機映像新建斷網容器執行 TestV07。成功停止，保留容器與卷。失敗保留現場。

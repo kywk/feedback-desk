@@ -103,9 +103,12 @@ func matchesInput(t agent.Task, result json.RawMessage) bool {
 
 var _ authority.Authenticate = (*Gateway)(nil).Authenticate
 
-func (g *Gateway) Authenticate(_ context.Context, _ pgx.Tx, t agent.Task, ref string) (authority.Receipt, error) {
+func (g *Gateway) Authenticate(ctx context.Context, tx pgx.Tx, t agent.Task, ref string) (authority.Receipt, error) {
 	if len(ref) != 64 || !segment.MatchString(ref) {
 		return authority.Receipt{}, agent.ErrInvalid
+	}
+	if t.State == "cancelling" {
+		return g.authenticateStop(ctx, tx, t, ref)
 	}
 	raw, err := os.ReadFile(filepath.Join(g.cfg.Dir, "proof-"+ref))
 	if err != nil || g.proof(t, raw) != ref {

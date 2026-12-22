@@ -483,6 +483,10 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(404)
 		return
 	}
+	if body, ok := strings.CutPrefix(mode, "stop:"); ok {
+		w.Write([]byte(body))
+		return
+	}
 	state := "TASK_STATE_WORKING"
 	task := object{"id": "job", "contextId": "ctx"}
 	switch mode {

@@ -168,7 +168,7 @@ func TestR13(t *testing.T) {
 	if frame.FrameType != outbound.FrameA2ARequest || req.Operation != "send" || req.TaskID != accepted || req.AttemptID == "" {
 		t.Fatal("unexpected assignment")
 	}
-	report := observeStop(t, client, target, req, targetID)
+	report := observeStop(t, client, target, req, targetID, ws)
 	// Test-only observation inside the isolated Gateway, never a consumer API.
 	var tasks, attempts, finished int
 	must(db.QueryRow(ctx, `SELECT (SELECT count(*) FROM scheduler_tasks), count(*),
@@ -177,9 +177,10 @@ func TestR13(t *testing.T) {
 	if tasks != 1 || attempts != 1 || finished != 1 {
 		t.Fatalf("tasks=%d attempts=%d finished=%d", tasks, attempts, finished)
 	}
-	report["gatewayTasks"] = tasks
-	report["gatewayAttempts"] = attempts
-	report["gatewayFinishedAttempts"] = finished
+	report["gatewayTasksBeforeSuccess"] = tasks
+	report["gatewayAttemptsBeforeSuccess"] = attempts
+	report["gatewayFinishedAttemptsBeforeSuccess"] = finished
+	report["success"] = verifySuccess(t, client, target, ws, targetID)
 	data, err := json.Marshal(report)
 	must(err)
 	must(os.WriteFile(os.Getenv("R13_REPORT"), data, 0600))

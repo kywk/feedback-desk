@@ -8,15 +8,17 @@ source ~/workspace/tests/airedale/r13/env 10
 python3 -B tests/e2e/v1/r13/smoke.py
 ```
 
-只從 ~/workspace/corgi 匯出 5fd9834fd63ffe2bcfe45e7a7b9da382954687a1 的追蹤檔。以本機 ~/go/pkg/mod/cache/download 當唯讀 file proxy，依 go.sum 驗證，缺件即停止。每輪使用新的 smoke-* 目錄、Go 快取、隨機回環埠及 PG、Redis bind。Flyway 在 PG 網路命名空間執行 migrate、validate，從範本複製空庫。只編譯隔離副本的 Gateway 測試執行檔，主測試只選 TestR13。
+只從 ~/workspace/corgi 匯出 872434964e2efabc7c05486f423a22094f1c5d24 的追蹤檔。以本機 ~/go/pkg/mod/cache/download 當唯讀 file proxy，依 go.sum 驗證，缺件即停止。每輪使用新的 smoke-* 目錄、Go 快取、隨機回環埠及 PG、Redis bind。Flyway 在 PG 網路命名空間執行 migrate、validate，從範本複製空庫。只編譯隔離副本的 Gateway 測試執行檔，主測試只選 TestR13。
 
 ## 斷點與判讀
 
 1. 依該版 Gateway E2E 裝配真實 HTTP handler、Redis hub 和雙人發布的 outbound Worker。以測試用本機物件儲存執行。透過 Corgi 的 restartFixture.loseReply 在另一程序受理合成 data Part 後、回應前中止該程序。存活端以 mm-1 查回，核對受理 ID 和 WebSocket 領件的 task、attempt。
 2. 合成 Worker 以獨立程序回傳 attempt ID。取消 HTTP 200 在傳輸層丟棄，SDK 必須收到錯誤。重新查件確認取消終態後，程序仍能回應，第二個檔案描述符仍取不到槽位。
-3. 測試端送 SIGTERM 並 wait 核對退出原因。此時槽位仍被占用。釋放後須能重新取得鎖。另在 Gateway 測試庫查證只有一筆任務及一次已結束且符合節點的嘗試。
+3. Worker 收到 Gateway 的 cancel 通知並比對專案、任務與嘗試後，傳送 SIGTERM 並 wait 核對退出原因。確認槽位仍被占用才送出第一筆 execution.stop。釋放並重新取得槽位後，補送含釋放時間的 execution.stop。兩次均須收到 ACK。
+4. 在待停止、已退出、已釋放三階段，以 GetTask 與 GetTaskByMessageID 核對相同任務、嘗試、節點及各階段時間。SDK ConfirmedStop 須依序為 false、false、true。此時隔離庫須只有一筆任務及一次已結束的嘗試。
+5. 同一 Worker 再領取 success-1，回傳單一結構化成果。保留 SDK 查件回應中的 data 原始位元組，以 Gateway JWKS 和 VerifyReceipt 驗證收據，核對任務、嘗試和節點。另驗證只改空白、改成果值、錯置任務 ID 均拒收。
 
-這三個觀測點可供 AI03、AI08、AI11 續接。槽位是合成 Worker 本機鎖。Gateway 主動停止上游、正式回收證明、成果驗簽與採用前故障、Collie 重啟後的實際送件次數和工單副作用均待第三波整合版驗收。不可據此簽核 AI01～AI11。
+以上供 AI03、AI08、AI11 續接。槽位是合成 Worker 本機鎖。Collie 的停止判定、成果採用前故障、重啟後實際送件次數和工單副作用均待第三波整合版驗收。不可據此簽核 AI01～AI11。
 
 ## 證據與清理
 

@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-PIN = "5fd9834fd63ffe2bcfe45e7a7b9da382954687a1"
+PIN = "872434964e2efabc7c05486f423a22094f1c5d24"
 HERE = Path(__file__).resolve().parent
 WORK = Path.home() / "workspace"
 ROOT = WORK / "tests/airedale/r13/10"
@@ -40,7 +40,7 @@ def build(run):
                     PIN, "cmd", "db", "internal", "sdks/go", "go.mod", "go.sum"],
                    check=True)
     subprocess.run(["tar", "-xf", archive, "-C", src], check=True)
-    for test in (HERE / "r13_gateway_test.go", HERE / "r13_worker_test.go"):
+    for test in (HERE / "r13_gateway_test.go", HERE / "r13_worker_test.go", HERE / "r13_receipt_test.go"):
         shutil.copy(test, src / "cmd/corgi-gateway" / test.name)
     subprocess.run(["go", "test", "-mod=readonly", "-c", "-o", run / "gateway.test",
                     "./cmd/corgi-gateway"], check=True, cwd=src)

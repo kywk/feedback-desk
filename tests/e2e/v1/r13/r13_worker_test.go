@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
 	"github.com/whippet/corgi/internal/scheduler/outbound"
 	corgi "github.com/whippet/corgi/sdks/go"
 )
@@ -31,7 +33,7 @@ func (d *dropCancel) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // The outbound adapter owns the slot until it reaps its executor and releases it.
-func observeStop(t *testing.T, client *corgi.Client, a corgi.Agent, req outbound.A2ARequestPayload, agent string) map[string]any {
+func observeStop(t *testing.T, client *corgi.Client, a corgi.Agent, req outbound.A2ARequestPayload, agent string, ws *websocket.Conn) map[string]any {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	must := func(err error) {
@@ -81,18 +83,58 @@ func observeStop(t *testing.T, client *corgi.Client, a corgi.Agent, req outbound
 	if !fault.accepted || !errors.Is(err, lostCancel) {
 		t.Fatalf("cancel fault not reached: %v", err)
 	}
-	task, err := client.GetTask(ctx, a, req.TaskID)
-	must(err)
-	state := task["status"].(map[string]any)["state"]
-	if task["id"] != req.TaskID || state != "TASK_STATE_CANCELED" {
-		t.Fatalf("unexpected state %v", state)
+	var frame outbound.Frame
+	must(wsjson.Read(ctx, ws, &frame))
+	var notice outbound.A2ARequestPayload
+	must(json.Unmarshal(frame.Payload, &notice))
+	if frame.FrameType != outbound.FrameA2ARequest || notice.Operation != "cancel" || notice.ProjectID != "proj-1" || notice.TaskID != req.TaskID || notice.AttemptID != req.AttemptID {
+		t.Fatal("missing matching gateway cancellation")
 	}
+	phases := map[string]bool{}
+	proof := map[string]any{"projectId": notice.ProjectID, "taskId": notice.TaskID, "attemptId": notice.AttemptID}
+	verify := func(phase string) {
+		t.Helper()
+		direct, err := client.GetTask(ctx, a, req.TaskID)
+		must(err)
+		recovered, err := client.GetTaskByMessageID(ctx, a, "mm-1")
+		must(err)
+		for _, task := range []corgi.Object{direct, recovered} {
+			md, _ := task["metadata"].(map[string]any)
+			stop, _ := md[corgi.StopURI].(map[string]any)
+			status, _ := task["status"].(map[string]any)
+			if task["id"] != req.TaskID || status["state"] != "TASK_STATE_CANCELED" || stop["taskId"] != req.TaskID || stop["attemptId"] != req.AttemptID || stop["nodeId"] != agent {
+				t.Fatalf("wrong %s execution", phase)
+			}
+			for _, key := range []string{"stoppedAtMs", "releasedAtMs"} {
+				if stop[key] != proof[key] {
+					t.Fatalf("unexpected %s at %s", key, phase)
+				}
+			}
+			phases[phase] = corgi.ConfirmedStop(task, req.TaskID, req.AttemptID, agent)
+			if phases[phase] != (phase == "released") {
+				t.Fatalf("wrong confirmation at %s", phase)
+			}
+		}
+	}
+	submit := func(phase string) {
+		t.Helper()
+		b, err := json.Marshal(proof)
+		must(err)
+		must(wsjson.Write(ctx, ws, outbound.Frame{FrameType: outbound.FrameStop, CorrelationID: req.AttemptID, Payload: b}))
+		var reply outbound.Frame
+		must(wsjson.Read(ctx, ws, &reply))
+		if reply.FrameType != outbound.FrameAck {
+			t.Fatalf("stop rejected at %s", phase)
+		}
+		verify(phase)
+	}
+	verify("pending")
 	ping()
 	if !errors.Is(acquire(), syscall.EWOULDBLOCK) {
 		t.Fatal("slot free during execution")
 	}
 	report := map[string]any{"task": req.TaskID, "attempt": req.AttemptID, "agent": agent, "message": "mm-1",
-		"stopSource": "synthetic-adapter", "recoveredAfterReplyLoss": true, "cancelHTTP": 200, "cancelReplyDropped": true, "state": state,
+		"stopSource": "synthetic-adapter", "recoveredAfterReplyLoss": true, "cancelHTTP": 200, "cancelReplyDropped": true, "state": "TASK_STATE_CANCELED", "confirmedStop": phases, "executionStop": proof,
 		"aliveWithSlotAtCancel": time.Now().UTC()}
 	must(cmd.Process.Signal(syscall.SIGTERM))
 	err = cmd.Wait()
@@ -102,10 +144,16 @@ func observeStop(t *testing.T, client *corgi.Client, a corgi.Agent, req outbound
 	if !errors.Is(acquire(), syscall.EWOULDBLOCK) {
 		t.Fatal("exit must precede slot release")
 	}
-	report["executorSIGTERMWithSlotHeld"] = time.Now().UTC()
+	exited := time.Now().UTC()
+	report["executorSIGTERMWithSlotHeld"] = exited
+	proof["stoppedAtMs"] = float64(exited.UnixMilli())
+	submit("exited")
 	must(slot.Close())
 	must(acquire())
-	report["adapterSlotReacquired"] = time.Now().UTC()
+	released := time.Now().UTC()
+	report["adapterSlotReacquired"] = released
 	must(probe.Close())
+	proof["releasedAtMs"] = float64(released.UnixMilli())
+	submit("released")
 	return report
 }

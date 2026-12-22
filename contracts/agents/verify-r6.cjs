@@ -9,7 +9,7 @@ const types = {
   budget:{type:'integer',minimum:0}, text:{type:'string',pattern:'\\S'}, string:{type:'string'}, positive:{type:'integer',minimum:1},
   date:{type:'string',format:'date-time'}, object:{type:'object'},
   refs:{type:'array',items:{type:'string',pattern:'\\S'},uniqueItems:true},
-  source:{enum:Object.keys(spec.sources)}, protocol:{enum:Object.values(spec.sources).flat()}
+  source:{enum:Object.keys(spec.sources)}, protocol:{enum:[...new Set(Object.values(spec.sources).flat())]}
 }
 for(const name of ['input','result','receipt']){
   const key=name+'.schema.json'
@@ -17,7 +17,7 @@ for(const name of ['input','result','receipt']){
   types[name]={$ref:key}
 }
 assert.deepEqual(spec.roles,['pm','rd','reviewer','qa'])
-assert.deepEqual(spec.sources,{managed:['chat_completions','responses'],external:['mcp','bridge'],corgi:['a2a_1.0']})
+assert.deepEqual(spec.sources,{managed:['chat_completions','responses'],external:['mcp','bridge','a2a_1.0'],corgi:['a2a_1.0']})
 assert.deepEqual(Object.keys(spec.operations),'task_pair task_list task_claim task_heartbeat task_tool_call task_submit dispatch waiting_input resume cancel reconcile'.split(' '))
 const compiled = {}
 for(const [op,pair] of Object.entries(spec.operations)){
@@ -48,7 +48,9 @@ for(const role of spec.roles){
         assert(check(data),op+JSON.stringify(check.errors))
         assert(!check({...data,token:'unexpected'}))
         for(const k of Object.keys(data)) assert(!check({...data,[k]:undefined}))
-        if(fields.source) assert(!check({...data,protocol:source==='managed'?'bridge':'responses'}))
+        if(fields.source) for(const candidate of types.protocol.enum) {
+          assert.equal(check({...data,protocol:candidate}),protocols.includes(candidate))
+        }
       }
     }
   }

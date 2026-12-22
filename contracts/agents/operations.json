@@ -1,7 +1,7 @@
 {
-  "version":"1.0",
+  "version":"1.1",
   "roles":["pm","rd","reviewer","qa"],
-  "sources":{"managed":["chat_completions","responses"],"external":["mcp","bridge"],"corgi":["a2a_1.0"]},
+  "sources":{"managed":["chat_completions","responses"],"external":["mcp","bridge","a2a_1.0"],"corgi":["a2a_1.0"]},
   "errors":{"403":"denied","409":"conflict","422":"invalid","503":"reconciling"},
   "operations":{
     "task_pair":[{"code":"text"},{"credential":"text"}],

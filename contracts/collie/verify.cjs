@@ -33,6 +33,24 @@ module.exports = function verify(doc, examples) {
   }
   test('TemplateRoute', {providerId: examples.OidcStart.providerId})
   test('TemplateDefaults', {minimumConfidence: 2})
+  const sources = require('../agents/operations.json').sources
+  for (const [kind, allowed] of Object.entries(sources)) {
+    for (const protocol of new Set(Object.values(sources).flat())) {
+      test('AgentProviderInput', {kind, protocol}, allowed.includes(protocol))
+    }
+  }
+  test('AgentProviderInput', {kind: undefined})
+  test('ConnectionInput', {kind: 'a2a'})
+  test('ConnectionInput', {kind: 'corgi', authScheme: 'bearer'})
+  for (const authScheme of ['bearer', 'api_key']) test('ConnectionInput', {kind: 'a2a', authScheme}, true)
+  test('AgentTrial', {confirmed: false})
+  test('AgentTrial', {ticketId: examples.AgentChoice.definitionId})
+  test('AgentCandidate', {priority: -1})
+  test('AgentCandidate', {dataLevel: 'all'})
+  test('AgentMeter', {amount: 0})
+  test('AgentMeter', {quality: 'estimated', amount: 0})
+  test('AgentMeter', {quality: 'measured', amount: 0, currency: 'TWD'}, true)
+  test('AgentEvent', {reasoning: 'private'})
   test('GrantInput', {actions: []})
   test('GrantInput', {workspaceId: examples.Workspace.workspaceId})
   test('ConnectionInput', {privateWorkspaceId: examples.Workspace.workspaceId}, true)

@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: Collie Agent 管理
-  version: 1.0.0
+  version: 2.0.0
   description: |
     agentadmin.Register(mux, pool) 掛在 collie-management，使用 collie_app。除交換外只接受真人工作階段及當前工作區管理員。
     先透過 R2 建立連線與 invoke 授權，再登記提供者。金鑰由連線的 secret_id 參照，目標取自授權的 resource_ref。
     定義引用已存在的同角色 instructions.version。R7 依定義 ID 建立 role_routes，使用 kind、protocol、定義 ID 與已配對實例 ID 組成 Route。
-    只有 external 使用實例。先 GET 定義取得 ETag，再發碼。將 code 與 resourceId 私下交給操作員，十分鐘內用 resourceId 作為 instanceRef 交換。
+    只有 external 的 mcp、bridge 使用實例。先 GET 定義取得 ETag，再發碼。將 code 與 resourceId 私下交給操作員，十分鐘內用 resourceId 作為 instanceRef 交換。
     credential 供指定 MCP 或 Bridge 使用。不得記錄本文。遺失時 GET 實例取得最新 ETag，撤權後以新名稱重建。
     管理 POST 原鍵重送只回原 resourceId，異內容 409。所有回應 no-store。拒絕重複鍵及超過 8192 bytes 的請求本文。
 security:
@@ -146,8 +146,13 @@ components:
     ProviderInput:
       type: object
       additionalProperties: false
-      required: [grantId, protocol]
+      required: [grantId, kind, protocol]
+      oneOf: &sourceProtocol
+        - properties: {kind: {const: managed}, protocol: {enum: [responses, chat_completions]}}
+        - properties: {kind: {const: external}, protocol: {enum: [mcp, bridge, 'a2a_1.0']}}
+        - properties: {kind: {const: corgi}, protocol: {const: 'a2a_1.0'}}
       properties:
+        kind: {enum: [managed, external, corgi]}
         grantId: {$ref: '#/components/schemas/Id'}
         protocol: {$ref: '#/components/schemas/Protocol'}
     DefinitionFields:
@@ -236,6 +241,7 @@ components:
             type: object
             additionalProperties: false
             required: [id, grantId, kind, protocol, enabled]
+            oneOf: *sourceProtocol
             properties:
               id: {$ref: '#/components/schemas/Id'}
               grantId: {$ref: '#/components/schemas/Id'}

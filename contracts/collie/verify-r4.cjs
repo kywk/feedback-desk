@@ -31,7 +31,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     assert.deepEqual(params.filter(p => p.in === 'path').map(p => p.name),
       Array.from(path.matchAll(/{(\w+)}/g), m => m[1]))
     const match = ['put','delete'].includes(method) ||
-      (method === 'post' && !['createTicket','createSource','createAttachment'].includes(name))
+      (method === 'post' && !['createTicket','createSource','createAttachment','registerAgentProvider'].includes(name))
     assert.equal(names.includes('Idempotency-Key'), method === 'post', name)
     assert.equal(names.includes('If-Match'), match, name)
     for (const p of params) {
@@ -61,7 +61,15 @@ for (const [path, methods] of Object.entries(doc.paths)) {
   }
 }
 const ticket = '/tickets/{ticketId}'
+const provider = '/agent-providers/{providerId}'
 const routes = {
+  registerAgentProvider: 'post /agent-providers', readAgentProvider: 'get ' + provider,
+  setAgentBinding: 'post ' + provider + '/binding', syncAgentCatalog: 'post ' + provider + '/sync',
+  listAgentCatalog: 'get ' + provider + '/catalog',
+  saveAgentRules: 'post /agent-rules', readAgentRules: 'get /agent-rules',
+  activateAgentRules: 'post /agent-rules/activate', selectTicketAgent: 'post ' + ticket + '/agent-selection',
+  startAgentTrial: 'post /agent-trials', listAgentEvents: 'get /tasks/{taskId}/events',
+  listAgentUsage: 'get /agent-usage', listAgentAudit: 'get /agent-audit',
   createTicket: 'post /tickets', listTickets: 'get /tickets', readTicket: 'get ' + ticket,
   postMessage: 'post ' + ticket + '/messages', listMessages: 'get ' + ticket + '/messages',
   acceptTicket: 'post ' + ticket + '/acceptance', controlTicket: 'post ' + ticket + '/actions',
@@ -134,4 +142,4 @@ reject('OperationReceipt',{operationKey:'forbidden'})
 reject('TicketAttachment',{downloadUrl:'forbidden'})
 reject('UploadComplete',{digest:'invalid'})
 reject('Workbench',{capabilities:['admin']})
-console.log('Collie R4 OK — 7 core, 18 workbench and intake, 53 administration operations')
+console.log('Collie R4 OK — 7 core, 18 workbench and intake, 53 administration, 13 AI operations')

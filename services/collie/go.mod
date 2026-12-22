@@ -4,12 +4,14 @@ go 1.27.5
 
 require (
 	agent-runtime v0.0.0
+	collie-contracts/routing v0.0.0
 	dbcheck v0.0.0
 	github.com/aws/aws-sdk-go-v2 v1.51.1
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
+	github.com/whippet/corgi/sdks/go v0.0.0-20261222015250-5fd9834fd63f
 	go.opentelemetry.io/otel/trace v1.48.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/oauth2 v0.38.0
@@ -30,3 +32,7 @@ require (
 replace dbcheck => ../dbcheck
 
 replace agent-runtime => ../../runtimes/agent-runtime
+
+replace collie-contracts/routing => ../../contracts/agents/routing
+
+replace github.com/whippet/corgi/sdks/go => ../../contracts/agents/corgi/sdks/go

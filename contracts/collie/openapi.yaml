@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Collie 核心與工作區契約
-  version: 1.1.0
+  version: 1.2.0
 security:
   - bearer: []
 paths:
@@ -3319,7 +3319,7 @@ paths:
   /api/v1/organizations/{organizationId}/connections/{connectionId}/probe:
     post:
       operationId: probeConnection
-      summary: 組織管理員唯讀探測核准端點，不建立工單
+      summary: 組織管理員唯讀探測核准端點，AI 連線回傳 version、checks，禁止派工與建案
       parameters:
         - $ref: "#/components/parameters/organizationId"
         - $ref: "#/components/parameters/connectionId"
@@ -3756,8 +3756,392 @@ paths:
           $ref: "#/components/responses/Error503"
       tags:
         - WorkspaceAdministration
+  /api/v1/workspaces/{workspaceId}/agent-providers:
+    post:
+      tags: [AgentManagement]
+      operationId: registerAgentProvider
+      summary: 以來源及協定登記，須符合授權的連線類型
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/Idempotency-Key"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AgentProviderInput"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentResource"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+        "409": {$ref: "#/components/responses/Error409"}
+  /api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/binding:
+    post:
+      tags: [AgentManagement]
+      operationId: setAgentBinding
+      summary: 明示啟用或停用，僅 Corgi 可指定母案及建立子案
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/providerId"}
+        - {$ref: "#/components/parameters/Idempotency-Key"}
+        - {$ref: "#/components/parameters/If-Match"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AgentBindingInput"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentBinding"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+        "409": {$ref: "#/components/responses/Error409"}
+        "412": {$ref: "#/components/responses/Error412"}
+        "428": {$ref: "#/components/responses/Error428"}
+  /api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/sync:
+    post:
+      tags: [AgentManagement]
+      operationId: syncAgentCatalog
+      summary: 合併同範圍同步，失敗保留最後成功快照
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/providerId"}
+        - {$ref: "#/components/parameters/Idempotency-Key"}
+        - {$ref: "#/components/parameters/If-Match"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AgentRevision"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentSync"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+        "409": {$ref: "#/components/responses/Error409"}
+        "412": {$ref: "#/components/responses/Error412"}
+        "428": {$ref: "#/components/responses/Error428"}
+  /api/v1/workspaces/{workspaceId}/agent-providers/{providerId}:
+    get:
+      tags: [AgentManagement]
+      operationId: readAgentProvider
+      summary: 查詢提供者、綁定及最近同步狀態
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/providerId"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentProvider"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+  /api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/catalog:
+    get:
+      tags: [AgentManagement]
+      operationId: listAgentCatalog
+      summary: 查詢可見助手，快照不授予派工權
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/providerId"}
+        - {$ref: "#/components/parameters/cursor"}
+        - {$ref: "#/components/parameters/limit"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentTargetPage"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+  /api/v1/workspaces/{workspaceId}/agent-rules:
+    post:
+      tags: [AgentManagement]
+      operationId: saveAgentRules
+      summary: 儲存角色草稿，回傳草稿版本
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/Idempotency-Key"}
+        - {$ref: "#/components/parameters/If-Match"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AgentRules"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentRevision"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+        "409": {$ref: "#/components/responses/Error409"}
+        "412": {$ref: "#/components/responses/Error412"}
+        "428": {$ref: "#/components/responses/Error428"}
+    get:
+      tags: [AgentManagement]
+      operationId: readAgentRules
+      summary: 取得指定角色階段的生效版或草稿
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {name: role, in: query, required: true, schema: {enum: [pm, rd, reviewer, qa]}}
+        - {name: phase, in: query, required: true, schema: {type: string, minLength: 1}}
+        - {name: state, in: query, required: true, schema: {enum: [draft, active]}}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentRules"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+  /api/v1/workspaces/{workspaceId}/agent-rules/activate:
+    post:
+      tags: [AgentManagement]
+      operationId: activateAgentRules
+      summary: 核對版本、權限、能力與唯一順位，原子發布整組候選
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/Idempotency-Key"}
+        - {$ref: "#/components/parameters/If-Match"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AgentActivation"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentRevision"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+        "409": {$ref: "#/components/responses/Error409"}
+        "412": {$ref: "#/components/responses/Error412"}
+        "428": {$ref: "#/components/responses/Error428"}
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/agent-selection:
+    post:
+      tags: [AgentManagement]
+      operationId: selectTicketAgent
+      summary: 人工指定仍須通過政策及外送重驗
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/ticketId"}
+        - {$ref: "#/components/parameters/Idempotency-Key"}
+        - {$ref: "#/components/parameters/If-Match"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AgentChoice"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentDecision"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+        "409": {$ref: "#/components/responses/Error409"}
+        "412": {$ref: "#/components/responses/Error412"}
+        "428": {$ref: "#/components/responses/Error428"}
+  /api/v1/workspaces/{workspaceId}/agent-trials:
+    post:
+      tags: [AgentManagement]
+      operationId: startAgentTrial
+      summary: 明示確認後執行合成範例，禁止正式寫入與建立 MR
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/Idempotency-Key"}
+        - {$ref: "#/components/parameters/If-Match"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/AgentTrial"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentDecision"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+        "409": {$ref: "#/components/responses/Error409"}
+        "412": {$ref: "#/components/responses/Error412"}
+        "428": {$ref: "#/components/responses/Error428"}
+  /api/v1/workspaces/{workspaceId}/tasks/{taskId}/events:
+    get:
+      tags: [AgentManagement]
+      operationId: listAgentEvents
+      summary: 查詢去敏事件及待處理動作
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/taskId"}
+        - {$ref: "#/components/parameters/cursor"}
+        - {$ref: "#/components/parameters/limit"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentEventPage"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+  /api/v1/workspaces/{workspaceId}/agent-usage:
+    get:
+      tags: [AgentManagement]
+      operationId: listAgentUsage
+      summary: 分列每次嘗試的用量及幣別
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/cursor"}
+        - {$ref: "#/components/parameters/limit"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentMeterPage"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+  /api/v1/workspaces/{workspaceId}/agent-audit:
+    get:
+      tags: [AgentManagement]
+      operationId: listAgentAudit
+      summary: 僅回有權查看的去敏稽核紀錄
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/cursor"}
+        - {$ref: "#/components/parameters/limit"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentAuditEntryPage"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
 components:
   parameters:
+    providerId: {name: providerId, in: path, required: true, schema: {type: string, format: uuid}}
+    taskId: {name: taskId, in: path, required: true, schema: {type: string, format: uuid}}
     ticketId:
       name: ticketId
       in: path
@@ -4910,6 +5294,7 @@ components:
           enum:
             - hosted_llm
             - mcp_bridge
+            - external_a2a
             - corgi_a2a
     TemplateDefaults:
       type: object
@@ -5045,7 +5430,12 @@ components:
         - kind
         - endpoint
         - secretRef
+      if:
+        properties: {kind: {const: a2a}}
+      then: {properties: {authScheme: true}, required: [authScheme]}
+      else: {not: {properties: {authScheme: true}, required: [authScheme]}}
       properties:
+        authScheme: {enum: [bearer, api_key]}
         name:
           type: string
           pattern: \S
@@ -5060,6 +5450,7 @@ components:
             - mcp
             - bridge
             - corgi
+            - a2a
             - whippet
         endpoint:
           type: string
@@ -5086,7 +5477,25 @@ components:
         - enabled
         - instanceKey
         - health
+      if:
+        properties: {kind: {const: a2a}}
+      then: {properties: {authScheme: true}, required: [authScheme]}
+      else: {not: {properties: {authScheme: true}, required: [authScheme]}}
       properties:
+        authScheme: {enum: [bearer, api_key]}
+        version: {type: integer, minimum: 1}
+        checks:
+          type: object
+          additionalProperties: false
+          required: [transport, identity, discover, invoke, read, cancel, createSubproject]
+          properties:
+            transport: &probe {enum: [allowed, denied, unknown, unavailable]}
+            identity: *probe
+            discover: *probe
+            invoke: *probe
+            read: *probe
+            cancel: *probe
+            createSubproject: *probe
         connectionId:
           type: string
           format: uuid
@@ -5105,6 +5514,7 @@ components:
             - mcp
             - bridge
             - corgi
+            - a2a
             - whippet
         endpoint:
           type: string
@@ -5152,6 +5562,7 @@ components:
         - secretRef
         - enabled
       properties:
+        authScheme: {enum: [bearer, api_key]}
         name:
           type: string
           pattern: \S
@@ -5194,6 +5605,9 @@ components:
               - push
               - merge_request
               - invoke
+              - discover
+              - cancel
+              - create_subproject
           minItems: 1
           uniqueItems: true
         mode:
@@ -5242,6 +5656,9 @@ components:
               - push
               - merge_request
               - invoke
+              - discover
+              - cancel
+              - create_subproject
           minItems: 1
           uniqueItems: true
         mode:
@@ -6644,6 +7061,215 @@ components:
             - string
             - "null"
           minLength: 1
+    AgentProviderInput:
+      type: object
+      additionalProperties: false
+      required: [grantId, kind, protocol]
+      properties:
+        grantId: &agentId {type: string, format: uuid, pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'}
+        kind: {enum: [managed, external, corgi]}
+        protocol: {enum: [responses, chat_completions, mcp, bridge, a2a_1.0]}
+      oneOf:
+        - properties: {kind: {const: managed}, protocol: {enum: [responses, chat_completions]}}
+        - properties: {kind: {const: external}, protocol: {enum: [mcp, bridge, a2a_1.0]}}
+        - properties: {kind: {const: corgi}, protocol: {const: a2a_1.0}}
+    AgentProvider:
+      type: object
+      additionalProperties: false
+      required: [providerId, version, registration, binding, sync]
+      properties:
+        providerId: *agentId
+        version: {type: integer, minimum: 1}
+        registration: {$ref: '#/components/schemas/AgentProviderInput'}
+        binding: {$ref: '#/components/schemas/AgentBinding'}
+        sync: {$ref: '#/components/schemas/AgentSync'}
+    AgentResource:
+      type: object
+      additionalProperties: false
+      required: [resourceId]
+      properties:
+        resourceId: *agentId
+    AgentBindingInput:
+      type: object
+      additionalProperties: false
+      required: [enabled]
+      properties:
+        enabled: {type: boolean}
+        parentRef: &agentText {type: string, pattern: '\S'}
+        confirmParentChange: {const: true}
+    AgentBinding:
+      type: object
+      additionalProperties: false
+      required: [state, version]
+      properties:
+        state: {enum: [pending, active, disabled, reconciling]}
+        version: &revision {type: integer, minimum: 1}
+        parentRef: *agentText
+        subprojectRef: *agentText
+    AgentRevision:
+      type: object
+      additionalProperties: false
+      required: [version]
+      properties:
+        version: *revision
+    AgentSync:
+      type: object
+      additionalProperties: false
+      required: [state, lastSuccessAt]
+      properties:
+        state: {enum: [never, syncing, ready, stale, failed]}
+        lastSuccessAt: &syncTime {type: [string, 'null'], format: date-time}
+    AgentTarget:
+      type: object
+      additionalProperties: false
+      required: [alias, name, description, capabilities, roles, state, mode, lastSuccessAt]
+      properties:
+        alias: *agentText
+        name: *agentText
+        description: {type: string}
+        capabilities: &agentSet {type: array, uniqueItems: true, items: *agentText}
+        roles: {type: array, uniqueItems: true, items: &agentRole {enum: [pm, rd, reviewer, qa]}}
+        state: {enum: [available, unavailable, stale, denied]}
+        mode: {enum: [consultation, execution, disabled]}
+        cardDigest: *agentText
+        lastSuccessAt: *syncTime
+    AgentCandidate:
+      type: object
+      additionalProperties: false
+      required: [definitionId, priority, ticketTypes, repositoryIds, capabilities, dataLevel, tools, fallback, tokenLimit, costLimit, currency]
+      properties:
+        definitionId: *agentId
+        priority: {type: integer, minimum: 0}
+        ticketTypes: *agentSet
+        repositoryIds: {type: array, uniqueItems: true, items: *agentId}
+        capabilities: *agentSet
+        dataLevel: {enum: [basic, deep, development]}
+        tools: *agentSet
+        fallback: {type: boolean, default: false}
+        tokenLimit: {type: integer, minimum: 0}
+        costLimit: {type: integer, minimum: 0, description: 幣別的億分之一}
+        currency: {type: string, pattern: '^[A-Z]{3}$'}
+    AgentRules:
+      type: object
+      additionalProperties: false
+      required: [role, phase, candidates]
+      properties:
+        role: *agentRole
+        phase: *agentText
+        candidates:
+          type: array
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/AgentCandidate'}
+    AgentActivation:
+      type: object
+      additionalProperties: false
+      required: [role, phase, version]
+      properties:
+        role: *agentRole
+        phase: *agentText
+        version: *revision
+    AgentChoice:
+      type: object
+      additionalProperties: false
+      required: [role, phase, definitionId, policyVersion]
+      properties:
+        role: *agentRole
+        phase: *agentText
+        definitionId: *agentId
+        policyVersion: *revision
+    AgentTrial:
+      type: object
+      additionalProperties: false
+      required: [definitionId, sampleId, confirmed]
+      properties:
+        definitionId: *agentId
+        sampleId: {enum: [synthetic_basic, synthetic_deep]}
+        confirmed: {const: true}
+    AgentDecision:
+      type: object
+      additionalProperties: false
+      required: [reason, mode]
+      properties:
+        reason: *agentText
+        mode: {enum: [execution, consultation, manual]}
+        taskId: *agentId
+    AgentEvent:
+      type: object
+      additionalProperties: false
+      required: [attemptId, eventKey, summary, nextAction, occurredAt, stopVerified, releaseVerified]
+      properties:
+        attemptId: *agentId
+        eventKey: *agentText
+        summary: *agentText
+        waitReason: *agentText
+        nextAction: *agentText
+        occurredAt: &agentTime {type: string, format: date-time}
+        stopVerified: {type: boolean}
+        releaseVerified: {type: boolean}
+    AgentMeter:
+      type: object
+      additionalProperties: false
+      required: [attemptId, trial, source, quality, amount, unit]
+      properties:
+        attemptId: *agentId
+        trial: {type: boolean}
+        source: *agentText
+        quality: {enum: [unknown, estimated, measured]}
+        amount: {type: [number, 'null'], minimum: 0}
+        unit: *agentText
+        currency: {type: string, pattern: '^[A-Z]{3}$'}
+      if: {properties: {quality: {const: unknown}}}
+      then: {properties: {amount: {type: 'null'}}}
+      else:
+        properties: {amount: {type: number}}
+        if: {properties: {unit: {const: cost}}}
+        then: {properties: {currency: true}, required: [currency]}
+    AgentAuditEntry:
+      type: object
+      additionalProperties: false
+      required: [requestId, actorRef, action, outcome, occurredAt]
+      properties:
+        requestId: *agentId
+        actorRef: *agentText
+        action: *agentText
+        outcome: *agentText
+        occurredAt: *agentTime
+    AgentTargetPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AgentTarget'}
+        nextCursor: {type: [string, 'null']}
+    AgentEventPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AgentEvent'}
+        nextCursor: {type: [string, 'null']}
+    AgentMeterPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AgentMeter'}
+        nextCursor: {type: [string, 'null']}
+    AgentAuditEntryPage:
+      type: object
+      additionalProperties: false
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AgentAuditEntry'}
+        nextCursor: {type: [string, 'null']}
   securitySchemes:
     bearer:
       type: http

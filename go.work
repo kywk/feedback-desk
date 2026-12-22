@@ -3,6 +3,8 @@ go 1.27.5
 toolchain go1.27.5
 
 use (
+	./contracts/agents/corgi/sdks/go
+	./contracts/agents/routing
 	./runtimes/agent-bridge
 	./runtimes/agent-runtime
 	./runtimes/repair-runner

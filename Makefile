@@ -129,3 +129,14 @@ doctor: export DOCTOR_ORG = $(COLLIE_ORG_ID)
 doctor: export DOCTOR_WORKSPACE = $(COLLIE_WORKSPACE_ID)
 doctor:
 	@python3 -IB scripts/ops/doctor.py "$$DOCTOR_RUN_ID" "$$DOCTOR_HEALTH" "$$DOCTOR_ORG" "$$DOCTOR_WORKSPACE"
+
+.PHONY: check-corgi-sdk
+check-corgi-sdk:
+	python3 -B contracts/agents/check-sdk.py
+	GOWORK=off GOPROXY=off $(GO) -C contracts/agents/corgi/sdks/go test ./...
+	GOWORK=off GOPROXY=off $(GO) -C services/collie build github.com/whippet/corgi/sdks/go
+
+.PHONY: check-ai01
+check-ai01: check-corgi-sdk
+	GOPROXY=off $(GO) -C contracts/agents/routing test ./...
+	node contracts/verify.cjs

@@ -151,3 +151,20 @@ OperationReceipt:
   updatedAt: *time
   outboxId: 01900000-0000-7000-8000-000000000012
   deliveryAttempts: 1
+AgentProviderInput: &registration {grantId: *id, kind: external, protocol: a2a_1.0}
+AgentResource: {resourceId: *id}
+AgentBindingInput: {enabled: true, parentRef: demo}
+AgentBinding: &bindingState {state: pending, version: 1, parentRef: demo}
+AgentRevision: {version: 1}
+AgentSync: &syncState {state: syncing, lastSuccessAt: null}
+AgentTarget: {alias: demo, name: Demo, description: Example, capabilities: [text], roles: [pm], state: available, mode: consultation, lastSuccessAt: *time}
+AgentCandidate: &candidateRule {definitionId: *id, priority: 1, ticketTypes: [bug], repositoryIds: [], capabilities: [text], dataLevel: basic, tools: [], fallback: false, tokenLimit: 100, costLimit: 0, currency: TWD}
+AgentRules: {role: pm, phase: analysis, candidates: [*candidateRule]}
+AgentActivation: {role: pm, phase: analysis, version: 1}
+AgentChoice: {role: pm, phase: analysis, definitionId: *id, policyVersion: 1}
+AgentTrial: {definitionId: *id, sampleId: synthetic_basic, confirmed: true}
+AgentDecision: {reason: selected, mode: consultation, taskId: *id}
+AgentEvent: {attemptId: *id, eventKey: event1, summary: 待查回, nextAction: reconcile, occurredAt: *time, stopVerified: false, releaseVerified: false}
+AgentMeter: {attemptId: *id, trial: true, source: gateway, quality: unknown, amount: null, unit: cost}
+AgentAuditEntry: {requestId: *id, actorRef: demo, action: sync, outcome: accepted, occurredAt: *time}
+AgentProvider: {providerId: *id, version: 1, registration: *registration, binding: {state: disabled, version: 1}, sync: *syncState}

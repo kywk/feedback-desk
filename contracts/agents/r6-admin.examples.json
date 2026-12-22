@@ -1,7 +1,7 @@
 {
   "ProviderInput": [
-    {"grantId":"01900000-0000-7000-8000-000000000001","protocol":"bridge"},
-    {"grantId":"01900000-0000-7000-8000-000000000001","protocol":"bridge","apiKey":"forbidden"}
+    {"grantId":"01900000-0000-7000-8000-000000000001","kind":"external","protocol":"bridge"},
+    {"grantId":"01900000-0000-7000-8000-000000000001","kind":"external","protocol":"bridge","apiKey":"forbidden"}
   ],
   "DefinitionInput": [
     {"role":"rd","providerId":"01900000-0000-7000-8000-000000000002","capabilities":["text","read","modify"],"instructionRevision":1},

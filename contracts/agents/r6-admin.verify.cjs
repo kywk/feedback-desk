@@ -26,6 +26,14 @@ for (const name of Object.keys(api.components.schemas)) {
   const schema = JSON.parse(JSON.stringify({$defs: api.components.schemas, $ref: '#/$defs/' + name})
     .replaceAll('#/components/schemas/', '#/$defs/'))
   const validate = ajv.compile(schema)
+  if (name === 'ProviderInput') {
+    const sources = require('./operations.json').sources
+    for (const [kind, allowed] of Object.entries(sources)) {
+      for (const protocol of new Set(Object.values(sources).flat())) {
+        assert.equal(validate({...examples[name][0], kind, protocol}), allowed.includes(protocol))
+      }
+    }
+  }
   // First example must pass. All subsequent examples must fail.
   examples[name]?.forEach((value, i) => assert.equal(validate(value), i === 0, name + ' ' + i))
 }

@@ -272,6 +272,8 @@ CREATE TABLE connections (
     endpoint text NOT NULL CHECK (endpoint ~ '\S'),
     instance_key text NOT NULL CHECK (instance_key ~ '\S'),
     secret_id uuid,
+    auth_scheme text CHECK (auth_scheme IN ('bearer','api_key')),
+    CHECK ((kind = 'a2a') = (auth_scheme IS NOT NULL)),
     private_workspace_id uuid,
     enabled boolean NOT NULL,
     health text NOT NULL CHECK (health IN ('unknown', 'healthy', 'degraded', 'unhealthy')),
@@ -701,7 +703,12 @@ CREATE TABLE ai_providers (
     row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
     grant_id uuid NOT NULL,
     kind text NOT NULL CHECK (kind IN ('managed', 'external', 'corgi')),
-    endpoint_mode text CHECK (endpoint_mode ~ '\S'),
+    endpoint_mode text,
+    CHECK (endpoint_mode IS NULL OR
+           (kind = 'managed' AND endpoint_mode IN ('responses','chat_completions')) OR
+           (kind = 'external' AND endpoint_mode IN ('mcp','bridge','a2a_1.0')) OR
+           (kind = 'corgi' AND endpoint_mode = 'a2a_1.0')),
+    CHECK (kind = 'corgi' OR (parent_ref IS NULL AND subproject_ref IS NULL)),
     parent_ref text CHECK (parent_ref ~ '\S'),
     subproject_ref text CHECK (subproject_ref ~ '\S'),
     enabled boolean NOT NULL,
@@ -776,6 +783,33 @@ CREATE TABLE role_routes (
     UNIQUE (organization_id, workspace_id, role, priority)
 );
 
+-- Versioned candidate sets. role_routes remains the existing analysis projection.
+CREATE TABLE agent_rules (
+    id uuid PRIMARY KEY CHECK (substring(id::text, 15, 1) = '7' AND substring(id::text, 20, 1) IN ('8','9','a','b')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    role text NOT NULL CHECK (role IN ('pm', 'rd', 'reviewer', 'qa')),
+    priority integer NOT NULL CHECK (priority >= 0),
+    definition_id uuid NOT NULL,
+    enabled boolean NOT NULL DEFAULT false,
+    UNIQUE (organization_id, workspace_id, id),
+    FOREIGN KEY (organization_id, workspace_id, definition_id) REFERENCES agent_definitions (organization_id, workspace_id, id),
+    phase text NOT NULL DEFAULT 'analysis' CHECK (phase ~ '\S'),
+    policy_version bigint NOT NULL DEFAULT 1 CHECK (policy_version > 0),
+    conditions jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(conditions) = 'object'),
+    data_level text NOT NULL DEFAULT 'basic' CHECK (data_level IN ('basic','deep','development')),
+    tools text[] NOT NULL DEFAULT '{}',
+    budget jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(budget) = 'object'),
+    fallback boolean NOT NULL DEFAULT false,
+    UNIQUE (organization_id, workspace_id, role, phase, policy_version, priority)
+);
+
+CREATE UNIQUE INDEX active_route_priority ON agent_rules
+    (organization_id, workspace_id, role, phase, priority) WHERE enabled;
+
 CREATE TABLE work_items (
     id uuid PRIMARY KEY CHECK (substring(id::text, 15, 1) = '7' AND substring(id::text, 20, 1) IN ('8','9','a','b')),
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -833,6 +867,11 @@ CREATE TABLE agent_attempts (
     task_id uuid NOT NULL,
     number integer NOT NULL CHECK (number > 0),
     definition_id uuid NOT NULL,
+    message_id text CHECK (message_id ~ '\S'),
+    UNIQUE (organization_id, workspace_id, message_id),
+    -- Immutable routing, authorization versions and restricted input references.
+    dispatch_snapshot jsonb CHECK (jsonb_typeof(dispatch_snapshot) = 'object'),
+    trial boolean NOT NULL DEFAULT false,
     instance_id uuid,
     external_ref text CHECK (external_ref ~ '\S'),
     context_ref text CHECK (context_ref ~ '\S'),
@@ -850,6 +889,88 @@ CREATE TABLE agent_attempts (
     UNIQUE (organization_id, workspace_id, task_id, number),
     CHECK (ended_at >= started_at),
     CHECK ((ended_at IS NOT NULL) = (state IN ('completed','failed','cancelled')))
+);
+
+CREATE TABLE ai_bindings (
+    id uuid PRIMARY KEY CHECK (substring(id::text, 15, 1) = '7' AND substring(id::text, 20, 1) IN ('8','9','a','b')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    provider_id uuid NOT NULL,
+    gateway_ref text NOT NULL CHECK (gateway_ref ~ '\S'),
+    parent_ref text NOT NULL CHECK (parent_ref ~ '\S'),
+    external_id text NOT NULL CHECK (external_id ~ '\S'),
+    creation_key text NOT NULL CHECK (creation_key ~ '\S'),
+    request_digest text NOT NULL CHECK (request_digest ~ '\S'),
+    subproject_ref text CHECK (subproject_ref ~ '\S'),
+    state text NOT NULL CHECK (state IN ('pending','active','disabled','reconciling')),
+    CHECK (state <> 'active' OR subproject_ref IS NOT NULL),
+    UNIQUE (organization_id, workspace_id, gateway_ref, parent_ref),
+    UNIQUE (organization_id, workspace_id, creation_key),
+    FOREIGN KEY (organization_id, workspace_id, provider_id) REFERENCES ai_providers (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, id)
+);
+
+CREATE TABLE ai_catalogs (
+    id uuid PRIMARY KEY CHECK (substring(id::text, 15, 1) = '7' AND substring(id::text, 20, 1) IN ('8','9','a','b')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    provider_id uuid NOT NULL,
+    provider_version bigint NOT NULL CHECK (provider_version > 0),
+    grant_version bigint NOT NULL CHECK (grant_version > 0),
+    connection_version bigint NOT NULL CHECK (connection_version > 0),
+    scope_ref text NOT NULL CHECK (scope_ref ~ '\S'),
+    etag text,
+    targets jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(targets) = 'array'),
+    last_success_at timestamptz,
+    state text NOT NULL CHECK (state IN ('syncing','ready','stale','failed')),
+    CHECK (state <> 'ready' OR last_success_at IS NOT NULL),
+    UNIQUE (organization_id, workspace_id, provider_id, provider_version, grant_version, connection_version, scope_ref),
+    FOREIGN KEY (organization_id, workspace_id, provider_id) REFERENCES ai_providers (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, id)
+);
+
+CREATE TABLE agent_attempt_events (
+    id uuid PRIMARY KEY CHECK (substring(id::text, 15, 1) = '7' AND substring(id::text, 20, 1) IN ('8','9','a','b')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    attempt_id uuid NOT NULL,
+    event_key text NOT NULL CHECK (event_key ~ '\S'),
+    kind text NOT NULL CHECK (kind ~ '\S'),
+    evidence_ref text CHECK (evidence_ref ~ '\S'),
+    summary jsonb NOT NULL CHECK (jsonb_typeof(summary) = 'object'),
+    UNIQUE (organization_id, workspace_id, attempt_id, event_key),
+    FOREIGN KEY (organization_id, workspace_id, attempt_id) REFERENCES agent_attempts (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, id)
+);
+
+CREATE TABLE agent_usage (
+    id uuid PRIMARY KEY CHECK (substring(id::text, 15, 1) = '7' AND substring(id::text, 20, 1) IN ('8','9','a','b')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    attempt_id uuid NOT NULL,
+    meter_key text NOT NULL CHECK (meter_key ~ '\S'),
+    source text NOT NULL CHECK (source ~ '\S'),
+    quality text NOT NULL CHECK (quality IN ('unknown','estimated','measured')),
+    unit text NOT NULL CHECK (unit ~ '\S'),
+    currency text CHECK (currency ~ '^[A-Z]{3}$'),
+    amount numeric(24,8) CHECK (amount >= 0),
+    CHECK ((quality = 'unknown') = (amount IS NULL)),
+    CHECK (unit <> 'cost' OR amount IS NULL OR currency IS NOT NULL),
+    UNIQUE (organization_id, workspace_id, attempt_id, meter_key),
+    FOREIGN KEY (organization_id, workspace_id, attempt_id) REFERENCES agent_attempts (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, id)
 );
 
 CREATE TABLE repair_plans (
@@ -1317,7 +1438,7 @@ GRANT UPDATE (state, external_ref, result, checked_at) ON operation_receipts TO 
 GRANT SELECT, INSERT ON outbox_events TO collie_app;
 GRANT UPDATE (available_at, attempts, lease_until, lease_token, delivered_at) ON outbox_events TO collie_app;
 GRANT SELECT, INSERT ON connections TO collie_app;
-GRANT UPDATE (kind, name, endpoint, instance_key, secret_id, enabled, health, checked_at) ON connections TO collie_app;
+GRANT UPDATE (kind, name, endpoint, instance_key, secret_id, auth_scheme, enabled, health, checked_at) ON connections TO collie_app;
 GRANT SELECT, INSERT ON connection_grants TO collie_app;
 GRANT UPDATE (actions, revoked_at) ON connection_grants TO collie_app;
 GRANT SELECT, INSERT ON source_bindings TO collie_app;
@@ -1354,10 +1475,19 @@ GRANT SELECT, INSERT ON agent_instances TO collie_app;
 GRANT UPDATE (definition_id, name, credential_hash, last_seen_at, max_parallel, revoked_at) ON agent_instances TO collie_app;
 GRANT SELECT, INSERT ON pairing_codes TO collie_app;
 GRANT UPDATE (used_at) ON pairing_codes TO collie_app;
+GRANT SELECT, INSERT ON agent_rules TO collie_app;
+GRANT UPDATE (enabled) ON agent_rules TO collie_app;
 GRANT SELECT, INSERT ON role_routes TO collie_app;
 GRANT UPDATE (role, priority, definition_id, enabled) ON role_routes TO collie_app;
 GRANT SELECT, INSERT ON work_items TO collie_app;
 GRANT UPDATE (state, priority, available_at, attempts, lease_owner, lease_until, lease_token, writer_epoch, last_error) ON work_items TO collie_app;
+GRANT SELECT, INSERT ON ai_bindings TO collie_app;
+GRANT UPDATE (provider_id, subproject_ref, state) ON ai_bindings TO collie_app;
+GRANT SELECT, INSERT ON ai_catalogs TO collie_app;
+GRANT UPDATE (etag, targets, last_success_at, state) ON ai_catalogs TO collie_app;
+GRANT SELECT, INSERT ON agent_attempt_events TO collie_app;
+GRANT SELECT, INSERT ON agent_usage TO collie_app;
+GRANT UPDATE (quality, amount) ON agent_usage TO collie_app;
 GRANT SELECT, INSERT ON agent_tasks TO collie_app;
 GRANT UPDATE (state, cancelled_at, reason) ON agent_tasks TO collie_app;
 GRANT SELECT, INSERT ON agent_attempts TO collie_app;
@@ -1397,8 +1527,12 @@ CREATE TRIGGER bump_version BEFORE UPDATE ON case_links FOR EACH ROW EXECUTE FUN
 CREATE TRIGGER bump_version BEFORE UPDATE ON ai_providers FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON agent_instances FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON pairing_codes FOR EACH ROW EXECUTE FUNCTION advance_version();
+CREATE TRIGGER bump_version BEFORE UPDATE ON agent_rules FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON role_routes FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON work_items FOR EACH ROW EXECUTE FUNCTION advance_version();
+CREATE TRIGGER bump_version BEFORE UPDATE ON ai_bindings FOR EACH ROW EXECUTE FUNCTION advance_version();
+CREATE TRIGGER bump_version BEFORE UPDATE ON ai_catalogs FOR EACH ROW EXECUTE FUNCTION advance_version();
+CREATE TRIGGER bump_version BEFORE UPDATE ON agent_usage FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON agent_tasks FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON agent_attempts FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON repair_tasks FOR EACH ROW EXECUTE FUNCTION advance_version();
@@ -1455,8 +1589,13 @@ DECLARE
         'agent_definitions',
         'agent_instances',
         'pairing_codes',
+        'agent_rules',
         'role_routes',
         'work_items',
+        'ai_bindings',
+        'ai_catalogs',
+        'agent_attempt_events',
+        'agent_usage',
         'agent_tasks',
         'agent_attempts',
         'repair_plans',

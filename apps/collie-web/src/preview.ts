@@ -1,6 +1,4 @@
-import { createApp } from 'vue'
-import { createTicketExample } from '@airedale/collie-client'
-import { TicketPreview } from '@airedale/ui'
-import '@airedale/ui/style.css'
+document.documentElement.dataset.colliePreview = '1'
+import { mountCollieApp } from './index.ts'
 
-createApp(TicketPreview, { service: 'Collie', ticket: createTicketExample }).mount('#app')
+mountCollieApp(true)

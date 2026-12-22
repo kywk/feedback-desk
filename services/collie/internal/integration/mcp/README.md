@@ -33,3 +33,13 @@ R6_POSTGRES=1 go test -count=1 ./services/collie/internal/integration/mcp ./serv
 ```
 
 實庫測試只用本機 postgres:16.11-alpine 新 tmpfs 容器、合成 PM 工作、直接套用 V1 與空歷史表。process 執行獨立 Bridge 配對、領件及提交。complete 驗 MCP 工具與成果，revoke、expired、lost 驗拒收及查回。政策、Runner 與受信證據用合成替身。未驗 Flyway、外部實機、正式 R7 或完整跨來源 V13。
+
+## R13 合成試跑
+
+在支援試跑的工作區入口掛載 `server.WithTrials(integration, check)`，沿用 /mcp 或 /bridge 的 JSON-RPC。integration 由 agentadmin.Load 載入[試跑核准設定](../../agentadmin/README.md#MCP-與-Bridge-合成試跑)。Store.Auth 使用 NewAuthority。check 是受信的 authority.Check，須逐次核對服務帳號、來源、實例憑證、資料層級與外送範圍，回傳當版 Revision。缺少核准即拒絕。原 Server.ServeHTTP 與限定單一正式工單的 collie-bridge-api 維持原有範圍。
+
+- 配對實例主動 task_list、task_claim、task_heartbeat、task_submit。租約 90 秒，總期限取政策分鐘數與 5 分鐘的較短者。定期執行 Server.Sweep。撤權或租約逾期後拒絕舊提交，掃描轉入 reconciling，保留給受信程序核對，禁止重派。
+- 只交付合成輸入、指引識別與空工具清單。task_tool_call 一律拒絕。Runner 仍須隔離檔案、網路與憑證。提交須符合角色與版本，沒有可引用的真實證據。Reviewer 僅可用 synthetic-diff，RD 限 synthetic-counter，QA 無執行證據不能宣告通過。
+- 同一交易驗收據和操作鍵後才記錄待人工確認的輸出。未提供可信計量時保留 trial=true 的兩筆未知用量。試跑不建立正式工作流程，不採用至原單。
+
+從儲存庫根目錄以 `R6_POSTGRES=1 go test -count=1 ./services/collie/internal/integration/mcp -run '^(TestPullTrial|TestSampleEvidence)$'` 驗證管理 API 至領件入口。使用合成資料及本機 PostgreSQL，沒有對外呼叫。

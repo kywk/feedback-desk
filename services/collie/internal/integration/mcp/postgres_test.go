@@ -93,7 +93,7 @@ func exercise(t *testing.T, protocol, mode string) {
 		t.Fatal(err)
 	}
 	seed("connection_grants", "connection_id,resource_ref,actions", grant+"|'"+connection+"','test','{invoke}'")
-	seed("ai_providers", "grant_id,kind,enabled,config", provider+"|'"+grant+"','external',true,'{}'")
+	seed("ai_providers", "grant_id,kind,enabled,endpoint_mode,config", provider+"|'"+grant+"','external',true,'"+protocol+"','{}'")
 	seed("agent_definitions", "provider_id,role,name,version,target,capabilities,params,instruction_id", def+"|'"+provider+"','pm','test',1,'test','{text,read}','{}','"+instruction+"'")
 	seed("role_routes", "role,priority,definition_id,enabled", id()+"|'pm',0,'"+def+"',true")
 	run := id()

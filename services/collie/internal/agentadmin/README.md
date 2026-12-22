@@ -6,6 +6,16 @@ collie-management 可選設 COLLIE_AGENT_SERVICES，值為私有 JSON 檔的絕�
 - Corgi 與代管模型要求 Endpoint 使用與 Address 相同的 IP，TLS 憑證須涵蓋此 IP。Corgi 的 Resource 是正式母案。可填 Project 指定已知子案，識別不符拒絕。無已知對應時必須有 create_subproject 才可呼叫 Open。PublicKey 是 Base64 Ed25519 公鑰。Publications 各項包含 Alias、Version、SchemaDigest、Roles 及 Capabilities。SchemaDigest 是 SDK 傳回 BusinessContractSchema 原始 JSON 的 SHA-256 小寫十六進位。未核准或缺查回能力時停用目標。
 - 通用 A2A 可用 HTTPS 主機名稱，連線固定撥向 Address。填 Service、Alias（須等於 Resource）、AuthScheme 及 Mode。execution 需 PublicKey。consultation 限 PM 文字基本樣本，只有人工確認草稿，禁止工具及正式成果採用。
 - 手動與啟用同步由管理 API 觸發。定期同步另填 Interval（Go duration，至少 1m）與 ScheduleUser（具工作區管理權的使用者 UUID）。每輪重驗成員、授權、版本與目的地，同範圍共用同步狀態。停用後不呼叫服務。
-- 試跑另填 Trial 物件的 Tokens、Cost（幣別最小計量為 10 的負八次方）與 Currency（三碼大寫）。代管服務須明填 InputPrice、OutputPrice，單位為每 token 的同一計量，Resource 為模型名稱。只使用一次無工具的合成請求。未提供計量證據時費用與 token 為未知。MCP／Bridge 僅能由配對實例主動領件，管理程序不提供此類試跑。
+- 試跑另填 Trial 物件的 Tokens、Cost（幣別最小計量為 10 的負八次方）與 Currency（三碼大寫）。代管服務須明填 InputPrice、OutputPrice，單位為每 token 的同一計量，Resource 為模型名稱。只使用一次無工具的合成請求。未提供計量證據時費用與 token 為未知。MCP／Bridge 依下節設定。
 
-試跑受現行工作區政策、並行額度、內建來源與連線授權限制。V1 外鍵需要工單版本及工作項目，因此另存已關閉且標記刪除的合成紀錄，不建立 workflow、正式工單操作或可領取工作。以 agent_attempts.trial 區分用量。非終態、失權或結果不明時保留待核對紀錄，不自動重送。事件只顯示本機摘要，草稿不進入工單歷程。正式任務的選路和查回由 Worker 負責。
+試跑受現行工作區政策、並行額度、內建來源與連線授權限制。V1 外鍵需要工單版本及工作項目，因此另存已關閉且標記刪除的合成紀錄，不建立 workflow、正式工單操作或可由一般 Worker 領取的工作。以 agent_attempts.trial 區分用量。非終態、失權或結果不明時保留待核對紀錄，不自動重送。事件只顯示本機摘要，草稿不進入工單歷程。正式任務的選路和查回由 Worker 負責。
+
+## MCP 與 Bridge 合成試跑
+
+管理端和領件端要使用相同的 Site 核准設定。沿用上述固定連線、授權版本、目的地與 Trial 預算。限不另計費的實例，Cost 設為 0，Tokens 仍須符合政策。此路徑不呼叫 Site 端點。實例透過配對取得自己的憑證。
+
+管理員在 agent-trials 確認 synthetic_basic 或 synthetic_deep。管理端重驗工作區權限、內建來源、定義及政策，選擇已配對且有額度的實例，建立一次試跑後回傳 taskId。操作收據記錄完成後才可領件。同一操作鍵只回原結果。無可用實例時不派送。
+
+試跑以 dispatch_snapshot.route.Instance 固定實例。正式撤權流程只讀 agent.dispatch 收據，試跑保留 agent.trial 收據，避免兩者混用。試跑計入工作區並行數。正式派工的實例額度查詢只統計 instance_id，整合時須同步納入未結束的試跑。試跑端每次取用都會檢查合計數量。
+
+領件端裝配與驗證見 [MCP 試跑](../integration/mcp/README.md#r13-合成試跑)。

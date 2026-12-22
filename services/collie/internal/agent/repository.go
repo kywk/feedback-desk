@@ -19,7 +19,20 @@ func WithRepositoryRoute(ctx context.Context, r Route) context.Context {
 // tools and repository scope for a concrete RD selection.
 func RepositoryRoute(ctx context.Context, tx pgx.Tx, version string) (Route, []string, error) {
 	hint, pinned := ctx.Value(repositoryKey{}).(Route)
-	chain, err := Candidates(ctx, tx, "rd", "analysis", version, nil)
+	return repositoryRoute(ctx, tx, version, hint, pinned, 0)
+}
+
+// ReviewRepositoryRoute is only for the locked, completed attempt read by
+// repository.ReviewPaths. It does not issue a dispatch or tool permit.
+func ReviewRepositoryRoute(ctx context.Context, tx pgx.Tx, version string, saved Route) (Route, []string, error) {
+	if saved.Pin.Rule == "" || saved.Pin.Connection == "" || saved.Pin.Reason == "manual_selection" && saved.Pin.SelectionVersion <= 0 {
+		return Route{}, nil, ErrDenied
+	}
+	return repositoryRoute(ctx, tx, version, saved, true, saved.Pin.SelectionVersion)
+}
+
+func repositoryRoute(ctx context.Context, tx pgx.Tx, version string, hint Route, pinned bool, reviewVersion int64) (Route, []string, error) {
+	chain, err := candidates(ctx, tx, "rd", "analysis", version, nil, reviewVersion)
 	if err != nil {
 		return Route{}, nil, err
 	}
@@ -58,5 +71,5 @@ func RepositoryRoute(ctx context.Context, tx pgx.Tx, version string) (Route, []s
 
 func sameAuthority(old, live Route) bool {
 	a, b := old.Pin, live.Pin
-	return old.Provider == live.Provider && old.ProviderVersion == live.ProviderVersion && a.Version == b.Version && a.Revision == b.Revision && a.Connection == b.Connection && a.ConnectionVersion == b.ConnectionVersion && a.Grant == b.Grant && a.GrantVersion == b.GrantVersion
+	return a.SelectionVersion == b.SelectionVersion && old.Provider == live.Provider && old.ProviderVersion == live.ProviderVersion && a.Version == b.Version && a.Revision == b.Revision && a.Connection == b.Connection && a.ConnectionVersion == b.ConnectionVersion && a.Grant == b.Grant && a.GrantVersion == b.GrantVersion
 }

@@ -65,6 +65,12 @@ func (c Candidate) matches(issue string, repos []string) bool {
 // Candidates returns the ordered chain permitted before any outbound call.
 // A draft or an invalid explicit choice must never uncover a projection.
 func Candidates(ctx context.Context, tx pgx.Tx, role, phase, version string, repos []string) ([]Candidate, error) {
+	return candidates(ctx, tx, role, phase, version, repos, 0)
+}
+
+// Only a completed RD review can supply the immutable selection version.
+// Planning and in-flight checks always compare against the live ticket.
+func candidates(ctx context.Context, tx pgx.Tx, role, phase, version string, repos []string, reviewVersion int64) ([]Candidate, error) {
 	var active int64
 	err := tx.QueryRow(ctx, `select coalesce(active_version,0) from agent_rule_sets where role=$1 and phase=$2 for share`, role, phase).Scan(&active)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -91,6 +97,12 @@ func Candidates(ctx context.Context, tx pgx.Tx, role, phase, version string, rep
 	manual := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
+	}
+	if reviewVersion > 0 {
+		if !manual || reviewVersion > rowVersion {
+			return nil, nil
+		}
+		rowVersion = reviewVersion
 	}
 	if manual && (choice.Version != rowVersion || choice.Input != version || choice.Policy != active) {
 		return nil, nil
@@ -133,6 +145,7 @@ func Candidates(ctx context.Context, tx pgx.Tx, role, phase, version string, rep
 }
 
 type Pin struct {
+	SelectionVersion                                    int64 `json:",omitempty"`
 	Rule, Level, Reason, Connection, Grant, Scope, Card string
 	Version, Revision, ConnectionVersion, GrantVersion  int64
 	Candidates                                          []string
@@ -208,6 +221,9 @@ func (c Candidate) resolve(ctx context.Context, tx pgx.Tx, role string, r Route)
 		return Route{}, nil, ErrDenied
 	}
 	if c.choice != nil {
+		if role == "rd" {
+			pin.SelectionVersion = c.choice.Version
+		}
 		current := selectedProvider{Provider: r.Provider, ProviderVersion: r.ProviderVersion, Connection: pin.Connection, ConnectionVersion: pin.ConnectionVersion, Grant: pin.Grant, GrantVersion: pin.GrantVersion, Resource: resource, Executor: resolved.Executor, CanCreate: slices.Contains(actions, "create_subproject")}
 		err = tx.QueryRow(ctx, `select p.organization_id::text,p.workspace_id::text,c.instance_key,coalesce(p.parent_ref,''),coalesce(p.subproject_ref,''),
  coalesce(b.external_id,''),coalesce(b.creation_key,''),coalesce(k.etag,'')

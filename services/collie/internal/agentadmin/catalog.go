@@ -39,10 +39,10 @@ type Target struct {
 }
 type provider struct {
 	DiscoveryRequest
-	Kind, Protocol, Binding, Sync, Scope string
-	Enabled, Discover, Invoke            bool
-	Last                                 *time.Time
-	Targets                              []Target
+	Kind, Protocol, Binding, Sync, Scope    string
+	Enabled, Discover, Invoke, Read, Cancel bool
+	Last                                    *time.Time
+	Targets                                 []Target
 }
 
 func (s *request) provider(key string) (provider, error) {
@@ -51,11 +51,12 @@ func (s *request) provider(key string) (provider, error) {
 	err := s.row(`select p.kind,coalesce(p.endpoint_mode,''),p.enabled,p.row_version,g.id::text,g.row_version,g.resource_ref,
  c.id::text,c.kind,c.instance_key,c.row_version,coalesce(p.parent_ref,''),coalesce(p.subproject_ref,''),
  c.endpoint,coalesce(c.secret_id::text,''),coalesce(c.auth_scheme,''),
- 'invoke'=any(g.actions),'discover'=any(g.actions),'create_subproject'=any(g.actions)
+ 'invoke'=any(g.actions),'discover'=any(g.actions),'create_subproject'=any(g.actions),
+ 'read'=any(g.actions),'cancel'=any(g.actions)
  from ai_providers p join connection_grants g on g.id=p.grant_id join connections c on c.id=g.connection_id
  where p.id=$1 and g.revoked_at is null and c.enabled
  and (c.private_workspace_id is null or c.private_workspace_id=p.workspace_id)
- and (c.kind in ('mcp','bridge') or c.secret_id is not null) for update of p for share of g,c`, key).Scan(&p.Kind, &p.Protocol, &p.Enabled, &p.ProviderVersion, &p.Grant, &p.GrantVersion, &p.Resource, &p.Connection, &kind, &p.Gateway, &p.ConnectionVersion, &p.Parent, &p.Subproject, &endpoint, &secret, &scheme, &p.Invoke, &p.Discover, &p.CanCreate)
+ and (c.kind in ('mcp','bridge') or c.secret_id is not null) for update of p for share of g,c`, key).Scan(&p.Kind, &p.Protocol, &p.Enabled, &p.ProviderVersion, &p.Grant, &p.GrantVersion, &p.Resource, &p.Connection, &kind, &p.Gateway, &p.ConnectionVersion, &p.Parent, &p.Subproject, &endpoint, &secret, &scheme, &p.Invoke, &p.Discover, &p.CanCreate, &p.Read, &p.Cancel)
 	if err != nil {
 		return p, err
 	}

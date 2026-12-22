@@ -30,11 +30,28 @@ func encoded(t *testing.T, x any) []byte {
 
 func TestRemoteApproval(t *testing.T) {
 	schema := json.RawMessage(`{"role":"reviewer"}`)
-	c := Config{Approval: Approval{Publication: "v1", SchemaSHA256: hash(schema)}, Role: "reviewer", Alias: "review"}
-	target := corgi.Target{Alias: "review", Status: "available", Version: "v1", BusinessContractSchema: schema, Capabilities: []string{"text"}}
+	target := corgi.Target{Alias: "review", Status: "available", Version: "v1", BusinessContractSchema: schema, Capabilities: []string{"text", "read"}, Recovery: true}
+	c := Config{Approval: Approval{Source: "corgi", Publication: "v1", SchemaSHA256: hash(schema), Card: hash(encoded(t, target))}, Role: "reviewer", Alias: "review"}
 	check := c.gateway().Approve
 	if !check(t.Context(), target, "reviewer", []string{"text"}) || check(t.Context(), target, "rd", nil) || check(t.Context(), target, "reviewer", []string{"modify"}) {
 		t.Fatal("role or capabilities")
+	}
+	changed := target
+	changed.Capabilities = []string{"text"}
+	if check(t.Context(), changed, "reviewer", []string{"text"}) {
+		t.Fatal("lost approved capability outside the requested subset")
+	}
+	changed = target
+	changed.Name = "other"
+	if check(t.Context(), changed, "reviewer", []string{"text"}) {
+		t.Fatal("changed card identity")
+	}
+	changed = target
+	changed.Recovery = false
+	noRecovery := c
+	noRecovery.Card = hash(encoded(t, changed))
+	if noRecovery.gateway().Approve(t.Context(), changed, "reviewer", []string{"text"}) {
+		t.Fatal("matching fingerprint without recovery")
 	}
 	target.Version = "v2"
 	if check(t.Context(), target, "reviewer", nil) {

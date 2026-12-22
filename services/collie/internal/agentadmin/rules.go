@@ -2,6 +2,7 @@ package agentadmin
 
 import (
 	"bytes"
+	"collie-contracts/routing"
 	"errors"
 	"github.com/jackc/pgx/v5"
 	"io"
@@ -202,5 +203,22 @@ func (s *request) check(role string, c Candidate) (provider, string, error) {
 	if err != nil || name != target || expected["scope_ref"] != params["scope_ref"] || expected["card_digest"] != params["card_digest"] || mode == "consultation" && (c.Level != "basic" || len(c.Tools) > 0) {
 		return p, "", problem(422)
 	}
+	if !p.allowsDecision(s.action, mode) {
+		return p, "", problem(422)
+	}
 	return p, mode, nil
+}
+
+// Match ResolveRoute at activation and manual selection. Catalog discovery
+// and definition creation remain independent of execution permissions.
+func (p provider) allowsDecision(action, mode string) bool {
+	if mode != "execution" || (action != "activate" && action != "selection") {
+		return true
+	}
+	switch p.Executor {
+	case routing.Corgi, routing.ExternalA2A:
+		return p.Read && p.Cancel
+	default:
+		return true
+	}
 }

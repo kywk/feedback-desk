@@ -17,6 +17,7 @@ import (
 	"collie/internal/agent"
 	"collie/internal/analysis"
 	"collie/internal/ticket"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -290,6 +291,58 @@ func TestFresh(t *testing.T) {
 		t.Fatal("old connection pin", err)
 	}
 	exec("rollback to published")
+	// A completed manual RD remains verifiable after the ticket advances.
+	// This exception must not authorize another send or survive a live fence.
+	exec("savepoint manual_review")
+	exec("insert into agent_rule_sets(organization_id,workspace_id,role,phase,active_version) values($1,$2,'rd','analysis',1)", org, ws)
+	exec(`insert into agent_rules(id,organization_id,workspace_id,role,phase,priority,definition_id,enabled,data_level,tools,conditions,budget)
+ values($1,$2,$3,'rd','analysis',0,$4,true,'development','{read,modify}','{"capabilities":["read","modify"]}','{"tokenLimit":10,"costLimit":1,"currency":"USD"}')`, id(), org, ws, def)
+	exec(`insert into repository_rules(id,organization_id,workspace_id,repo_id,version,action,path_pattern,effect,risk_floor,match_rules)
+ select $1,organization_id,workspace_id,repo_id,version,'modify',path_pattern,effect,risk_floor,match_rules from repository_rules where repo_id=$2 and action='read'`, id(), a)
+	exec("update tickets set phase=phase where id=$1", tid)
+	choice := map[string]any{"Role": "rd", "Phase": "analysis", "Input": vid, "Version": 2, "Policy": 1, "Definition": def,
+		"Provider": map[string]any{"Organization": org, "Workspace": ws, "Provider": provider, "Connection": ai, "Grant": grant, "Gateway": "fake", "Resource": "fake", "Executor": "claim", "ProviderVersion": 1, "GrantVersion": 1, "ConnectionVersion": 1}}
+	exec(`insert into operation_receipts(id,organization_id,workspace_id,actor_ref,operation_key,action,target_ref,request_digest,state,result,checked_at)
+ values($1,$2,$3,'fixture','manual','agent.selection',$4,'fixture','recorded',$5,now())`, id(), org, ws, tid, map[string]any{"Choice": choice})
+	manual, _, err := agent.RepositoryRoute(ctx, tx, vid)
+	must(err)
+	if manual.Pin.SelectionVersion != 2 {
+		t.Fatal("missing selection version")
+	}
+	exec("update work_items set state='completed',lease_owner=null,lease_until=null where id=$1", work)
+	exec("update agent_tasks set state='completed' where id=$1", task)
+	exec(`insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,instance_id,message_id,dispatch_snapshot,lease_token,state,started_at,ended_at)
+ values($1,$2,$3,$4,1,$5,$6,$1::uuid::text,$7,1,'completed',now(),now())`, id(), org, ws, task, def, inst, map[string]any{"route": manual})
+	review := func(label string, want bool) {
+		t.Helper()
+		ok, err := ReviewPaths(ctx, tx, rid, task, analysis.Target{RepositoryID: a, RuleVersion: 1, AllowedPaths: []string{"src/x"}}, "main", true)
+		if err != nil || ok != want {
+			t.Fatal(label, ok, err)
+		}
+	}
+	review("completed", true)
+	exec("update tickets set phase='approval' where id=$1", tid)
+	exec("update workflow_runs set state='paused' where id=$1", rid)
+	review("approval", true)
+	if _, _, err = agent.RepositoryRoute(agent.WithRepositoryRoute(ctx, manual), tx, vid); !errors.Is(err, pgx.ErrNoRows) {
+		t.Fatal("stale live selection", err)
+	}
+	for _, mutation := range []string{
+		"update tickets set control='manual_takeover'",
+		"update tickets set current_revision=2",
+		"update connection_grants set revoked_at=now()",
+		"update connections set health='unknown'",
+		"update agent_rules set enabled=enabled",
+		"update agent_tasks set state='pending'",
+	} {
+		exec("savepoint fence")
+		exec(mutation)
+		review(mutation, false)
+		exec("rollback to fence")
+	}
+	exec("update tickets set phase='repair' where id=$1", tid)
+	review("approved", true)
+	exec("rollback to manual_review")
 	r.Job.Token++
 	selected()
 	r.Job.Token--

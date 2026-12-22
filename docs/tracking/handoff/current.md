@@ -1,12 +1,12 @@
-# Airedale｜R13 開工交接
+# Airedale｜R13 第二波交接
 
-2026-12-22。下一項工作是 **R13-01 契約與資料**。四輪訪談 Q1～Q24 全部已確認，直接開始工程。已交規格，尚無 R13 功能、工程派工或實機驗收。V1.0 暫緩簽核。
+2026-12-22。第一波契約與資料已整合，功能受測版 `a16e26f561fa37f863e096a62d95417af11a832e`。接續 05、06 與 02～04，先讀[工程紀錄](../devlog/R13.md)與[契約差異](../../../contracts/agents/R13.md)。10 僅交前置框架。AI01 尚待實際分流與舊 Client 退役。V1.0 暫緩簽核。
 
 ## 下一位 Agent
 
 1. 先讀 [AGENTS.md](../../../AGENTS.md)、個人規則、[產品](../../requirements/product.md)、[路線圖](../roadmap.md)、[R13 任務卡](../tasks/R13.md)與[派工手冊](dispatch.md)。再依序讀[規格](../../requirements/ai-integration.md)、[ADR 0020](../../adr/0020-external-a2a-corgi-sdk.md)、[架構流程](../../architecture/ai-integration.md)、[SDK 對照](../../integrations/corgi.md)、[UI 要求](../../requirements/collie-ui-design.md#r13-ai-服務管理)及[驗收矩陣](../acceptance-r13.md)。
 2. 核對 Airedale 與 ~/workspace/corgi 的實體路徑、規則、分支、工作樹、未提交變更、完整 SHA、SDK 來源與現有派工。規格前基準及登錄表在 [R13 紀錄](../devlog/R13.md)。本機追蹤分支不保證是遠端最新版本。保留其他人的修改。
-3. 第一波先盤點 contracts/agents、contracts/collie、Collie V1、agentadmin、analysisworker、repairworker、integration 及 apps/collie-web/src/agents。對照 Corgi sdks/go 與消費端指南，凍結來源與協定矩陣、資料與 API 差異、版本及錯誤範例，建立可重現 SDK 建置和 AI01 證據。外部 A2A 與 Corgi 不能只靠協定字串分流。
+3. 第一波已盤點 contracts/agents、contracts/collie、Collie V1、agentadmin、analysisworker、repairworker、integration 及 apps/collie-web/src/agents。對照 Corgi sdks/go 與消費端指南，凍結來源與協定矩陣、資料與 API 差異、版本及錯誤範例，建立可重現 SDK 建置和 AI01 證據。外部 A2A 與 Corgi 不能只靠協定字串分流。
 4. 接續按卡分波實作及獨立驗收。已同意必要的 Corgi 通用缺口修正，先拿反例並遵循該庫規則。連線檢查不產生付費任務。禁止用取消回應代替停止及回收證據。每波更新紀錄與本檔，交代實機缺口。未另行授權不推送、部署、發布 Issue、付費或送真實資料。
 
 ## 隔離環境

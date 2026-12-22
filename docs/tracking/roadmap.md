@@ -19,7 +19,7 @@
 | [R10](tasks/R10.md) | 維運與部署 | R9 | V21、V22 |
 | [R11](tasks/R11.md) | 全系統驗收與 RC | R10 | V23、V24 |
 | [R12](tasks/R12.md) | Collie 現代工作區、看板與安全工具鏈升級 | R11 | V25～V28 |
-| [R13](tasks/R13.md) | AI 來源整合與實機驗收（待開工） | R12 | [AI01～AI12](acceptance-r13.md)、V13、V14 |
+| [R13](tasks/R13.md) | AI 來源整合與實機驗收（進行中） | R12 | [AI01～AI12](acceptance-r13.md)、V13、V14 |
 
 ## 放行與平行派工
 

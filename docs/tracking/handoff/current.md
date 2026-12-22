@@ -1,6 +1,6 @@
-# Airedale｜R13 第二波交接
+# Airedale｜R13 第三波交接
 
-2026-12-22。第一波契約與資料已整合，功能受測版 `a16e26f561fa37f863e096a62d95417af11a832e`。接續 05、06 與 02～04，先讀[工程紀錄](../devlog/R13.md)與[契約差異](../../../contracts/agents/R13.md)。10 僅交前置框架。AI01 尚待實際分流與舊 Client 退役。V1.0 暫緩簽核。
+第二波已整合，獨立 QA 複驗 `6c8ab18e05565b38d0002d2fbc37bfafd6f6a1a5`。Corgi 使用獨立分支 work/corgi-r13-stop 的 `872434964e2efabc7c05486f423a22094f1c5d24`。接續 07～09，依[工程紀錄](../devlog/R13.md)分工。10 已交 Gateway 前置框架，待第三波合入後補完整串接。實站與 V1.0 簽核仍暫緩。
 
 ## 下一位 Agent
 

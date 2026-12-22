@@ -2,7 +2,7 @@
 
 [R13 設計](../architecture/ai-integration.md) · [ADR 0020](../adr/0020-external-a2a-corgi-sdk.md) · [驗收](../tracking/acceptance-r13.md)
 
-目標契約依本機 Corgi `5fd9834fd63ffe2bcfe45e7a7b9da382954687a1`。開工重新比對該庫 sdks/go、docs/guides/consumer-registration.md、consumer-integration.md、subproject-consumer.md 及 contracts/a2a.md。現行 Collie 自製 Client 尚未替換。
+目標契約依本機 Corgi `5fd9834fd63ffe2bcfe45e7a7b9da382954687a1`。開工重新比對該庫 sdks/go、docs/guides/consumer-registration.md、consumer-integration.md、subproject-consumer.md 及 contracts/a2a.md。R13 第二波已移除自製 Client，依 [SDK 版本](../../contracts/agents/R13.md)改用 `872434964e2efabc7c05486f423a22094f1c5d24`。受信的 GetTask 停止證據另需[獨立觀測與對帳](../../services/collie/cmd/collie-worker/README.md)，不支援或缺證時留待查核。
 
 | 步驟 | SDK 與必要核對 |
 | --- | --- |

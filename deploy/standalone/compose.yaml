@@ -1,0 +1,62 @@
+name: ${AIREDALE_PROJECT:?}
+services:
+  api:
+    image: ${AIREDALE_IMAGE:?}
+    pull_policy: never
+    user: "${AIREDALE_USER:?}"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    entrypoint: [/bin/sh, /opt/runtime.sh]
+    volumes:
+      - ${AIREDALE_RELEASE:?}/bin/airedale:/opt/airedale:ro
+      - ${AIREDALE_RELEASE:?}/db/manifest.json:/opt/manifest.json:ro
+      - ${DB_CONFIG:?}:/opt/database.json:ro
+      - ./runtime.sh:/opt/runtime.sh:ro
+      - ${RUNTIME_ENV:?}:/run/runtime.env:ro
+    networks:
+      internal:
+        aliases: [airedale-api]
+      postgres: {}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/readyz"]
+      interval: 30s
+      timeout: 7s
+      retries: 3
+      start_period: 10s
+  web:
+    image: ${AIREDALE_IMAGE:?}
+    pull_policy: never
+    user: "101:101"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
+    entrypoint: [nginx, -g, "daemon off;"]
+    depends_on:
+      api:
+        condition: service_healthy
+    volumes:
+      - ${AIREDALE_RELEASE:?}/web:/srv/airedale:ro
+      - ./web.conf:/etc/nginx/nginx.conf:ro
+    networks:
+      internal: {}
+      edge:
+        aliases: [airedale-web]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/airedale/readyz"]
+      start_period: 10s
+      interval: 30s
+      timeout: 7s
+      retries: 3
+networks:
+  internal:
+    internal: true
+  postgres:
+    external: true
+    name: ${DB_NETWORK:?}
+  edge:
+    external: true
+    name: ${EDGE_NETWORK:?}

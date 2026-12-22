@@ -72,7 +72,15 @@ func (c Config) matches(t agent.Task) bool {
 }
 func (c Config) secret(context.Context) (string, error) { return c.Key, nil }
 func (c Config) approve(_ context.Context, target corgi.Target, role string, required []string) bool {
-	if role != c.Role || target.Alias != c.Alias || target.Status != "available" || target.Version != c.Publication || !json.Valid(target.BusinessContractSchema) || fmt.Sprintf("%x", sha256.Sum256(target.BusinessContractSchema)) != c.SchemaSHA256 {
+	if c.Source != "corgi" || role != c.Role || target.Alias != c.Alias || target.Status != "available" || !target.Recovery ||
+		target.Version == "" || target.Version != c.Publication || len(target.Capabilities) == 0 ||
+		len(target.BusinessContractSchema) == 0 || target.BusinessContractSchema[0] != '{' || fmt.Sprintf("%x", sha256.Sum256(target.BusinessContractSchema)) != c.SchemaSHA256 {
+		return false
+	}
+	// Match agentadmin.Site.target's full projection, including capabilities
+	// beyond the subset requested for this dispatch.
+	card, err := json.Marshal(target)
+	if err != nil || fmt.Sprintf("%x", sha256.Sum256(card)) != c.Card {
 		return false
 	}
 	for _, cap := range required {

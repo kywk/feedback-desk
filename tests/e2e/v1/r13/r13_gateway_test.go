@@ -1,0 +1,186 @@
+package main
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/coder/websocket"
+	"github.com/coder/websocket/wsjson"
+	"github.com/whippet/corgi/internal/artifact"
+	"github.com/whippet/corgi/internal/billing"
+	"github.com/whippet/corgi/internal/catalog"
+	"github.com/whippet/corgi/internal/identity"
+	"github.com/whippet/corgi/internal/platform/config"
+	"github.com/whippet/corgi/internal/platform/crypto"
+	"github.com/whippet/corgi/internal/platform/database"
+	"github.com/whippet/corgi/internal/platform/httpkit"
+	"github.com/whippet/corgi/internal/platform/redis"
+	"github.com/whippet/corgi/internal/scheduler"
+	"github.com/whippet/corgi/internal/scheduler/dispatch"
+	"github.com/whippet/corgi/internal/scheduler/outbound"
+	corgi "github.com/whippet/corgi/sdks/go"
+)
+
+// Fixture wiring follows the pinned Corgi TestGatewaySeam2And3E2E.
+func TestR13(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 35*time.Second)
+	defer cancel()
+	dsn := os.Getenv("GATEWAY_TEST_DATABASE_URL")
+	if dsn == "" || os.Getenv("GATEWAY_TEST_REDIS_ADDR") == "" {
+		t.Fatal("isolated stores required")
+	}
+	db, err := database.Open(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	rdb := openTestRedis(t)
+
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ids := identity.New(db)
+	must(ids.PutWorkspace(ctx, identity.Workspace{ID: "w", Name: "Workspace", Enabled: true}))
+	cat := catalog.Store{Pool: db}
+	must(cat.CreateProject(ctx, catalog.Project{Scope: catalog.Scope{WorkspaceID: "w", ProjectID: "proj-1"}, Slug: "proj-1", Name: "Proj 1", Enabled: true}))
+	must(ids.PutClient(ctx, identity.AccessClient{WorkspaceID: "w", ClientID: "c1", Name: "Consumer", Enabled: true}))
+	must(ids.ReplaceGrants(ctx, identity.ClientRef{WorkspaceID: "w", ClientID: "c1"}, []string{"proj-1"}))
+	apiKey, err := ids.IssueKey(ctx, identity.APIKey{ClientRef: identity.ClientRef{WorkspaceID: "w", ClientID: "c1"}, KeyID: "k1", Projects: []string{"proj-1"}})
+	must(err)
+
+	for _, actor := range []string{"publisher", "reviewer"} {
+		must(ids.CreateAdmin(ctx, identity.AdminUser{ID: actor, Login: actor, Enabled: true}, ""))
+		must(ids.SetRole(ctx, actor, identity.Assignment{Scope: identity.Scope{WorkspaceID: "w"}, Role: "workspace admin"}))
+	}
+
+	_, signKey, err := ed25519.GenerateKey(nil)
+	must(err)
+	secret := make([]byte, 32)
+	_, err = rand.Read(secret)
+	must(err)
+	kr, err := crypto.NewKeyRing(1, map[int][]byte{1: secret})
+	must(err)
+	allow, err := httpkit.ParseUpstreamAllowlist("127.0.0.1")
+	must(err)
+	bills, err := billing.New(db, kr.ActiveKey())
+	must(err)
+	objs, err := artifact.OpenLocal(t.TempDir())
+	must(err)
+	defer objs.Close()
+
+	engine := &scheduler.Engine{DB: db, Sessions: redis.Sessions{Client: rdb}, Key: signKey, KeyID: "gw-k1", TaskTimeout: time.Hour}
+	hub, err := outbound.NewHub(outbound.HubConfig{
+		Redis: rdb, Engine: engine, Catalog: cat, Billing: bills, Objects: objs, DB: db,
+		AckTimeout: 2 * time.Second, PollTimeout: 5 * time.Second,
+	})
+	must(err)
+	dStore := dispatch.NewStore(db)
+	dSvc, err := dispatch.NewService(dispatch.Config{
+		Store: dStore, Engine: engine, Outbound: hub, Billing: bills,
+		Direct: directRunner{keyRing: kr, allowlist: allow}, Redis: rdb, TaskTimeout: time.Hour,
+	})
+	must(err)
+	hub.OnDispatchRoster = dSvc.HandleRoster
+	hub.OnManagerRequest = dSvc.HandleManagerRequest
+
+	hubDone := make(chan error, 1)
+	go func() { hubDone <- hub.Run(ctx) }()
+	t.Cleanup(func() { cancel(); <-hubDone })
+
+	srv := httptest.NewUnstartedServer(nil)
+	g := gateway{
+		pool: db, redis: rdb, ids: ids, catalog: cat, engine: engine, billing: bills,
+		objects: objs, secrets: kr.ActiveKey(), keyRing: kr, allowlist: allow,
+		hub: hub, dispatchSvc: dSvc, public: "http://" + srv.Listener.Addr().String(),
+	}
+	h, err := g.handler(config.All)
+	must(err)
+	srv.Config.Handler = h
+	srv.Start()
+	defer srv.Close()
+
+	session := func(actor string) (*http.Cookie, string) {
+		sess, token, err := ids.StartSession(ctx, actor)
+		must(err)
+		return &http.Cookie{Name: identity.SessionCookie, Value: token, Path: "/v1/admin"}, sess.CSRF
+	}
+	pubCookie, pubCSRF := session("publisher")
+	revCookie, revCSRF := session("reviewer")
+	adminCall := func(ck *http.Cookie, csrf, method, path, body string, want int) map[string]any {
+		t.Helper()
+		return doAdminJSON(t, srv, g.public, ck, csrf, method, path, body, want)
+	}
+
+	const agBase = "/v1/admin/workspaces/w/projects/proj-1/upstream-agents"
+	wrkAg := adminCall(pubCookie, pubCSRF, "POST", agBase, `{"alias":"wrk","name":"Worker","connectionMode":"outbound","role":"worker","capacity":1}`, 201)
+
+	targetID := wrkAg["id"].(string)
+	cred := adminCall(pubCookie, pubCSRF, "POST", agBase+"/"+targetID+"/credentials", "{}", 201)
+	token := cred["token"].(string)
+	rev := adminCall(pubCookie, pubCSRF, "POST", "/v1/admin/workspaces/w/projects/proj-1/reviews",
+		`{"targetType":"upstreamAgent","targetId":"`+targetID+`","revision":1,"action":"publish","reason":"go"}`, 200)
+	adminCall(revCookie, revCSRF, "POST", "/v1/admin/workspaces/w/projects/proj-1/reviews/"+rev["reviewId"].(string)+"/approve", `{"reason":"approved"}`, 200)
+	client := corgi.NewClient(srv.URL, apiKey)
+	target, err := client.GetAgent(ctx, "proj-1", "wrk")
+	must(err)
+	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/v1/upstream/outbound/connect"
+	ws, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + token}}})
+	must(err)
+	defer ws.CloseNow()
+
+	card, err := json.Marshal(map[string]any{
+		"name": "wrk", "version": "1.0.0",
+		"capabilities": map[string]any{"extensions": []map[string]any{{
+			"uri":    outbound.AgentRuntimeExtURI,
+			"params": map[string]any{"role": "worker", "modelProfile": "synthetic", "skills": []string{"sql"}, "maxSlots": 1, "availableSlots": 1},
+		}}},
+	})
+	must(err)
+	must(wsjson.Write(ctx, ws, outbound.Frame{FrameType: outbound.FrameRegister, CorrelationID: "register", Payload: card}))
+	var ack outbound.Frame
+	must(wsjson.Read(ctx, ws, &ack))
+	if ack.FrameType != outbound.FrameAck {
+		t.Fatal("registration refused")
+	}
+	f := restartFixture{Agent: target, DSN: dsn, APIKey: apiKey, Key: signKey}
+	f.Agent.CardURL = strings.TrimPrefix(target.CardURL, srv.URL)
+	accepted := f.loseReply(t)
+	task, err := client.GetTaskByMessageID(ctx, target, "mm-1")
+	must(err)
+	if task["id"] != accepted {
+		t.Fatal("recovered wrong task")
+	}
+	var frame outbound.Frame
+	must(wsjson.Read(ctx, ws, &frame))
+	var req outbound.A2ARequestPayload
+	must(json.Unmarshal(frame.Payload, &req))
+	if frame.FrameType != outbound.FrameA2ARequest || req.Operation != "send" || req.TaskID != accepted || req.AttemptID == "" {
+		t.Fatal("unexpected assignment")
+	}
+	report := observeStop(t, client, target, req, targetID)
+	// Test-only observation inside the isolated Gateway, never a consumer API.
+	var tasks, attempts, finished int
+	must(db.QueryRow(ctx, `SELECT (SELECT count(*) FROM scheduler_tasks), count(*),
+ count(*) FILTER (WHERE task_id=$1 AND attempt_id=$2 AND agent_id=$3 AND finished_at IS NOT NULL)
+ FROM scheduler_task_attempts`, accepted, req.AttemptID, targetID).Scan(&tasks, &attempts, &finished))
+	if tasks != 1 || attempts != 1 || finished != 1 {
+		t.Fatalf("tasks=%d attempts=%d finished=%d", tasks, attempts, finished)
+	}
+	report["gatewayTasks"] = tasks
+	report["gatewayAttempts"] = attempts
+	report["gatewayFinishedAttempts"] = finished
+	data, err := json.Marshal(report)
+	must(err)
+	must(os.WriteFile(os.Getenv("R13_REPORT"), data, 0600))
+}

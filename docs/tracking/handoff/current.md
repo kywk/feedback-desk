@@ -1,22 +1,29 @@
-# Airedale V1.0 交接
+# Airedale｜R13 開工交接
 
-2026-12-22 · [文件入口](../../README.md) · [下一位 PM](next-pm.md) · [R12 任務卡](../tasks/R12.md) · [R11 紀錄](../devlog/R11.md)
+2026-12-22。下一項工作是 **R13-01 契約與資料**。四輪訪談 Q1～Q24 全部已確認，直接開始工程。已交規格，尚無 R13 功能、工程派工或實機驗收。V1.0 暫緩簽核。
+
+## 下一位 Agent
+
+1. 先讀 [AGENTS.md](../../../AGENTS.md)、個人規則、[產品](../../requirements/product.md)、[路線圖](../roadmap.md)、[R13 任務卡](../tasks/R13.md)與[派工手冊](dispatch.md)。再依序讀[規格](../../requirements/ai-integration.md)、[ADR 0020](../../adr/0020-external-a2a-corgi-sdk.md)、[架構流程](../../architecture/ai-integration.md)、[SDK 對照](../../integrations/corgi.md)、[UI 要求](../../requirements/collie-ui-design.md#r13-ai-服務管理)及[驗收矩陣](../acceptance-r13.md)。
+2. 核對 Airedale 與 ~/workspace/corgi 的實體路徑、規則、分支、工作樹、未提交變更、完整 SHA、SDK 來源與現有派工。規格前基準及登錄表在 [R13 紀錄](../devlog/R13.md)。本機追蹤分支不保證是遠端最新版本。保留其他人的修改。
+3. 第一波先盤點 contracts/agents、contracts/collie、Collie V1、agentadmin、analysisworker、repairworker、integration 及 apps/collie-web/src/agents。對照 Corgi sdks/go 與消費端指南，凍結來源與協定矩陣、資料與 API 差異、版本及錯誤範例，建立可重現 SDK 建置和 AI01 證據。外部 A2A 與 Corgi 不能只靠協定字串分流。
+4. 接續按卡分波實作及獨立驗收。已同意必要的 Corgi 通用缺口修正，先拿反例並遵循該庫規則。連線檢查不產生付費任務。禁止用取消回應代替停止及回收證據。每波更新紀錄與本檔，交代實機缺口。未另行授權不推送、部署、發布 Issue、付費或送真實資料。
+
+## 隔離環境
+
+本次查核時舊 ui-preview 工作樹不存在。不要假設 ~/workspace/airedale 或 ~/workspace/corgi 的軟連結解析後仍在 workspace。依卡建立 ~/workspace/worktrees/airedale/ 下獨立工作樹，測試資源置於 ~/workspace/tests/airedale/r13/<卡號>/，依個人規則管理掛載、快取與清理。按 README 核對 Node 26.15.1、pnpm 12.30.1、Go 1.27.5。不得在同步專案根目錄安裝依賴或執行建置。
+
+## 前批保留事項
 
 R12 已在本機完成三波整合，基準為 `29a8d95` 與交接時的工具鏈及介面修改。詳見 [R12 驗收紀錄](../devlog/R12.md)。V1.0 發行簽核維持暫緩，未推送或部署。
 
 RF01～RF05 已完成。導覽、工單、代理設定分別位於 `apps/collie-web/src/` 下的 `shell/`、`workbench/`、`agents/`。Collie Web 現有 45 項單元測試，詳見 [結構整理與回歸](../devlog/R12.md#rf01rf05-結構整理與回歸)。
 
-## 接續工作
+### R12 後續注意事項
 
 1. 先讀[設計規格](../../requirements/collie-ui-design.md)、[工作區功能](../../requirements/collie-workbench-spec.md)、[系統機制](../../architecture/collie-workspace-ui.md)與 [R12 任務卡](../tasks/R12.md)。
 2. 若要驗證正式環境的外部來源對帳，需有具合法授權及可對帳狀態的原單。本輪 403、412 使用合成回應，真實後端驗收涵蓋登入、組織、建立工作區、看板及保存用量。
 3. 人工接手、暫停、交回及分析沿用只接受動作名稱的契約。若需保存這些動作的理由，須先調整公開契約及後端稽核流程。
 
-## 本機開發與隔離測試環境注意事項
 
-- **Dropbox 隔離紅線**：`/Users/kywk/workspace/airedale` 為指向 `/Users/kywk/Dropbox/project/airedale` 的軟連結。**禁止**在專案根目錄執行 `pnpm install` 或寫入 `node_modules`／`dist`。所有依賴安裝、建置、測試與 Vite dev server 一律於隔離工作樹 **`~/workspace/worktrees/airedale/ui-preview`** 執行，並使用：
-  ```sh
-  mise x node@26.15.1 pnpm@12.30.1 go@1.27.5 -- <command>
-  ```
-- **預覽模式**：`http://127.0.0.1:5174/preview.html`（Collie 合成範例互動預覽）；同步檔案後 Vite HMR 會自動更新。
-- **既有 RC / V1.0 發行追蹤**：歷次候選版與 V01～V24 發行簽核狀態維持於 [RC 決議](../release/RC.md) 與 [逐環境矩陣](../release/RC-matrix.md)；[三庫](../../../deploy/r2/README.md) 仍只支援全新安裝與同版復工。
+既有候選版狀態見 [RC 決議](../release/RC.md)及[逐環境矩陣](../release/RC-matrix.md)。三庫只支援全新安裝與同版復工。

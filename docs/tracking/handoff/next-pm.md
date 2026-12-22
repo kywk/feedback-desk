@@ -1,5 +1,7 @@
 # 下一位 PM 的接手順序
 
+本次優先依[目前交接](current.md)從 [R13-01](../tasks/R13.md) 開工。RC 追蹤與新工程分列。
+
 1. 先讀 [AGENTS.md](../../../AGENTS.md)、[目前交接](current.md)與[候選版決議](../release/RC.md)。從本機 `main` 核對 HEAD、工作樹和未提交變更。
 2. 依[逐環境矩陣](../release/RC-matrix.md)確認本次要解除的阻擋項目。先查現有證據與授權，再依[派工手冊](dispatch.md)指定負責人、版本、唯一寫入範圍與停止條件。
 3. 一般命令、部署腳本與 QA 使用 GPT-6.2 Sol Max。程式修改與 Sol 錯誤接手使用 GPT-6.3 Astra medium。平行任務使用獨立工作樹，核對 Herdr 側欄父子關係。

@@ -1,6 +1,6 @@
 # AI 任務調度與執行
 
-第五輪確認的目標設計。依 [ADR 0016](../adr/0016-agent-execution.md)，Collie 持有任務與政策判定權，執行端只取得本次授權所需的輸入。
+R13 新增[通用外部 A2A 與 Corgi SDK 流程](ai-integration.md)，下表保留既有三來源基準。依 [ADR 0016](../adr/0016-agent-execution.md)，Collie 持有任務與政策判定權，執行端只取得本次授權所需的輸入。
 
 ## 角色與執行位置
 

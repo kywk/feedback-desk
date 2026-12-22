@@ -1,5 +1,7 @@
 # V1.0 驗收矩陣
 
+R13 擴充見 [AI01～AI12](acceptance-r13.md)，沿用 V13、V14 實機門檻。
+
 依[完成標準](../requirements/acceptance.md)及[路線圖](roadmap.md)逐列驗證。下表是測試設計，實際狀態由獨立 QA 依受測版本登錄。每列正反例均須附結果。
 
 | ID | 任務 | 操作與預期 | 必留證據 |

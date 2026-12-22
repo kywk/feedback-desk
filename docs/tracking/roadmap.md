@@ -2,7 +2,7 @@
 
 [產品範圍](../requirements/product.md) · [Q1～Q73](../requirements/workspace-refactor.md) · [ADR 0019](../adr/0019-release-boundaries.md) · [驗收矩陣](acceptance-matrix.md) · [目前交接](handoff/current.md)
 
-最新進度見 [R11 驗收紀錄](devlog/R11.md) 與[交接](handoff/current.md)。R2～R11 已整合至 `main`。T26 的完整同版驗收及實站證據仍待補齊，詳見 [RC 決議](release/RC.md)。Airedale 與 Collie 共用儲存庫，各自建置與部署。V1.0 包含全部 Q1～Q63。
+最新進度見 [R13 開工紀錄](devlog/R13.md) 與[交接](handoff/current.md)。R2～R11 已整合至 `main`，R12 完成本機整合。T26 的完整同版驗收及實站證據仍待補齊，詳見 [RC 決議](release/RC.md)。Airedale 與 Collie 共用儲存庫，各自建置與部署。V1.0 包含全部 Q1～Q63。
 
 | 批次 | 交付 | 前置 | 驗收 |
 | --- | --- | --- | --- |
@@ -19,6 +19,7 @@
 | [R10](tasks/R10.md) | 維運與部署 | R9 | V21、V22 |
 | [R11](tasks/R11.md) | 全系統驗收與 RC | R10 | V23、V24 |
 | [R12](tasks/R12.md) | Collie 現代工作區、看板與安全工具鏈升級 | R11 | V25～V28 |
+| [R13](tasks/R13.md) | AI 來源整合與實機驗收（待開工） | R12 | [AI01～AI12](acceptance-r13.md)、V13、V14 |
 
 ## 放行與平行派工
 

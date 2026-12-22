@@ -9,4 +9,7 @@ allowBuilds:
   '@parcel/watcher': false
   core-js-pure: false
 
+minimumReleaseAgeExclude:
+  - vite@8.4.5
+
 verifyDepsBeforeRun: error

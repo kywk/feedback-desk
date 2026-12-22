@@ -10,8 +10,8 @@
     "check:generated": "node ../generate.mjs collie --check"
   },
   "devDependencies": {
-    "typescript": "5.9.3",
-    "openapi-typescript": "7.10.1",
-    "yaml": "2.8.3"
+    "typescript": "6.0.3",
+    "openapi-typescript": "7.13.0",
+    "yaml": "2.9.1"
   }
 }

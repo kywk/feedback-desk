@@ -26,8 +26,8 @@ R2_PROJECT ?= dev
 bootstrap_modules := $(addprefix services/,$(go_modules)) $(addprefix runtimes/,$(runtimes))
 
 bootstrap:
-	@node -e 'if (!/^22\.23\./.test(process.versions.node)) throw Error("需要 Node 22.23.x")'
-	@test "$$(pnpm --version)" = 11.25.0 || { echo '需要 pnpm 11.25.0'; exit 1; }
+	@node -e 'if (!/^26\.15\./.test(process.versions.node)) throw Error("需要 Node 26.15.x")'
+	@test "$$(pnpm --version)" = 12.30.1 || { echo '需要 pnpm 12.30.1'; exit 1; }
 	pnpm install --frozen-lockfile $(if $(filter 1,$(OFFLINE)),--offline)
 ifeq ($(OFFLINE),1)
 	@set -e; for module in $(bootstrap_modules); do \
@@ -108,7 +108,7 @@ verify: lint
 e2e: e2e-r3
 
 e2e-r3:
-	@node -e 'if (!/^22\.23\./.test(process.versions.node)) throw Error("需要 Node 22.23.x")'
+	@node -e 'if (!/^26\.15\./.test(process.versions.node)) throw Error("需要 Node 26.15.x")'
 	npm_config_offline=true $(MAKE) build-airedale-cli
 	GO="$(GO)" bash tests/e2e/r3.sh
 

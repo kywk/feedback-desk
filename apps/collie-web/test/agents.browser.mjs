@@ -18,7 +18,7 @@ const responses = {
   me: { displayName: '測試人員', kind: 'human', userId: 'u' }, organizations: { items: [space] }, u: {}, workspaces: { items: [space] }, w: space,
   workbench: { workspaceId: 'w', aiConfigured: true, capabilities: [], missing: [] }, sources: { items: [] },
   tickets: { items: [ticket] }, [ticket.ticketId]: ticket, messages: { items: [] }, analysis: Analysis, actions: Receipt,
-  'connection-grants': { items: [{ grantId: provider.grantId, workspaceId: 'w', actions: ['invoke'], resourceRef: '合成服務' },
+  'connection-grants': { items: [{ grantId: provider.grantId, workspaceId: 'w', actions: ['invoke'], serviceName: '北區服務', serviceKind: 'bridge', resourceRef: '合成服務' },
     { grantId: RepositoryInput.grantId, workspaceId: 'w', actions: ['read'], resourceRef: '程式庫' }] },
   'agent-rules': { role: 'rd', phase: 'repair', version: 0, candidates: [] },
   'agent-trials': { taskId: 'trial', mode: 'execution' },
@@ -72,7 +72,7 @@ for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromiu
         await page.click('.ws-settings-btn')
         await page.getByRole('menuitem', { name: 'AI 代理與政策' }).click()
         await page.getByRole('tab', { name: 'Agent 管理' }).click()
-        await input('grantId').selectOption({ label: '資源 1 · 合成服務 · 可呼叫' })
+        await input('grantId').selectOption({ label: '北區服務 · 合成服務 · 可呼叫' })
         await input('type').selectOption('bridge')
         await click('新增服務')
         await input('phase').selectOption('repair')

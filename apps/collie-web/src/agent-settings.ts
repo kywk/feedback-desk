@@ -22,7 +22,7 @@ export const AgentSettings = defineComponent(({ client, id, denied }: Props) => 
     registry.value = data
     grants.value = permissions.map(g => {
       const c = names.find(c => c.connectionId === g.connectionId)
-      return { ...g, serviceName: c?.name, kind: c?.kind }
+      return { ...g, serviceName: g.serviceName ?? c?.name, kind: g.serviceKind ?? c?.kind }
     })
     return data
   }

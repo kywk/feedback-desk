@@ -163,6 +163,10 @@ func TestConnectionManagement(t *testing.T) {
 		corgi := call("POST", c, strings.Replace(strings.Replace(body, "jira", "corgi", 1), user, uuid(), 1), uuid(), "", 200)
 		call("POST", g, strings.Replace(sub, aid, corgi["connectionId"].(string), 1), uuid(), "", 200)
 		ag := call("POST", g, actions, uuid(), "", 200)["grantId"].(string)
+		label := get(g + "/" + ag)
+		if label["serviceName"] != created["name"] || label["serviceKind"] != "a2a" || label["endpoint"] != nil || label["secretRef"] != nil {
+			t.Fatal("expected only the granted service label and kind")
+		}
 		fixture, err := pool.Begin(ctx)
 		must(err)
 		defer fixture.Rollback(ctx)

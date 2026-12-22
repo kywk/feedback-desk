@@ -5674,6 +5674,11 @@ components:
           type: string
           format: uuid
           pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        serviceName:
+          type: string
+          description: 此工作區仍獲探索或呼叫授權的 AI 服務名稱
+        serviceKind:
+          enum: [llm, mcp, bridge, corgi, a2a]
         resourceRef:
           type: string
           pattern: \S

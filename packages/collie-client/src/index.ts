@@ -1,5 +1,5 @@
 // Generated from contracts/collie/openapi.yaml and resolved R9 paths. Do not edit.
-// SHA-256: 31319ae7bb9e17202c85cc67c98544669970ba09827229a08f460fd9dc867a7d
+// SHA-256: b3f7436132d92e6f988c9ff34a9517251135d149ca9d8102f359ce06c959264b
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -1603,6 +1603,10 @@ export interface components {
             workspaceId: string;
             /** Format: uuid */
             connectionId: string;
+            /** @description 此工作區仍獲探索或呼叫授權的 AI 服務名稱 */
+            serviceName?: string;
+            /** @enum {unknown} */
+            serviceKind?: "llm" | "mcp" | "bridge" | "corgi" | "a2a";
             resourceRef: string;
             actions: ("read" | "webhook" | "sync" | "comment" | "update" | "push" | "merge_request" | "invoke" | "discover" | "cancel" | "create_subproject")[];
             /**

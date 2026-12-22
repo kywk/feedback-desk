@@ -26,7 +26,12 @@ const grantView = `select id::text,row_version,jsonb_strip_nulls(jsonb_build_obj
 'grantId',id,'workspaceId',workspace_id,'connectionId',connection_id,'resourceRef',resource_ref,
 'actions',actions,'revokedAt',revoked_at,'mode',coalesce(
  (select result->>'mode' from operation_receipts r where r.target_ref=g.id::text and action='grantConnection'
- and state='recorded' order by r.created_at desc,r.id desc limit 1),'hybrid')))
+ and state='recorded' order by r.created_at desc,r.id desc limit 1),'hybrid')) || coalesce((
+ select jsonb_build_object('serviceName',c.name,'serviceKind',c.kind)
+ from connections c where c.id=g.connection_id and c.organization_id=g.organization_id
+ and (c.private_workspace_id is null or c.private_workspace_id=g.workspace_id)
+ and g.revoked_at is null and c.kind in ('corgi','a2a','llm','bridge','mcp')
+ and g.actions && array['discover','invoke']::text[]), '{}'::jsonb))
 from connection_grants g where true`
 
 func (s *connectionRequest) fetch() (object, string, error) {

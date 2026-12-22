@@ -1,5 +1,5 @@
 // Generated from contracts/collie/openapi.yaml and resolved R9 paths. Do not edit.
-// SHA-256: 92df92ff1b405f8ca0e9fb3b217867f3a33c346fe661b3acde62555577437937
+// SHA-256: 31319ae7bb9e17202c85cc67c98544669970ba09827229a08f460fd9dc867a7d
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -1075,7 +1075,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** 列出工單目前可人工指定的助手，ETag 為工單版本 */
+        get: operations["listTicketAgents"];
         put?: never;
         /** 人工指定仍須通過政策及外送重驗 */
         post: operations["selectTicketAgent"];
@@ -2151,6 +2152,22 @@ export interface components {
             /** Format: uuid */
             definitionId: string;
             policyVersion: number;
+        };
+        AgentChoiceItem: {
+            /** Format: uuid */
+            definitionId: string;
+            name: string;
+            /** @enum {unknown} */
+            role: "pm" | "rd" | "reviewer" | "qa";
+            phase: string;
+            policyVersion: number;
+            /** @enum {unknown} */
+            dataLevel: "basic" | "deep" | "development";
+            /** @constant */
+            mode: "execution";
+        };
+        AgentChoicePage: {
+            items: components["schemas"]["AgentChoiceItem"][];
         };
         AgentTrial: {
             /** Format: uuid */
@@ -5699,6 +5716,40 @@ export interface operations {
             412: components["responses"]["Error412"];
             422: components["responses"]["Error422"];
             428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listTicketAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["ticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentChoicePage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            422: components["responses"]["Error422"];
             429: components["responses"]["Error429"];
             503: components["responses"]["Error503"];
         };

@@ -10,10 +10,11 @@ export function workspaceHeader(navigation: Navigation, current: Schema['Workspa
   const wsSettingsItems: { id: NavTab, label: string, iconName: 'sources' | 'agents' | 'retention', show: boolean }[] = [
     { id: 'sources', label: '來源連線設定', iconName: 'sources', show: isWsAdmin },
     { id: 'agents', label: 'AI 代理與政策', iconName: 'agents', show: isWsAdmin },
+    { id: 'monitoring', label: 'AI 執行監控', iconName: 'agents', show: isWsAdmin && !isDemo },
     { id: 'retention', label: '保存與合規', iconName: 'retention', show: isWsAdmin && !isDemo },
   ]
   const visibleWsSettings = wsSettingsItems.filter(item => item.show)
-  const inWsSetting = nav.value === 'sources' || nav.value === 'agents' || nav.value === 'retention'
+  const inWsSetting = visibleWsSettings.some(item => item.id === nav.value)
   return h('header', { class: 'topbar' }, [
     h('div', { class: 'row compact' }, [
       h('button', {

@@ -1,7 +1,8 @@
 import { defineComponent, h, onBeforeUnmount, ref, shallowRef, type VNodeChild } from 'vue'
-import type { Client } from './api.ts'
+import type { Client, Schema } from './api.ts'
 import { form, submissionKey, useTask, value } from './forms.ts'
 import type { Policy, Registry, Repository } from './agent-api.ts'
+import { definitionName, type Grant } from './agents/Choices.ts'
 import { useAgentRegistry } from './agents/AgentRegistry.ts'
 import { policyForm } from './agents/PolicyForm.ts'
 import { useRepositoryForm } from './agents/RepositoryForm.ts'
@@ -10,7 +11,21 @@ type Props = { client: Client, id: string, denied: (status: number) => void }
 
 export const AgentSettings = defineComponent(({ client, id, denied }: Props) => {
   const api = client.agents(id)
-  const { busy, run, message, notice, active } = useTask(denied)
+  const task = useTask(denied)
+  const { busy, run, message, notice, active } = task
+  const sources = shallowRef<Schema['SourceSummary'][]>([])
+  const grants = shallowRef<Grant[]>([])
+  const skipped = ref(false)
+  async function reload() {
+    const [data, permissions] = await Promise.all([api.registry(), client.grants(id)])
+    const names = await client.serviceNames(id)
+    registry.value = data
+    grants.value = permissions.map(g => {
+      const c = names.find(c => c.connectionId === g.connectionId)
+      return { ...g, serviceName: c?.name, kind: c?.kind }
+    })
+    return data
+  }
   const registry = shallowRef<Registry>()
   const policy = shallowRef<Awaited<ReturnType<typeof api.policy>>>()
   const repos = shallowRef<Repository[]>()
@@ -50,7 +65,7 @@ export const AgentSettings = defineComponent(({ client, id, denied }: Props) => 
 
   const context = { api, editor, button, rowKey, key: (...parts: unknown[]) => key(...parts) }
   const { edit, repositoryForm } = useRepositoryForm(context, run)
-  const agents = useAgentRegistry(context, async f => {
+  const agents = useAgentRegistry(context, task, denied, reload, async f => {
     const definition = value(f, 'definition')
     const input = { instanceName: value(f, 'instanceName'), concurrency: Number(f.get('concurrency')) }
     const result = await api.pair(definition, input, key('pair', definition, input))
@@ -59,7 +74,6 @@ export const AgentSettings = defineComponent(({ client, id, denied }: Props) => 
     code = result.code
     expiry = setTimeout(forget, 600000)
   }, instance => {
-    if (!confirm('撤銷 ' + instance.instanceName + ' 的憑證並要求取消未完成任務？')) return
     run(async () => {
       forget()
       await api.revoke(instance)
@@ -71,9 +85,14 @@ export const AgentSettings = defineComponent(({ client, id, denied }: Props) => 
     tab.value = name
     registry.value = policy.value = repos.value = undefined
     edit()
-    if (name === '程式庫') repos.value = await api.repositories()
+    agents.clear()
+    if (name === '程式庫') {
+      await reload()
+      sources.value = await client.sources(id)
+      repos.value = await api.repositories()
+    }
     else if (name) {
-      registry.value = await api.registry()
+      await reload()
       if (name === '分析政策') {
         policy.value = await api.policy()
         routes.value = policy.value.item.policy.routes
@@ -97,6 +116,17 @@ export const AgentSettings = defineComponent(({ client, id, denied }: Props) => 
       }, name)),
       tab.value && h('button', { type: 'button', class: 'tab-btn', disabled: busy.value, onClick: () => open('') }, '收合設定'),
     ]),
+    !tab.value && !skipped.value && h('div', [
+      h('h3', '首次設定 AI 助手'),
+      h('p', '選擇已授權服務、工作內容與助手，再視需要試跑。儲存草稿後，啟用規則才會變更派工。也可以從上方直接編輯。'),
+      h('div', { class: 'row' }, [button('開始設定', () => open('Agent 管理')),
+        button('略過，使用人工處理', () => { skipped.value = true })]),
+    ]),
+    tab.value === 'Agent 管理' && h('div', { class: 'row' }, [
+      button('重新載入設定', () => open(tab.value)),
+      button('略過引導', () => { skipped.value = true; open('') }),
+    ]),
+    !tab.value && skipped.value && h('p', '已略過，原設定不變，可繼續人工處理。'),
     notice(),
     issued.value && h('aside', [
       '實例 ' + issued.value + ' · 十分鐘內私下交付操作員。遺失請撤銷後以新名稱重建。',
@@ -106,8 +136,8 @@ export const AgentSettings = defineComponent(({ client, id, denied }: Props) => 
         message.value = '已複製，交付後請清除剪貼簿。'
       })) : '重送不再發碼。', button('清除', forget),
     ]),
-    tab.value === 'Agent 管理' && registry.value && agents(registry.value),
-    policy.value && registry.value && policyForm(context, policy.value, registry.value, routes),
-    repos.value && repositoryForm(repos.value),
+    tab.value === 'Agent 管理' && registry.value && agents.render(registry.value, grants.value),
+    policy.value && registry.value && policyForm(context, policy.value, registry.value, routes, d => definitionName(d, registry.value!, grants.value)),
+    repos.value && repositoryForm(repos.value, grants.value, registry.value?.instances ?? [], sources.value),
   ])
 }, { props: ['client', 'id', 'denied'] })

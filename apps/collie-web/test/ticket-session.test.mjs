@@ -83,3 +83,89 @@ test('結案使用最新強版本並保留原查詢，不採用重複點擊', as
   assert.deepEqual(queries, [{}, filter, filter])
   assert.match(state.message.value, /已受理/)
 })
+
+test('任務事件只供內部角色，取消另驗開發者，文字不解析為 HTML', async () => {
+  for (const role of ['reporter', 'viewer', 'developer', 'reviewer', 'workspace_admin']) {
+    const internal = !['viewer', 'reporter'].includes(role)
+    const state = await session([role], {
+      task: async (id, taskId) => {
+        assert.notEqual(role, 'reporter')
+        return { item: { taskId, state: 'running', role: 'pm' } }
+      },
+      agents: id => {
+        assert.ok(internal)
+        assert.equal(id, 'w')
+        return { events: async taskId => {
+          assert.equal(taskId, 'job')
+          return [{ summary: '<b>合成紀錄</b>', occurredAt: '2026-01-02T00:00:00Z',
+            waitReason: '需要補件', nextAction: '確認輸入' }]
+        } }
+      },
+    })
+    await state.inspector.read('t')
+    await state.inspector.tracking.inspect('job')
+    const html = await renderToString(conversation(state.inspector, state.board.value, state.detail.value))
+    assert.equal(html.includes('取消任務'), role === 'developer')
+    assert.equal(html.includes('合成紀錄'), internal)
+    if (internal) assert.match(html, /&lt;b&gt;合成紀錄.*需要補件.*下一步 · 確認輸入/)
+  }
+})
+
+test('取消收據與單項證據不能解除停止等待，重讀同單仍阻擋交回', async () => {
+  let status = 'running', evidence = []
+  const state = await session(['developer'], {
+    task: async (id, taskId) => ({ item: { taskId, state: status, role: 'rd' }, tag: '"v4"' }),
+    agents: () => ({ events: async () => evidence }),
+    cancel: async (id, taskId, tag) => {
+      assert.deepEqual([id, taskId, tag], ['w', 'job', '"v4"'])
+      status = 'cancelling'
+      return { operationId: 'op', state: 'recorded' }
+    },
+  })
+  const { tracking, read, apply } = state.inspector
+  const html = () => renderToString(conversation(state.inspector, state.board.value, state.detail.value))
+  await read('t')
+  await tracking.inspect('job')
+  apply({ reason: '合成取消' })
+  await setImmediate()
+  assert.match(await html(), /已送出停止要求，等待確認/)
+  await read('t')
+  assert.equal(tracking.pendingStop.value, true)
+  const both = { stopVerified: true, releaseVerified: true, occurredAt: '2026-01-02T00:00:00Z' }
+  evidence = [both]
+  await tracking.inspect('job')
+  assert.equal(tracking.pendingStop.value, true)
+  status = 'cancelled'
+  evidence = [{ ...both, releaseVerified: false }, { ...both, stopVerified: false }]
+  await tracking.inspect('job')
+  assert.doesNotMatch(await html(), /已確認停止/)
+  evidence = [both]
+  await tracking.inspect('job')
+  assert.match(await html(), /已確認停止/)
+  assert.equal(tracking.pendingStop.value, false)
+})
+
+test('無 AI 接手保留同單補件草稿，切換工單即清空', async () => {
+  let control = 'active'
+  const state = await session(['developer'], {
+    workbench: async () => ({ capabilities: ['comment', 'takeover'], aiConfigured: false }),
+    detail: async (_, ticketId) => ({ tag: '"v3"', item: { ...ticket, ticketId, progress: 'triage',
+      allowedActions: ['takeover', 'return_ai'], control } }),
+    control: async (id, tid, tag, input) => {
+      assert.deepEqual([id, tid, tag, input], ['w', 't', '"v3"', { action: 'takeover' }])
+      control = 'manual_takeover'
+      return { operationId: 'op', state: 'recorded' }
+    },
+  })
+  const { read, supplementDraft, apply } = state.inspector
+  await read('t')
+  supplementDraft.value = '尚未公開的補件'
+  apply({ action: 'takeover' })
+  await setImmediate()
+  const html = await renderToString(conversation(state.inspector, state.board.value, state.detail.value))
+  assert.match(html, /尚未公開的補件/)
+  assert.match(html, /由接手人繼續處理/)
+  assert.doesNotMatch(html, /交回 AI|開始分析/)
+  await read('other')
+  assert.equal(supplementDraft.value, '')
+})

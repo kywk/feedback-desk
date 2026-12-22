@@ -10,7 +10,7 @@ module.exports = function verify(doc, examples) {
   ajv.addSchema({$id: 'urn:collie:schemas', components: {schemas}})
   const validate = name => ajv.getSchema('urn:collie:schemas#/components/schemas/' + name)
   for (const [name, schema] of Object.entries(schemas)) {
-    if (name.endsWith('Page')) {
+    if (name.endsWith('Page') && name !== 'AgentChoicePage') {
       const item = schema.properties.items.items.$ref.split('/').pop()
       examples[name] = {items: [examples[item]], nextCursor: null}
     }
@@ -54,6 +54,11 @@ module.exports = function verify(doc, examples) {
   }
   test('AgentSync', {state: 'ready', lastSuccessAt: null})
   test('AgentSync', {state: 'ready', lastSuccessAt: '2030-01-01T00:00:00Z'}, true)
+  test('AgentChoicePage', {items: []}, true)
+  test('AgentChoicePage', {nextCursor: null})
+  test('AgentChoiceItem', {role: 'admin'})
+  test('AgentChoiceItem', {mode: 'consultation'})
+  test('AgentChoiceItem', {providerId: examples.AgentChoice.definitionId})
   test('AgentTrial', {confirmed: false})
   test('AgentTrial', {ticketId: examples.AgentChoice.definitionId})
   test('AgentRules', {candidates: []}, true)

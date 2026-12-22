@@ -304,7 +304,7 @@ COMMIT;
     def register_agent(self, grant):
         self.db_instruction()
         self.provider = self.post("登記 Bridge provider", self.w + "/agent-providers",
-                                  {"grantId": grant, "protocol": "bridge"})["resourceId"]
+                                  {"kind": "external", "grantId": grant, "protocol": "bridge"})["resourceId"]
         self.definition = self.post("登記 PM 定義", self.w + "/agents",
                                     {"providerId": self.provider, "role": "pm", "capabilities": ["text"],
                                      "instructionRevision": 1})["resourceId"]
@@ -457,6 +457,8 @@ http {{
                      "9": {"User": self.native_user, "CredentialFile": "/run/v1/native/api"},
                      "8": {"User": self.admin, "CredentialFile": "/run/v1/native/staff"}}}
         analysis = {"Binding": self.builtin, "Provider": self.provider, "Definition": self.definition,
+                    "Connection": self.bridge_connection["connectionId"], "ConnectionVersion": 1,
+                    "Grant": self.bridge_grant, "GrantVersion": 1,
                     "Instruction": self.instruction, "Version": 1, "Target": "scoped-pm", "Protocol": "bridge",
                     "Endpoint": BRIDGE, "Currency": "USD", "Instance": self.instance, "Listen": "127.0.0.1:8087",
                     "SummarySHA256": [hashlib.sha256((SUMMARY + "\n" + DESCRIPTION).encode()).hexdigest()]}
@@ -564,8 +566,8 @@ http {{
         conn, grant = self.connect("gitlab", SOURCE, self.api_secret, "7", ["read", "webhook"], "webhook")
         self.bind_external(conn, self.admin, "8", self.admin_token)
         self.bind_external(conn, self.native_user, "9", self.dev_token)
-        _, bridge_grant = self.connect("bridge", BRIDGE, self.bridge_secret, "scoped-pm", ["invoke"], "api")
-        self.register_agent(bridge_grant)
+        self.bridge_connection, self.bridge_grant = self.connect("bridge", BRIDGE, self.bridge_secret, "scoped-pm", ["invoke"], "api")
+        self.register_agent(self.bridge_grant)
         self.stage = "collie-health 初始佇列與 trace"
         initial = self.health(self.admin_token)
         self.check("collie-health 待辦", True, any(r["state"] == "pending" and r["total"] > 0 for r in initial["queue"]))

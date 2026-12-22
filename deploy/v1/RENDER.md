@@ -72,3 +72,22 @@ python3 -I scripts/release/metrics.py stop "$run_id"
 - 伺服器根身分檔為 `private/secrets/{service}-root-user.txt`、`{service}-root-password.txt`，由該 S3 程序及受控 storage 初始化工作使用。
 - 各桶的 access key 固定為桶名，私密金鑰檔為 `private/secrets/{bucket}.txt`。管理 API 掛載 evidence 金鑰，修復工作掛載 artifacts 金鑰，兩者的 CA 掛載於 `/run/secrets/collie-s3-ca.pem`。Airedale API 使用 attachments 專屬身分。保存排程預設停用。
 - 僅 airedale-attachments 身分另授本桶 GetBucketVersioning 與 ListBucket，供確認桶從未啟用版本控制及讓不存在物件的 HEAD 回 404。ListBucket 也允許列出本桶鍵名。DeleteObject 僅授本桶兩段 UUID 形狀的鍵，服務另核對工作區及物件 UUID。正式附件也使用相同鍵格式，必須由服務驗證未認領、無引用及到期。禁止跨桶、刪除版本及調整版本設定。詳見[保存限制](../../services/airedale/internal/retention/README.md)。
+
+## R13 工作區與 AI 服務
+
+未設定下列選配鍵時不掛載 AI 設定或憑證。無工作區身分不啟動 Worker，仍可使用人工流程。僅設定 COLLIE_ORG_ID、COLLIE_WORKSPACE_ID、COLLIE_WORKER_USER 時，Worker 不領分析任務。設定分析檔卻缺工作身分時停止啟動。
+
+各服務只接受自己在 private/env 下的同名 env 檔。以下檔案位於 private/config，權限 0600，使用表列容器絕對路徑，唯讀掛載。不得將金鑰直接填入 env 或發行包。
+
+| 服務 | 啟用鍵 | 容器路徑與格式 |
+| --- | --- | --- |
+| collie-management | COLLIE_AGENT_SERVICES | /run/v1/config/collie-agent-services.json，依 [Site 陣列](../../services/collie/internal/agentadmin/services.go) 設定核准位置、版本、金鑰參照及試跑上限。Interval 與 ScheduleUser 啟用排程 |
+| collie-management | COLLIE_TRIAL_PULL | /run/v1/config/collie-trial-pull.json，依 [trialPull](../../services/collie/cmd/collie-management/trial.go) 綁定服務帳號及來源，需同時配置服務 |
+| collie-worker | COLLIE_ANALYSIS_CONFIG | /run/v1/config/collie-analysis.json，依 [分析設定](../../services/collie/internal/analysisworker/config.go) 固定來源、連線與授權版本、候選及備援 |
+| collie-repair | COLLIE_REPAIR_CONFIG | /run/v1/config/collie-repair.json，依 [修復設定](../../services/collie/internal/repairworker/README.md) 逐次授權 |
+
+管理端另設 COLLIE_CONNECTION_ENDPOINTS 核准端點及 COLLIE_AI_PROBE_CIDRS 探測網段（逗號分隔，未設定則拒絕 AI 探測）。僅在啟用服務時掛載 private/config/agent-keys 為 /run/v1/agent-keys，KeyFile 指向其中的獨立私有檔。各程序的 Dir 或 Journal 使用 /run/v1/journal，對應 private/journal/{service}，目錄 0700。只在新 run 使用此配置。舊 journal 須先人工核對未結收據，不自動遷移。
+
+試跑領件僅在啟用 COLLIE_TRIAL_PULL 時由 Gateway 的 /trial/mcp、/trial/bridge、/trial/bridge/report 轉給管理端。正式路徑不帶 /trial，仍由選配 runtime-edge 轉至 Worker。兩者不互相備援。本機隔離網路不自動開放外送。
+
+同版重啟後先驗 /readyz，再以授權帳號查目錄、佇列進度、實例心跳及收據。collie-health 的 agentHealth 統計待查回、待停止或回收、逾期租約、已撤銷實例、稽核拒絕與事件數。停止派工後先核對在途工作、停止及回收證據，再移除選配鍵、保留 journal 並重新產生設定與重啟。復原時重驗連線、授權版本及未結收據，禁止直接重送。

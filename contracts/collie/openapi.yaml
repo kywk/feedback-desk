@@ -3996,6 +3996,31 @@ paths:
         "412": {$ref: "#/components/responses/Error412"}
         "428": {$ref: "#/components/responses/Error428"}
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/agent-selection:
+    get:
+      tags: [AgentManagement]
+      operationId: listTicketAgents
+      summary: 列出工單目前可人工指定的助手，ETag 為工單版本
+      parameters:
+        - {$ref: "#/components/parameters/workspaceId"}
+        - {$ref: "#/components/parameters/ticketId"}
+      responses:
+        "200":
+          description: 成功，版本由 ETag 提供
+          headers:
+            ETag: {required: true, schema: {type: string, pattern: '^"[^"\s]+"$'}}
+            Cache-Control: {required: true, schema: {const: no-store}}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/AgentChoicePage"}
+        "400": {$ref: "#/components/responses/Error400"}
+        "401": {$ref: "#/components/responses/Error401"}
+        "403": {$ref: "#/components/responses/Error403"}
+        "404": {$ref: "#/components/responses/Error404"}
+        "422": {$ref: "#/components/responses/Error422"}
+        "429": {$ref: "#/components/responses/Error429"}
+        "503": {$ref: "#/components/responses/Error503"}
+        "409": {$ref: "#/components/responses/Error409"}
+        "412": {$ref: "#/components/responses/Error412"}
     post:
       tags: [AgentManagement]
       operationId: selectTicketAgent
@@ -7220,6 +7245,26 @@ components:
         phase: *agentText
         definitionId: *agentId
         policyVersion: *revision
+    AgentChoiceItem:
+      type: object
+      additionalProperties: false
+      required: [definitionId, name, role, phase, policyVersion, dataLevel, mode]
+      properties:
+        definitionId: *agentId
+        name: *agentText
+        role: *agentRole
+        phase: *agentText
+        policyVersion: *revision
+        dataLevel: {enum: [basic, deep, development]}
+        mode: {const: execution}
+    AgentChoicePage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: "#/components/schemas/AgentChoiceItem"}
     AgentTrial:
       type: object
       additionalProperties: false

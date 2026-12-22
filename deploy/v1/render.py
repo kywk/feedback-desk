@@ -43,6 +43,7 @@ REVIEW_FIELDS = WORKSPACE_FIELDS | {
 SCOPE_FIELDS = {
     "airedale-api": {"AIREDALE_RETENTION_WORKSPACE_ID", "AIREDALE_RETENTION_SESSION_FILE"},
     "collie-management": REVIEW_FIELDS | {
+        "COLLIE_AGENT_SERVICES", "COLLIE_TRIAL_PULL", "COLLIE_AI_PROBE_CIDRS",
         "COLLIE_CONNECTION_ENDPOINTS", "COLLIE_EXTERNAL_VERIFIER_KEY", "COLLIE_NATIVE_GRANTS",
         "COLLIE_OIDC_PROVIDER_ID", "COLLIE_OIDC_ISSUER", "COLLIE_OIDC_CLIENT_ID",
         "COLLIE_OIDC_CLIENT_SECRET", "COLLIE_OIDC_REDIRECT_URL",
@@ -326,7 +327,7 @@ def proxy_location(path, upstream, *, prefix=False, tls_name=None):
     return "\n".join([*lines, "        }"]) + "\n"
 
 
-def gateway_config(sites, direct_webhook):
+def gateway_config(sites, direct_webhook, trial_pull=False):
     config = NGINX_MAIN + "http {\n" + NGINX_HTTP
     for site in sites:
         route = LAYOUT["routes"][site]
@@ -346,6 +347,11 @@ def gateway_config(sites, direct_webhook):
             agent = LAYOUT["routes"]["agent"]
             for path in agent["paths"]:
                 config += proxy_location(path, agent["upstream"])
+            if trial_pull:
+                trial = LAYOUT["routes"]["trial"]
+                for path in agent["paths"]:
+                    config += proxy_location(trial["prefix"] + path, trial["upstream"] + path + "$is_args$args")
+            config += "        location /trial/ { return 404; }\n"
             if direct_webhook:
                 webhook = LAYOUT["routes"]["directWebhook"]
                 for path in webhook["paths"]:
@@ -412,6 +418,8 @@ class Run:
                 and self.manifest["sha"] == self.state["sha"]
                 and self.manifest["platform"] == self.state["platform"] == LAYOUT["release"]["platform"],
                 "release version or platform mismatch")
+        if "collie" in self.sites:
+            self.verify_ai_inputs()
         self.profiles = ["infra", *self.scenario["profiles"]]
         if "collie" in self.sites:
             self.profiles += ["runtime", "runner"]
@@ -505,6 +513,17 @@ class Run:
                     and f"{info['Os']}/{info['Architecture']}" == self.state["platform"],
                     f"image ID or platform mismatch: {name}")
 
+    def verify_ai_inputs(self):
+        release = LAYOUT["release"]
+        inputs = json.loads(self.release_path(release["buildInputs"]).read_text())
+        workers = {name: release["artifacts"][name]["path"] for name in release["aiWorkers"]}
+        require(inputs["sha"] == self.manifest["sha"] and inputs["workers"] == workers
+                and set(workers.values()) <= self.manifest["files"].keys()
+                and {"go.work", "go.work.sum", release["sdkSource"] + "/go.mod",
+                     "contracts/agents/routing/go.mod"} <= inputs["sha256"].keys()
+                and not any(path.startswith(release["sdkSource"] + "/") for path in self.manifest["files"]),
+                "AI worker or dependency inventory mismatch")
+
     def release_path(self, relative):
         path = self.release / relative
         require(path.exists() and path.resolve() == path, "missing or linked release artifact")
@@ -589,7 +608,9 @@ class Run:
         if direct:
             routes = json.loads(private_file(self.config / "collie-native.json").read_text())
             direct = any(route.get("Ingress") == "direct" for route in routes)
-        write_private(self.config / "gateway.conf", gateway_config(self.sites, direct).encode())
+        trial = "collie" in self.sites and scoped_env(
+            self.env / "collie-management.env", "collie-management").get("COLLIE_TRIAL_PULL")
+        write_private(self.config / "gateway.conf", gateway_config(self.sites, direct, bool(trial)).encode())
         if self.metrics_enabled:
             for name in METRICS_SERVICES:
                 if name in self.services:
@@ -675,11 +696,27 @@ class Run:
         database_url = f"postgresql://{login}:{secret}@{db}-db:5432/{db}?sslmode=disable"
         path = self.env / f"{name}.env"
         scope = scoped_env(path, name)
-        for key, filename in RETENTION_FILES.items():
+        require(not scope.get("COLLIE_TRIAL_PULL") or scope.get("COLLIE_AGENT_SERVICES"),
+                "trial pull requires agent services")
+        ai_files = {
+            "COLLIE_AGENT_SERVICES": "collie-agent-services.json",
+            "COLLIE_TRIAL_PULL": "collie-trial-pull.json",
+            "COLLIE_ANALYSIS_CONFIG": "collie-analysis.json",
+            "COLLIE_REPAIR_CONFIG": "collie-repair.json",
+        }
+        for key, filename in {**RETENTION_FILES, **ai_files}.items():
             if scope.get(key):
                 target = "/run/v1/config/" + filename
-                require(scope[key] == target, "invalid retention file path")
+                require(scope[key] == target, "invalid scoped file path")
                 service["volumes"].append(bind(private_file(self.config / filename), target))
+        if scope.get("COLLIE_AGENT_SERVICES"):
+            keys = private_dir(self.config / "agent-keys")
+            for entry in keys.iterdir():
+                private_file(entry)
+            service["volumes"].append(bind(keys, "/run/v1/agent-keys"))
+        if any(scope.get(key) for key in ai_files):
+            journal = private_dir(self.private / "journal" / name)
+            service["volumes"].append(bind(journal, "/run/v1/journal", False))
         env = {**scope, **spec.get("env", {})}
         if self.metrics_enabled and name in METRICS_SERVICES:
             env["METRICS_ADDR"] = METRICS_ADDR
@@ -737,11 +774,6 @@ class Run:
             env[key] = "/run/secrets/" + bucket
             service["volumes"] += [bind(self.tls / "ca.crt", env["COLLIE_S3_CA_FILE"]),
                                    bind(self.secrets / f"{bucket}.txt", env[key])]
-        if name == "collie-worker":
-            service["volumes"] += [
-                bind(self.config / "collie-analysis.json", "/run/v1/config/collie-analysis.json"),
-                bind(self.private / "journal", "/run/v1/journal", False),
-            ]
         if name == "collie-native" and self.scenario["nativeIngress"] == "direct":
             env.update(COLLIE_NATIVE_ADDR="0.0.0.0:8443",
                        TLS_CERT="/run/v1/tls/server.crt", TLS_KEY="/run/v1/tls/server.key")
@@ -753,7 +785,6 @@ class Run:
         if name == "collie-repair":
             env["COLLIE_REPAIR_ROOT"] = "/run/v1/runner"
             service["volumes"] += [
-                bind(self.config / "collie-repair.json", "/run/v1/config/collie-repair.json"),
                 bind(self.private / "runner", env["COLLIE_REPAIR_ROOT"], False),
             ]
         service["env_file"] = [env_file(write_env(path, env))]

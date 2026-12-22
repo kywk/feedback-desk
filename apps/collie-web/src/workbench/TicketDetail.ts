@@ -1,4 +1,4 @@
-import { h } from 'vue'
+import { defineAsyncComponent, h } from 'vue'
 import type { Client, Schema } from '../api.ts'
 import { actions, acceptance, canAccept } from '../control.ts'
 import { field, form } from '../forms.ts'
@@ -8,11 +8,13 @@ import { supplementBlock } from './permissions.ts'
 import { controlLabels, date, statuses, statusTone } from './presentation.ts'
 import type { TicketSession } from './session.ts'
 
+const AgentSelection = defineAsyncComponent(() => import('../agents/Selection.ts').then(m => m.AgentSelection))
+
 type Inspector = TicketSession['inspector']
 type Current = Awaited<ReturnType<Client['detail']>>
 type Board = Schema['Workbench']
 
-function thread({ messages, busy, supplement }: Inspector, current: Current, blocked?: string) {
+function thread({ messages, busy, supplementDraft, supplement }: Inspector, current: Current, blocked?: string) {
   return h('section', { class: 'panel thread-panel' }, [
     h('div', { class: 'panel-head' }, [
       h('h3', '對話紀錄（' + messages.value.length + '）'),
@@ -37,11 +39,27 @@ function thread({ messages, busy, supplement }: Inspector, current: Current, blo
       blocked
         ? h('p', { class: 'blocked-note' }, blocked)
         : form(busy.value, data => supplement(current, data), [
-            field('公開補件', 'body', { placeholder: '補充重現步驟或其他資訊，內容將公開給原單參與者。' }, true),
+            field('公開補件', 'body', {
+              placeholder: '補充重現步驟或其他資訊，內容將公開給原單參與者。',
+              value: supplementDraft.value,
+              onInput: (event: Event) => { supplementDraft.value = (event.target as HTMLTextAreaElement).value },
+            }, true),
             h('button', { class: 'primary' }, '送出公開補件'),
           ]),
     ]),
   ])
+}
+
+function nextStep(item: Current['item'], info: Board) {
+  if (item.status === 'closed' || item.status === 'cancelled' || item.control === 'cancelled') return '處理已結束。'
+  if (item.control === 'reconciling') return '由管理員查核外部操作，確認前請勿重派。'
+  if (item.status === 'resolved' || item.progress === 'acceptance') return '請報案人確認修復結果。'
+  if (item.control === 'manual_takeover') return '由接手人繼續處理。若有在途任務，請先查核停止與回收紀錄。'
+  if (item.control === 'paused' || item.control === 'blocked') return '請負責人確認暫停或封鎖原因。'
+  if (item.progress === 'approval') return '等待審查人員確認方案。'
+  if (item.status === 'waiting') return '請相關人員查看對話並補充所需資料。'
+  if (!info.aiConfigured) return '由團隊人工處理，可在對話中補件。'
+  return '請負責人確認工單進度與待辦事項。'
 }
 
 function inspector(ctx: Inspector, info: Board, item: Current['item']) {
@@ -51,10 +69,12 @@ function inspector(ctx: Inspector, info: Board, item: Current['item']) {
     planId: result.plan.planId, planRevision: result.plan.planRevision, policyRevision: result.policyRevision,
   } : undefined
   const ctrl = controlLabels[item.control] ?? { label: item.control, tone: 'neutral' }
-  const allowed = actions(item, space, info).filter(name => review || (name !== 'approve' && name !== 'reject'))
+  const allowed = actions(item, space, info)
+    .filter(name => !tracking.pendingStop.value || !['analyze', 'return_ai'].includes(name))
+    .filter(name => review || (name !== 'approve' && name !== 'reject'))
   const reviewActions = allowed.filter(n => n === 'approve' || n === 'reject')
   const flowActions = allowed.filter(n => n !== 'approve' && n !== 'reject')
-  return h('aside', { class: 'detail-inspector', 'aria-label': 'Human-in-the-Loop 控制與稽核' }, [
+  return h('aside', { class: 'detail-inspector', 'aria-label': '工單控制與歷程' }, [
     h('section', { class: 'panel inspector-card' }, [
       h('div', { class: 'panel-head' }, [
         h('div', { class: 'panel-title-group' }, [
@@ -64,7 +84,7 @@ function inspector(ctx: Inspector, info: Board, item: Current['item']) {
         h('span', { class: 'badge badge-' + ctrl.tone }, ctrl.label),
       ]),
       h('dl', { class: 'kv-list' }, [
-        h('dt', '控制狀態'), h('dd', item.control),
+        h('dt', '下一步'), h('dd', tracking.pendingStop.value ? '等待管理員查核停止與回收。' : nextStep(item, info)),
         h('dt', '受派人員'), h('dd', item.assigneeId ?? '尚未指派'),
         h('dt', '版本標記'), h('dd', h('code', 'v' + item.version)),
       ]),
@@ -77,7 +97,6 @@ function inspector(ctx: Inspector, info: Board, item: Current['item']) {
       ]),
 
       flowActions.length > 0 && h('div', { class: 'action-cluster' }, [
-        h('span', { class: 'cluster-label' }, '工單控制動作'),
         h('div', { class: 'row' }, flowActions.map(name =>
           action(control.labels[name], () => { control.selected.value = name }),
         )),
@@ -89,6 +108,11 @@ function inspector(ctx: Inspector, info: Board, item: Current['item']) {
         acceptance(busy.value, apply),
       ]),
     ]),
+
+    ctx.internal && info.aiConfigured && item.progress !== 'acceptance' && item.control === 'active' &&
+      ['new', 'open', 'in_progress', 'waiting'].includes(item.status ?? '') && !tracking.pendingStop.value &&
+      h(AgentSelection, { key: item.ticketId + ':' + item.version, client, id: ctx.id,
+        ticketId: item.ticketId, version: item.version, denied: ctx.denied }),
 
     h('section', { class: 'panel inspector-card tracking-card' }, [
       tracking.render(item.ticketId, busy.value, () => { control.selected.value = 'stop' }),

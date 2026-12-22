@@ -40,13 +40,14 @@ for (const [path, methods] of Object.entries(doc.paths)) {
       if (p.in === 'header') assert(!valid('  '))
       if (p.name === 'If-Match') assert(valid('"v1"') && !valid('W/"v1"') && !valid('*'))
     }
-    if (name.startsWith('list')) assert(names.includes('cursor') && names.includes('limit'))
+    const paged = name.startsWith('list') && name !== 'listTicketAgents'
+    if (paged) assert(names.includes('cursor') && names.includes('limit'))
     for (const n of [400,401,403,404,422,429,503,...(method === 'get' ? [] : [409]),...(match ? [412,428] : [])]) {
       assert.equal(op.responses[n].$ref, '#/components/responses/Error' + n, name)
       assert(responses['Error' + n])
     }
     const success = op.responses[200] || op.responses[202]
-    if ((method === 'get' && !name.startsWith('list')) || name === 'createAttachment') {
+    if ((method === 'get' && !paged) || name === 'createAttachment') {
       assert(success.headers.ETag.required)
       assert.deepEqual(success.headers.ETag.schema, parameters['If-Match'].schema)
     }
@@ -67,6 +68,7 @@ const routes = {
   setAgentBinding: 'post ' + provider + '/binding', syncAgentCatalog: 'post ' + provider + '/sync',
   listAgentCatalog: 'get ' + provider + '/catalog',
   saveAgentRules: 'post /agent-rules', readAgentRules: 'get /agent-rules',
+  listTicketAgents: 'get ' + ticket + '/agent-selection',
   activateAgentRules: 'post /agent-rules/activate', selectTicketAgent: 'post ' + ticket + '/agent-selection',
   startAgentTrial: 'post /agent-trials', listAgentEvents: 'get /tasks/{taskId}/events',
   listAgentUsage: 'get /agent-usage', listAgentAudit: 'get /agent-audit',
@@ -142,4 +144,4 @@ reject('OperationReceipt',{operationKey:'forbidden'})
 reject('TicketAttachment',{downloadUrl:'forbidden'})
 reject('UploadComplete',{digest:'invalid'})
 reject('Workbench',{capabilities:['admin']})
-console.log('Collie R4 OK — 7 core, 18 workbench and intake, 53 administration, 13 AI operations')
+console.log('Collie R4 OK — 7 core, 18 workbench and intake, 53 administration, 14 AI operations')

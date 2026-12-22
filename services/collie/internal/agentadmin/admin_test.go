@@ -239,8 +239,36 @@ func TestAdminPG(t *testing.T) {
 	}
 	selection := base + "tickets/" + tid + "/agent-selection"
 	choose := fmt.Sprintf(`{"role":"qa","phase":"verification","definitionId":"%s","policyVersion":2}`, def)
+	setRole := func(role string) { exec("update member_roles set role=$2 where member_id=$1", wm, role) }
+	setRole("viewer")
+	call(403, "GET", selection, "", "", "")
+	setRole("reviewer")
+	call(403, "GET", get+"active", "", "", "")
+	call(404, "GET", otherBase+"tickets/"+tid+"/agent-selection", "", "", "")
+	exec("update source_bindings set enabled_at=null where id=$1", binding)
+	call(404, "GET", selection, "", "", "")
+	exec("update source_bindings set enabled_at=now() where id=$1", binding)
+	exec("update connection_grants set actions='{read}' where id=$1", mg)
+	selectionPage := call(200, "GET", selection, "", "", "")
+	items := selectionPage["items"].([]any)
+	if len(selectionPage) != 2 || selectionPage["etag"] != `"v1"` || len(items) != 1 {
+		t.Fatal("selection scope or version")
+	}
+	item := items[0].(map[string]any)
+	if len(item) != 7 || item["definitionId"] != def || item["name"] != "qa-"+def || item["role"] != "qa" || item["phase"] != "verification" || item["mode"] != "execution" || item["policyVersion"] != float64(2) || item["dataLevel"] != "basic" {
+		t.Fatal("selection projection")
+	}
+	exec("update connection_grants set actions='{invoke}' where id=$1", mg)
+	setRole("developer")
+	selectionPage = call(200, "GET", selection, "", "", "")
+	if len(selectionPage["items"].([]any)) != 2 {
+		t.Fatal("missing restored candidate")
+	}
+	call(422, "POST", selection, strings.Replace(choose, "qa", "pm", 1), "wrong-role", `"v1"`)
+	call(412, "POST", selection, strings.Replace(choose, `"policyVersion":2`, `"policyVersion":1`, 1), "old-policy", `"v1"`)
 	call(412, "POST", selection, choose, "choose", `"v2"`)
-	call(200, "POST", selection, choose, "choose", `"v1"`)
+	call(200, "POST", selection, choose, "choose", selectionPage["etag"].(string))
+	setRole("admin")
 	call(412, "POST", selection, choose, "stale", `"v1"`)
 	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
 		s := request{Context: ctx, Tx: tx, org: org, ws: ws}
@@ -272,6 +300,7 @@ func TestAdminPG(t *testing.T) {
 	exec("insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,lease_token,state,started_at) values($1,$2,$3,$4,1,$5,1,'reconciling',now())", attempt, org, ws, task, def)
 	exec(`insert into agent_attempt_events(id,organization_id,workspace_id,attempt_id,event_key,kind,summary) values($1,$2,$3,$4,'sample','waiting','{"summary":"pending","stopVerified":true,"internal":"hidden"}')`, id(), org, ws, attempt)
 	exec("insert into agent_usage(id,organization_id,workspace_id,attempt_id,meter_key,source,quality,unit) values($1,$2,$3,$4,'sample','bridge','unknown','cost')", id(), org, ws, attempt)
+	call(409, "GET", selection, "", "", "")
 	call(409, "POST", selection, choose, "unknown", `"v2"`)
 	events := call(200, "GET", base+"tasks/"+task+"/events", "", "", "")["items"].([]any)
 	if len(events) != 1 || strings.Contains(fmt.Sprint(events), "hidden") || events[0].(map[string]any)["releaseVerified"] != false || events[0].(map[string]any)["stopVerified"] != true {

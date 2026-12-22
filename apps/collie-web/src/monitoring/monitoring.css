@@ -1,0 +1,18 @@
+.agent-monitor { container-type: inline-size; min-width: 0; }
+.agent-monitor .controls { display: flex; flex-wrap: wrap; gap: .5rem; }
+.agent-monitor button { white-space: nowrap; min-height: 2.5rem; }
+.agent-monitor button[aria-pressed="true"] { text-decoration: underline 2px; text-underline-offset: .35em; }
+.agent-monitor dl {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: .75rem;
+  margin: 0;
+  padding: 1rem 0;
+  border-top: 1px solid var(--line-strong);
+}
+.agent-monitor dt { font-size: .875rem; }
+.agent-monitor dd { margin: .2rem 0 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+@container (width < 48rem) {
+  .agent-monitor dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .agent-monitor dl div:last-child { grid-column: 1 / -1; }
+}

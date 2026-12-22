@@ -35,6 +35,7 @@ export function useTicketSession(props: Props) {
   const page = shallowRef<Schema['TicketSummaryPage']>()
   const detail = shallowRef<Awaited<ReturnType<Client['detail']>>>()
   const messages = shallowRef<Schema['TicketMessage'][]>([])
+  const supplementDraft = ref('')
   const managing = ref(false)
   const reporting = ref(false)
   const viewMode = ref<ViewMode>('list')
@@ -62,6 +63,7 @@ export function useTicketSession(props: Props) {
     page.value = undefined
     analysis.value = undefined
     resolution.reset()
+    supplementDraft.value = ''
     tracking.reset()
     detail.value = undefined
     messages.value = []
@@ -79,7 +81,9 @@ export function useTicketSession(props: Props) {
   async function read(tid: string) {
     analysis.value = undefined
     resolution.reset()
-    tracking.reset()
+    const sameTicket = detail.value?.item.ticketId === tid
+    if (!sameTicket) supplementDraft.value = ''
+    tracking.reset(sameTicket)
     detail.value = undefined
     messages.value = []
     page.value = undefined
@@ -87,7 +91,7 @@ export function useTicketSession(props: Props) {
     if (!active()) return
     messages.value = await client.messages(id, tid)
     detail.value = current
-    if (internal && board.value?.aiConfigured) {
+    if (active() && internal && board.value?.aiConfigured) {
       try {
         const fetched = await client.agents(id).analysis(current.item)
         if (active() && detail.value?.item.ticketId === tid) analysis.value = fetched
@@ -121,6 +125,7 @@ export function useTicketSession(props: Props) {
       resolution.reset()
       const receipt = await client.supplement(id, item.ticketId, tag, body, key(item.ticketId, tag, body))
       key = submissionKey()
+      supplementDraft.value = ''
       message.value = '補件已受理 · ' + receipt.operationId + ' '
       if (active()) await read(item.ticketId)
     })
@@ -135,15 +140,15 @@ export function useTicketSession(props: Props) {
   }
 
   function requestMove(ticket: Ticket, to: BoardColumnId) {
-    const from = columnOf(ticket)
-    if (!engineer || busy.value || from === to) return
+    const from = columnOf(ticket, board.value?.aiConfigured)
+    if (!engineer || busy.value || from === to || (to === 'ai' && !board.value?.aiConfigured)) return
     pendingMove.value = { ticket, from, to }
   }
 
   function submitMove(intent: MoveIntent, data: FormData) {
     const chosen = value(data, 'moveAction')
     const reason = value(data, 'reason')
-    const meta = moveActionChoices(intent, space)
+    const meta = moveActionChoices(intent, space, board.value?.aiConfigured)
     if (!engineer || !meta.options.some(([action]) => action === chosen)) return
     if (meta.needsReason && !reason) {
       const input = document.querySelector<HTMLTextAreaElement>('dialog:modal textarea[name=reason]')
@@ -196,15 +201,24 @@ export function useTicketSession(props: Props) {
           : task && await client.cancel(id, task.item.taskId, task.tag, input, key('stop', task.item.taskId, task.tag, input))
       if (!receipt) return
       key = submissionKey()
-      message.value = '已受理 · ' + receipt.operationId + ' · ' + receipt.state + '，請查收據確認結果。'
-      if (active()) await read(tid)
+      const stopping = !('outcome' in input) && !('action' in input)
+      if (stopping && task) tracking.markStopping(task.item.taskId)
+      const takeover = 'action' in input && input.action === 'takeover'
+      const notice = stopping ? '已送出停止要求' :
+        takeover ? '已受理人工接手，請從工單歷程查核在途任務。' : '已受理'
+      message.value = notice + ' · ' + receipt.operationId + ' · ' + receipt.state + '，請查收據確認結果。'
+      if (active()) {
+        await read(tid)
+        if (active() && (stopping || takeover) && task) await tracking.inspect(task.item.taskId)
+        else if (active() && takeover && board.value?.aiConfigured) await tracking.jobs(tid)
+      }
     })
   }
 
   const common = { busy, run, read, space, engineer, action, source, filters, load }
   return {
-    queue: { ...common, sources, viewMode, pendingMove, requestMove, submitMove },
-    inspector: { ...common, client, id, internal, analysis, control, resolution, messages, tracking, supplement, apply },
+    queue: { ...common, board, sources, viewMode, pendingMove, requestMove, submitMove },
+    inspector: { ...common, denied: props.denied, client, id, internal, analysis, control, resolution, messages, tracking, supplementDraft, supplement, apply },
     board, detail, page, busy, notice, run, message, activeSection, manager, mayReport, reporting, managing,
     start, report, action, viewMode, client, id, space,
   }

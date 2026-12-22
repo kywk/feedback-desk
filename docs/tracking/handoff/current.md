@@ -1,6 +1,6 @@
-# Airedale｜R13 第三波交接
+# Airedale｜R13 第三波已整合交接
 
-第二波已整合，獨立 QA 複驗 `6c8ab18e05565b38d0002d2fbc37bfafd6f6a1a5`。Corgi 使用獨立分支 work/corgi-r13-stop 的 `872434964e2efabc7c05486f423a22094f1c5d24`。接續 07～09，依[工程紀錄](../devlog/R13.md)分工。10 已交 Gateway 前置框架，待第三波合入後補完整串接。實站與 V1.0 簽核仍暫緩。
+第三波管理主流程已驗。依[工程紀錄](../devlog/R13.md)續驗 10 與介面交界。Corgi 固定 872434964e2efabc7c05486f423a22094f1c5d24。實站與 V1.0 簽核暫緩。
 
 ## 下一位 Agent
 

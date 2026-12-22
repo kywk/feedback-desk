@@ -5,7 +5,7 @@
 ## 產物與腳本交界
 
 - `scripts/release/build.sh <sha>` 從乾淨的完整整合 SHA 建置 `layout.json` 的產物，輸出至 `dist/v1/{sha}/linux-arm64/`。維持 Node 22.23.x、pnpm 11.25.0、Go 1.27.4，清除 GOROOT，使用 `pnpm install --offline --frozen-lockfile` 及各產物的 Make target。Go 產物須適用 Linux arm64。
-- `manifest.json` 記錄 `layoutVersion`、`sha`、`platform`、`files`（相對路徑對 SHA-256）、`images`（名稱對完整本機映像 ID）及 `contractVersions`。每庫隨包附唯一 `migrations/V1__init.sql` 與 `manifest.json`，連同 `contracts/` 及全部發行檔計算摘要。`basis` 僅為本卡基準，實際發行 SHA 由整合版決定。
+- `manifest.json` 記錄 `layoutVersion`、`sha`、`platform`、`files`（相對路徑對 SHA-256）、`images`（名稱對完整本機映像 ID）及 `contractVersions`。每庫隨包附唯一 `migrations/V1__init.sql` 與 `manifest.json`，連同 `contracts/`（排除內嵌 SDK 原始碼）、[依賴與 Worker 清單](../../scripts/release/BUILD.md) `ops/build-inputs.json` 及全部發行檔計算摘要。`basis` 僅為本卡基準，實際發行 SHA 由整合版決定。
 - 映像採 `layout.json` 的本機 linux/arm64 ID，啟動逐一核對 ID 與架構，設定 `pull_policy: never`。Go 程序共用快取的 `nginx:stable-alpine`，明確覆寫 entrypoint 為該服務二進位，以最低權限執行。代理使用同一映像的 Nginx 入口。缺映像的選配能力保持停用。
 - 發行白名單包含兩站 `web/`、兩個 API CLI `cli/{airedale,collie}/index.js`、服務 `bin/`、維運及受控證據命令 `ops/`、執行節點 `runtime/`。Collie 的 API 採 `collie-management`，工作與排程由 `collie-worker`、`collie-native` 承接，`agent-runtime` 隨工作程序連結。`collie-health`、`airedale-admin`、`collie-attest` 依並行卡交付的新版入口組裝，待整合 SHA 確認。
 - 逐項清查舊 `cmd/collie` 輪詢入口、釘死任務的 `collie-bridge-api`、舊 Collie Dockerfile、根 `make build`／`build-legacy`、Workers、D1、Wrangler、舊根產物、測試 fixture。發行包及啟動設定只允許新版白名單，兩套一般 CLI 僅持 API 端點及受限權杖。

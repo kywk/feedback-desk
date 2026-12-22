@@ -64,7 +64,7 @@ export function useControl() {
         h('h2', label + ' · ' + item.displayKey),
         h('p', action === 'stop' ? '任務 ' + taskId : item.summary + ' · 版本 ' + item.version),
         action === 'assign' && [h('p', '指派不會停止 AI。'), field('受派人 ID', 'userId', uuid)],
-        ['takeover', 'close', 'cancel', 'stop'].includes(action) && h('p', '將封鎖舊工作寫入。請追蹤任務狀態確認是否已停止。'),
+        ['takeover', 'close', 'cancel', 'stop'].includes(action) && h('p', '將封鎖舊工作寫入。停止與資源回收都需確認，等待期間請勿重派。'),
         action === 'return_ai' && h('p', '交回後將重新檢查來源、輸入與政策。'),
         review && [field('方案 ID', 'planId', { readonly: true, value: snapshot?.planId }), field('方案版本', 'planRevision', { readonly: true, value: snapshot?.planRevision }),
           field('政策版本', 'policyRevision', { readonly: true, value: snapshot?.policyRevision })],

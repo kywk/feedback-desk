@@ -1,0 +1,39 @@
+:is(.ai-services, .ai-selection, .panel.agents) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ai-services,
+.ai-selection,
+.panel.agents > section,
+.panel.agents > div:not(.row, .segmented-tabs, [role="status"]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .85rem;
+}
+
+:is(.ai-services, .ai-selection, .panel.agents) :is(label, select, fieldset, article, section, details, form) {
+  min-width: 0;
+  max-width: 100%;
+}
+
+:is(.ai-services, .panel.agents) summary {
+  cursor: pointer;
+  color: var(--accent);
+  font-weight: 550;
+  padding-block: .45rem;
+}
+
+:is(.ai-services, .panel.agents) details[open] > * + * {
+  margin-block-start: .6rem;
+}
+
+:is(.ai-services, .ai-selection, .panel.agents) button {
+  justify-self: start;
+  white-space: nowrap;
+}
+
+.panel.agents > [role="status"]:empty,
+.ai-selection > [role="status"]:empty {
+  display: none;
+}

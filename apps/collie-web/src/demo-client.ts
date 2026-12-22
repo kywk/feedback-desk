@@ -1,7 +1,9 @@
+import { AccessError } from './api.ts'
 import type { Client, Detail, Input, Report, Schema } from './api.ts'
 import type { Analysis, Policy, Registry, Repository } from './agent-api.ts'
 import type { Change, Resolution } from './resolution-api.ts'
 
+const unavailable = async (): Promise<never> => { throw new AccessError(503) }
 const ORG_ID = '01950a00-0000-7000-8000-000000000001'
 const WS_ID = '01950a00-0000-7000-8000-000000000010'
 const WS_OPS_ID = '01950a00-0000-7000-8000-000000000011'
@@ -569,6 +571,8 @@ export function createDemoClient(): Client {
       demoWorkspaces.push(created)
       return created
     },
+    serviceNames: async () => [], storeCredential: unavailable,
+    secrets: async () => [], connect: unavailable, probe: unavailable,
     connections: async () => [
       { connectionId: SRC_JIRA, name: 'Jira Cloud · PAY', kind: 'jira' },
       { connectionId: SRC_GITLAB, name: 'GitLab.com · Starbridge', kind: 'gitlab' },
@@ -771,6 +775,9 @@ export function createDemoClient(): Client {
       return { operationId: nextOp(), resourceId: tid, state: 'accepted' as const }
     },
     agents: () => ({
+      events: async () => [], usage: async () => [], audit: async () => [], catalog: async () => [],
+      service: unavailable, bind: unavailable, sync: unavailable, rules: unavailable,
+      save: unavailable, activate: unavailable, trial: unavailable, choices: unavailable, choose: unavailable,
       registry: async () => registry,
       provider: async () => new Response(null, { status: 200 }),
       define: async () => new Response(null, { status: 200 }),

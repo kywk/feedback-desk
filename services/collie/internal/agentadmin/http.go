@@ -68,6 +68,7 @@ func RegisterServices(m *http.ServeMux, pool *pgxpool.Pool, services Services) {
 		"POST " + base + "agent-rules":                  "save",
 		"GET " + base + "agent-rules":                   "rules",
 		"POST " + base + "agent-rules/activate":         "activate",
+		"GET " + base + "tickets/{id}/agent-selection":  "selection",
 		"POST " + base + "tickets/{id}/agent-selection": "selection",
 		"POST " + base + "agent-trials":                 "trial",
 		"GET " + base + "tasks/{id}/events":             "events",

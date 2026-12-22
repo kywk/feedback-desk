@@ -39,6 +39,7 @@ export async function authenticate<K extends Auth>(
 }
 
 export function sessionApi(session: Schema['Session']) {
+  const workspaceOrgs = new Map<string, string>()
   const headers = { Authorization: 'Bearer ' + session.accessToken }
   async function get<T>(path: string): Promise<T> {
     return (await request(path, { headers })).json()
@@ -105,33 +106,53 @@ export function sessionApi(session: Schema['Session']) {
       if (result.organizationId !== org) throw new AccessError(403)
       return result
     },
+    async serviceNames(id: string) {
+      const org = workspaceOrgs.get(id)
+      if (!org || !await this.isAdmin(org)) return []
+      return this.connections(org, id)
+    },
+    async storeCredential(org: string, value: string, key: string) {
+      const item = await post<Schema['Secret']>(orgPath(org) + '/secrets', { provider: 'builtin', value }, key, 200)
+      return item.secretId
+    },
+    secrets: (org: string) => list<Schema['Secret']>(orgPath(org) + '/secrets'),
+    connect: (org: string, input: Schema['ConnectionInput'], key: string) =>
+      post<Schema['Connection']>(orgPath(org) + '/connections', input, key, 200),
+    async probe(org: string, cid: string, key: string) {
+      const path = orgPath(org) + '/connections/' + segment(cid)
+      const current = await request(path, { headers })
+      if ((await current.json()).connectionId !== cid) throw new AccessError(403)
+      const result = await post<Schema['Connection']>(path + '/probe', undefined, key, 200, strongTag(current))
+      if (result.connectionId !== cid) throw new AccessError(403)
+      return result.checks
+    },
     async connections(org: string, id: string) {
       const rows = await list<Schema['Connection']>(orgPath(org) + '/connections')
       return rows.filter(c => c.enabled && (!c.privateWorkspaceId || c.privateWorkspaceId === id))
         .map(({ connectionId, name, kind }) => ({ connectionId, name, kind }))
     },
-    async rotateConnection(org: string, cid: string, secretRef: string, approve: (name: string) => boolean) {
+    async rotateConnection(org: string, cid: string, secretRef: string, approve: (name: string) => boolean | Promise<boolean>) {
       const path = orgPath(org) + '/connections/' + segment(cid)
       const response = await request(path, { headers })
       const item: Schema['Connection'] = await response.json()
-      if (item.connectionId !== cid || !['jira', 'gitlab'].includes(item.kind)) throw new AccessError(404)
+      if (item.connectionId !== cid || !['jira', 'gitlab', 'llm', 'bridge', 'mcp', 'corgi', 'a2a'].includes(item.kind)) throw new AccessError(404)
       const { name, endpoint, enabled } = item
       if (secretRef.toLowerCase() === item.secretRef.toLowerCase()) throw new AccessError(422)
       const tag = strongTag(response)
-      if (!approve(name + ' · ' + endpoint)) return false
+      if (!await approve(name + ' · ' + endpoint)) return false
       await request(path, {
         method: 'PUT', headers: { ...headers, 'If-Match': tag, 'Content-Type': 'application/json' },
         body: JSON.stringify({ name, endpoint, secretRef, enabled }),
       })
       return true
     },
-    async revokeGrant(id: string, gid: string, approve: (item: Schema['Grant']) => boolean) {
+    async revokeGrant(id: string, gid: string, approve: (item: Schema['Grant']) => boolean | Promise<boolean>) {
       const path = spacePath(id) + '/connection-grants/' + segment(gid)
       const response = await request(path, { headers })
       const item: Schema['Grant'] = await response.json()
       if (item.workspaceId !== id || item.grantId !== gid || item.revokedAt) throw new AccessError(404)
       const tag = strongTag(response)
-      if (!approve(item)) return false
+      if (!await approve(item)) return false
       await request(path, { method: 'DELETE', headers: { ...headers, 'If-Match': tag } })
       return true
     },
@@ -227,6 +248,7 @@ export function sessionApi(session: Schema['Session']) {
       if (item.organizationId !== org || item.workspaceId !== id || item.state !== 'active') {
         throw new AccessError(403)
       }
+      workspaceOrgs.set(id, org)
       return item
     },
     async logout() {

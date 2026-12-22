@@ -1,7 +1,7 @@
 import { ref } from 'vue'
 import type { WorkbenchSection } from '../workbench.ts'
 
-export type NavTab = WorkbenchSection | 'retention' | 'admin'
+export type NavTab = WorkbenchSection | 'monitoring' | 'retention' | 'admin'
 
 export function useNavigation() {
   const nav = ref<NavTab>('tickets')

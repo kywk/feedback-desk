@@ -83,7 +83,7 @@ func TestFresh(t *testing.T) {
 	if e = tx.Commit(ctx); e != nil {
 		t.Fatal(e)
 	}
-	check := func(sources, links int) {
+	check := func(sources, links, revoked int) {
 		t.Helper()
 		data, err := Snapshot(ctx, p, org, ws, session)
 		if err != nil {
@@ -92,8 +92,11 @@ func TestFresh(t *testing.T) {
 		var report struct {
 			Sources, Connections, Requests, Agents []json.RawMessage
 			Queue                                  []struct{ Expired int }
+			AgentHealth                            map[string]int
 		}
-		if json.Unmarshal(data, &report) != nil || strings.Contains(string(data), "fake") || len(report.Sources) != sources || len(report.Connections) != links || len(report.Requests) != 1 || len(report.Agents) != 1 || len(report.Queue) != 1 || report.Queue[0].Expired != 1 {
+		if json.Unmarshal(data, &report) != nil || len(report.AgentHealth) != 6 ||
+			report.AgentHealth["revoked_instances"] != revoked || report.AgentHealth["denied_operations"] != 0 ||
+			strings.Contains(string(data), "fake") || len(report.Sources) != sources || len(report.Connections) != links || len(report.Requests) != 1 || len(report.Agents) != 1-revoked || len(report.Queue) != 1 || report.Queue[0].Expired != 1 {
 			t.Fatal("unexpected health snapshot")
 		}
 	}
@@ -106,7 +109,7 @@ func TestFresh(t *testing.T) {
 	deny(id(), ws, session)
 	deny(org, id(), session)
 	deny(org, ws, id())
-	check(1, 2)
+	check(1, 2, 0)
 	cli := func(ok bool) {
 		t.Helper()
 		cmd := exec.Command("/tmp/health")
@@ -131,9 +134,11 @@ func TestFresh(t *testing.T) {
 		}
 	}
 	change("insert into external_accounts(id,organization_id,workspace_id,instance_key,external_user_id,member_id,verified_at) values($1,$2,$3,'fake2','fake',$4,now())", id(), org, ws, wm)
-	check(2, 2)
+	check(2, 2, 0)
 	change("update connection_grants set revoked_at=now() where id=$1", g)
-	check(1, 1)
+	check(1, 1, 0)
+	change("update agent_instances set revoked_at=now() where definition_id=$1", def)
+	check(1, 1, 1)
 	change("delete from member_roles where member_id=$1", wm)
 	deny(org, ws, session)
 	cli(false)

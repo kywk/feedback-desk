@@ -23,10 +23,10 @@ test('工作區管理入口隨角色切換清除，預覽不發出保存請求',
   const nav = useNavigation()
   nav.wsMenuOpen.value = true
   const header = (roles, demo = false) => renderToString(workspaceHeader(nav, { name: 'A', roles }, false, demo))
-  assert.match(await header(['workspace_admin']), /來源連線設定.*AI 代理與政策.*保存與合規/)
-  assert.doesNotMatch(await header(['workspace_admin'], true), /保存與合規/)
+  assert.match(await header(['workspace_admin']), /來源連線設定.*AI 代理與政策.*AI 執行監控.*保存與合規/)
+  assert.doesNotMatch(await header(['workspace_admin'], true), /AI 執行監控|保存與合規/)
   for (const role of ['developer', 'reviewer', 'viewer', 'reporter'])
-    assert.doesNotMatch(await header([role]), /工作區設定|來源連線|AI 代理|保存與合規/)
+    assert.doesNotMatch(await header([role]), /工作區設定|來源連線|AI 代理|AI 執行監控|保存與合規/)
 })
 
 test('空組織載入後提供選取入口，組織管理只隨組織授權顯示', async () => {
@@ -48,4 +48,17 @@ test('清單與看板共用工單資料，唯讀角色不會顯示移動控制�
   const html = await renderToString(list(page))
   assert.match(html, /工單看板.*T1/)
   assert.doesNotMatch(html, /kanban-move-select|<table/)
+})
+
+test('人工工作區保留進行中工單，清單與看板不提供 AI 移動', async () => {
+  const viewMode = ref('list')
+  const list = useTicketList({ board: ref({ aiConfigured: false }), filters: ref({}), sources: ref([]),
+    viewMode, busy: ref(false), pendingMove: ref(), engineer: true, source: () => '來源' })
+  for (const mode of ['list', 'board']) {
+    viewMode.value = mode
+    const html = await renderToString(list({ items: [{ ticketId: 't', displayKey: 'M1', summary: '尚在處理',
+      status: 'in_progress', control: 'active', sourceKind: 'builtin', updatedAt: '2026-01-02T00:00:00Z' }] }))
+    assert.match(html, /尚在處理/)
+    assert.doesNotMatch(html, /AI 協作|value="ai"/)
+  }
 })

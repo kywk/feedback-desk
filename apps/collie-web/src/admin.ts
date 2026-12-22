@@ -6,6 +6,7 @@ type Action = Schema['GrantInput']['actions'][number]
 const actions: Record<Action, string> = {
   read: '讀取', webhook: '接收 Webhook', sync: '同步', comment: '留言',
   update: '更新', push: '推送', merge_request: '建立合併請求', invoke: '呼叫',
+  discover: '探索助手', cancel: '取消任務', create_subproject: '建立子專案',
 }
 
 interface Props {

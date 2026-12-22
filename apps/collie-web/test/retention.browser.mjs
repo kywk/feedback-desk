@@ -14,7 +14,7 @@ const responses = {
   workbench: { workspaceId: 'w', aiConfigured: false, capabilities: [], missing: [] },
   sources: { items: [] }, tickets: { items: [] },
 }
-for (const engine of ['chromium', 'webkit']) {
+for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromium', 'webkit']) {
   const browser = await engines[engine].launch({ executablePath: process.env[engine.toUpperCase() + '_BIN'] })
   try {
     for (const width of [375, 768, 1280]) {
@@ -73,11 +73,18 @@ for (const engine of ['chromium', 'webkit']) {
       const panel = page.locator('.retention')
       const click = name => page.getByRole('button', { name, exact: true }).click()
       const see = text => panel.getByText(text).first().waitFor()
-      const workspace = page.locator('.picker select').last()
+      async function workspace(index) {
+        if (width < 832) await page.click('.mobile-menu-btn')
+        await page.locator('.workspace-nav-item').nth(index).click()
+        if (!index) {
+          await page.click('.ws-settings-btn')
+          await page.getByRole('menuitem', { name: '保存與合規' }).click()
+        }
+      }
       async function check() {
         assert.equal(await panel.evaluate(el => document.documentElement.scrollWidth <= innerWidth &&
           [...el.querySelectorAll('button,input,select')].filter(b => b.offsetHeight).every(b =>
-            b.scrollWidth <= b.clientWidth + 1 && b.offsetHeight === 46)), true)
+            b.scrollWidth <= b.clientWidth + 1 && [32, 38].includes(b.offsetHeight))), true)
         assert.doesNotMatch(await page.content(), /session-only|preview-only|hidden-value/)
         assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0)
         assert.deepEqual(errors, [])
@@ -86,8 +93,7 @@ for (const engine of ['chromium', 'webkit']) {
       await page.fill('[name=login]', 'demo')
       await page.fill('[name=password]', 'demo')
       await click('本機登入')
-      await page.locator('.picker select').first().selectOption('o')
-      await workspace.selectOption('w')
+      await workspace(0)
       await panel.locator('summary').press('Enter')
       await see('長期保存')
       assert.equal(await panel.getByText('儲存組織政策').count(), 0)
@@ -125,10 +131,10 @@ for (const engine of ['chromium', 'webkit']) {
       await check()
       await click('預覽清理')
       await see('預計清理')
-      await workspace.selectOption('x')
+      await workspace(1)
       await panel.waitFor({ state: 'detached' })
       assert.ok(!(await page.content()).includes(caseId))
-      await workspace.selectOption('w')
+      await workspace(0)
       await panel.locator('summary').click()
       await see('清理項目')
       assert.equal(await panel.locator('dialog').count(), 0)

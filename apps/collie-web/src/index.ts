@@ -68,15 +68,28 @@ export function mountCollieApp(initialDemo = false) {
       }
       if (workspacesByOrg[org.organizationId]) return
       try {
-        workspacesByOrg[org.organizationId] = await client.workspaces(org.organizationId)
+        const spaces = await client.workspaces(org.organizationId)
+        if (client === access.client() && view.organizations.includes(org)) workspacesByOrg[org.organizationId] = spaces
       } catch {
-        workspacesByOrg[org.organizationId] = []
+        return
       }
     }))
   }
 
-  watch(() => view.organizations.length, len => {
-    if (len > 0) preloadOrgWorkspaces()
+  const organizationAdmin = ref(false)
+  watch(() => view.org, async (org, _, cleanup) => {
+    organizationAdmin.value = false
+    const client = access.client()
+    if (!org || !client || view.user?.platformAdmin) return
+    let current = true
+    cleanup(() => { current = false })
+    const allowed = await client.isAdmin(org).catch(() => false)
+    if (current && client === access.client()) organizationAdmin.value = allowed
+  }, { flush: 'sync' })
+
+  watch(() => view.organizations, organizations => {
+    for (const id of Object.keys(workspacesByOrg)) delete workspacesByOrg[id]
+    if (organizations.length) preloadOrgWorkspaces()
   })
 
   window.addEventListener('keydown', event => {
@@ -183,11 +196,11 @@ export function mountCollieApp(initialDemo = false) {
     const refresh = () => {
       accountMenuOpen.value = false
       if (isDemo) demo.message = '已重新整理預覽權限（合成範例）。'
-      else access.refresh()
+      else { nav.value = 'tickets'; access.refresh() }
     }
     const denied = (status: number) => {
       if (isDemo) demo.message = '預覽模式：權限檢查狀態 ' + status
-      else access.denied(client, org, current, status)
+      else { nav.value = 'tickets'; access.denied(client, org, current, status) }
     }
     async function created(id: string) {
       if (isDemo) {
@@ -215,7 +228,7 @@ export function mountCollieApp(initialDemo = false) {
       { id: 'retention', label: '保存與合規', iconName: 'retention', show: isWsAdmin && !isDemo },
     ]
     const visibleWsSettings = wsSettingsItems.filter(item => item.show)
-    const showOrgAdmin = !!org && (user.platformAdmin || isWsAdmin)
+    const showOrgAdmin = !!org && (user.platformAdmin || organizationAdmin.value)
     const inWsSetting = nav.value === 'sources' || nav.value === 'agents' || nav.value === 'retention'
 
     const selectNav = (id: NavTab) => {
@@ -261,6 +274,13 @@ export function mountCollieApp(initialDemo = false) {
                   icon('building', 13),
                   h('span', o.name),
                 ]),
+                !isDemo && !spaces.length && workspacesByOrg[o.organizationId] && h('button', {
+                  class: 'nav-item', disabled: busy, title: o.name,
+                  onClick: async () => {
+                    await access.selectOrg(o.organizationId)
+                    nav.value = 'tickets'
+                  },
+                }, '選取組織'),
                 ...spaces.map(w => {
                   const isCurrent = current?.workspaceId === w.workspaceId
                   const isActiveTickets = isCurrent && nav.value === 'tickets'
@@ -435,7 +455,7 @@ export function mountCollieApp(initialDemo = false) {
 
           current && !current.roles.length && readiness(current),
 
-          nav.value === 'admin' && org && !busy && h('section', { class: 'panel' }, [
+          nav.value === 'admin' && showOrgAdmin && org && !busy && h('section', { class: 'panel' }, [
             h('h2', '組織工作區與連線授權管理'),
             h(Administration, {
               key: org + ':' + current?.workspaceId,
@@ -450,7 +470,7 @@ export function mountCollieApp(initialDemo = false) {
             onDenied: denied,
           }),
 
-          (nav.value === 'tickets' || nav.value === 'sources' || nav.value === 'agents') &&
+          (nav.value === 'tickets' || (isWsAdmin && (nav.value === 'sources' || nav.value === 'agents'))) &&
             current && current.roles.length > 0 && !busy && h(Workbench, {
               key: current.workspaceId,
               client,

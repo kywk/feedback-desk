@@ -11,7 +11,7 @@ const { ticketId, checks: [passed] } = projection
 const space = { workspaceId: 'w', organizationId: 'o', state: 'active', name: '測試', missing: [] }
 const ticket = { ticketId, displayKey: 'T1', summary: '合成工單', status: 'open', control: 'active', version: 1,
   updatedAt: '2026-01-01T00:00:00Z' }
-for (const engine of ['chromium', 'webkit']) {
+for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromium', 'webkit']) {
   const browser = await engines[engine].launch({ executablePath: process.env[engine.toUpperCase() + '_BIN'] })
   try {
     for (const width of [375, 768, 1280]) {
@@ -53,9 +53,9 @@ for (const engine of ['chromium', 'webkit']) {
         await input('login').fill('demo')
         await input('password').fill('synthetic')
         await click('本機登入')
-        await page.locator('.picker select').first().selectOption('o')
-        await page.locator('.picker select').last().selectOption('w')
-        await page.locator('.ticket').click()
+        if (width < 832) await page.click('.mobile-menu-btn')
+        await page.click('.workspace-nav-item')
+        await page.click('.ticket-link')
         await page.getByRole('heading', { name: ticket.summary }).waitFor()
       }
       async function layout() {

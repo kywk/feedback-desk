@@ -77,10 +77,9 @@ export function useControl() {
 }
 
 export function canAccept(item: Detail, space: Space, userId: string) {
-  if (!space.roles.includes('reporter') || !item.status || ['closed', 'cancelled'].includes(item.status)) return false
-  // External references can be opaque. Reporter-only lists are scoped to the caller's own tickets.
-  return item.reporterRef === userId ||
-    (space.roles.length === 1 && !!item.sourceKind && item.sourceKind !== 'builtin')
+  return space.roles.includes('reporter') && item.sourceKind === 'builtin' && item.reporterRef === userId &&
+    !!item.status && !['closed', 'cancelled'].includes(item.status) &&
+    (item.progress === 'acceptance' || item.status === 'resolved')
 }
 
 export function acceptance(busy: boolean, send: (body: Input<'acceptTicket'>) => void) {

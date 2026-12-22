@@ -1,4 +1,4 @@
-import { defineComponent, h, onMounted, ref, shallowRef } from 'vue'
+import { defineComponent, h, ref, shallowRef } from 'vue'
 import type { Client, Schema } from './api.ts'
 import { field, form, select, submissionKey, useTask, value } from './forms.ts'
 
@@ -20,13 +20,11 @@ interface Props {
 export const Administration = defineComponent((props: Props) => {
   const { client, org, space } = props
   const { run, notice, busy, active, message } = useTask(props.denied)
-  const admin = ref(false)
   const panel = ref('')
   const templates = shallowRef<Schema['Template'][]>([])
   const connections = shallowRef<Awaited<ReturnType<Client['connections']>>>([])
   const grants = shallowRef<Schema['Grant'][]>([])
   let key = submissionKey()
-  onMounted(() => run(async () => { admin.value = await client.isAdmin(org) }))
 
   function open(name: string) {
     run(async () => {
@@ -130,7 +128,7 @@ export const Administration = defineComponent((props: Props) => {
   }
 
   return () => h('div', { class: 'sources-shell' }, [
-    admin.value && !panel.value && h('div', { class: 'source-form-section' }, [
+    !panel.value && h('div', { class: 'source-form-section' }, [
       h('p', '建立工作區，或管理目前工作區可使用的組織連線。'),
       h('button', { class: 'primary', disabled: busy.value, onClick: () => open('create') }, '＋ 建立工作區'),
       space && h('button', { disabled: busy.value, onClick: () => open('grant') }, '連線授權'),

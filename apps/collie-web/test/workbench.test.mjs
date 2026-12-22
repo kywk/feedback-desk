@@ -188,6 +188,9 @@ test('控制依逐單授權、角色、AI 與來源顯示，確認表單隔離�
   const reporter = { roles: ['reporter'] }
   assert.equal(canAccept(own, reporter, 'u'), true)
   assert.equal(canAccept(own, reporter, 'other'), false)
+  assert.equal(canAccept({ ...own, status: 'open' }, reporter, 'u'), false)
+  assert.equal(canAccept({ ...own, status: 'open', progress: 'acceptance' }, reporter, 'u'), true)
+  assert.equal(canAccept({ ...own, sourceKind: 'jira' }, reporter, 'u'), false)
   assert.equal(canAccept(own, { roles: ['viewer'] }, 'u'), false)
   assert.equal(canAccept({ ...own, status: 'closed' }, reporter, 'u'), false)
   const data = new FormData()
@@ -202,4 +205,12 @@ test('控制依逐單授權、角色、AI 與來源顯示，確認表單隔離�
   for (const name of ['<dialog', 'planId', 'planRevision', 'policyRevision', 'reason', '確認核准方案']) {
     assert.ok(html.includes(name))
   }
+})
+
+test('看板優先判斷終態，其次為人工控制，再依進度分欄', async () => {
+  const { columnOf } = await import('../src/workbench.ts')
+  for (const status of ['closed', 'cancelled', 'resolved']) assert.equal(columnOf({ status, control: 'paused' }), 'done')
+  for (const control of ['manual_takeover', 'paused', 'blocked']) assert.equal(columnOf({ status: 'waiting', control }), 'human')
+  for (const status of ['waiting', 'in_progress']) assert.equal(columnOf({ status, control: 'active' }), 'ai')
+  for (const status of ['new', 'open']) assert.equal(columnOf({ status, control: 'active' }), 'triage')
 })

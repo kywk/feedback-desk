@@ -22,7 +22,7 @@ const responses = {
   pairings: { resourceId: instance.id, code: 'hidden-synthetic' }, [instance.id]: instance,
   'analysis-policy': { policyRevision: '3', policy: Policy }, repositories: [repo],
 }
-for (const engine of ['chromium', 'webkit']) {
+for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromium', 'webkit']) {
   const browser = await engines[engine].launch({ executablePath: process.env[engine.toUpperCase() + '_BIN'] })
   try {
     for (const width of [375, 768, 1280]) {
@@ -56,9 +56,11 @@ for (const engine of ['chromium', 'webkit']) {
         await input('login').fill('demo')
         await input('password').fill('synthetic')
         await click('本機登入')
-        await page.locator('.picker select').first().selectOption('o')
-        await page.locator('.picker select').last().selectOption('w')
-        await click('Agent 管理')
+        if (width < 832) await page.click('.mobile-menu-btn')
+        await page.click('.workspace-nav-item')
+        await page.click('.ws-settings-btn')
+        await page.getByRole('menuitem', { name: 'AI 代理與政策' }).click()
+        await page.getByRole('tab', { name: 'Agent 管理' }).click()
         await input('grantId').fill(id)
         await input('protocol').selectOption('bridge')
         await click('登記提供者')
@@ -79,7 +81,7 @@ for (const engine of ['chromium', 'webkit']) {
         await page.getByText('撤銷實例').waitFor()
         await page.waitForFunction(() => !document.querySelector('.agents button').disabled)
         assert.equal(writes.at(-1).name, instance.id)
-        await click('分析政策')
+        await page.getByRole('tab', { name: '分析政策' }).click()
         await input('mode').selectOption('controlled_repair')
         await input('minutes').fill('42')
         await click('新增路由')
@@ -88,7 +90,7 @@ for (const engine of ['chromium', 'webkit']) {
         await page.getByText('已儲存。').waitFor()
         assert.deepEqual(writes.at(-1).body, { ...Policy, mode: 'controlled_repair', minutes: 42 })
         await check()
-        await click('程式庫')
+        await page.getByRole('tab', { name: '程式庫' }).click()
         await click('編輯規則')
         await input('path0').fill('src/test/**')
         await click('新增規則')
@@ -97,9 +99,10 @@ for (const engine of ['chromium', 'webkit']) {
         await page.getByText('已儲存。').waitFor()
         assert.equal(writes.at(-1).body.rules[0].pathPattern, 'src/test/**')
         await check()
-        await page.locator('.ticket').click()
+        if (width < 832) await page.click('.mobile-menu-btn')
+        await page.click('.workspace-nav-item')
+        await page.click('.ticket-link')
         for (const [action, label] of [['approve', '核准方案'], ['reject', '退回方案']]) {
-          await click('查看內部分析')
           const trigger = page.getByRole('button', { name: label, exact: true })
           await trigger.click()
           assert.equal(await page.locator('dialog button:focus').count(), 1)

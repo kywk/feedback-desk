@@ -62,10 +62,10 @@ const boardColumns: BoardColumn[] = [
   { id: 'done', title: '已解決／已結案', hint: '已完成修復驗證、待驗收或已結案' },
 ]
 
-function columnOf(ticket: Ticket): BoardColumnId {
+export function columnOf(ticket: Ticket | Detail): BoardColumnId {
   if (ticket.status === 'resolved' || ticket.status === 'closed' || ticket.status === 'cancelled') return 'done'
   if (ticket.control === 'manual_takeover' || ticket.control === 'paused' || ticket.control === 'blocked') return 'human'
-  if (ticket.status === 'in_progress' || ticket.status === 'waiting') return 'ai'
+  if (ticket.control === 'active' && (ticket.status === 'in_progress' || ticket.status === 'waiting')) return 'ai'
   return 'triage'
 }
 
@@ -242,7 +242,7 @@ export const Workbench = defineComponent((props: Props) => {
 
   function requestMove(ticket: Ticket, to: BoardColumnId) {
     const from = columnOf(ticket)
-    if (from === to) return
+    if (!engineer || busy.value || from === to) return
     pendingMove.value = { ticket, from, to }
   }
 
@@ -273,7 +273,7 @@ export const Workbench = defineComponent((props: Props) => {
         return {
           options: [
             ['close', '直接結案（內建工單）'],
-            ['accept_resolved', '以報案人身分驗收通過並結案'],
+            ...(space.roles.includes('reporter') && ticket.progress === 'acceptance' ? [['accept_resolved', '以報案人身分驗收通過並結案'] as [string, string]] : []),
           ],
           needsReason: true,
           note: '結案將停止後續自動化作業，請填寫結案原因或驗收說明。',
@@ -307,8 +307,13 @@ export const Workbench = defineComponent((props: Props) => {
     const chosen = value(data, 'moveAction')
     const reason = value(data, 'reason')
     const meta = moveActionChoices(intent)
+    if (!engineer || !meta.options.some(([action]) => action === chosen)) return
     if (meta.needsReason && !reason) {
-      message.value = '請填寫必要原因說明。'
+      const input = document.querySelector<HTMLTextAreaElement>('dialog:modal textarea[name=reason]')
+      if (input) {
+        input.value = ''
+        input.reportValidity()
+      }
       return
     }
     pendingMove.value = undefined
@@ -316,7 +321,14 @@ export const Workbench = defineComponent((props: Props) => {
     run(async () => {
       const latest = await client.detail(id, tid)
       if (!active()) return
-      const { tag } = latest
+      const { tag, item } = latest
+      if (!board.value || item.sourceKind !== intent.ticket.sourceKind || columnOf(item) !== intent.from ||
+          (chosen === 'accept_resolved'
+            ? !canAccept(item, space, client.userId)
+            : !actions(item, space, board.value).some(action => action === chosen))) {
+        message.value = '工單狀態或可用操作已變更，請重新載入後再試。'
+        return
+      }
       let receipt: { operationId: string, state: string }
       if (chosen === 'accept_resolved') {
         const body: Input<'acceptTicket'> = reason ? { outcome: 'resolved', comment: reason } : { outcome: 'resolved' }
@@ -355,13 +367,15 @@ export const Workbench = defineComponent((props: Props) => {
         ]),
         h('p', { class: 'prose' }, intent.ticket.summary),
         h('p', { class: 'move-note' }, meta.note),
+        meta.options.some(([action]) => ['takeover', 'pause', 'return_ai', 'analyze'].includes(action)) &&
+          h('small', '接手、暫停、交回 AI 或啟動分析時，填寫的內容僅供本次確認，不會傳送或記入收據。'),
         select('執行動作', 'moveAction', meta.options, { required: true }),
         field(
           meta.needsReason ? '原因說明（必填）' : '交辦備註（選填）',
           'reason',
           {
             required: meta.needsReason,
-            placeholder: meta.needsReason ? '請輸入操作原因，供稽核收據留存' : '可補充重點提示或背景說明',
+            placeholder: meta.needsReason ? '請輸入操作原因' : '可補充重點提示或背景說明',
             rows: 3,
           },
           true,
@@ -413,7 +427,7 @@ export const Workbench = defineComponent((props: Props) => {
               return h('article', {
                 key: ticket.ticketId,
                 class: 'kanban-card' + (draggingId.value === ticket.ticketId ? ' is-dragging' : ''),
-                draggable: !busy.value,
+                draggable: engineer && !busy.value,
                 onDragstart: (e: DragEvent) => {
                   draggingId.value = ticket.ticketId
                   e.dataTransfer?.setData('text/plain', ticket.ticketId)
@@ -446,7 +460,7 @@ export const Workbench = defineComponent((props: Props) => {
                 ]),
                 h('div', { class: 'kanban-card-foot' }, [
                   h('time', { datetime: ticket.updatedAt }, date(ticket.updatedAt)),
-                  h('select', {
+                  engineer && h('select', {
                     class: 'kanban-move-select',
                     'aria-label': '移動 ' + ticket.displayKey + ' 至其他列表',
                     value: col.id,
@@ -749,7 +763,7 @@ export const Workbench = defineComponent((props: Props) => {
       readiness(space, info),
       notice(),
 
-      currentSection === 'sources'
+      currentSection === 'sources' && space.roles.includes('workspace_admin')
         ? h(SourceSettings, {
             client,
             id,
@@ -801,7 +815,7 @@ export const Workbench = defineComponent((props: Props) => {
                       ]),
                       !props.section && info?.capabilities.includes('manage_sources') &&
                         action('來源設定', () => { managing.value = true }),
-                      info?.capabilities.includes('report') &&
+                      space.roles.some(role => role !== 'viewer') && info?.capabilities.includes('report') &&
                         action('＋ 直接報案', () => { reporting.value = true; message.value = '' }, 'primary'),
                     ]),
                   ]),

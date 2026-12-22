@@ -1,6 +1,7 @@
 package analysisworker
 
 import (
+	"collie-contracts/routing"
 	"context"
 	"crypto/sha256"
 	"encoding/json"
@@ -10,6 +11,7 @@ import (
 
 	"collie/internal/agent"
 	"collie/internal/agent/authority"
+	"collie/internal/agentadmin"
 	"collie/internal/integration/corgi"
 	"collie/internal/integration/openai"
 	"collie/internal/platform"
@@ -92,6 +94,19 @@ func (w *Worker) check(ctx context.Context, tx pgx.Tx, s platform.Scope, t agent
 		return authority.Decision{Caller: true, Recovery: true}, nil
 	}
 	// V1 instructions are immutable. FOR SHARE requires UPDATE, which collie_app lacks.
+	route, ok := routing.Resolve(t.Route.Source, t.Route.Protocol)
+	if !ok {
+		return deny, agent.ErrDenied
+	}
+	if route.Executor == routing.Corgi || route.Executor == routing.ExternalA2A {
+		role := "pm"
+		if t.Phase == "analysis" {
+			role = "rd"
+		}
+		if err := agentadmin.CheckCatalog(ctx, tx, t.Route.Definition, role); err != nil {
+			return deny, err
+		}
+	}
 	var external string
 	err := tx.QueryRow(ctx, `select x.external_id from work_items j
  join ticket_versions v on v.id=$1 join tickets x on x.id=v.ticket_id
@@ -99,9 +114,9 @@ func (w *Worker) check(ctx context.Context, tx pgx.Tx, s platform.Scope, t agent
  join connections c on c.id=g.connection_id join instructions i on i.id=$3
  join users u on u.id=scope_id('app.user_id')
  where j.id=$4 and j.lease_owner=$5 and x.binding_id=$6 and c.endpoint=$7
- and (a.kind='external' or c.secret_id is not null) and g.resource_ref=$10 and u.kind='service' and (c.private_workspace_id is null or c.private_workspace_id=x.workspace_id)
+ and a.endpoint_mode=$11 and c.kind=$12 and (c.kind in ('bridge','mcp') or c.secret_id is not null) and (a.kind='corgi' or g.resource_ref=$10) and u.kind='service' and (c.private_workspace_id is null or c.private_workspace_id=x.workspace_id)
  and (a.kind<>'managed' or i.body=$8) and (a.kind<>'corgi' or a.parent_ref=$9)
- for share of j,x,c,u`, t.Version, c.Provider, c.Instruction, t.Work, w.owner, c.Binding, c.Endpoint, c.Guide, c.Parent, c.Target).Scan(&external)
+ for share of j,x,c,u`, t.Version, c.Provider, c.Instruction, t.Work, w.owner, c.Binding, c.Endpoint, c.Guide, c.Parent, c.Target, c.Protocol, route.ConnectionKind).Scan(&external)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return deny, agent.ErrDenied
 	}
@@ -132,14 +147,18 @@ func (w *Worker) authenticate(ctx context.Context, tx pgx.Tx, t agent.Task, ref 
 	if !w.route(t).matches(t.Route) {
 		return r, agent.ErrDenied
 	}
-	switch t.Route.Source {
-	case "corgi":
+	route, ok := routing.Resolve(t.Route.Source, t.Route.Protocol)
+	if !ok {
+		return r, agent.ErrDenied
+	}
+	switch route.Executor {
+	case routing.Corgi:
 		g, err := corgi.Restore(w.corgiConfig(t))
 		if err != nil {
 			return r, err
 		}
 		return g.Authenticate(ctx, tx, t, ref)
-	case "managed":
+	case routing.Managed:
 		v, err := openai.Journal(w.route(t).Journal).Read(t, ref)
 		if err != nil {
 			return r, err

@@ -56,8 +56,8 @@ func (p policy) analyze(ctx context.Context, tx pgx.Tx, s platform.Scope, c case
  and l.id=$6 and l.row_version=$7 and not exists(select from policies where version>l.version)
  and d.id=$8 and p.id=$9 and p.row_version=$10 and d.target=$11 and g.resource_ref=d.target and x.endpoint=$12
  and (x.private_workspace_id is null or x.private_workspace_id=t.workspace_id)
- and ((p.kind='external' and x.kind in ('mcp','bridge') and exists(select from agent_instances where definition_id=d.id and revoked_at is null and credential_hash is not null))
- or (p.kind='managed' and x.kind='llm' or p.kind='corgi' and x.kind='corgi') and x.secret_id is not null)
+ and ((p.kind='external' and x.kind in ('mcp','bridge') and p.endpoint_mode=x.kind and exists(select from agent_instances where definition_id=d.id and revoked_at is null and credential_hash is not null))
+ or (p.kind='managed' and p.endpoint_mode in ('responses','chat_completions') and x.kind='llm' or p.kind='corgi' and p.endpoint_mode='a2a_1.0' and x.kind='corgi') and x.secret_id is not null)
  and not exists(select from role_routes where enabled and role='pm' and priority<r.priority)
  and (select count(*) from verifications v join evidence e on e.id=v.proof_id
  where v.id::text=any($13::text[]) and v.result='passed' and e.ticket_id=t.id and e.revision=b.id::text

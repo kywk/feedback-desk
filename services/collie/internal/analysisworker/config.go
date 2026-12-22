@@ -2,6 +2,7 @@ package analysisworker
 
 import (
 	"bytes"
+	"collie-contracts/routing"
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
@@ -106,20 +107,8 @@ func (c config) valid() bool {
 
 func (c config) key(context.Context) (string, error) { return c.Key, nil }
 func (c config) matches(r agent.Route) bool {
-	switch c.Protocol {
-	case "responses", "chat_completions":
-		if r.Source != "managed" {
-			return false
-		}
-	case "a2a_1.0":
-		if r.Source != "corgi" {
-			return false
-		}
-	case "mcp", "bridge":
-		if r.Source != "external" {
-			return false
-		}
-	default:
+	route, ok := routing.Resolve(r.Source, r.Protocol)
+	if !ok || route.Executor == routing.ExternalA2A || (route.Executor == routing.Claim) != (r.Instance != "") {
 		return false
 	}
 	return r.Provider == c.Provider && r.ProviderVersion == c.Version && r.Definition == c.Definition && r.Target == c.Target && r.Protocol == c.Protocol && r.Instance == c.Instance && r.Instruction == c.Instruction && len(r.Knowledge) == 0

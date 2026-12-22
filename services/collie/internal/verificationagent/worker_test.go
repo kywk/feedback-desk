@@ -94,7 +94,7 @@ func (f *synthetic) Apply(_ context.Context, _ platform.Scope, id string, e agen
 	return f.task, nil
 }
 func fixture() *synthetic {
-	return &synthetic{task: agent.Task{Request: agent.Request{Task: "task", Deadline: time.Now().Add(time.Minute)}, Route: agent.Route{Source: "managed"}, Attempt: "original", Lease: 3, State: "dispatched"}}
+	return &synthetic{task: agent.Task{Request: agent.Request{Task: "task", Deadline: time.Now().Add(time.Minute)}, Route: agent.Route{Source: "managed", Protocol: "responses"}, Attempt: "original", Lease: 3, State: "dispatched"}}
 }
 func TestUncertainSendOnlyLooksUpOriginal(t *testing.T) {
 	f := fixture()
@@ -106,7 +106,12 @@ func TestUncertainSendOnlyLooksUpOriginal(t *testing.T) {
 		t.Fatal(f.calls)
 	}
 	f = fixture()
-	f.task.Route.Source = "external"
+	f.task.Route = agent.Route{Source: "external", Protocol: "a2a_1.0"}
+	if !errors.Is(step(true), ErrPending) || step(false) != nil || !slices.Equal(f.calls, []string{"send:original", "unknown", "unknown", "lookup:original", "found_completed"}) {
+		t.Fatal(f.calls)
+	}
+	f = fixture()
+	f.task.Route = agent.Route{Source: "external", Protocol: "bridge", Instance: "paired"}
 	if !errors.Is(step(true), ErrPending) || !errors.Is(step(false), ErrPending) || len(f.calls) != 0 {
 		t.Fatal(f.calls)
 	}

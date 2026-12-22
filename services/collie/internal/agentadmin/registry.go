@@ -1,6 +1,7 @@
 package agentadmin
 
 import (
+	"collie-contracts/routing"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -12,12 +13,11 @@ import (
 )
 
 var namePattern = regexp.MustCompile("^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$")
-var protocols = map[string]string{"chat_completions": "llm", "responses": "llm", "bridge": "bridge", "mcp": "mcp", "a2a_1.0": "corgi"}
 
 type registration struct {
-	Grant, Protocol, Role, Provider, Name string
-	Revision, Concurrency                 int32
-	Capabilities                          []string
+	Kind, Alias, Grant, Protocol, Role, Provider, Name string
+	Revision, Concurrency                              int32
+	Capabilities                                       []string
 }
 
 func (v registration) validate() bool {
@@ -44,11 +44,11 @@ func (v registration) validate() bool {
 func (s *request) create(r *http.Request) error {
 	var v registration
 	fields := map[string]object{
-		"provider": {"grantId": &v.Grant, "protocol": &v.Protocol},
-		"define":   {"providerId": &v.Provider, "role": &v.Role, "instructionRevision": &v.Revision, "capabilities": &v.Capabilities},
+		"provider": {"kind": &v.Kind, "grantId": &v.Grant, "protocol": &v.Protocol},
+		"define":   {"targetAlias": &v.Alias, "providerId": &v.Provider, "role": &v.Role, "instructionRevision": &v.Revision, "capabilities": &v.Capabilities},
 		"pair":     {"instanceName": &v.Name, "concurrency": &v.Concurrency},
 	}
-	if e := decode(r, fields[s.action]); e != nil {
+	if e := decodeOptional(r, fields[s.action], "targetAlias"); e != nil {
 		return e
 	}
 	if s.action == "pair" && s.match == "" {
@@ -63,7 +63,11 @@ func (s *request) create(r *http.Request) error {
 	var previous string
 	e := s.row(`select request_digest,result from operation_receipts where actor_ref=$1 and operation_key=$2`, s.actor.UserID, key).Scan(&previous, &s.result)
 	if e == nil {
+		if s.action == "provider" {
+			s.etag = tag(1)
+		}
 		if previous != fingerprint {
+			s.conflict = true
 			return problem(409)
 		}
 		return nil
@@ -75,29 +79,30 @@ func (s *request) create(r *http.Request) error {
 	var code string
 	switch s.action {
 	case "provider":
-		kind := protocols[v.Protocol]
-		if kind == "" || !valid(v.Grant) {
+		route, ok := routing.Resolve(v.Kind, v.Protocol)
+		if !ok || !valid(v.Grant) {
 			return problem(422)
 		}
-		source := map[string]string{"llm": "managed", "corgi": "corgi", "bridge": "external", "mcp": "external"}[kind]
+		s.etag = tag(1)
 		e = s.row(`insert into ai_providers(id,organization_id,workspace_id,grant_id,kind,endpoint_mode,enabled,config)
- select $1,g.organization_id,g.workspace_id,g.id,$2,$3,true,'{}'
+ select $1,g.organization_id,g.workspace_id,g.id,$2,$3,$2::text<>'corgi','{}'
  from connection_grants g join connections c on c.id=g.connection_id
- where g.id=$4 and g.revoked_at is null and 'invoke'=any(g.actions) and c.enabled and c.kind=$5
- and (c.kind in ('bridge','mcp') or c.secret_id is not null) for share of g,c returning id::text`, resource, source, v.Protocol, v.Grant, kind).Scan(&resource)
+ where g.id=$4 and g.revoked_at is null and ('invoke'=any(g.actions) or c.kind in ('a2a','corgi') and 'discover'=any(g.actions)) and c.enabled and c.kind=$5 and (c.private_workspace_id is null or c.private_workspace_id=g.workspace_id)
+ and (c.kind in ('bridge','mcp') or c.secret_id is not null) for share of g,c returning id::text`, resource, v.Kind, v.Protocol, v.Grant, route.ConnectionKind).Scan(&resource)
 	case "define":
 		if !v.validate() {
 			return problem(422)
 		}
+		p, err := s.provider(v.Provider)
+		if err != nil {
+			return err
+		}
+		target, params, _, err := p.target(v.Alias, v.Role, v.Capabilities)
+		if err != nil {
+			return err
+		}
 		e = s.row(`insert into agent_definitions(id,organization_id,workspace_id,provider_id,role,name,version,target,capabilities,params,instruction_id)
- select $1,p.organization_id,p.workspace_id,p.id,i.role,$2,1,g.resource_ref,$3,'{}',i.id
- from ai_providers p join connection_grants g on g.id=p.grant_id join connections c on c.id=g.connection_id
- join instructions i on i.workspace_id=p.workspace_id and i.role=$4 and i.version=$5
- where p.id=$6 and p.enabled and g.revoked_at is null and 'invoke'=any(g.actions) and c.enabled
- and ((p.kind='external' and c.kind in ('mcp','bridge') and c.kind=p.endpoint_mode)
- or (c.secret_id is not null and ((p.kind='managed' and c.kind='llm' and p.endpoint_mode in ('responses','chat_completions'))
- or (p.kind='corgi' and c.kind='corgi' and p.endpoint_mode='a2a_1.0'))))
- for share of p,g,c returning id::text`, resource, v.Role+"-"+resource, v.Capabilities, v.Role, v.Revision, v.Provider).Scan(&resource)
+ select $1,organization_id,workspace_id,$2,role,$3,1,$4,$5,$6,id from instructions where role=$7 and version=$8 returning id::text`, resource, v.Provider, v.Role+"-"+resource, target, v.Capabilities, params, v.Role, v.Revision).Scan(&resource)
 	case "pair":
 		if !namePattern.MatchString(v.Name) || v.Concurrency < 1 {
 			return problem(422)
@@ -147,7 +152,7 @@ func (s *request) read() error {
 		}
 		return nil
 	case "definition":
-		s.etag = definitionTag(s.target)
+		s.etag = tag(1)
 		return s.row("select to_jsonb(x) from ("+definitions+") x where id=$1", s.target).Scan(&s.result)
 	default:
 		var version int64
@@ -158,7 +163,7 @@ func (s *request) read() error {
 		return nil
 	}
 }
-func definitionTag(target string) string { return fmt.Sprintf("%q", target) }
+
 func instanceTag(target string, version int64, state string) string {
 	return fmt.Sprintf("%q", fmt.Sprintf("%s-%d-%s", target, version, state))
 }

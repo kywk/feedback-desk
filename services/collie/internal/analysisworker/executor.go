@@ -1,6 +1,7 @@
 package analysisworker
 
 import (
+	"collie-contracts/routing"
 	"context"
 	"encoding/json"
 	"reflect"
@@ -63,10 +64,14 @@ func (x *executor) live(ctx context.Context, t agent.Task, action string) error 
 }
 
 func (x *executor) bind(ctx context.Context, t agent.Task, send bool) (agent.Executor, error) {
-	switch t.Route.Source {
-	case "managed":
+	route, ok := routing.Resolve(t.Route.Source, t.Route.Protocol)
+	if !ok {
+		return nil, agent.ErrDenied
+	}
+	switch route.Executor {
+	case routing.Managed:
 		return openai.New(x.engine.Agents, x.engine.Scope, t, x.route(t), nil, openai.Journal(x.route(t).Journal))
-	case "corgi":
+	case routing.Corgi:
 		var g *corgi.Gateway
 		var err error
 		if send {

@@ -77,7 +77,7 @@ func (s *request) collection(role, phase string, lock bool) (rules, error) {
 func (s *request) candidates(a rules, v int64) ([]Candidate, error) {
 	var out []Candidate
 	err := s.row(`select coalesce(jsonb_agg(conditions||budget||jsonb_build_object('definitionId',definition_id,'priority',priority,'dataLevel',data_level,'tools',tools,'fallback',fallback) order by priority),'[]')
- from agent_rules where workspace_id=$1 and role=$2 and phase=$3 and policy_version=$4`, s.ws, a.role, a.phase, v).Scan(&out)
+ from agent_rules where workspace_id=$1 and role=$2 and phase=$3 and policy_version=$4 and (not $5 or enabled)`, s.ws, a.role, a.phase, v, s.action == "selection").Scan(&out)
 	return out, err
 }
 func (s *request) readRules(r *http.Request) error {

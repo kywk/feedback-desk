@@ -4,8 +4,11 @@ import (
 	"collie-contracts/routing"
 	"collie/internal/source"
 	"context"
+	"errors"
 	"net/http"
 	"slices"
+
+	"github.com/jackc/pgx/v5"
 )
 
 type Trial struct {
@@ -170,6 +173,112 @@ type choice struct {
 	Provider                       DiscoveryRequest
 }
 
+// Keep the role/phase pairs aligned with agent/authority.live.
+func selectionRole(phase string) string {
+	switch phase {
+	case "intake", "triage", "planning":
+		return "pm"
+	case "analysis", "repair":
+		return "rd"
+	case "review":
+		return "reviewer"
+	case "verification":
+		return "qa"
+	}
+	return ""
+}
+
+func (s *request) selectionRules(policy int64) (rules, []Candidate, error) {
+	t := s.input
+	role := selectionRole(t.Phase)
+	if t.Control != "active" || role == "" {
+		return rules{}, nil, problem(409)
+	}
+	var safe bool
+	err := s.row(`select closed_at is null and status not in ('closed','resolved','cancelled') and not exists(
+ select from workflow_runs f join work_items j on j.run_id=f.id join agent_tasks a on a.work_id=j.id
+ where f.ticket_id=t.id and (a.state not in ('completed','cancelled','failed') or
+ (a.state in ('failed','cancelled') and exists(select from agent_attempts where task_id=a.id))))
+ from tickets t where t.id=$1`, t.Ticket).Scan(&safe)
+	if err != nil {
+		return rules{}, nil, err
+	}
+	if !safe {
+		return rules{}, nil, problem(409)
+	}
+
+	a, err := s.collection(role, t.Phase, true)
+	if err != nil {
+		return a, nil, err
+	}
+	if policy != 0 && policy != a.active {
+		return a, nil, problem(412)
+	}
+	if a.active == 0 {
+		return a, nil, nil
+	}
+	items, err := s.candidates(a, a.active)
+	if err != nil {
+		return a, nil, err
+	}
+	// POST identifies a definition, not a priority. Use the first matching rule only.
+	seen := map[string]bool{}
+	items = slices.DeleteFunc(items, func(c Candidate) bool {
+		if seen[c.Definition] || len(c.Types) > 0 && !slices.Contains(c.Types, t.Type) {
+			return true
+		}
+		seen[c.Definition] = true
+		return false
+	})
+	return a, items, nil
+}
+
+func (s *request) checkSelection(role string, c Candidate) (provider, error) {
+	p, mode, err := s.check(role, c)
+	if err != nil {
+		return p, err
+	}
+	if mode != "execution" {
+		return p, problem(422)
+	}
+	if p.Executor == routing.Claim {
+		var paired bool
+		if err = s.row("select exists(select from agent_instances where definition_id=$1 and revoked_at is null and credential_hash is not null)", c.Definition).Scan(&paired); err != nil {
+			return p, err
+		}
+		if !paired {
+			return p, problem(422)
+		}
+	}
+
+	return p, nil
+}
+
+func (s *request) listTicketAgents() error {
+	a, items, err := s.selectionRules(0)
+	if err != nil {
+		return err
+	}
+	choices := make([]object, 0, len(items))
+	for _, c := range items {
+		_, err := s.checkSelection(a.role, c)
+		if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, problem(422)) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		var name string
+		if err = s.row("select name from agent_definitions where id=$1 and role=$2", c.Definition, a.role).Scan(&name); err != nil {
+			return err
+		}
+		choices = append(choices, object{"definitionId": c.Definition, "name": name, "role": a.role, "phase": a.phase, "policyVersion": a.active, "dataLevel": c.Level, "mode": "execution"})
+	}
+	s.etag = tag(s.input.Version)
+	s.result = object{"items": choices}
+	return nil
+}
+
 func (s *request) selectAgent(r *http.Request) error {
 	var v choice
 	if err := decode(r, object{"role": &v.Role, "phase": &v.Phase, "definitionId": &v.Definition, "policyVersion": &v.Policy}); err != nil {
@@ -182,48 +291,21 @@ func (s *request) selectAgent(r *http.Request) error {
 	if t.Control != "active" || t.Phase != v.Phase {
 		return problem(409)
 	}
-	if !valid(v.Definition) || v.Policy < 1 {
+	if v.Role != selectionRole(t.Phase) || !valid(v.Definition) || v.Policy < 1 {
 		return problem(422)
 	}
-	a, err := s.collection(v.Role, v.Phase, true)
+
+	_, items, err := s.selectionRules(v.Policy)
 	if err != nil {
 		return err
-	}
-	if a.active != v.Policy {
-		return problem(412)
-	}
-	items, err := s.candidates(a, a.active)
-	if err != nil {
-		return err
-	}
-	var safe bool
-	err = s.row(`select closed_at is null and status not in ('closed','resolved','cancelled') and not exists(
- select from workflow_runs f join work_items j on j.run_id=f.id join agent_tasks a on a.work_id=j.id
- where f.ticket_id=t.id and (a.state not in ('completed','cancelled','failed') or
- (a.state in ('failed','cancelled') and exists(select from agent_attempts where task_id=a.id))))
- from tickets t where t.id=$1`, t.Ticket).Scan(&safe)
-	if err != nil {
-		return err
-	}
-	if !safe {
-		return problem(409)
 	}
 	for _, c := range items {
-		if c.Definition != v.Definition || len(c.Types) > 0 && !slices.Contains(c.Types, t.Type) {
+		if c.Definition != v.Definition {
 			continue
 		}
-		p, mode, err := s.check(v.Role, c)
+		p, err := s.checkSelection(v.Role, c)
 		if err != nil {
 			return err
-		}
-		if p.Executor == routing.Claim {
-			var paired bool
-			if err = s.row("select exists(select from agent_instances where definition_id=$1 and revoked_at is null and credential_hash is not null)", c.Definition).Scan(&paired); err != nil {
-				return err
-			}
-			if !paired {
-				return problem(422)
-			}
 		}
 		v.Input = t.Input
 		// Fence concurrent choices made against the same ticket revision.
@@ -233,7 +315,7 @@ func (s *request) selectAgent(r *http.Request) error {
 		s.etag = tag(v.Version)
 		v.Provider = p.DiscoveryRequest
 		s.selection = &v
-		s.result = object{"mode": mode, "reason": "manual_selection"}
+		s.result = object{"mode": "execution", "reason": "manual_selection"}
 		return nil
 	}
 	return problem(422)

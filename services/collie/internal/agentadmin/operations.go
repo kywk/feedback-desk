@@ -53,6 +53,8 @@ func (s *request) handle(r *http.Request) error {
 	}
 	if r.Method == "GET" {
 		switch s.action {
+		case "selection":
+			return s.listTicketAgents()
 		case "rules":
 			return s.readRules(r)
 		case "providerView", "catalog":

@@ -4,6 +4,8 @@
 
 R12 已在本機完成三波整合，基準為 `29a8d95` 與交接時的工具鏈及介面修改。詳見 [R12 驗收紀錄](../devlog/R12.md)。V1.0 發行簽核維持暫緩，未推送或部署。
 
+RF01～RF05 已完成。導覽、工單、代理設定分別位於 `apps/collie-web/src/` 下的 `shell/`、`workbench/`、`agents/`。Collie Web 現有 45 項單元測試，詳見 [結構整理與回歸](../devlog/R12.md#rf01rf05-結構整理與回歸)。
+
 ## 接續工作
 
 1. 先讀[設計規格](../../requirements/collie-ui-design.md)、[工作區功能](../../requirements/collie-workbench-spec.md)、[系統機制](../../architecture/collie-workspace-ui.md)與 [R12 任務卡](../tasks/R12.md)。

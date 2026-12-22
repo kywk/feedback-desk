@@ -1,6 +1,7 @@
 package resolutionconfig
 
 import (
+	"collie-contracts/routing"
 	"context"
 	"encoding/json"
 	"reflect"
@@ -44,7 +45,8 @@ func (p policy) workerFor(ctx context.Context, s platform.Scope, u v.Subject, ru
 	key := v.QAKey(u, runs)
 	load := func() (assignment, error) { return read[assignment](p, time.Now(), "qa", s, u, key) }
 	a, err := load()
-	if err != nil || a.Protocol != "mcp" && a.Protocol != "bridge" || a.Definition == "" || a.Instance == "" || a.Revision == "" || a.ProofTTL <= 0 || a.ProofTTL > 24*time.Hour || a.MaxTokens <= 0 || a.MaxCost < 0 || a.Currency == "" {
+	route, ok := routing.Resolve("external", a.Protocol)
+	if err != nil || !ok || route.Executor != routing.Claim || a.Definition == "" || a.Instance == "" || a.Revision == "" || a.ProofTTL <= 0 || a.ProofTTL > 24*time.Hour || a.MaxTokens <= 0 || a.MaxCost < 0 || a.Currency == "" {
 		return w, v.ErrDenied
 	}
 	l := a.Lease
@@ -64,7 +66,7 @@ func (p policy) workerFor(ctx context.Context, s platform.Scope, u v.Subject, ru
  and t.operation_key=$3 and t.input_version_id=$4 and t.role='qa' for share of j,t`, l.ID, u.RunID, key, u.VersionID).Scan(&ok) == nil && ok
 		}
 		if tx.QueryRow(ctx, `select true from work_items j join agent_definitions d on d.id=$1 and d.role='qa'
- join ai_providers p on p.id=d.provider_id and p.enabled and p.kind='external'
+ join ai_providers p on p.id=d.provider_id and p.enabled and p.kind='external' and p.endpoint_mode=$2
  join connection_grants g on g.id=p.grant_id and g.revoked_at is null and 'invoke'=any(g.actions)
  join connections c on c.id=g.connection_id and c.enabled and c.kind=$2
  join agent_instances i on i.definition_id=d.id and i.id=$3 and i.revoked_at is null and i.credential_hash is not null

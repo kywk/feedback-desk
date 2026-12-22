@@ -62,7 +62,8 @@ func TestAdminPG(t *testing.T) {
 		exec("insert into instructions(id,organization_id,workspace_id,role,version,body,knowledge_refs,allowed_tools,allowed_commands) values($1,$2,$3,$4,1,'test','{}','{read}','{}')", id(), org, ws, role)
 	}
 	mux := http.NewServeMux()
-	Register(mux, pool)
+	discovery := &syntheticCatalog{db: db}
+	RegisterServices(mux, pool, Services{Discovery: discovery})
 	base := "/api/v1/workspaces/" + ws + "/"
 	call := func(status int, method, path, body, key, match string) object {
 		t.Helper()
@@ -95,7 +96,7 @@ func TestAdminPG(t *testing.T) {
 	exec("insert into workspace_members(id,organization_id,workspace_id,member_id,state) values($1,$2,$3,$4,'active')", otherMember, org, other, member)
 	exec("insert into member_roles(id,organization_id,workspace_id,member_id,role) values($1,$2,$3,$4,'admin')", id(), org, other, otherMember)
 	providers := base + "agent-providers"
-	body := fmt.Sprintf(`{"grantId":"%s","protocol":"bridge"}`, grant)
+	body := fmt.Sprintf(`{"grantId":"%s","kind":"external","protocol":"bridge"}`, grant)
 	call(400, "POST", providers, body, "", "")
 	call(400, "POST", providers, strings.Replace(body, "}", `,"apiKey":"synthetic"}`, 1), "k", "")
 	call(400, "POST", providers, strings.Replace(body, "}", `,"protocol":"bridge"}`, 1), "k", "")
@@ -106,11 +107,11 @@ func TestAdminPG(t *testing.T) {
 	managed, mg, ref := id(), id(), id()
 	exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'llm','local','synthetic','local',true,'healthy')", managed, org)
 	exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'model','{invoke}')", mg, org, ws, managed)
-	model := fmt.Sprintf(`{"grantId":"%s","protocol":"responses"}`, mg)
+	model := fmt.Sprintf(`{"grantId":"%s","kind":"managed","protocol":"responses"}`, mg)
 	call(422, "POST", providers, model, "model", "")
 	exec("insert into secrets(id,organization_id,provider,key_version,secret_ref) values($1,$2,'synthetic','1','synthetic-ref')", ref, org)
 	exec("update connections set secret_id=$1 where id=$2", ref, managed)
-	call(200, "POST", providers, model, "model", "")
+	managedID := call(200, "POST", providers, model, "model", "")["resourceId"].(string)
 	agents := base + "agents"
 	var def string
 	for _, role := range []string{"pm", "rd", "reviewer", "qa"} {
@@ -185,6 +186,162 @@ func TestAdminPG(t *testing.T) {
 	original := late["code"]
 	late["code"] = expired
 	call(401, "POST", exchange, payload(late), "", "")
+	rules := base + "agent-rules"
+	get := rules + "?role=qa&phase=verification&state="
+	if call(200, "GET", get+"draft", "", "", "")["etag"] != `"v0"` {
+		t.Fatal("empty collection")
+	}
+	empty := `{"role":"qa","phase":"verification","candidates":[]}`
+	call(428, "POST", rules, empty, "draft", "")
+	call(200, "POST", rules, empty, "draft", `"v0"`)
+	call(422, "POST", rules+"/activate", `{"role":"qa","phase":"verification","version":1}`, "publish", `"v1"`)
+	candidate := fmt.Sprintf(`{"definitionId":"%s","priority":1,"ticketTypes":[],"repositoryIds":[],"capabilities":["text"],"dataLevel":"basic","tools":[],"fallback":false,"tokenLimit":500,"costLimit":100,"currency":"USD"}`, def)
+	otherQA := call(200, "POST", agents, fmt.Sprintf(`{"providerId":"%s","role":"qa","capabilities":["text","read"],"instructionRevision":1}`, managedID), "otherQA", "")["resourceId"].(string)
+	primary := strings.NewReplacer(def, otherQA, `"priority":1`, `"priority":0`, `"fallback":false`, `"fallback":true`).Replace(candidate)
+	draft := strings.Replace(empty, "[]", "["+primary+","+candidate+"]", 1)
+	call(409, "POST", rules, draft, "draft", `"v0"`)
+	call(412, "POST", rules, draft, "next", `"v0"`)
+	call(200, "POST", rules, draft, "next", `"v1"`)
+	call(200, "POST", rules+"/activate", `{"role":"qa","phase":"verification","version":2}`, "publish", `"v2"`)
+	if call(200, "POST", rules, draft, "next", `"v1"`)["etag"] != `"v2"` {
+		t.Fatal("replay")
+	}
+	active := call(200, "GET", get+"active", "", "", "")
+	if active["etag"] != `"v3"` || len(active["candidates"].([]any)) != 2 {
+		t.Fatal("active collection")
+	}
+	call(200, "GET", base+"agent-usage", "", "", "")
+	if call(200, "GET", base+"agent-audit?limit=1", "", "", "")["nextCursor"] != "1" {
+		t.Fatal("page")
+	}
+	binding, tid, inputID := id(), id(), id()
+	exec("insert into source_bindings(id,organization_id,workspace_id,kind,sync_mode,trigger_mode,filters,allowed_actions,enabled_at,writer_epoch) values($1,$2,$3,'builtin','builtin','manual','{}','{read}',now(),1)", binding, org, ws)
+	exec("insert into tickets(id,organization_id,workspace_id,binding_id,instance_key,external_id,display_key,reporter_ref,status,phase,control,current_revision) values($1,$2,$3,$4,'builtin','sample','T-1','synthetic','open','verification','active',1)", tid, org, ws, binding)
+	exec("insert into ticket_versions(id,organization_id,workspace_id,ticket_id,revision,source_revision,input_digest,title,description,labels,snapshot) values($1,$2,$3,$4,1,'v1','synthetic','sample','','{}','{}')", inputID, org, ws, tid)
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		s := request{Context: ctx, Tx: tx, org: org, ws: ws}
+		s.actor.UserID = user
+		if err := s.scope(); err != nil {
+			return err
+		}
+		in := DispatchInput{Ticket: tid, Input: inputID, Role: "qa", Phase: "verification", Required: []string{"text"}, Permit: func(p Plan) bool { return p.Candidate.Definition == def }}
+		plan, err := PlanDispatch(ctx, tx, in)
+		if err != nil {
+			return err
+		}
+		if plan.Reason != "fallback_before_send" || plan.Instance == "" {
+			t.Fatal("pre-send fallback")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	selection := base + "tickets/" + tid + "/agent-selection"
+	choose := fmt.Sprintf(`{"role":"qa","phase":"verification","definitionId":"%s","policyVersion":2}`, def)
+	call(412, "POST", selection, choose, "choose", `"v2"`)
+	call(200, "POST", selection, choose, "choose", `"v1"`)
+	call(412, "POST", selection, choose, "stale", `"v1"`)
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		s := request{Context: ctx, Tx: tx, org: org, ws: ws}
+		s.actor.UserID = user
+		if err := s.scope(); err != nil {
+			return err
+		}
+		in := DispatchInput{Ticket: tid, Input: inputID, Role: "qa", Phase: "verification", Required: []string{"text"}, Permit: func(p Plan) bool { return p.Candidate.Level == "basic" }}
+		plan, err := PlanDispatch(ctx, tx, in)
+		if err != nil {
+			return err
+		}
+		if plan.Instance == "" || plan.Reason != "manual_selection" || plan.Policy != 2 || plan.Candidate.Definition != def {
+			t.Fatal("selection ignored")
+		}
+		in.Permit = func(Plan) bool { return false }
+		if _, err = PlanDispatch(ctx, tx, in); err == nil {
+			t.Fatal("egress denied")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	policy, run, work, task, attempt := id(), id(), id(), id(), id()
+	exec("insert into policies(id,organization_id,workspace_id,version,max_risk,max_parallel,enabled) values($1,$2,$3,1,1,1,true)", policy, org, ws)
+	exec("insert into workflow_runs(id,organization_id,workspace_id,ticket_id,version_id,policy_id,round,trigger_ref,state) values($1,$2,$3,$4,$5,$6,1,'sample','running')", run, org, ws, tid, inputID, policy)
+	exec("insert into work_items(id,organization_id,workspace_id,run_id,stage,dedup_key,state,priority,available_at,attempts,lease_token,writer_epoch) values($1,$2,$3,$4,'verification','sample','reconciling',1,now(),1,1,1)", work, org, ws, run)
+	exec("insert into agent_tasks(id,organization_id,workspace_id,work_id,role,input_version_id,policy_id,operation_key,authorization_digest,input,state,deadline) values($1,$2,$3,$4,'qa',$5,$6,'sample','sample','{}','reconciling',now())", task, org, ws, work, inputID, policy)
+	exec("insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,lease_token,state,started_at) values($1,$2,$3,$4,1,$5,1,'reconciling',now())", attempt, org, ws, task, def)
+	exec(`insert into agent_attempt_events(id,organization_id,workspace_id,attempt_id,event_key,kind,summary) values($1,$2,$3,$4,'sample','waiting','{"summary":"pending","stopVerified":true,"internal":"hidden"}')`, id(), org, ws, attempt)
+	exec("insert into agent_usage(id,organization_id,workspace_id,attempt_id,meter_key,source,quality,unit) values($1,$2,$3,$4,'sample','bridge','unknown','cost')", id(), org, ws, attempt)
+	call(409, "POST", selection, choose, "unknown", `"v2"`)
+	events := call(200, "GET", base+"tasks/"+task+"/events", "", "", "")["items"].([]any)
+	if len(events) != 1 || strings.Contains(fmt.Sprint(events), "hidden") || events[0].(map[string]any)["releaseVerified"] != false || events[0].(map[string]any)["stopVerified"] != true {
+		t.Fatal("event projection")
+	}
+	meters := call(200, "GET", base+"agent-usage", "", "", "")["items"].([]any)
+	if value, ok := meters[0].(map[string]any)["amount"]; !ok || value != nil {
+		t.Fatal("unknown cost")
+	}
+	exec("update tickets set control='manual_takeover' where id=$1", tid)
+	call(409, "POST", selection, choose, "late", `"v3"`)
+	trial := fmt.Sprintf(`{"definitionId":"%s","sampleId":"synthetic_basic","confirmed":true}`, def)
+	call(422, "POST", base+"agent-trials", strings.Replace(trial, "true", "false", 1), "trial", tag)
+	call(503, "POST", base+"agent-trials", trial, "trial", tag)
+	gateway, gid := id(), id()
+	exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health,secret_id) values($1,$2,'corgi','gateway','synthetic','gateway',true,'healthy',$3)", gateway, org, ref)
+	exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'parent','{invoke,discover,create_subproject}')", gid, org, ws, gateway)
+	reg := fmt.Sprintf(`{"kind":"corgi","protocol":"a2a_1.0","grantId":"%s"}`, gid)
+	pid := call(200, "POST", providers, reg, "gateway", "")["resourceId"].(string)
+	pathGateway := providers + "/" + pid
+	bind := `{"parentRef":"parent","enabled":true}`
+	if call(200, "POST", pathGateway+"/binding", bind, "bind", `"v1"`)["state"] != "active" {
+		t.Fatal("binding")
+	}
+	call(200, "POST", pathGateway+"/binding", bind, "bind", `"v1"`)
+	if discovery.calls != 1 {
+		t.Fatal("duplicate discovery")
+	}
+	view := call(200, "GET", pathGateway, "", "", "")
+	if view["etag"] != `"v3"` {
+		t.Fatal("provider revision")
+	}
+	data := fmt.Sprintf(`{"providerId":"%s","role":"pm","capabilities":["text"],"instructionRevision":1,"targetAlias":"bot"}`, pid)
+	aliasID := call(200, "POST", agents, data, "alias", "")["resourceId"].(string)
+	checkAlias := func() error {
+		return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+			s := request{Context: ctx, Tx: tx, org: org, ws: ws}
+			s.actor.UserID = user
+			if err := s.scope(); err != nil {
+				return err
+			}
+			return CheckCatalog(ctx, tx, aliasID, "pm")
+		})
+	}
+	if err := checkAlias(); err != nil {
+		t.Fatal(err)
+	}
+	page := call(200, "GET", pathGateway+"/catalog", "", "", "")
+	if !strings.Contains(fmt.Sprint(page), "definitionId") {
+		t.Fatal("catalog definition")
+	}
+	discovery.fail = true
+	if call(200, "POST", pathGateway+"/sync", `{"version":3}`, "sync", `"v3"`)["state"] != "failed" {
+		t.Fatal("failed refresh")
+	}
+	if checkAlias() == nil {
+		t.Fatal("stale catalog allowed")
+	}
+	call(422, "POST", agents, data, "alias2", "")
+	call(200, "POST", pathGateway+"/binding", `{"enabled":false}`, "disable", `"v3"`)
+	discovery.fail = false
+	call(200, "POST", pathGateway+"/binding", bind, "enable", `"v4"`)
+	exec("update connections set health='unknown' where id=$1", gateway)
+	call(422, "POST", agents, data, "alias3", "")
+	exec("update connection_grants set actions='{discover}' where id=$1", gid)
+	call(200, "POST", pathGateway+"/sync", `{"version":5}`, "discover-only", `"v5"`)
+	only := call(200, "GET", pathGateway+"/catalog", "", "", "")["items"].([]any)
+	if len(only) != 1 || only[0].(map[string]any)["mode"] != "disabled" || len(only[0].(map[string]any)["definitions"].([]any)) != 0 {
+		t.Fatal("discover is not invoke")
+	}
+	call(422, "POST", agents, data, "discover-only", "")
 	exec("delete from member_roles where member_id=$1", wm)
 	late["code"] = original
 	call(401, "POST", exchange, payload(late), "", "")
@@ -192,4 +349,25 @@ func TestAdminPG(t *testing.T) {
 	call(403, "GET", agents, "", "", "")
 	exec("update workspace_members set state='suspended' where id=$1", wm)
 	call(404, "GET", agents, "", "", "")
+}
+
+type syntheticCatalog struct {
+	db    *pgx.Conn
+	calls int
+	key   string
+	fail  bool
+}
+
+func (d *syntheticCatalog) Discover(ctx context.Context, q DiscoveryRequest) (Snapshot, error) {
+	d.calls++
+	if d.key == "" {
+		d.key = q.CreationKey
+	}
+	if d.key == "" || d.key != q.CreationKey || d.fail {
+		return Snapshot{}, fmt.Errorf("unavailable")
+	}
+	if _, err := d.db.Exec(ctx, "select id from ai_providers where id=$1 for update nowait", q.Provider); err != nil {
+		return Snapshot{}, err
+	}
+	return Snapshot{Subproject: "child", ETag: "catalog", Targets: []Target{{Alias: "bot", Name: "synthetic", Roles: []string{"pm"}, Capabilities: []string{"text"}, Mode: "execution", State: "available", Card: "digest"}}}, nil
 }

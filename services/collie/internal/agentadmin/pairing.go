@@ -16,7 +16,7 @@ import (
 const external = ` from agent_definitions d join ai_providers p on p.id=d.provider_id
  join connection_grants g on g.id=p.grant_id join connections c on c.id=g.connection_id
  join workspaces w on w.id=d.workspace_id join organizations o on o.id=w.organization_id
- where p.enabled and p.kind='external' and c.enabled and c.kind in ('bridge','mcp') and c.kind=p.endpoint_mode
+ where (c.private_workspace_id is null or c.private_workspace_id=p.workspace_id) and p.enabled and p.kind='external' and c.enabled and c.kind in ('bridge','mcp') and c.kind=p.endpoint_mode
  and g.revoked_at is null and 'invoke'=any(g.actions) and w.state='active' and o.state='active'
  and d.id=$1 for share of p,g,c,w,o`
 
@@ -25,7 +25,7 @@ func (s *request) issue(instance string, v registration) (string, error) {
 	if e := s.row("select true"+external, s.target).Scan(&ok); e != nil {
 		return "", e
 	}
-	if s.match != definitionTag(s.target) {
+	if s.match != tag(1) {
 		return "", problem(412)
 	}
 	_, e := s.Exec(s.Context, `insert into agent_instances(id,organization_id,workspace_id,definition_id,name,max_parallel) values($1,$2,$3,$4,$5,$6)`, instance, s.org, s.ws, s.target, v.Name, v.Concurrency)

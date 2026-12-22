@@ -2,6 +2,7 @@
 package verificationagent
 
 import (
+	"collie-contracts/routing"
 	"context"
 	"encoding/json"
 	"errors"
@@ -103,7 +104,8 @@ func (w Worker) prepare(ctx context.Context, s platform.Scope, q v.Subject, runs
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		if w.Executor == nil && w.Route.Source != "external" || r.MaxTokens < 0 || r.MaxCost < 0 {
+		route, ok := routing.Resolve(w.Route.Source, w.Route.Protocol)
+		if !ok || (route.Executor == routing.Claim) != (w.Route.Instance != "") || w.Executor == nil && route.Executor != routing.Claim || r.MaxTokens < 0 || r.MaxCost < 0 {
 			return agent.ErrDenied
 		}
 		var revision, policy, instruction string
@@ -156,7 +158,7 @@ func (w Worker) Assess(ctx context.Context, s platform.Scope, q v.Subject, runs 
 	if t.Key != r.Key || t.Work != r.Work || t.WorkLease != r.WorkLease || t.WriterEpoch != r.WriterEpoch || t.Version != r.Version || t.Phase != r.Phase {
 		return v.Assessment{}, agent.ErrConflict
 	}
-	if fresh && t.Route.Source != "external" {
+	if fresh && !ClaimRoute(t.Route) {
 		// Revalidate after the dispatch transaction and before projecting any input.
 		err = platform.WithScope(ctx, w.Proofs.DB, s, func(tx pgx.Tx) error {
 			if _, err := w.Proofs.Check(ctx, tx, s, q, proof.Access{Runs: runs}); err != nil {
@@ -205,7 +207,11 @@ func advance(ctx context.Context, s platform.Scope, store applier, exec agent.Ex
 	default:
 		return t, proof.ErrBlocked
 	}
-	if t.Route.Source == "external" {
+	route, ok := routing.Resolve(t.Route.Source, t.Route.Protocol)
+	if !ok || (route.Executor == routing.Claim) != (t.Route.Instance != "") {
+		return t, agent.ErrDenied
+	}
+	if route.Executor == routing.Claim {
 		return t, ErrPending
 	}
 	if exec == nil {
@@ -323,4 +329,9 @@ func stopTask(ctx context.Context, s platform.Scope, store applier, exec agent.E
 		return errors.Join(err, ErrPending)
 	}
 	return nil
+}
+
+func ClaimRoute(r agent.Route) bool {
+	route, ok := routing.Resolve(r.Source, r.Protocol)
+	return ok && route.Executor == routing.Claim && r.Instance != ""
 }

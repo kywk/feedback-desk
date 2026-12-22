@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"collie/internal/agent"
+	"collie/internal/agentadmin"
 	"collie/internal/analysis"
 	"collie/internal/platform"
 	"collie/internal/repair"
@@ -122,13 +123,16 @@ func (w *worker) destination(ctx context.Context, tx pgx.Tx) error {
 	if w.review != nil {
 		role = "reviewer"
 	}
+	if err := agentadmin.CheckCatalog(ctx, tx, c.Definition, role); err != nil {
+		return err
+	}
 	var ok bool
 	return tx.QueryRow(ctx, `select true from agent_definitions d join ai_providers a on a.id=d.provider_id
  join connection_grants g on g.id=a.grant_id join connections c on c.id=g.connection_id
  join instructions i on i.id=d.instruction_id
- where d.id=$1 and d.role=$9 and d.target=$2 and a.id=$3 and a.row_version=$4 and a.kind='corgi' and a.enabled and a.parent_ref=$5
+ where d.id=$1 and d.role=$9 and d.target=$2 and a.id=$3 and a.row_version=$4 and a.kind='corgi' and a.endpoint_mode='a2a_1.0' and a.enabled and a.parent_ref=$5
  and c.kind='corgi' and c.enabled and c.endpoint=$6 and c.secret_id is not null and (c.private_workspace_id is null or c.private_workspace_id=d.workspace_id)
- and g.revoked_at is null and g.resource_ref=$2 and 'invoke'=any(g.actions)
+ and g.revoked_at is null and g.resource_ref=a.parent_ref and 'invoke'=any(g.actions)
  and i.id=$7 and i.version::text=$8 and i.role=d.role and (
  (d.role='rd' and 'read'=any(i.allowed_tools) and 'modify'=any(i.allowed_tools))
  or (d.role='reviewer' and cardinality(i.allowed_tools)=0 and cardinality(i.allowed_commands)=0 and cardinality(i.knowledge_refs)=0))

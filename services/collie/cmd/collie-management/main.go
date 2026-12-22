@@ -151,7 +151,7 @@ func managementRoutes(pool *pgxpool.Pool, reader source.Reader) *http.ServeMux {
 	analysisapi.Register(mux, pool, cfg)
 	repository.Register(mux, pool, cfg)
 	workspace.Register(mux, pool)
-	agentadmin.Register(mux, pool)
+	agentadmin.RegisterServices(mux, pool, agentadmin.Services{Reader: reader})
 	retention.Register(mux, pool)
 	template.Register(mux, pool)
 	workspace.RegisterConnections(mux, pool)

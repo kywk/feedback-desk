@@ -121,6 +121,76 @@ func TestConnectionManagement(t *testing.T) {
 	call("POST", c, strings.Replace(body, secret, uuid(), 1), uuid(), "", 404)
 	call("POST", c, strings.Replace(body, server.URL, "https://other.invalid", 1), uuid(), "", 422)
 	id := call("POST", c, body, "create", "", 200)["connectionId"].(string)
+	// AI connection, stale probe and catalog invalidation in the same tenant.
+	func() {
+		t.Setenv("COLLIE_AI_PROBE_CIDRS", "0.0.0.0/0")
+		a2a := strings.Replace(strings.Replace(body, "jira", "a2a", 1), user, uuid(), 1)
+		call("POST", c, a2a, uuid(), "", 422)
+		a2a = a2a[:len(a2a)-1] + `,"authScheme":"bearer"}`
+		call("POST", c, strings.Replace(a2a, "bearer", "basic", 1), uuid(), "", 422)
+		call("POST", c, strings.Replace(a2a, "a2a", "llm", 1), uuid(), "", 422)
+		created := call("POST", c, a2a, uuid(), "", 200)
+		aid := created["connectionId"].(string)
+		ap := c + "/" + aid
+		checks := created["checks"].(map[string]any)
+		if created["authScheme"] != "bearer" || created["version"] != float64(1) || len(checks) != 7 {
+			t.Fatal("AI response")
+		}
+		for _, v := range checks {
+			if v != "unknown" {
+				t.Fatal("unverified permission")
+			}
+		}
+		get(ap)
+		pending := connectionRequest{probe: true, request: request{ctx: ctx, actor: s.actor, org: org, id: aid, resource: "connection", key: uuid(), match: tag}}
+		must(pool.QueryRow(ctx, "select id::text from credentials where user_id=$1", user).Scan(&pending.actor.CredentialID))
+		_, _, err := pending.transaction(pool, "POST")
+		must(err)
+		if pending.probeURL != server.URL || pool.Stat().AcquiredConns() != 0 {
+			t.Fatal("probe holds transaction")
+		}
+		result := call("POST", ap+"/probe", "", uuid(), tag, 200)
+		if result["failureReason"] != "denied" || result["checks"].(map[string]any)["transport"] != "denied" {
+			t.Fatal("network policy")
+		}
+		pending.probeOutcome = "healthy"
+		if _, _, err = pending.transaction(pool, "POST"); err != problem("stale_version") {
+			t.Fatal("stale probe", err)
+		}
+		actions := `{"connectionId":"` + aid + `","resourceRef":"fixture","actions":["read","discover","invoke","cancel"]}`
+		sub := strings.Replace(actions, `"cancel"`, `"cancel","create_subproject"`, 1)
+		call("POST", g, sub, uuid(), "", 422)
+		corgi := call("POST", c, strings.Replace(strings.Replace(body, "jira", "corgi", 1), user, uuid(), 1), uuid(), "", 200)
+		call("POST", g, strings.Replace(sub, aid, corgi["connectionId"].(string), 1), uuid(), "", 200)
+		ag := call("POST", g, actions, uuid(), "", 200)["grantId"].(string)
+		fixture, err := pool.Begin(ctx)
+		must(err)
+		defer fixture.Rollback(ctx)
+		s.tx = fixture
+		must(s.scope(org, ws))
+		provider := uuid()
+		must(s.exec(`insert into ai_providers(id,organization_id,workspace_id,grant_id,kind,endpoint_mode,enabled,config) values($1,$2,$3,$4,'external','a2a_1.0',true,'{}')`, provider, org, ws, ag))
+		must(s.exec(`insert into ai_catalogs(id,organization_id,workspace_id,provider_id,provider_version,grant_version,connection_version,scope_ref,state,last_success_at) values($1,$2,$3,$4,1,1,2,'fixture','ready',now())`, uuid(), org, ws, provider))
+		must(fixture.Commit(ctx))
+		update := `{"name":"` + uuid() + `","endpoint":"` + server.URL + `","enabled":true,"secretRef":"` + secret + `","authScheme":"api_key"}`
+		get(c + "/" + id)
+		call("PUT", c+"/"+id, update, "", tag, 422)
+		get(ap)
+		changed := call("PUT", ap, update, "", tag, 200)
+		if changed["authScheme"] != "api_key" || changed["health"] != "unknown" || changed["version"] != float64(3) || get(g + "/" + ag)["revokedAt"] == nil {
+			t.Fatal("auth rotation")
+		}
+		verify, err := pool.Begin(ctx)
+		must(err)
+		defer verify.Rollback(ctx)
+		s.tx = verify
+		must(s.scope(org, ws))
+		var stale bool
+		must(s.row("select state='stale' from ai_catalogs where provider_id=$1", provider).Scan(&stale))
+		if !stale {
+			t.Fatal("catalog still ready")
+		}
+	}()
 	if call("POST", c, body, "create", "", 200)["connectionId"] != id {
 		t.Fatal("replay")
 	}
@@ -214,4 +284,33 @@ func TestConnectionManagement(t *testing.T) {
 	_, e = pool.Exec(ctx, "update credentials set revoked_at=now() where user_id=$1", user)
 	must(e)
 	call("GET", g, "", "", "", 401)
+}
+
+func TestConnectionChecks(t *testing.T) {
+	for _, kind := range strings.Fields("llm mcp bridge corgi a2a") {
+		for reason, want := range map[string]string{"timeout": "unavailable", "unauthorized": "allowed", "denied": "denied", "": "allowed"} {
+			data := object{"kind": kind, "health": "failed", "failureReason": reason}
+			if reason == "" {
+				data["health"] = "healthy"
+			}
+			addChecks(data, 4)
+			checks := data["checks"].(object)
+			if checks["transport"] != want || checks["identity"] != "unknown" || checks["invoke"] != "unknown" {
+				t.Fatal(kind, reason)
+			}
+		}
+	}
+	for _, addr := range []string{"127.0.0.1:443", "[::1]:443", "169.254.169.254:443", "[::ffff:127.0.0.1]:443"} {
+		if allowedProbeAddress(addr, "0.0.0.0/0,::/0") {
+			t.Fatal(addr)
+		}
+	}
+	t.Setenv("COLLIE_AI_PROBE_CIDRS", "")
+	if _, err := probeTransport(true).DialContext(t.Context(), "tcp", "fixture.invalid:443"); err != problem("endpoint_denied") {
+		t.Fatal("missing network policy")
+	}
+	const dest = "192.0.2.1:443"
+	if !allowedProbeAddress(dest, "192.0.2.0/24") || allowedProbeAddress(dest, "") || allowedProbeAddress(dest, "198.51.100.0/24") {
+		t.Fatal("CIDR")
+	}
 }

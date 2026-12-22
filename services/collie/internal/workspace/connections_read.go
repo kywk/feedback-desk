@@ -11,7 +11,7 @@ const connectionView = `select id::text,row_version,jsonb_strip_nulls(jsonb_buil
 'connectionId',id,'name',name,'kind',kind,'endpoint',endpoint,'secretRef',secret_id,
 'privateWorkspaceId',private_workspace_id,'instanceKey',instance_key,'enabled',enabled,
 'health',case when health in ('unhealthy','degraded') then 'failed' else health end,
-'checkedAt',checked_at,
+'authScheme',auth_scheme,'checkedAt',checked_at,
 'lastSuccessAt',case when health='healthy' then checked_at when health<>'unknown' then
  (select max(a.created_at) from audit_logs a where a.target_ref=c.id::text and a.action='probeConnection'
  and a.before_digest=c.instance_key and outcome='healthy') end,
@@ -57,6 +57,9 @@ func (s *connectionRequest) fetch() (object, string, error) {
 		batch, e := pgx.CollectRows(rows, func(r pgx.CollectableRow) (item, error) {
 			var v item
 			e := r.Scan(&v.id, &v.version, &v.data)
+			if e == nil {
+				addChecks(v.data, v.version)
+			}
 			return v, e
 		})
 		if e != nil {
@@ -85,4 +88,30 @@ func (s *connectionRequest) fetch() (object, string, error) {
 		data = append(data, v.data)
 	}
 	return object{"items": data, "nextCursor": next}, "", nil
+}
+
+// HEAD carries no credentials. Even a successful response says nothing
+// about the managed identity or any individual permission.
+func addChecks(data object, version int64) {
+	switch data["kind"] {
+	case "llm", "mcp", "bridge", "corgi", "a2a":
+	default:
+		return
+	}
+	transport := "unknown"
+	switch data["health"] {
+	case "healthy":
+		transport = "allowed"
+	case "failed":
+		switch data["failureReason"] {
+		case "timeout", "unavailable":
+			transport = "unavailable"
+		case "denied":
+			transport = "denied"
+		case "unauthorized":
+			transport = "allowed"
+		}
+	}
+	data["version"] = version
+	data["checks"] = object{"transport": transport, "identity": "unknown", "discover": "unknown", "invoke": "unknown", "read": "unknown", "cancel": "unknown", "createSubproject": "unknown"}
 }

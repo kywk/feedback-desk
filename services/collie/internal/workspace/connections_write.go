@@ -71,8 +71,13 @@ func (s *connectionRequest) change(method string) (object, error) {
 		if old["enabled"] != true {
 			return nil, conflict
 		}
+		if s.probeOutcome == "" {
+			s.probeURL = endpoint
+			s.probeAI = old["checks"] != nil
+			return nil, nil
+		}
 		instance = digest(s.org, old["kind"], endpoint)
-		outcome = probeEndpoint(s.ctx, endpoint, &http.Transport{DisableKeepAlives: true})
+		outcome = s.probeOutcome
 		health := "unhealthy"
 		if outcome == "healthy" {
 			health = "healthy"
@@ -117,8 +122,16 @@ func (s *connectionRequest) change(method string) (object, error) {
 
 func (s *connectionRequest) saveConnection(old object) error {
 	f := s.fields
+	scheme := f["authScheme"]
+	if old != nil && scheme == "" {
+		scheme, _ = old["authScheme"].(string)
+	}
+	if old != nil && (old["kind"] == "a2a") != (scheme != "") {
+		return badInput
+	}
+	schemeChanged := old != nil && scheme != "" && scheme != old["authScheme"]
 	// Removing approval must not prevent administrators from disabling a site.
-	disabling := old != nil && !s.enabled && old["endpoint"] == f["endpoint"] && old["secretRef"] == f["secretRef"]
+	disabling := !schemeChanged && old != nil && !s.enabled && old["endpoint"] == f["endpoint"] && old["secretRef"] == f["secretRef"]
 	if !disabling && !approvedConnection(f["endpoint"]) {
 		return problem("endpoint_denied")
 	}
@@ -134,10 +147,10 @@ func (s *connectionRequest) saveConnection(old object) error {
 			}
 		}
 		// The composite FK validates the secret without granting read access.
-		return s.exec(`insert into connections(id,organization_id,kind,name,endpoint,instance_key,secret_id,private_workspace_id,enabled,health)
- values($1,$2,$3,$4,$5,$6,$7,nullif($8,'')::uuid,true,'unknown')`, s.id, s.org, f["kind"], f["name"], f["endpoint"], digest(s.org, f["kind"], f["endpoint"]), f["secretRef"], ws)
+		return s.exec(`insert into connections(id,organization_id,kind,name,endpoint,instance_key,secret_id,private_workspace_id,enabled,health,auth_scheme)
+ values($1,$2,$3,$4,$5,$6,$7,nullif($8,'')::uuid,true,'unknown',nullif($9,''))`, s.id, s.org, f["kind"], f["name"], f["endpoint"], digest(s.org, f["kind"], f["endpoint"]), f["secretRef"], ws, scheme)
 	}
-	changed := old["endpoint"] != f["endpoint"] || old["secretRef"] != f["secretRef"] || old["enabled"] != s.enabled
+	changed := schemeChanged || old["endpoint"] != f["endpoint"] || old["secretRef"] != f["secretRef"] || old["enabled"] != s.enabled
 	// Lock workspaces before the connection, in the same order as review.
 	var ids []string
 	if changed {
@@ -147,8 +160,8 @@ func (s *connectionRequest) saveConnection(old object) error {
 			return err
 		}
 	}
-	if e := s.exec(`update connections set name=$2,endpoint=$3,instance_key=$4,secret_id=$5,enabled=$6,
- health=case when $7 then 'unknown' else health end,checked_at=case when $7 then null else checked_at end where id=$1`, s.id, f["name"], f["endpoint"], digest(s.org, old["kind"], f["endpoint"]), f["secretRef"], s.enabled, changed); e != nil {
+	if e := s.exec(`update connections set name=$2,endpoint=$3,instance_key=$4,secret_id=$5,enabled=$6,auth_scheme=nullif($8,''),
+ health=case when $7 then 'unknown' else health end,checked_at=case when $7 then null else checked_at end where id=$1`, s.id, f["name"], f["endpoint"], digest(s.org, old["kind"], f["endpoint"]), f["secretRef"], s.enabled, changed, scheme); e != nil {
 		return e
 	}
 	for _, ws := range ids {
@@ -165,9 +178,21 @@ func (s *connectionRequest) saveConnection(old object) error {
 func (s *connectionRequest) grant() error {
 	f := s.fields
 	var enabled bool
-	var endpoint string
-	if e := s.row("select enabled,endpoint from connections where id=$1 and secret_id is not null for share", f["connectionId"]).Scan(&enabled, &endpoint); e != nil {
+	var endpoint, kind string
+	if e := s.row("select enabled,endpoint,kind from connections where id=$1 and secret_id is not null for share", f["connectionId"]).Scan(&enabled, &endpoint, &kind); e != nil {
 		return e
+	}
+	for _, a := range s.assigned {
+		switch a {
+		case "create_subproject":
+			if kind != "corgi" {
+				return badInput
+			}
+		case "discover", "cancel":
+			if kind != "corgi" && kind != "a2a" && kind != "llm" && kind != "mcp" && kind != "bridge" {
+				return badInput
+			}
+		}
 	}
 	if !enabled {
 		return conflict
@@ -192,7 +217,10 @@ func (s *connectionRequest) invalidate(connection, grant string) error {
 	// lock still excludes approvals and target checks.
 	versions, err := s.ids(`with revoked as (
  update connection_grants set revoked_at=clock_timestamp()
- where connection_id=$1 and ($2::text='' or id::text=$2) and revoked_at is null returning id), disabled as (
+ where connection_id=$1 and ($2::text='' or id::text=$2) and revoked_at is null returning id), stale as (
+ update ai_catalogs set state='stale' where provider_id in
+ (select id from ai_providers where grant_id in (select id from revoked))
+ ), disabled as (
  update source_bindings set enabled_at=null,writer_epoch=writer_epoch+1 where grant_id in (select id from revoked))
  select distinct w.version_id::text
  from revoked g join repositories r on r.grant_id=g.id
@@ -221,6 +249,9 @@ func probeEndpoint(ctx context.Context, endpoint string, transport http.RoundTri
 	}
 	resp, e := client.Do(req)
 	if e != nil {
+		if errors.Is(e, problem("endpoint_denied")) {
+			return "denied"
+		}
 		var n net.Error
 		if errors.As(e, &n) && n.Timeout() {
 			return "timeout"

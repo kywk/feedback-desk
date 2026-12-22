@@ -19,8 +19,10 @@ import (
 
 type connectionRequest struct {
 	request
-	probe   bool
-	enabled bool
+	probe                  bool
+	enabled                bool
+	probeURL, probeOutcome string
+	probeAI                bool
 }
 
 // RegisterConnections mounts session-only organization connections and workspace grants.
@@ -85,6 +87,17 @@ func (s *connectionRequest) handle(pool *pgxpool.Pool, r *http.Request) (object,
 	if e := s.input(r); e != nil {
 		return nil, "", e
 	}
+	data, tag, err := s.transaction(pool, r.Method)
+	if err != nil || s.probeURL == "" {
+		return data, tag, err
+	}
+	// Release all locks and the pool slot before DNS, TLS or HTTP. The second
+	// transaction repeats authorization, replay lookup and If-Match validation.
+	s.probeOutcome = probeEndpoint(s.ctx, s.probeURL, probeTransport(s.probeAI))
+	return s.transaction(pool, r.Method)
+}
+
+func (s *connectionRequest) transaction(pool *pgxpool.Pool, method string) (object, string, error) {
 	tx, e := pool.Begin(s.ctx)
 	if e != nil {
 		return nil, "", e
@@ -95,22 +108,22 @@ func (s *connectionRequest) handle(pool *pgxpool.Pool, r *http.Request) (object,
 	if s.ws != "" {
 		s.resource = "workspace"
 	}
-	if e = s.authorize(r.Method); e != nil {
+	if e = s.authorize(method); e != nil {
 		return nil, "", e
 	}
 	if s.ws != "" {
-		if !s.orgAdmin && (r.Method != "GET" || !slices.Contains(s.roles, "workspace_admin")) {
+		if !s.orgAdmin && (method != "GET" || !slices.Contains(s.roles, "workspace_admin")) {
 			return nil, "", denied
 		}
 		var active bool
 		lock := "for share"
-		if r.Method == "DELETE" {
+		if method == "DELETE" {
 			lock = "for update"
 		}
 		if e = s.row("select state='active' from workspaces where id=$1 "+lock, s.ws).Scan(&active); e != nil {
 			return nil, "", e
 		}
-		if !active && r.Method == "POST" {
+		if !active && method == "POST" {
 			return nil, "", hidden
 		}
 	}
@@ -122,13 +135,16 @@ func (s *connectionRequest) handle(pool *pgxpool.Pool, r *http.Request) (object,
 	}
 	var data object
 	var tag string
-	if r.Method == "GET" {
+	if method == "GET" {
 		data, tag, e = s.fetch()
 	} else {
-		data, e = s.change(r.Method)
+		data, e = s.change(method)
 	}
 	if e != nil {
 		return nil, "", e
+	}
+	if s.probeURL != "" && s.probeOutcome == "" {
+		return nil, "", nil
 	}
 	return data, tag, tx.Commit(s.ctx)
 }
@@ -158,13 +174,13 @@ func (s *connectionRequest) input(r *http.Request) error {
 		}
 	}
 	required := "name kind endpoint secretRef"
-	optional := "privateWorkspaceId"
+	optional := "privateWorkspaceId authScheme"
 	if s.ws != "" {
 		required = "connectionId resourceRef actions"
 		optional = "mode"
 	} else if s.id != "" {
 		required = "name endpoint secretRef enabled"
-		optional = ""
+		optional = "authScheme"
 	}
 	d := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 64<<10))
 	if t, e := d.Token(); e != nil || t != json.Delim('{') {
@@ -195,7 +211,7 @@ func (s *connectionRequest) input(r *http.Request) error {
 				return badInput
 			}
 			for i, a := range s.assigned {
-				if !slices.Contains(strings.Fields("read webhook sync comment update push merge_request invoke"), a) || slices.Contains(s.assigned[:i], a) {
+				if !slices.Contains(strings.Fields("read webhook sync comment update push merge_request invoke discover cancel create_subproject"), a) || slices.Contains(s.assigned[:i], a) {
 					return badInput
 				}
 			}
@@ -212,7 +228,11 @@ func (s *connectionRequest) input(r *http.Request) error {
 				}
 				v = strings.ToLower(v)
 			case "kind":
-				if !slices.Contains(strings.Fields("airedale jira gitlab git llm mcp bridge corgi whippet"), v) {
+				if !slices.Contains(strings.Fields("airedale jira gitlab git llm mcp bridge corgi a2a whippet"), v) {
+					return badInput
+				}
+			case "authScheme":
+				if v != "bearer" && v != "api_key" {
 					return badInput
 				}
 			case "mode":
@@ -230,6 +250,9 @@ func (s *connectionRequest) input(r *http.Request) error {
 		if f[k] == "" {
 			return badInput
 		}
+	}
+	if s.id == "" && (f["kind"] == "a2a") != (f["authScheme"] != "") {
+		return badInput
 	}
 	if s.ws != "" && f["mode"] == "" {
 		f["mode"] = "hybrid"

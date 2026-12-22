@@ -56,16 +56,7 @@ func (e Engine) plan(ctx context.Context, tx pgx.Tx, r Run, previous *agent.Task
 	}
 	var repos []string
 	input := map[string]any{"schema_version": "1.0", "role": role, "ticket_ref": j.Ticket, "input_revision": strings.TrimPrefix(r.InputRevision, "i"), "summary": summary, "evidence_refs": []string{}, "task_ref": req.Task, "attempt_ref": id(), "policy_revision": r.PolicyRevision}
-	if role == "rd" {
-		repos, err = e.SelectRepositories(ctx, tx, r)
-		if err != nil {
-			return req, route, err
-		}
-		if len(repos) == 0 {
-			return req, route, errNoRepositories
-		}
-		input["repositories"], input["stage"], input["acceptance_criteria"] = repos, "analysis", []string{}
-	}
+	noRepos := false
 	chain, err := agent.Candidates(ctx, tx, role, j.Stage, j.Version, repos)
 	if err != nil {
 		return req, route, err
@@ -112,10 +103,25 @@ func (e Engine) plan(ctx context.Context, tx pgx.Tx, r Run, previous *agent.Task
 		if next.Currency == "" || next.MaxTokens <= 0 || next.MaxCost <= 0 {
 			continue
 		}
+		candidateCtx := agent.WithRepositoryRoute(ctx, route)
+		if role == "rd" {
+			repos, err = e.SelectRepositories(candidateCtx, tx, r)
+			if errors.Is(err, agent.ErrDenied) || errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return req, route, err
+			}
+			if len(repos) == 0 {
+				noRepos = true
+				continue
+			}
+			input["repositories"], input["stage"], input["acceptance_criteria"] = repos, "analysis", []string{}
+		}
 		input["instruction_revision"] = instruction
 		input["evidence_refs"] = []string{}
 		if role == "rd" && c.Level != "basic" && e.Evidence != nil {
-			refs, err := e.Evidence(ctx, tx, r, repos)
+			refs, err := e.Evidence(candidateCtx, tx, r, repos)
 			if err != nil {
 				return req, route, err
 			}
@@ -152,6 +158,9 @@ func (e Engine) plan(ctx context.Context, tx pgx.Tx, r Run, previous *agent.Task
 			continue
 		}
 		return next, route, err
+	}
+	if noRepos {
+		return req, route, errNoRepositories
 	}
 	return req, route, errManual
 }

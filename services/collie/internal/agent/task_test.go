@@ -161,6 +161,11 @@ func TestRuleLimits(t *testing.T) {
 		t.Fatal("deep tool")
 	}
 	c.Level = "development"
+	if c.permits(a, a.Route, g.Capabilities) {
+		t.Fatal("missing required capability")
+	}
+	g.Capabilities = append(g.Capabilities, "read")
+	c.Conditions.Capabilities = g.Capabilities
 	if !c.permits(a, a.Route, g.Capabilities) {
 		t.Fatal("development")
 	}

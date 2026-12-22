@@ -118,7 +118,7 @@ func TestFresh(t *testing.T) {
 	ai, grant, provider, instruction, def := id(), id(), id(), id(), id()
 	exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'mcp','fake','https://fake.invalid','fake',true,'healthy')", ai, org)
 	exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'fake','{invoke}')", grant, org, ws, ai)
-	exec("insert into ai_providers(id,organization_id,workspace_id,grant_id,kind,enabled,config) values($1,$2,$3,$4,'external',true,'{}')", provider, org, ws, grant)
+	exec("insert into ai_providers(id,organization_id,workspace_id,grant_id,kind,endpoint_mode,enabled,config) values($1,$2,$3,$4,'external','mcp',true,'{}')", provider, org, ws, grant)
 	exec("insert into instructions values($1,now(),$2,$3,'rd',1,'demo','{}','{read,modify}','{}')", instruction, org, ws)
 	exec("insert into agent_definitions(id,organization_id,workspace_id,provider_id,role,name,version,target,capabilities,params,instruction_id) values($1,$2,$3,$4,'rd','fake',1,'fake','{read,modify}','{}',$5)", def, org, ws, provider, instruction)
 	commit := func() {
@@ -258,6 +258,38 @@ func TestFresh(t *testing.T) {
 	}
 	a, b, d := remoteRepo.RepositoryID, localRepo.RepositoryID, externalRepo.RepositoryID
 	selected(a, b, d)
+	// The projection still points at inst, which can read all three. Only the
+	// active candidate may choose repositories or authorize subsequent access.
+	exec("savepoint published")
+	alt, otherInstance := id(), id()
+	exec("insert into agent_definitions(id,organization_id,workspace_id,provider_id,role,name,version,target,capabilities,params,instruction_id) values($1,$2,$3,$4,'rd','published',1,'fake','{text,read,modify}','{}',$5)", alt, org, ws, provider, instruction)
+	exec("insert into agent_instances(id,organization_id,workspace_id,definition_id,name,credential_hash) values($1,$2,$3,$4,'published','paired')", otherInstance, org, ws, alt)
+	exec("insert into agent_rule_sets(organization_id,workspace_id,role,phase,draft_version,active_version) values($1,$2,'rd','analysis',2,1)", org, ws)
+	exec(`insert into agent_rules(id,organization_id,workspace_id,role,phase,policy_version,priority,definition_id,enabled,data_level,tools,conditions,budget)
+ values($1,$2,$3,'rd','analysis',1,0,$4,true,'development','{read}',$5,'{"tokenLimit":10,"costLimit":1,"currency":"USD"}')`, id(), org, ws, alt, map[string][]string{"repositoryIds": {b, d}, "capabilities": {"text", "read"}})
+	selected(b)
+	hint := agent.Route{Definition: alt, Protocol: "mcp", Instance: otherInstance, Source: "external"}
+	pinned := agent.WithRepositoryRoute(ctx, hint)
+	current, _, err := agent.RepositoryRoute(pinned, tx, vid)
+	must(err)
+	pinned = agent.WithRepositoryRoute(ctx, current)
+	if ids, err := Select(pinned, tx, r); err != nil || !slices.Equal(ids, []string{b}) {
+		t.Fatal("published scope", ids, err)
+	}
+	if _, err = AnalysisTools(pinned, tx, r, inst, []string{b}); !errors.Is(err, agent.ErrDenied) {
+		t.Fatal("projected instance accepted", err)
+	}
+	if _, err = AnalysisTools(pinned, tx, r, otherInstance, []string{a}); !errors.Is(err, agent.ErrDenied) {
+		t.Fatal("outside repository condition", err)
+	}
+	if _, err = Check(pinned, tx, r, b, otherInstance, "read", "src/x"); err != nil {
+		t.Fatal(err)
+	}
+	exec("update connections set health='unknown' where id=$1", ai)
+	if _, err = Check(pinned, tx, r, b, otherInstance, "read", "src/x"); !errors.Is(err, agent.ErrDenied) {
+		t.Fatal("old connection pin", err)
+	}
+	exec("rollback to published")
 	r.Job.Token++
 	selected()
 	r.Job.Token--

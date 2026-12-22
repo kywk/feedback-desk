@@ -138,7 +138,7 @@ func (a *Authority) evaluate(ctx context.Context, tx pgx.Tx, s platform.Scope, t
 	if err != nil {
 		return g, denyMissing(err)
 	}
-	d, err := a.check(ctx, tx, s, t, e)
+	d, err := a.check(agent.WithRepositoryRoute(ctx, t.Route), tx, s, t, e)
 	if err != nil {
 		return g, err
 	}

@@ -29,7 +29,7 @@ func live(ctx context.Context, tx pgx.Tx, c analysis.RepositoryInput) ([]string,
 		var active bool
 		err = tx.QueryRow(ctx, `select true from agent_instances i join agent_definitions d on d.id=i.definition_id
  join ai_providers p on p.id=d.provider_id join connection_grants g on g.id=p.grant_id join connections c on c.id=g.connection_id
- where i.id=$1 and i.revoked_at is null and i.credential_hash is not null and d.role='rd' and p.kind='external' and p.enabled and c.kind in ('mcp','bridge') and (p.endpoint_mode is null or p.endpoint_mode=c.kind)
+ where i.id=$1 and i.revoked_at is null and i.credential_hash is not null and d.role='rd' and p.kind='external' and p.enabled and c.kind in ('mcp','bridge') and p.endpoint_mode=c.kind
  and g.revoked_at is null and 'invoke'=any(g.actions) and c.enabled and (c.private_workspace_id is null or c.private_workspace_id=g.workspace_id)
  for share of i,p,g,c`, c.InstanceID).Scan(&active)
 	case "local":

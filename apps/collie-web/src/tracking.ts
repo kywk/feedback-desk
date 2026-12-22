@@ -129,7 +129,7 @@ export function useTracking(client: Client, id: string, space: Schema['Workspace
           h('strong', row.kind + ' · ' + (controlLabels[row.control]?.label ?? row.control)),
           row.progress && h('span', row.progress),
         ],
-        'jobId' in row && h('strong', row.stage + ' · ' + row.state),
+        'stage' in row && h('strong', row.stage + ' · ' + row.state),
         'action' in row && h('strong', row.action + ' · ' + row.state),
         h('details', [h('summary', '查看明細'), h('dl', { class: 'source-specs' }, fields)]),
         h('div', { class: 'row' }, [

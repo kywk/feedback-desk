@@ -110,7 +110,7 @@ function inspector(ctx: Inspector, info: Board, item: Current['item']) {
     ]),
 
     ctx.internal && info.aiConfigured && item.progress !== 'acceptance' && item.control === 'active' &&
-      ['new', 'open', 'in_progress', 'waiting'].includes(item.status) && !tracking.pendingStop.value &&
+      ['new', 'open', 'in_progress', 'waiting'].includes(item.status ?? '') && !tracking.pendingStop.value &&
       h(AgentSelection, { key: item.ticketId + ':' + item.version, client, id: ctx.id,
         ticketId: item.ticketId, version: item.version, denied: ctx.denied }),
 

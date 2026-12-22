@@ -74,11 +74,16 @@ func (db *qaDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 			for _, v := range d {
 				*v.(*int64) = 1
 			}
+		case strings.Contains(sql, "select true from instructions i,ai_providers a"):
+			*d[0].(*bool) = args[0] == "1" && args[1] == "1" && args[3] == "USD"
+			if !*d[0].(*bool) {
+				return pgx.ErrNoRows
+			}
 		case strings.Contains(sql, "select a.kind,a.id"):
 			*d[0].(*string) = "external"
 			*d[4].(*[]string) = []string{"text"}
-			*d[6].(*string) = "1"
-			*d[14].(*string) = "bridge"
+			*d[5].(*string) = "1"
+			*d[13].(*string) = "bridge"
 		case strings.Contains(sql, "select credential_hash"):
 			*d[0].(*string) = "credential"
 		case strings.Contains(sql, "select lease_token from work_items"):

@@ -2,10 +2,8 @@ package main
 
 import (
 	"context"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -57,13 +55,7 @@ func TestReviewCommand(t *testing.T) {
 	scope := source.Scope{Pool: pool, Org: id(), Workspace: id(), User: id()}
 	provider := id()
 	key := make([]byte, 32)
-	digest := func(parts ...string) string { b, _ := json.Marshal(parts); return fmt.Sprintf("%x", sha256.Sum256(b)) }
 	origin := "https://review.invalid"
-	project := digest("project", origin, "parent", digest("collie", scope.Org, scope.Workspace))
-	binding := "binding-" + digest(project, provider, "1", fmt.Sprintf("%x", sha256.Sum256(key)))
-	if err = os.WriteFile(filepath.Join(root, binding), []byte("fixture"), 0600); err != nil {
-		t.Fatal(err)
-	}
 	hash := "sha256:" + strings.Repeat("a", 64)
 	grant := map[string]any{"Instance": "fixture", "Origin": "https://git.invalid", "ProjectID": 1, "ProjectPath": "demo/api", "Token": "synthetic", "Checks": []string{"unit"}, "AuthorPrincipal": "author", "AuthorDefinition": id(), "Egress": true, "IsolatedSession": true, "ConditionalPush": true}
 	target := map[string]any{"Branch": "main", "Locator": "https://git.invalid/demo/api", "Approval": id(), "Delivery": grant}
@@ -84,6 +76,12 @@ func TestReviewCommand(t *testing.T) {
 		if err = dispatch(ctx, scope, "review"); !errors.Is(err, want) {
 			t.Fatalf("got %v, want %v", err, want)
 		}
+	}
+	check(agent.ErrInvalid) // No deployment approval.
+	cfg["Remote"] = map[string]any{
+		"Source": "corgi", "Scope": id(), "Card": strings.Repeat("b", 64),
+		"Connection": id(), "ConnectionVersion": 1, "Grant": id(), "GrantVersion": 1,
+		"Publication": "fixture", "SchemaSHA256": strings.Repeat("c", 64),
 	}
 	check(sentinel)
 	for k, v := range map[string]any{"AuthorPrincipal": "independent", "AuthorDefinition": cfg["Definition"], "Egress": false, "ConditionalPush": false, "IsolatedSession": false, "ProjectPath": "demo/other"} {

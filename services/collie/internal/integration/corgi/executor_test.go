@@ -17,16 +17,17 @@ import (
 	"time"
 
 	"collie/internal/agent"
+	sdk "github.com/whippet/corgi/sdks/go"
 )
 
 type object = map[string]any
 type fixture struct {
-	cfg                   Config
-	task                  agent.Task
-	result                json.RawMessage
-	signer                ed25519.PrivateKey
-	mode                  atomic.Value
-	sends, cancels, reads atomic.Int32
+	cfg                                    Config
+	task                                   agent.Task
+	result                                 json.RawMessage
+	signer                                 ed25519.PrivateKey
+	mode                                   atomic.Value
+	creates, cached, sends, cancels, reads atomic.Int32
 }
 
 func must(t *testing.T, err error) {
@@ -51,128 +52,12 @@ func setup(t *testing.T) *fixture {
 	f.task = agent.Task{Request: agent.Request{Task: "task_ref-pm", Authorization: "grant", Required: []string{"text"}, Input: samples["pm"].Input, Deadline: time.Now().Add(time.Hour), Currency: "TWD", MaxTokens: 100, MaxCost: 100}, Route: agent.Route{Source: "corgi", Protocol: "a2a_1.0", Provider: "provider", ProviderVersion: 1, Target: "triage", Instruction: "inst"}, Attempt: "attempt_ref-pm", State: "dispatched", Lease: 1, Until: time.Now().Add(time.Minute)}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { f.serve(t, w, r) }))
 	t.Cleanup(server.Close)
-	f.cfg = Config{Origin: server.URL, Parent: "root", Organization: "org", Workspace: "ws", Provider: "provider", Version: 1, Dir: t.TempDir(), PublicKey: pub, Key: func(context.Context) (string, error) { return "synthetic", nil }}
+	f.result = json.RawMessage(strings.Replace(string(f.result), "需", `\u9700`, 1))
+	f.cfg = Config{Origin: server.URL + "/edge/v1", Approve: func(_ context.Context, v Target, role string, req []string) bool {
+		return role == "pm" && string(v.BusinessContractSchema) == `{"type":"object"}` && len(req) == 1 && req[0] == v.Capabilities[0]
+	}, Parent: "root", Organization: "org", Workspace: "ws", Provider: "provider", Version: 1, Dir: t.TempDir(), PublicKey: pub, Key: func(context.Context) (string, error) { return "synthetic", nil }}
 	return f
 }
-func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
-	mode := f.mode.Load().(string)
-	if r.Header.Get("Authorization") != "Bearer synthetic" || mode == "denied" {
-		w.WriteHeader(403)
-		return
-	}
-	enc := json.NewEncoder(w)
-	op := r.Header.Get("Idempotency-Key")
-	switch r.Method + " " + r.URL.Path {
-	case "POST /v1/projects/root/children":
-		var b map[string]string
-		external := id("collie", "org", "ws")
-		if json.NewDecoder(r.Body).Decode(&b) != nil || b["externalId"] != external || op != id("project", f.cfg.Origin, "root", external) || b["operationKey"] != op {
-			t.Error("unstable project key")
-		}
-		if _, err := os.Stat(filepath.Join(f.cfg.Dir, "create-"+op)); err != nil {
-			t.Error("missing intent")
-		}
-		parent := "root"
-		if mode == "parent" {
-			parent = "wrong"
-		}
-		enc.Encode(object{"id": "child", "externalId": external, "parentId": parent, "permissions": []string{"discover", "read", "send", "cancel"}})
-		return
-	case "GET /v1/projects/child/agents/triage":
-		url := f.cfg.Origin + "/agent"
-		if mode == "origin" {
-			url += "%2f.."
-		}
-		ext := extension
-		if mode == "extension" {
-			ext = "other"
-		}
-		enc.Encode(object{"projectId": "child", "alias": "triage", "available": mode != "disabled", "a2aHttpUrl": url, "agentCard": object{"name": "triage", "version": "1", "roles": []string{"pm"}, "capabilitiesList": []string{"text"}, "inputSchema": "contracts/agents/input.schema.json", "resultSchema": "contracts/agents/result.schema.json", "capabilities": object{"extensions": []object{{"uri": ext}}}, "supportedInterfaces": []object{{"url": url, "protocolBinding": "HTTP+JSON", "protocolVersion": "1.0"}}}})
-		return
-	}
-	if r.Header.Get("A2A-Version") != "1.0" || r.Header.Get("A2A-Extensions") != extension || r.Header.Get("Content-Type") != "application/a2a+json" {
-		t.Error("headers")
-	}
-	switch r.Method + " " + r.URL.Path {
-	case "POST /agent/v1/message:send":
-		f.sends.Add(1)
-		var b struct {
-			Message struct {
-				MessageID, Role string
-				Parts           []map[string]json.RawMessage
-			}
-		}
-		expected, _ := json.Marshal(f.task.Input)
-		if json.NewDecoder(r.Body).Decode(&b) != nil || op != f.task.Attempt || b.Message.MessageID != op || b.Message.Role != "ROLE_USER" || len(b.Message.Parts) != 1 || len(b.Message.Parts[0]) != 1 || string(b.Message.Parts[0]["data"]) != string(expected) {
-			t.Error("message")
-		}
-		if mode == "lost" {
-			w.WriteHeader(503)
-			return
-		}
-	case "POST /agent/v1/tasks/job:cancel":
-		f.cancels.Add(1)
-		if op != cancelKey(f.task) {
-			t.Error("cancel key")
-		}
-	case "GET /agent/v1/tasks/job":
-		f.reads.Add(1)
-	default:
-		t.Error("unexpected request")
-		w.WriteHeader(404)
-		return
-	}
-	task := f.response(mode)
-	if r.Method == "GET" {
-		enc.Encode(task)
-	} else {
-		enc.Encode(object{"task": task})
-	}
-}
-
-func (f *fixture) response(mode string) object {
-	n := int64(2)
-	c := claims{ProjectID: "child", Alias: "triage", AttemptID: f.task.Attempt, OperationKey: f.task.Attempt, TaskID: "job", ContextID: "ctx", State: "TASK_STATE_WORKING", Currency: "TWD", Tokens: &n, Cost: &n, ExpiresAt: time.Now().Add(time.Minute)}
-	task := object{"id": "job", "contextId": "ctx"}
-	switch mode {
-	case "expired":
-		c.ExpiresAt = time.Now().Add(-time.Second)
-	case "foreign":
-		c.AttemptID = "other"
-	case "completed", "tamper", "role":
-		c.State = "TASK_STATE_COMPLETED"
-		result := f.result
-		if mode == "role" {
-			result = json.RawMessage(strings.Replace(string(result), `"pm"`, `"rd"`, 1))
-		}
-		c.ResultSHA256 = digest(result)
-		if mode == "tamper" {
-			c.ResultSHA256 = digest(append([]byte(" "), result...))
-		}
-		task["artifacts"] = []object{{"parts": []object{{"data": result}}}}
-	case "cancelled", "partial", "failed":
-		c.State = "TASK_STATE_CANCELED"
-		c.OperationKey = cancelKey(f.task)
-		c.StopRef = "stop"
-		c.ReleaseRef = "release"
-		if mode == "partial" {
-			c.ReleaseRef = ""
-		}
-		if mode == "failed" {
-			c.State = "TASK_STATE_FAILED"
-			c.OperationKey = f.task.Attempt
-		}
-	}
-	payload, _ := json.Marshal(c)
-	sig := ed25519.Sign(f.signer, payload)
-	if mode == "signature" {
-		sig[0] ^= 1
-	}
-	task["status"] = object{"state": c.State}
-	task["metadata"] = object{"receipt": object{"payload": payload, "signature": sig}}
-	return task
-}
-
 func (f *fixture) bind(t *testing.T, task agent.Task) *Executor {
 	g, err := Open(t.Context(), f.cfg)
 	must(t, err)
@@ -191,7 +76,7 @@ func TestAuthorization(t *testing.T) {
 	}
 	f.mode.Store("")
 	x := f.bind(t, f.task)
-	for _, mode := range []string{"disabled", "extension", "origin"} {
+	for _, mode := range []string{"disabled", "extension", "origin", "signature-card", "wrong-key", "removed", "wrong-interface", "wrong-project"} {
 		f.mode.Store(mode)
 		if _, err := x.Send(ctx, f.task.Assignment()); !errors.Is(err, agent.ErrDenied) {
 			t.Fatal(mode, err)
@@ -236,49 +121,28 @@ func TestUnknownMessageRecovery(t *testing.T) {
 			task.State = state
 			g, err := Restore(f.cfg)
 			must(t, err)
-			unconfigured, err := g.Bind(task, allow)
+			recovering, err := g.Bind(task, allow)
 			must(t, err)
-			if _, err := unconfigured.Lookup(ctx, task.Handle()); !errors.Is(err, ErrUnknown) {
-				t.Fatal("expected unresolved message", err)
-			}
-			cfg := f.cfg
-			mode := ""
-			cfg.LookupMessage = func(_ context.Context, q MessageQuery) ([]byte, error) {
-				if q != (MessageQuery{"org", "ws", "provider", 1, "child", "triage", task.Attempt}) {
-					t.Fatal("wrong message scope")
+			for _, mode := range []string{"unsupported", "unknown", "denied", "signature-card", "wrong-context"} {
+				f.mode.Store(mode)
+				if _, err := recovering.Lookup(ctx, task.Handle()); err == nil {
+					t.Fatal(mode)
 				}
-				if mode == "" {
-					return nil, nil
-				}
-				return json.Marshal(f.response(mode))
 			}
-			restore := func() *Executor {
-				g, err := Restore(cfg)
-				must(t, err)
-				x, err := g.Bind(task, allow)
-				must(t, err)
-				return x
-			}
-			x := restore()
+			f.mode.Store("running")
 			h := task.Handle()
-			for _, invalid := range []string{"", "signature", "foreign", "expired"} {
-				mode = invalid
-				if _, err := x.Lookup(ctx, h); err == nil {
-					t.Fatal("accepted invalid lookup", invalid)
-				}
-			}
-			mode = "running"
-			event, err := x.Lookup(ctx, h)
-			cfg.LookupMessage = nil
-			restarted := restore()
+			event, err := recovering.Lookup(ctx, h)
+			restored, e := Restore(f.cfg)
+			must(t, e)
+			restarted, e := restored.Bind(task, allow)
+			must(t, e)
 			if state == "cancelling" {
 				if !errors.Is(err, ErrUnknown) {
 					t.Fatal("running acknowledged cancellation", err)
 				}
 				f.mode.Store("cancelled")
 				event, err = restarted.Cancel(ctx, h)
-				must(t, err)
-				if event.Action != "cancelled" || f.cancels.Load() != 1 {
+				if !errors.Is(err, ErrUnknown) || f.cancels.Load() != 1 {
 					t.Fatal("missing cancel")
 				}
 			} else {
@@ -287,14 +151,17 @@ func TestUnknownMessageRecovery(t *testing.T) {
 					t.Fatal("missing handle")
 				}
 				f.mode.Store("completed")
+				f.reads.Store(0)
 				event, err = restarted.Lookup(ctx, h)
 				must(t, err)
 				if event.Action != "found_completed" || f.reads.Load() != 1 {
 					t.Fatal("missing completion")
 				}
 			}
-			_, err = restarted.gateway.Authenticate(ctx, nil, task, event.Proof)
-			must(t, err)
+			if state != "cancelling" {
+				_, err = restarted.gateway.Authenticate(ctx, nil, task, event.Proof)
+				must(t, err)
+			}
 			if f.sends.Load() != 1 {
 				t.Fatal("replayed send")
 			}
@@ -325,7 +192,7 @@ func TestReceipts(t *testing.T) {
 	if _, err = stranger.Lookup(ctx, task.Handle()); !errors.Is(err, agent.ErrDenied) {
 		t.Fatal("other principal", err)
 	}
-	for _, mode := range []string{"foreign", "expired", "signature", "tamper", "role", "denied"} {
+	for _, mode := range []string{"foreign", "future", "signature", "tamper", "role", "denied"} {
 		f.mode.Store(mode)
 		if _, err = x.Lookup(ctx, task.Handle()); err == nil {
 			t.Fatal(mode)
@@ -341,7 +208,7 @@ func TestReceipts(t *testing.T) {
 	must(t, err)
 	r, err := x.gateway.Authenticate(ctx, nil, task, e.Proof)
 	must(t, err)
-	if e.Action != "found_completed" || string(r.Result) != string(f.result) || r.Tokens != 2 {
+	if e.Action != "found_completed" || string(r.Result) != string(f.result) || r.Tokens != task.Tokens {
 		t.Fatal("receipt")
 	}
 	must(t, os.WriteFile(filepath.Join(f.cfg.Dir, "proof-"+e.Proof), []byte("{}"), 0600))
@@ -350,8 +217,7 @@ func TestReceipts(t *testing.T) {
 	}
 	f.mode.Store("failed")
 	e, err = x.Lookup(ctx, task.Handle())
-	must(t, err)
-	if e.Action != "found_failed" || e.Release != "release" {
+	if !errors.Is(err, ErrUnknown) || e.Action != "" {
 		t.Fatal(e.Action)
 	}
 }
@@ -372,8 +238,14 @@ func TestRestart(t *testing.T) {
 		x, err := g.Bind(task, allow)
 		must(t, err)
 		e, err := x.Lookup(t.Context(), task.Handle())
+		if phase == "cancelled" {
+			if !errors.Is(err, ErrUnknown) || e.Action != "" {
+				t.Fatal("false cancellation")
+			}
+			return
+		}
 		must(t, err)
-		if e.Action != phase || e.External != "job" || phase == "cancelled" && (e.Stop != "stop" || e.Release != "release" || e.OperationKey != cancelKey(task)) {
+		if e.Action != phase || e.External != "job" {
 			t.Fatal(e.Action)
 		}
 		return
@@ -401,11 +273,11 @@ func TestRestart(t *testing.T) {
 	task.Deadline = time.Now().Add(-time.Second)
 	x = f.bind(t, task)
 	f.mode.Store("partial")
-	if _, err = x.Cancel(ctx, task.Handle()); !errors.Is(err, agent.ErrInvalid) {
+	if _, err = x.Cancel(ctx, task.Handle()); !errors.Is(err, ErrUnknown) {
 		t.Fatal(err)
 	}
 	f.mode.Store("completed")
-	if _, err = x.Lookup(ctx, task.Handle()); !errors.Is(err, agent.ErrConflict) {
+	if _, err = x.Lookup(ctx, task.Handle()); !errors.Is(err, ErrUnknown) {
 		t.Fatal(err)
 	}
 	f.mode.Store("cancelled")
@@ -452,8 +324,283 @@ func TestRecoveryIsolation(t *testing.T) {
 	}
 	f.mode.Store("cancelled")
 	e, err := x.Cancel(ctx, task.Handle())
-	must(t, err)
-	if e.Action != "cancelled" || f.cancels.Load() != 2 || f.sends.Load() != 1 {
+	if !errors.Is(err, ErrUnknown) || e.Action != "" || f.cancels.Load() != 2 || f.sends.Load() != 1 {
 		t.Fatal("cancel retry")
+	}
+}
+
+func encoded(v any) string              { b, _ := json.Marshal(v); return b64.EncodeToString(b) }
+func (f *fixture) sign(s string) string { return b64.EncodeToString(ed25519.Sign(f.signer, []byte(s))) }
+
+func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
+	mode := f.mode.Load().(string)
+	if mode == "denied" || (r.Header.Get("Authorization") != "Bearer synthetic" && r.Header.Get("Authorization") != "Bearer rotated") {
+		w.WriteHeader(403)
+		return
+	}
+	enc := json.NewEncoder(w)
+	const root = "/edge/v1/projects/root/subprojects"
+	const agents = "/edge/v1/projects/child/agents"
+	const alias = agents + "/triage"
+	const api = alias + "/http/v1"
+	const recovery = "https://corgi.internal/ext/recovery/v1"
+	base := "http://" + r.Host + alias
+	child := object{"id": "child", "externalProjectId": id("collie", "org", "ws"), "parentProjectId": "root", "status": "AVAILABLE", "permissions": object{"access": true}}
+	if mode == "parent" {
+		child["parentProjectId"] = "foreign"
+	}
+	cardURL := base + "/.well-known/agent-card.json"
+	item := object{"alias": "triage", "cardUrl": cardURL, "agentCardUrl": cardURL, "status": "available", "a2aHttpUrl": base + "/http", "businessContractSchema": object{"type": "object"}}
+	if mode == "origin" {
+		item["cardUrl"] = "https://other.invalid"
+	}
+	if mode == "wrong-project" {
+		item["projectId"] = "foreign"
+	}
+	if mode == "disabled" {
+		item["status"] = "paused"
+	}
+	if strings.HasPrefix(r.URL.Path, api) && r.Header.Get("A2A-Version") != "1.0" {
+		t.Error("version")
+	}
+	switch r.Method + " " + r.URL.Path {
+	case "GET /edge/v1/projects/root/agents":
+		enc.Encode(object{"items": []object{}})
+		return
+	case "GET " + root:
+		if r.URL.Query().Get("externalProjectId") != child["externalProjectId"] {
+			t.Error("external ID")
+		}
+		items := []object{}
+		if f.creates.Load() > 0 {
+			items = append(items, child)
+		}
+		enc.Encode(object{"subprojects": items})
+		return
+	case "POST " + root:
+		var body object
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body["externalProjectId"] != child["externalProjectId"] || body["name"] == nil || r.Header.Get("Idempotency-Key") == "" {
+			t.Error("creation")
+		}
+		f.creates.Add(1)
+		if mode == "lost-create" {
+			w.WriteHeader(503)
+			return
+		}
+		enc.Encode(child)
+		return
+	case "GET " + root + "/child":
+		enc.Encode(child)
+		return
+	case "GET /edge/v1/.well-known/jwks.json":
+		kid := "key"
+		if mode == "wrong-key" {
+			kid = "other"
+		}
+		enc.Encode(sdk.JWKS{Keys: []sdk.JWK{{Kid: kid, Kty: "OKP", Crv: "Ed25519", X: b64.EncodeToString(f.cfg.PublicKey)}}})
+		return
+	case "GET " + agents:
+		cursor := r.URL.Query().Get("cursor")
+		tag := "\"page" + cursor + "\""
+		if mode == "removed" {
+			enc.Encode(object{"items": []object{}})
+			return
+		}
+		w.Header().Set("ETag", tag)
+		if r.Header.Get("If-None-Match") == tag {
+			f.cached.Add(1)
+			w.WriteHeader(304)
+			return
+		}
+		if cursor == "" {
+			enc.Encode(object{"items": []object{}, "nextCursor": "next"})
+			return
+		}
+		enc.Encode(object{"items": []object{item}})
+		return
+	case "GET " + alias:
+		enc.Encode(item)
+		return
+	case "GET " + alias + "/.well-known/agent-card.json":
+		exts := []object{{"uri": sdk.ReceiptURI}}
+		if mode != "unsupported" {
+			exts = append(exts, object{"uri": recovery, "params": object{"lookupByMessageId": true, "retention": "taskLifetime"}})
+		}
+		if mode == "extension" {
+			exts = append(exts, object{"uri": "unknown", "required": true})
+		}
+		if mode == "wrong-interface" {
+			base += "/other"
+		}
+		doc := object{"name": "triage", "version": "1", "defaultInputModes": []string{"application/json"}, "defaultOutputModes": []string{"application/json"}, "skills": []object{{"id": "triage", "tags": []string{"text"}}}, "supportedInterfaces": []object{{"url": base + "/http/v1", "protocolBinding": "HTTP+JSON", "protocolVersion": "1.0"}}, "capabilities": object{"extensions": exts}}
+		doc["securitySchemes"] = object{"bearer": object{"httpAuthSecurityScheme": object{"scheme": "bearer"}}}
+		doc["securityRequirements"] = []object{{"schemes": object{"bearer": object{}}}}
+		header := encoded(object{"alg": "EdDSA", "kid": "key", "typ": "JOSE"})
+		doc["signatures"] = []object{{"protected": header, "signature": f.sign(header + "." + encoded(doc))}}
+		if mode == "signature-card" {
+			doc["version"] = "2"
+		}
+		enc.Encode(doc)
+		return
+	case "POST " + api + "/message:send":
+		f.sends.Add(1)
+		var body struct {
+			Message struct {
+				MessageID, Role string
+				Parts           []map[string]json.RawMessage
+			}
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Message.MessageID != f.task.Attempt || body.Message.Role != "ROLE_USER" || len(body.Message.Parts) != 1 || body.Message.Parts[0]["data"] == nil || r.Header.Get("A2A-Extensions") != sdk.ReceiptURI {
+			t.Error("send")
+		}
+		if mode == "lost" {
+			w.WriteHeader(503)
+			return
+		}
+	case "GET " + api + "/tasks":
+		if r.Header.Get("Corgi-Message-Id") != b64.EncodeToString([]byte(f.task.Attempt)) || r.Header.Get("A2A-Extensions") != recovery {
+			t.Error("lookup")
+		}
+		w.Header().Set("A2A-Extensions", recovery)
+		if mode == "unknown" {
+			w.Header().Set("Corgi-Lookup", "unknown")
+			enc.Encode(object{"tasks": []object{}})
+			return
+		}
+		w.Header().Set("Corgi-Lookup", "found")
+		ctx := "ctx"
+		if mode == "wrong-context" {
+			ctx = "foreign"
+		}
+		enc.Encode(object{"tasks": []object{{"id": "job", "contextId": ctx}}})
+		return
+	case "GET " + api + "/tasks/job":
+		f.reads.Add(1)
+	case "POST " + api + "/tasks/job:cancel":
+		f.cancels.Add(1)
+	default:
+		t.Error("unexpected path", r.URL.Path)
+		w.WriteHeader(404)
+		return
+	}
+	state := "TASK_STATE_WORKING"
+	task := object{"id": "job", "contextId": "ctx"}
+	switch mode {
+	case "partial", "cancelled":
+		state = "TASK_STATE_CANCELED"
+	case "failed":
+		state = "TASK_STATE_FAILED"
+	case "completed", "tamper", "future", "foreign", "role", "signature":
+		state = "TASK_STATE_COMPLETED"
+		result := f.result
+		if mode == "role" {
+			result = json.RawMessage(strings.Replace(string(result), "\"pm\"", "\"rd\"", 1))
+		}
+		issued := time.Now()
+		if mode == "future" {
+			issued = issued.Add(time.Hour)
+		}
+		receipt := object{"receiptId": "receipt", "taskId": "job", "nodeId": "node", "attemptId": "remote", "issuedAt": issued.UTC().Format(time.RFC3339Nano), "outputSha256": digest(result)}
+		if mode == "foreign" {
+			receipt["taskId"] = "other"
+		}
+		if mode == "tamper" {
+			receipt["outputSha256"] = digest([]byte("other"))
+		}
+		input := encoded(object{"alg": "EdDSA", "kid": "key"}) + "." + encoded(receipt)
+		receipt["jws"] = input + "." + f.sign(input)
+		if mode == "signature" {
+			receipt["jws"] = input + "." + f.sign("other")
+		}
+		task["metadata"] = object{sdk.ReceiptURI: receipt}
+		task["artifacts"] = []object{{"parts": []object{{"data": result}}}}
+	}
+	task["status"] = object{"state": state}
+	if r.URL.Path == api+"/message:send" {
+		enc.Encode(object{"task": task})
+	} else {
+		enc.Encode(task)
+	}
+}
+
+func TestActivationAndCatalog(t *testing.T) {
+	f := setup(t)
+	ctx := t.Context()
+	f.mode.Store("lost-create")
+	if _, err := Open(ctx, f.cfg); !errors.Is(err, ErrUnknown) {
+		t.Fatal(err)
+	}
+	f.mode.Store("")
+	done := make(chan error, 8)
+	for i := range 8 {
+		cfg := f.cfg
+		cfg.Version += int64(i % 2)
+		go func() { _, err := Open(ctx, cfg); done <- err }()
+	}
+	for range 8 {
+		must(t, <-done)
+	}
+	g, err := Open(ctx, f.cfg)
+	must(t, err)
+	for range 2 {
+		snapshot, err := g.Catalog(ctx)
+		must(t, err)
+		if snapshot.ProjectID != "child" || snapshot.SyncedAt.IsZero() || len(snapshot.Targets) != 1 || !snapshot.Targets[0].Recovery {
+			t.Fatal("snapshot")
+		}
+	}
+	if f.cached.Load() != 2 || f.creates.Load() != 1 || f.sends.Load() != 0 {
+		t.Fatal("unexpected counts")
+	}
+	f.mode.Store("removed")
+	if _, err = g.Discover(ctx, "triage", "pm", []string{"text"}); err == nil {
+		t.Fatal("stale")
+	}
+}
+
+func TestProbeAndRotation(t *testing.T) {
+	f := setup(t)
+	ctx := t.Context()
+	snapshot, err := Probe(ctx, f.cfg)
+	must(t, err)
+	if snapshot.ProjectID != "root" || f.creates.Load() != 0 || f.sends.Load() != 0 {
+		t.Fatal("probe side effects")
+	}
+	if _, err = Restore(f.cfg); err == nil {
+		t.Fatal("probe bound a project")
+	}
+	done := make(chan error, 6)
+	for range 6 {
+		go func() { _, e := Open(ctx, f.cfg); done <- e }()
+	}
+	for range 6 {
+		must(t, <-done)
+	}
+	cfg := f.cfg
+	cfg.Key = func(context.Context) (string, error) { return "rotated", nil }
+	if _, err = Open(ctx, cfg); !errors.Is(err, agent.ErrDenied) {
+		t.Fatal("same-version drift", err)
+	}
+	cfg.Version++
+	cfg.Approve = nil
+	g, err := Open(ctx, cfg)
+	must(t, err)
+	if _, err = g.Discover(ctx, "triage", "pm", []string{"text"}); !errors.Is(err, agent.ErrDenied) {
+		t.Fatal("implicit role")
+	}
+	if g.ProjectID() != "child" || f.creates.Load() != 1 {
+		t.Fatal("recreated project")
+	}
+	cfg.Project = "foreign"
+	if _, err = Open(ctx, cfg); err == nil {
+		t.Fatal("mismatched binding")
+	}
+}
+
+func TestAmbiguousJSON(t *testing.T) {
+	for _, s := range []string{`{"id":"a","id":"b"}`, `{"task":{"contextId":"a","ContextId":"b"}}`, `{}{}`} {
+		if uniqueJSON([]byte(s)) {
+			t.Fatal("ambiguous response")
+		}
 	}
 }

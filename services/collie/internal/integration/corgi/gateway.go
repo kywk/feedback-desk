@@ -9,32 +9,23 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
-	"time"
+	"sync"
+	"syscall"
 
 	"collie/internal/agent"
+	sdk "github.com/whippet/corgi/sdks/go"
 )
 
 const responseLimit = 4 << 20
-const extension = "receipt/v1"
 
 var segment = regexp.MustCompile(`^[A-Za-z0-9_-][A-Za-z0-9_.-]{0,199}$`)
 var ErrUnknown = errors.New("corgi: reconcile before proceeding")
-
-// MessageQuery identifies the original send within one configured provider.
-// MessageID is also the dispatch operation key.
-type MessageQuery struct {
-	Organization, Workspace, Provider string
-	Version                           int64
-	Project, Alias, MessageID         string
-}
 
 // Config is resolved by the server for one authorized workspace and provider.
 // Key must resolve the credential at Version, never the latest by default.
@@ -43,12 +34,16 @@ type Config struct {
 	Version                                                int64
 	PublicKey                                              ed25519.PublicKey
 	Key                                                    func(context.Context) (string, error)
-	// LookupMessage is an optional trusted, read-only resolver. Return the
-	// original signed task response, never an inferred handle or a new send.
-	LookupMessage func(context.Context, MessageQuery) ([]byte, error)
+	// Project is an optional, previously recorded formal child ID.
+	Project string
+	// Approve checks the pinned publication, business schema, role and capabilities.
+	Approve func(context.Context, Target, string, []string) bool
 }
 type Gateway struct {
 	recovery          bool
+	principal         string
+	mu                sync.Mutex
+	pages             map[string]page
 	cfg               Config
 	external, project string
 }
@@ -92,62 +87,20 @@ func (g *Gateway) publish(name string, b []byte, replay bool) error {
 	return dir.Sync()
 }
 
-func (g *Gateway) call(ctx context.Context, path, key string, body any, a2a bool) ([]byte, error) {
-	method := "GET"
-	var data []byte
-	if body != nil {
-		method = "POST"
-		var err error
-		data, err = json.Marshal(body)
-		if err != nil {
-			return nil, agent.ErrInvalid
-		}
-	}
-	token, err := g.cfg.Key(ctx)
-	if err != nil || strings.TrimSpace(token) == "" {
-		return nil, agent.ErrDenied
-	}
-	req, err := http.NewRequestWithContext(ctx, method, g.cfg.Origin+path, bytes.NewReader(data))
-	if err != nil {
-		return nil, agent.ErrInvalid
-	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	if key != "" {
-		req.Header.Set("Idempotency-Key", key)
-	}
-	if a2a {
-		req.Header.Set("A2A-Version", "1.0")
-		req.Header.Set("A2A-Extensions", extension)
-		req.Header.Set("Content-Type", "application/a2a+json")
-	} else if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	// No ambient proxy, redirects or automatic replay of a POST on a reused connection.
-	client := http.Client{Timeout: 15 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	res, err := client.Do(req)
-	if err != nil {
-		return nil, ErrUnknown
-	}
-	defer res.Body.Close()
-	switch res.StatusCode {
-	case 401, 403:
-		return nil, agent.ErrDenied
-	case 200, 201, 202:
-	default:
-		return nil, ErrUnknown
-	}
-	raw, err := io.ReadAll(io.LimitReader(res.Body, responseLimit+1))
-	if err != nil || len(raw) > responseLimit {
-		return nil, ErrUnknown
-	}
-	return raw, nil
-}
-
 func configured(c Config) (*Gateway, error) {
+	c.Origin = strings.TrimSuffix(strings.TrimRight(c.Origin, "/"), "/v1")
 	u, err := url.Parse(c.Origin)
-	if err != nil || u.Hostname() == "" || u.User != nil || c.Origin != u.Scheme+"://"+u.Host ||
+	if err != nil || u.Hostname() == "" || u.User != nil || c.Origin != u.Scheme+"://"+u.Host+u.Path ||
 		!(u.Scheme == "https" || u.Scheme == "http" && u.Hostname() == "127.0.0.1") ||
 		!segment.MatchString(c.Parent) || !segment.MatchString(c.Organization) || !segment.MatchString(c.Workspace) || !segment.MatchString(c.Provider) || c.Version < 1 || c.Key == nil || len(c.PublicKey) != ed25519.PublicKeySize || !filepath.IsAbs(c.Dir) {
+		return nil, agent.ErrDenied
+	}
+	for _, part := range strings.Split(strings.TrimPrefix(u.Path, "/"), "/") {
+		if u.Path != "" && !segment.MatchString(part) {
+			return nil, agent.ErrDenied
+		}
+	}
+	if c.Project != "" && !segment.MatchString(c.Project) {
 		return nil, agent.ErrDenied
 	}
 	c.PublicKey = slices.Clone(c.PublicKey)
@@ -162,22 +115,80 @@ func (g *Gateway) binding() string {
 	return "binding-" + id(g.projectKey(), g.cfg.Provider, fmt.Sprint(g.cfg.Version), digest(g.cfg.PublicKey))
 }
 
-// Restore reloads a previously confirmed binding without project creation or discovery.
-// Only Lookup, Cancel and Authenticate are available to recovery workers.
+// Restore permits reconciliation only. No network access inside Authenticate.
 func Restore(c Config) (*Gateway, error) {
 	g, err := configured(c)
 	if err != nil {
 		return nil, err
 	}
 	b, err := os.ReadFile(filepath.Join(c.Dir, g.binding()))
-	if err != nil || !segment.Match(b) {
+	project, principal, ok := strings.Cut(string(b), " ")
+	if err != nil || !ok || !segment.MatchString(project) || len(principal) != 64 || c.Project != "" && project != c.Project {
 		return nil, agent.ErrDenied
 	}
-	g.project = string(b)
-	g.recovery = true
+	g.project, g.principal, g.recovery = project, principal, true
 	return g, nil
 }
 
+func (g *Gateway) ProjectID() string         { return g.project }
+func (g *Gateway) ExternalProjectID() string { return g.external }
+
+func (g *Gateway) child(p sdk.Object) (string, error) {
+	child, _ := p["id"].(string)
+	permissions, _ := p["permissions"].(map[string]any)
+	if !segment.MatchString(child) || child == g.cfg.Parent || p["parentProjectId"] != g.cfg.Parent || p["externalProjectId"] != g.external || permissions["access"] != true {
+		return "", agent.ErrDenied
+	}
+	switch p["status"] {
+	case "AVAILABLE", "PARTIALLY_AVAILABLE", "PENDING_CONFIGURATION", "UNAVAILABLE":
+		return child, nil
+	}
+	return "", agent.ErrDenied
+}
+
+func (g *Gateway) locate(ctx context.Context, c *sdk.Client, key string) (string, error) {
+	filters := url.Values{"externalProjectId": {g.external}}
+	var found string
+	for n := 0; n < 100; n++ {
+		p, err := c.ListSubprojects(ctx, g.cfg.Parent, filters)
+		if err != nil {
+			return "", remoteError(err)
+		}
+		items, ok := p["subprojects"].([]any)
+		if !ok {
+			return "", agent.ErrDenied
+		}
+		for _, item := range items {
+			if found != "" {
+				return "", agent.ErrConflict
+			}
+			obj, _ := item.(map[string]any)
+			found, err = g.child(obj)
+			if err != nil {
+				return "", err
+			}
+		}
+		if p["nextCursor"] == nil || p["nextCursor"] == "" {
+			if found != "" {
+				return found, nil
+			}
+			obj, err := c.CreateSubproject(ctx, g.cfg.Parent, g.external, "Collie-"+g.external, key)
+			if err != nil {
+				return "", remoteError(err)
+			}
+			return g.child(obj)
+		}
+		cursor, ok := p["nextCursor"].(string)
+		if !ok {
+			return "", agent.ErrDenied
+		}
+		filters.Set("cursor", cursor)
+	}
+	return "", ErrUnknown
+}
+
+// Open serializes activation across processes sharing the private journal.
+// The remote idempotency key also survives a lost create response.
 func Open(ctx context.Context, c Config) (*Gateway, error) {
 	g, err := configured(c)
 	if err != nil {
@@ -187,94 +198,57 @@ func Open(ctx context.Context, c Config) (*Gateway, error) {
 	if err = g.publish("create-"+key, []byte(key), true); err != nil {
 		return nil, err
 	}
-	raw, err := g.call(ctx, "/v1/projects/"+c.Parent+"/children", key, map[string]string{"externalId": g.external, "operationKey": key}, false)
+	lock, err := os.Open(filepath.Join(c.Dir, "create-"+key))
 	if err != nil {
 		return nil, err
 	}
-	var p struct {
-		ID, ParentID, ExternalID string
-		Permissions              []string
+	defer lock.Close()
+	if err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		return nil, err
 	}
-	if json.Unmarshal(raw, &p) != nil || !segment.MatchString(p.ID) || p.ID == c.Parent || p.ParentID != c.Parent || p.ExternalID != g.external {
+	if _, statErr := os.Stat(filepath.Join(c.Dir, g.binding())); statErr == nil {
+		restored, e := Restore(c)
+		if e != nil {
+			return nil, e
+		}
+		g.principal = restored.principal
+		c.Project = restored.project
+	} else if !os.IsNotExist(statErr) {
+		return nil, statErr
+	}
+	client, _, err := g.client(ctx)
+	if err != nil {
+		return nil, err
+	}
+	b, err := os.ReadFile(filepath.Join(c.Dir, "project-"+key))
+	switch {
+	case err == nil:
+		g.project = string(b)
+		if !segment.MatchString(g.project) || c.Project != "" && c.Project != g.project {
+			return nil, agent.ErrConflict
+		}
+	case !os.IsNotExist(err):
+		return nil, err
+	case c.Project != "":
+		g.project = c.Project
+	default:
+		g.project, err = g.locate(ctx, client, key)
+		if err != nil {
+			return nil, err
+		}
+	}
+	obj, err := client.GetSubproject(ctx, c.Parent, g.project)
+	if err != nil {
+		return nil, remoteError(err)
+	}
+	if child, e := g.child(obj); e != nil || child != g.project {
 		return nil, agent.ErrDenied
 	}
-	for _, v := range []string{"discover", "send", "read", "cancel"} {
-		if !slices.Contains(p.Permissions, v) {
-			return nil, agent.ErrDenied
-		}
-	}
-	if err = g.publish("project-"+key, []byte(p.ID), true); err != nil {
+	if err = g.publish("project-"+key, []byte(g.project), true); err != nil {
 		return nil, err
 	}
-	if err = g.publish(g.binding(), []byte(p.ID), true); err != nil {
+	if err = g.publish(g.binding(), []byte(g.project+" "+g.principal), true); err != nil {
 		return nil, err
 	}
-	g.project = p.ID
 	return g, nil
-}
-func (g *Gateway) ProjectID() string { return g.project }
-
-type card struct {
-	Name, Version, InputSchema, ResultSchema string
-	SupportedInterfaces                      []struct{ URL, ProtocolBinding, ProtocolVersion string }
-	Capabilities                             struct {
-		Extensions []struct {
-			URI      string
-			Required bool
-		}
-	}
-	Roles, CapabilitiesList []string
-}
-
-func (g *Gateway) Discover(ctx context.Context, alias, role string, required []string) (string, error) {
-	if g.recovery {
-		return "", agent.ErrDenied
-	}
-	if !segment.MatchString(alias) || !slices.Contains([]string{"pm", "rd", "qa", "reviewer"}, role) {
-		return "", agent.ErrInvalid
-	}
-	raw, err := g.call(ctx, "/v1/projects/"+g.project+"/agents/"+alias, "", nil, false)
-	if err != nil {
-		return "", err
-	}
-	var d struct {
-		ProjectID, Alias, A2AHTTPURL string
-		Available                    bool
-		AgentCard                    card
-	}
-	if json.Unmarshal(raw, &d) != nil || !d.Available || d.ProjectID != g.project || d.Alias != alias {
-		return "", agent.ErrDenied
-	}
-	c := d.AgentCard
-	path := strings.TrimPrefix(d.A2AHTTPURL, g.cfg.Origin)
-	if !strings.HasPrefix(path, "/") || d.A2AHTTPURL != g.cfg.Origin+path {
-		return "", agent.ErrDenied
-	}
-	for _, part := range strings.Split(path[1:], "/") {
-		if !segment.MatchString(part) {
-			return "", agent.ErrDenied
-		}
-	}
-	if c.Name == "" || c.Version == "" || c.InputSchema != "contracts/agents/input.schema.json" || c.ResultSchema != "contracts/agents/result.schema.json" || !slices.Contains(c.Roles, role) {
-		return "", agent.ErrDenied
-	}
-	for _, v := range required {
-		if !slices.Contains(c.CapabilitiesList, v) {
-			return "", agent.ErrDenied
-		}
-	}
-	receipt := false
-	for _, v := range c.Capabilities.Extensions {
-		if v.URI == extension {
-			receipt = true
-		} else if v.Required {
-			return "", agent.ErrDenied
-		}
-	}
-	for _, v := range c.SupportedInterfaces {
-		if receipt && v.URL == d.A2AHTTPURL && v.ProtocolVersion == "1.0" && v.ProtocolBinding == "HTTP+JSON" {
-			return path, nil
-		}
-	}
-	return "", agent.ErrDenied
 }

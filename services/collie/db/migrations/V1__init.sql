@@ -1663,6 +1663,36 @@ BEGIN
 END
 $policies$;
 
+-- Rotation is organization-wide, including AI connections private to a workspace.
+-- FORCE RLS still applies to the trigger owner. Neither service gains a new grant.
+CREATE POLICY rotation_read ON connections FOR SELECT TO CURRENT_USER
+    USING (pg_trigger_depth() > 0 AND organization_id = scope_id('app.organization_id')
+           AND scope_id('app.user_id') IS NOT NULL
+           AND kind IN ('llm', 'mcp', 'bridge', 'a2a', 'corgi'));
+CREATE POLICY rotation_reset ON connections FOR UPDATE TO CURRENT_USER
+    USING (pg_trigger_depth() > 0 AND organization_id = scope_id('app.organization_id')
+           AND scope_id('app.user_id') IS NOT NULL
+           AND kind IN ('llm', 'mcp', 'bridge', 'a2a', 'corgi'))
+    WITH CHECK (health = 'unknown' AND checked_at IS NULL);
+
+CREATE FUNCTION invalidate_ai_connections() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    -- Even an already unknown connection must advance its dispatch fence.
+    UPDATE public.connections SET health = 'unknown', checked_at = NULL
+     WHERE organization_id = NEW.organization_id AND secret_id = NEW.id
+       AND kind IN ('llm', 'mcp', 'bridge', 'a2a', 'corgi');
+    RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION invalidate_ai_connections() FROM PUBLIC;
+CREATE TRIGGER invalidate_ai_on_rotation AFTER UPDATE ON secrets
+    FOR EACH ROW WHEN (OLD.key_version IS DISTINCT FROM NEW.key_version
+                    OR OLD.ciphertext IS DISTINCT FROM NEW.ciphertext
+                    OR OLD.secret_ref IS DISTINCT FROM NEW.secret_ref
+                    OR OLD.rotated_at IS DISTINCT FROM NEW.rotated_at)
+    EXECUTE FUNCTION invalidate_ai_connections();
+
 -- Only the isolated processor can lock the current session and membership
 -- through this function. It cannot enumerate credentials or change roles.
 CREATE POLICY vault_member_check ON organization_members TO CURRENT_USER

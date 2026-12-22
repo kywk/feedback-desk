@@ -92,6 +92,10 @@ export function useTicketSession(props: Props) {
     messages.value = await client.messages(id, tid)
     detail.value = current
     if (active() && internal && board.value?.aiConfigured) {
+      if (current.item.control === 'manual_takeover') {
+        await tracking.jobs(tid, true)
+        if (!active()) return
+      }
       try {
         const fetched = await client.agents(id).analysis(current.item)
         if (active() && detail.value?.item.ticketId === tid) analysis.value = fetched
@@ -142,6 +146,10 @@ export function useTicketSession(props: Props) {
   function requestMove(ticket: Ticket, to: BoardColumnId) {
     const from = columnOf(ticket, board.value?.aiConfigured)
     if (!engineer || busy.value || from === to || (to === 'ai' && !board.value?.aiConfigured)) return
+    if (ticket.control === 'manual_takeover' && to === 'ai') {
+      run(() => read(ticket.ticketId))
+      return
+    }
     pendingMove.value = { ticket, from, to }
   }
 
@@ -189,6 +197,7 @@ export function useTicketSession(props: Props) {
     const current = detail.value
     if (!current) return
     const { item, tag } = current
+    if ('action' in input && ['return_ai', 'analyze'].includes(input.action) && tracking.pendingStop.value) return
     const task = tracking.task.value
     run(async () => {
       resolution.reset()
@@ -209,8 +218,7 @@ export function useTicketSession(props: Props) {
       message.value = notice + ' · ' + receipt.operationId + ' · ' + receipt.state + '，請查收據確認結果。'
       if (active()) {
         await read(tid)
-        if (active() && (stopping || takeover) && task) await tracking.inspect(task.item.taskId)
-        else if (active() && takeover && board.value?.aiConfigured) await tracking.jobs(tid)
+        if (active() && stopping && task) await tracking.inspect(task.item.taskId)
       }
     })
   }

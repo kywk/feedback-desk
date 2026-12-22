@@ -91,7 +91,7 @@ export function moveActionChoices(intent: MoveIntent, space: Schema['Workspace']
   return {
     options: [
       ['reconcile', '對帳並重整狀態'],
-      ...(aiConfigured ? [['return_ai', '交回待分診佇列'] as [string, string]] : []),
+      ...(aiConfigured && ticket.control !== 'manual_takeover' ? [['return_ai', '交回待分診佇列'] as [string, string]] : []),
     ],
     needsReason: true,
     note: '請填寫調整狀態的原因，系統將取得最新強版本後執行。',
@@ -102,6 +102,7 @@ export function moveActionChoices(intent: MoveIntent, space: Schema['Workspace']
 export function moveAllowed(intent: MoveIntent, chosen: string, item: Detail,
   space: Schema['Workspace'], board: Schema['Workbench'], userId: string) {
   if (item.sourceKind !== intent.ticket.sourceKind || columnOf(item, board.aiConfigured) !== intent.from) return false
+  if (item.control === 'manual_takeover' && ['analyze', 'return_ai'].includes(chosen)) return false
   return chosen === 'accept_resolved'
     ? canAccept(item, space, userId)
     : actions(item, space, board).some(action => action === chosen)

@@ -18,12 +18,15 @@ const names = {
 type Task = Awaited<ReturnType<Client['task']>>['item']
 type Events = Schema['AgentEventPage']['items']
 
-export function stopStatus(state: Task['state'], events: Events) {
-  if (state !== 'cancelling' && state !== 'cancelled') return
+function verifiedStop(state: Task['state'], events: Events) {
   // API 依時間遞增。不可拼接不同嘗試的證據，或拿舊事件代替最新狀態。
   const last = events.at(-1)
   return state === 'cancelled' && last?.stopVerified === true && last.releaseVerified === true
-    ? '已確認停止' : '已送出停止要求，等待確認'
+}
+
+export function stopStatus(state: Task['state'], events: Events) {
+  if (state !== 'cancelling' && state !== 'cancelled') return
+  return verifiedStop(state, events) ? '已確認停止' : '已送出停止要求，等待確認'
 }
 
 const states: Record<Task['state'], string> = {
@@ -39,9 +42,13 @@ export function useTracking(client: Client, id: string, space: Schema['Workspace
   const rows = shallowRef<Row[]>()
   const events = shallowRef<Events>([])
   const waiting = shallowRef<string[]>([])
-  const pendingStop = computed(() => waiting.value.length > 0)
+  const jobsUnknown = shallowRef(false)
+  let handoff = false
+  const pendingStop = computed(() => jobsUnknown.value || waiting.value.length > 0)
   const { trackTeam, cancelTask, internal, manager } = workspacePermissions(space)
   function reset(sameTicket = false) {
+    handoff = false
+    jobsUnknown.value = false
     if (!sameTicket) waiting.value = []
     events.value = []
     rows.value = undefined
@@ -52,25 +59,54 @@ export function useTracking(client: Client, id: string, space: Schema['Workspace
     if (!waiting.value.includes(taskId)) waiting.value = [...waiting.value, taskId]
   }
 
+  function resolveStop(taskId: string) {
+    waiting.value = waiting.value.filter(key => key !== taskId)
+  }
+
+  function terminal(state: Task['state']) {
+    return state === 'completed' || state === 'failed'
+  }
+
   async function inspect(taskId: string) {
     if (!trackTeam) return
     task.value = undefined
     events.value = []
+    if (handoff) markStopping(taskId)
     const latest = await client.task(id, taskId)
     const stopping = ['cancelling', 'cancelled'].includes(latest.item.state)
     if (stopping && internal) markStopping(taskId)
     task.value = latest
     if (!internal) return
+    if (terminal(latest.item.state)) resolveStop(taskId)
     events.value = await client.agents(id).events(taskId)
-    if (stopStatus(latest.item.state, events.value) === '已確認停止')
-      waiting.value = waiting.value.filter(key => key !== taskId)
+    if (verifiedStop(latest.item.state, events.value)) resolveStop(taskId)
   }
 
-  async function jobs(tid: string) {
+  async function jobs(tid: string, checkHandoff = handoff) {
     if (!trackTeam) return
+    handoff = checkHandoff && internal
+    jobsUnknown.value = handoff
+    if (handoff) {
+      task.value = undefined
+      events.value = []
+    }
     heading.value = '排程工作'
     rows.value = undefined
-    rows.value = await client.jobs(id, tid)
+    const list = await client.jobs(id, tid)
+    rows.value = list
+    if (!handoff) return
+    // 排程 cancelled 只表示工作已撤下。先封鎖全部任務，避免部分查詢失敗時提前解鎖。
+    const ids = new Set(list.flatMap(job => job.taskId ? [job.taskId] : []))
+    waiting.value = [...new Set([...waiting.value, ...ids])]
+    jobsUnknown.value = false
+    for (const taskId of ids) {
+      const { item } = await client.task(id, taskId)
+      if (terminal(item.state)) resolveStop(taskId)
+      else if (item.state === 'cancelled') {
+        const history = await client.agents(id).events(taskId)
+        if (verifiedStop(item.state, history)) resolveStop(taskId)
+      }
+    }
   }
 
   function render(tid: string, busy: boolean, stop: () => void) {
@@ -96,7 +132,7 @@ export function useTracking(client: Client, id: string, space: Schema['Workspace
         button('工單收據', () => query('工單收據', () => client.receipts(id, tid))),
       ]),
       pendingStop.value && h('p', { role: 'status', class: 'blocked-note' },
-        '已送出停止要求，等待確認。請勿重派。' + (manager
+        '停止與回收尚待查核，請勿重派。可重新查詢排程工作。' + (manager
           ? '請從工作區設定的「AI 執行監控」查核停止與回收。' : '請聯絡工作區管理員查核停止與回收。')),
       trackTeam && current && h('section', { 'aria-label': '任務歷程' }, [
         h('strong', current.role.toUpperCase() + ' · ' + (stopStatus(current.state, events.value) ?? states[current.state])),

@@ -169,3 +169,80 @@ test('無 AI 接手保留同單補件草稿，切換工單即清空', async () =
   await read('other')
   assert.equal(supplementDraft.value, '')
 })
+
+test('接手後及從看板重開都先查核全部任務，歷史完成不需停止證據', async () => {
+  const item = { ...ticket, control: 'manual_takeover', progress: 'handoff', allowedActions: ['return_ai'] }
+  const jobs = ['old', 'a', 'b'].map(taskId => ({ taskId, state: 'cancelled' }))
+  const first = Promise.withResolvers()
+  let listing = first.promise
+  const states = { old: 'completed', a: 'cancelling', b: 'cancelled' }
+  const verified = new Set()
+  const writes = []
+  const state = await session(['developer'], {
+    workbench: async () => ({ aiConfigured: true, capabilities: [] }),
+    detail: async () => ({ item, tag: '"v2"' }),
+    jobs: () => listing,
+    task: async (_, taskId) => ({ item: { taskId, state: states[taskId], role: 'pm' } }),
+    agents: () => ({
+      analysis: async () => undefined,
+      events: async id => {
+        assert.notEqual(id, 'old')
+        return [{ stopVerified: true, releaseVerified: verified.has(id), occurredAt: '2026-01-02T00:00:00Z' }]
+      },
+    }),
+    control: async (...args) => writes.push(args),
+  })
+  const { read, tracking, apply } = state.inspector
+  const view = () => renderToString(conversation(state.inspector, state.board.value, state.detail.value))
+  const opening = read('t')
+  await setImmediate()
+  assert.doesNotMatch(await view(), /交回 AI/)
+  first.resolve(jobs)
+  await opening
+  assert.doesNotMatch(await view(), /交回 AI/)
+  states.a = 'cancelled'
+  verified.add('a')
+  await tracking.inspect('a')
+  assert.doesNotMatch(await view(), /交回 AI/)
+  apply({ action: 'return_ai' })
+  assert.deepEqual(writes, [])
+  verified.add('b')
+  await tracking.inspect('b')
+  assert.match(await view(), /交回 AI/)
+
+  await state.queue.load()
+  listing = Promise.resolve(jobs)
+  verified.delete('a')
+  state.queue.requestMove(item, 'ai')
+  await setImmediate()
+  assert.equal(state.queue.pendingMove.value, undefined)
+  assert.doesNotMatch(await view(), /交回 AI/)
+  verified.add('a')
+  await read('t')
+  assert.match(await view(), /交回 AI/)
+})
+
+test('接手查排程或任務失敗時禁止交回，可重試查核', async () => {
+  let failure = 'jobs'
+  const state = await session(['developer'], {
+    workbench: async () => ({ aiConfigured: true, capabilities: [] }),
+    detail: async () => ({ item: { ...ticket, control: 'manual_takeover', allowedActions: ['return_ai'] } }),
+    jobs: async () => {
+      if (failure === 'jobs') throw Error('jobs')
+      return [{ taskId: 'a', state: 'cancelled' }]
+    },
+    task: async () => {
+      if (failure === 'task') throw Error('task')
+      return { item: { taskId: 'a', state: 'completed' } }
+    },
+  })
+  const { read, tracking } = state.inspector
+  await assert.rejects(read('t'), /jobs/)
+  assert.equal(tracking.pendingStop.value, true)
+  failure = 'task'
+  await assert.rejects(tracking.jobs('t'), /task/)
+  assert.equal(tracking.pendingStop.value, true)
+  failure = ''
+  await tracking.jobs('t')
+  assert.equal(tracking.pendingStop.value, false)
+})

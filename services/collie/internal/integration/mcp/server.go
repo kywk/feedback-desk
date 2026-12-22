@@ -52,14 +52,19 @@ func (s Server) Issue(ctx context.Context, instance string) (string, error) {
 	return code, nil
 }
 
-func (s Server) pair(ctx context.Context, code string) (Object, error) {
+func (s Server) pair(ctx context.Context, code, protocol string) (Object, error) {
 	token := secret()
 	err := s.scoped(ctx, func(tx pgx.Tx) error {
 		var instance string
 		if err := tx.QueryRow(ctx, `update pairing_codes set used_at=clock_timestamp() where digest=$1 and used_at is null and expires_at>clock_timestamp() returning instance_id::text`, digest([]byte(code))).Scan(&instance); err != nil {
 			return err
 		}
-		tag, err := tx.Exec(ctx, `update agent_instances set credential_hash=$1 where id=$2 and credential_hash is null and revoked_at is null`, digest([]byte(token)), instance)
+		tag, err := tx.Exec(ctx, `update agent_instances i set credential_hash=$1
+ from agent_definitions d join ai_providers a on a.id=d.provider_id
+ join connection_grants g on g.id=a.grant_id join connections c on c.id=g.connection_id
+ where i.id=$2 and i.definition_id=d.id and i.credential_hash is null and i.revoked_at is null
+ and a.enabled and a.kind='external' and g.revoked_at is null and 'invoke'=any(g.actions)
+ and c.enabled and c.kind=$3`, digest([]byte(token)), instance, protocol)
 		if err == nil && tag.RowsAffected() != 1 {
 			return agent.ErrDenied
 		}
@@ -84,7 +89,7 @@ func (s Server) authenticate(ctx context.Context, token, protocol string) (conte
 	err := s.scoped(ctx, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `select i.id::text from agent_instances i join agent_definitions d on d.id=i.definition_id
  join ai_providers a on a.id=d.provider_id join connection_grants g on g.id=a.grant_id join connections c on c.id=g.connection_id
- where i.credential_hash=$1 and i.revoked_at is null and a.enabled and a.kind='external' and g.revoked_at is null and c.enabled and c.kind=$2`, p.hash, protocol).Scan(&p.instance)
+ where i.credential_hash=$1 and i.revoked_at is null and a.enabled and a.kind='external' and g.revoked_at is null and 'invoke'=any(g.actions) and c.enabled and c.kind=$2`, p.hash, protocol).Scan(&p.instance)
 	})
 	return context.WithValue(ctx, identityKey{}, p), err
 }
@@ -256,8 +261,19 @@ func (s Server) toolReceipt(ctx context.Context, t agent.Task, e agent.Event, re
 		if err != nil {
 			return err
 		}
-		if !g.Egress || g.Digest != t.Authorization {
+		if !g.Workspace || !g.Source || !g.Egress || g.Digest != t.Authorization {
 			return agent.ErrDenied
+		}
+		// A runner can finish after cancellation or lease loss. Lock the live
+		// attempt before returning evidence, including on receipt replay.
+		var live bool
+		if err := tx.QueryRow(ctx, `select true from agent_attempts
+ where id=$1 and instance_id=$2 and lease_token=$3 and state='running'
+ and lease_until>clock_timestamp() for share`, t.Attempt, e.Instance, e.Lease).Scan(&live); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return agent.ErrConflict
+			}
+			return err
 		}
 		if result == nil {
 			err := tx.QueryRow(ctx, `select result from operation_receipts where actor_ref=$1 and operation_key=$2 and action=$3 and target_ref=$4 and request_digest=$5 and state='recorded' and clock_timestamp()<$6`, t.Attempt, e.OperationKey, "agent.tool."+e.Tool, e.Repository, e.ArgumentsDigest, t.Until).Scan(&result)

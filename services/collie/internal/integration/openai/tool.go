@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 
 	rt "agent-runtime"
@@ -19,15 +20,35 @@ type Runner interface {
 	Lookup(context.Context, platform.Scope, agent.Event) ([]string, error)
 }
 
-func (s *session) Tool(ctx context.Context, c rt.Call) ([]string, error) {
-	var args map[string]string
-	if json.Unmarshal([]byte(c.Arguments), &args) != nil || strings.TrimSpace(args["repository"]) == "" {
+// Decode the flat tool schema without accepting JSON null or last-key-wins.
+func toolArgs(c rt.Call) (map[string]string, error) {
+	d := json.NewDecoder(strings.NewReader(c.Arguments))
+	if tok, err := d.Token(); err != nil || tok != json.Delim('{') {
 		return nil, agent.ErrInvalid
 	}
-	for k := range args {
-		if k != "repository" && !(k == "command" && c.Name == "command") && !(k == "payload" && c.Name != "command") {
+	args := map[string]string{}
+	for d.More() {
+		key, err := d.Token()
+		k, ok := key.(string)
+		if err != nil || !ok || (k != "repository" && !(k == "command" && c.Name == "command") && !(k == "payload" && c.Name != "command")) {
 			return nil, agent.ErrInvalid
 		}
+		var value *string
+		if _, duplicate := args[k]; duplicate || d.Decode(&value) != nil || value == nil {
+			return nil, agent.ErrInvalid
+		}
+		args[k] = *value
+	}
+	if _, err := d.Token(); err != nil || d.Decode(new(any)) != io.EOF || strings.TrimSpace(args["repository"]) == "" || c.Name == "command" && strings.TrimSpace(args["command"]) == "" {
+		return nil, agent.ErrInvalid
+	}
+	return args, nil
+}
+
+func (s *session) Tool(ctx context.Context, c rt.Call) ([]string, error) {
+	args, err := toolArgs(c)
+	if err != nil {
+		return nil, err
 	}
 	e := s.event("tool")
 	e.Tool = c.Name

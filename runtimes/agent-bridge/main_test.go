@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -28,7 +29,9 @@ func TestRunner(t *testing.T) {
 					if json.NewDecoder(r.Body).Decode(&report) != nil || report.AttemptID != "a" || report.StopRef == "" || report.ReleaseRef == "" || report.ExitCode != -1 {
 						t.Error("bad cleanup")
 					}
-					reports.Add(1)
+					if reports.Add(1) == 1 {
+						w.WriteHeader(http.StatusServiceUnavailable)
+					}
 					return
 				}
 				var req struct{ Params struct{ Name string } }
@@ -77,10 +80,29 @@ func TestRunner(t *testing.T) {
 				if err != stopped || submits.Load() != 0 {
 					t.Fatal("late result", err)
 				}
-				if c.flush(ctx) != nil || c.flush(ctx) != nil || reports.Load() != 1 {
+				if c.flush(ctx) != unavailable {
+					t.Fatal("lost pending report")
+				}
+				child := exec.Command(os.Args[0], "-test.run=^TestRestartFlush$")
+				child.Env = append(os.Environ(), "SYNTHETIC_PENDING="+c.journal, "SYNTHETIC_ENDPOINT="+c.endpoint)
+				if err := child.Run(); err != nil {
+					t.Fatal(err)
+				}
+				if c.flush(ctx) != nil || reports.Load() != 2 || submits.Load() != 0 {
 					t.Fatal("cleanup replay")
 				}
 			}
 		})
+	}
+}
+
+func TestRestartFlush(t *testing.T) {
+	path := os.Getenv("SYNTHETIC_PENDING")
+	if path == "" {
+		t.Skip("child only")
+	}
+	c := client{journal: path, endpoint: os.Getenv("SYNTHETIC_ENDPOINT"), credential: "fake"}
+	if err := c.flush(t.Context()); err != nil {
+		t.Fatal(err)
 	}
 }

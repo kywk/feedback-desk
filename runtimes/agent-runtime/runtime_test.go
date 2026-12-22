@@ -43,7 +43,7 @@ func TestGuards(t *testing.T) {
 }
 
 func TestBoundedHTTP(t *testing.T) {
-	for _, mode := range []string{"cap", "redirect", "interrupt", "unauthorized", "truncated"} {
+	for _, mode := range []string{"cap", "redirect", "interrupt", "timeout", "unauthorized", "truncated"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -55,6 +55,9 @@ func TestBoundedHTTP(t *testing.T) {
 				item := `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"{}"}]}`
 				status := "completed"
 				switch mode {
+				case "timeout":
+					<-r.Context().Done()
+					return
 				case "interrupt":
 					cancel()
 					<-r.Context().Done()
@@ -73,8 +76,13 @@ func TestBoundedHTTP(t *testing.T) {
 			c := Config{BaseURL: server.URL, Model: "test", Protocol: "responses", Currency: "USD", MaxOutput: 10, MaxTurns: 2, InputPrice: 2, OutputPrice: 3, Bound: func(string, []byte) (int64, error) { return 5, nil }, Key: func(context.Context) (string, error) { return "synthetic", nil }}
 			j := Job{Attempt: "a", Instruction: "guide", Input: []byte("{}"), Currency: "USD", Tokens: 100, Cost: 16}
 			h := &hooks{}
+			if mode == "timeout" {
+				var stop context.CancelFunc
+				ctx, stop = context.WithTimeout(ctx, 150*time.Millisecond)
+				defer stop()
+			}
 			_, err := c.Run(ctx, j, h)
-			want := map[string]error{"redirect": ErrUnknown, "interrupt": ErrUnknown, "unauthorized": ErrProtocol, "truncated": ErrProtocol}[mode]
+			want := map[string]error{"redirect": ErrUnknown, "interrupt": ErrUnknown, "timeout": ErrUnknown, "unauthorized": ErrProtocol, "truncated": ErrProtocol}[mode]
 			if err != want || h.calls != 1 || want != ErrUnknown && h.records != 1 {
 				t.Fatal(err, h)
 			}

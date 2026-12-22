@@ -1,7 +1,10 @@
-import { AccessError, type Detail } from './api.ts'
+import { AccessError, type Detail, type Schema } from './api.ts'
 
-type Provider = { grantId: string, protocol: string }
-type Definition = { role: string, providerId: string, instructionRevision: number, capabilities: string[] }
+export type TicketCandidate = {
+  definitionId: string, name: string, role: string, phase: string, policyVersion: number, dataLevel: string, mode: string
+}
+type Provider = { kind?: string, grantId: string, protocol: string }
+type Definition = { targetAlias?: string, role: string, providerId: string, instructionRevision: number, capabilities: string[] }
 type Pairing = { instanceName: string, concurrency: number }
 export type Registry = {
   providers: (Provider & { id: string, kind: string, enabled: boolean })[]
@@ -73,7 +76,62 @@ export function agentApi(root: string, request: (path: string, init: RequestInit
     return response
   }
 
+  async function pages<T>(path: string): Promise<T[]> {
+    const rows: T[] = []
+    const seen = new Set<string>()
+    let cursor = ''
+    do {
+      const { item }: { item: { items: T[], nextCursor: string | null } } =
+        await read(path + (cursor ? '?' + new URLSearchParams({ cursor }) : ''))
+      rows.push(...item.items)
+      cursor = item.nextCursor ?? ''
+      if (cursor && seen.has(cursor)) throw new AccessError(503)
+      seen.add(cursor)
+    } while (cursor)
+    return rows
+  }
+
+  async function change<T>(path: string, input: unknown, match: string, key: string): Promise<T> {
+    if (!/^"[^"\s]+"$/.test(match)) throw new AccessError(428)
+    const result = await (await write(path, 'POST', input, key, match)).json()
+    checkContent(result)
+    return result
+  }
+
+  const providerPath = (id: string) => 'agent-providers/' + segment(id)
+  type Role = Schema['AgentRules']['role']
   return {
+    events: (taskId: string) => pages<Schema['AgentEvent']>('tasks/' + segment(taskId) + '/events'),
+    usage: () => pages<Schema['AgentMeter']>('agent-usage'),
+    audit: () => pages<Schema['AgentAuditEntry']>('agent-audit'),
+    catalog: (id: string) => pages<Schema['AgentTarget']>(providerPath(id) + '/catalog'),
+    async service(id: string) {
+      const current = await read<Schema['AgentProvider']>(providerPath(id), true)
+      if (current.item.providerId !== id) throw new AccessError(403)
+      return current
+    },
+    bind: (id: string, input: Schema['AgentBindingInput'], match: string, key: string) =>
+      change<Schema['AgentBinding']>(providerPath(id) + '/binding', input, match, key),
+    sync: (id: string, version: number, match: string, key: string) =>
+      change<Schema['AgentSync']>(providerPath(id) + '/sync', { version }, match, key),
+    async rules(role: Role, phase: string, state: 'draft' | 'active') {
+      const row = await read<Schema['AgentRuleView']>('agent-rules?' + new URLSearchParams({ role, phase, state }), true)
+      if (row.item.role !== role || row.item.phase !== phase) throw new AccessError(403)
+      return row
+    },
+    save: (input: Schema['AgentRules'], match: string, key: string) =>
+      change<Schema['AgentRevision']>('agent-rules', input, match, key),
+    activate: (input: Schema['AgentActivation'], match: string, key: string) =>
+      change<Schema['AgentRevision']>('agent-rules/activate', input, match, key),
+    choices: (ticket: string) => read<{ items: TicketCandidate[] }>('tickets/' + segment(ticket) + '/agent-selection', true),
+    choose: (ticket: string, input: Schema['AgentChoice'], match: string, key: string) =>
+      change<Schema['AgentDecision']>('tickets/' + segment(ticket) + '/agent-selection', input, match, key),
+    async trial(input: Schema['AgentTrial'], key: string) {
+      if (input.confirmed !== true) throw new AccessError(422)
+      const current = await read<Definition & { id: string }>('agents/' + segment(input.definitionId), true)
+      if (current.item.id !== input.definitionId) throw new AccessError(403)
+      return change<Schema['AgentDecision']>('agent-trials', input, current.tag, key)
+    },
     registry: async () => (await read<Registry>('agents')).item,
     provider: (input: Provider, key: string) => write('agent-providers', 'POST', input, key),
     define: (input: Definition, key: string) => write('agents', 'POST', input, key),

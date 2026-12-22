@@ -38,12 +38,12 @@ func New(ctx context.Context, q queue.Store, writer source.Writer, path string) 
 	if err != nil {
 		return nil, err
 	}
-	w := &Worker{cfg: c, owner: uuid.Must(uuid.NewV7()).String(), engine: analysis.Engine{Queue: q, Currency: c.Currency, Instance: c.Instance, Writer: writer}}
+	w := &Worker{cfg: c, owner: uuid.Must(uuid.NewV7()).String(), engine: analysis.Engine{Queue: q, Currency: c.Currency, Instance: c.instance(), Writer: writer}}
 	w.engine.Conversation = review{worker: w}
 	w.engine.SelectRepositories = repository.Select
 	w.engine.Decision = policy.Service{Select: repository.Select, Inspect: w.inspect, Visible: w.visible}
 	if c.RD != nil {
-		w.engine.RDInstance = c.RD.Instance
+		w.engine.RDInstance = c.RD.instance()
 		w.engine.Evidence = w.evidence
 	}
 	s := &w.engine.Scope
@@ -60,11 +60,7 @@ func New(ctx context.Context, q queue.Store, writer source.Writer, path string) 
 	if err != nil {
 		return nil, err
 	}
-	build := authority.New
-	if w.listener().Listen != "" {
-		build = mcp.NewAuthority
-	}
-	auth, err := build(w.check, w.authenticate)
+	auth, err := authority.New(w.check, w.authenticate)
 	if err != nil {
 		return nil, err
 	}
@@ -73,10 +69,13 @@ func New(ctx context.Context, q queue.Store, writer source.Writer, path string) 
 	return w, nil
 }
 
-func (w *Worker) handler() http.Handler {
+func (w *Worker) handler() http.Handler { return w.pullHandler(w.cfg.Protocol) }
+func (w *Worker) pullHandler(protocol string) http.Handler {
 	mux := http.NewServeMux()
-	external := mcp.Server{Store: w.engine.Agents, Scope: w.engine.Scope}
-	switch w.listener().Protocol {
+	store := w.engine.Agents
+	store.Auth, _ = mcp.NewAuthority(w.check, w.authenticate)
+	external := mcp.Server{Store: store, Scope: w.engine.Scope}
+	switch protocol {
 	case "bridge":
 		mux.Handle("/bridge", external)
 		mux.Handle("/bridge/report", external)
@@ -89,12 +88,22 @@ func (w *Worker) handler() http.Handler {
 func (w *Worker) Run(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	if w.listener().Listen != "" {
-		l, err := net.Listen("tcp4", w.listener().Listen)
+	listeners := map[string]string{}
+	for _, base := range []*config{&w.cfg, w.cfg.RD} {
+		if base != nil {
+			for _, c := range base.options() {
+				if c.Listen != "" {
+					listeners[c.Listen] = c.Protocol
+				}
+			}
+		}
+	}
+	for addr, protocol := range listeners {
+		l, err := net.Listen("tcp4", addr)
 		if err != nil {
 			return err
 		}
-		server := &http.Server{Handler: w.handler(), ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, BaseContext: func(net.Listener) context.Context { return ctx }}
+		server := &http.Server{Handler: w.pullHandler(protocol), ReadTimeout: 10 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, BaseContext: func(net.Listener) context.Context { return ctx }}
 		defer server.Close()
 		go func() {
 			if err := server.Serve(l); !errors.Is(err, http.ErrServerClosed) {

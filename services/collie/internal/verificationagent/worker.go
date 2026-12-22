@@ -22,7 +22,10 @@ import (
 
 var ErrPending = errors.New("QA awaiting reconciliation")
 
+type Binder func(context.Context, platform.Scope, agent.Task, bool) (agent.Executor, error)
 type Worker struct {
+	Bind               Binder
+	AllowFallback      bool
 	Job                queue.Job
 	Proofs             proof.Store
 	Authority          *authority.Authority
@@ -87,7 +90,7 @@ func input(q v.Subject, runs []v.Run, criteria []string, task, revision, policy,
 func (w Worker) prepare(ctx context.Context, s platform.Scope, q v.Subject, runs []v.Run) (string, agent.Request, error) {
 	j := w.Job
 	var id string
-	r := agent.Request{Work: j.ID, WorkLease: j.Token, WriterEpoch: j.Epoch, Phase: j.Stage, Version: j.Version, Key: v.QAKey(q, runs),
+	r := agent.Request{AllowFallback: w.AllowFallback, Work: j.ID, WorkLease: j.Token, WriterEpoch: j.Epoch, Phase: j.Stage, Version: j.Version, Key: v.QAKey(q, runs),
 		Deadline: w.Deadline.UTC().Truncate(time.Microsecond), Required: []string{"text"}, Currency: w.Currency, MaxTokens: w.MaxTokens, MaxCost: w.MaxCost}
 	if w.Authority == nil || w.Proofs.DB == nil || j.Stage != "verification" || j.ID == "" || j.Ticket != q.TicketID || j.Version != q.VersionID || j.Revision != q.SourceRevision || len(runs) == 0 {
 		return "", r, agent.ErrDenied
@@ -105,7 +108,7 @@ func (w Worker) prepare(ctx context.Context, s platform.Scope, q v.Subject, runs
 			return err
 		}
 		route, ok := routing.Resolve(w.Route.Source, w.Route.Protocol)
-		if !ok || (route.Executor == routing.Claim) != (w.Route.Instance != "") || w.Executor == nil && route.Executor != routing.Claim || r.MaxTokens < 0 || r.MaxCost < 0 {
+		if !ok || (route.Executor == routing.Claim) != (w.Route.Instance != "") || w.Bind == nil && w.Executor == nil && route.Executor != routing.Claim || r.MaxTokens < 0 || r.MaxCost < 0 {
 			return agent.ErrDenied
 		}
 		var revision, policy, instruction string
@@ -177,7 +180,7 @@ func (w Worker) Assess(ctx context.Context, s platform.Scope, q v.Subject, runs 
 			return v.Assessment{}, err
 		}
 	}
-	t, err = advance(ctx, s, store, w.Executor, t, fresh)
+	t, err = w.advance(ctx, s, store, t, fresh)
 	if err != nil {
 		return v.Assessment{}, err
 	}
@@ -200,6 +203,19 @@ func event(t agent.Task, action string) agent.Event {
 }
 
 func advance(ctx context.Context, s platform.Scope, store applier, exec agent.Executor, t agent.Task, fresh bool) (agent.Task, error) {
+	return (Worker{Executor: exec}).advance(ctx, s, store, t, fresh)
+}
+
+// Reconcile has no send permit. The service scope must be explicitly approved
+// for the original job, version and signed assignment.
+func (w Worker) Reconcile(ctx context.Context, s platform.Scope, t agent.Task) (agent.Task, error) {
+	if w.Bind == nil || t.Work != w.Job.ID || t.Version != w.Job.Version || t.Route.Definition != w.Route.Definition || t.Route.Source != w.Route.Source || t.Route.Protocol != w.Route.Protocol || t.Route.Claim() {
+		return t, agent.ErrDenied
+	}
+	return w.advance(ctx, s, w.store(), t, false)
+}
+func (w Worker) advance(ctx context.Context, s platform.Scope, store applier, t agent.Task, fresh bool) (agent.Task, error) {
+	exec := w.Executor
 	switch t.State {
 	case "completed":
 		return t, nil
@@ -214,7 +230,7 @@ func advance(ctx context.Context, s platform.Scope, store applier, exec agent.Ex
 	if route.Executor == routing.Claim {
 		return t, ErrPending
 	}
-	if exec == nil {
+	if exec == nil && w.Bind == nil {
 		return t, agent.ErrDenied
 	}
 	ctx, cancel := context.WithDeadline(ctx, t.Deadline)
@@ -225,6 +241,12 @@ func advance(ctx context.Context, s platform.Scope, store applier, exec agent.Ex
 		if t.State != "dispatched" {
 			return t, agent.ErrConflict
 		}
+		if w.Bind != nil {
+			exec, err = w.Bind(ctx, s, t, true)
+			if err != nil {
+				return t, err
+			}
+		}
 		e, err = exec.Send(ctx, t.Assignment())
 		if err != nil {
 			_, markErr := store.Apply(ctx, s, t.Task, event(t, "unknown"))
@@ -234,6 +256,12 @@ func advance(ctx context.Context, s platform.Scope, store applier, exec agent.Ex
 		t, err = store.Apply(ctx, s, t.Task, event(t, "unknown"))
 		if err != nil || t.State != "reconciling" {
 			return t, errors.Join(err, proof.ErrBlocked)
+		}
+		if w.Bind != nil {
+			exec, err = w.Bind(ctx, s, t, false)
+			if err != nil {
+				return t, err
+			}
 		}
 		e, err = exec.Lookup(ctx, t.Handle())
 	}
@@ -300,10 +328,14 @@ func (w Worker) Stop(ctx context.Context, s platform.Scope, q v.Subject, runs []
 	if err != nil {
 		return err
 	}
-	return stopTask(ctx, s, store, w.Executor, t)
+	return w.stopTask(ctx, s, store, t)
 }
 
 func stopTask(ctx context.Context, s platform.Scope, store applier, exec agent.Executor, t agent.Task) error {
+	return (Worker{Executor: exec}).stopTask(ctx, s, store, t)
+}
+func (w Worker) stopTask(ctx context.Context, s platform.Scope, store applier, t agent.Task) error {
+	exec := w.Executor
 	switch t.State {
 	case "completed":
 		return nil
@@ -316,6 +348,12 @@ func stopTask(ctx context.Context, s platform.Scope, store applier, exec agent.E
 	t, err := store.Apply(ctx, s, t.Task, event(t, "cancel"))
 	if err != nil || t.State != "cancelling" {
 		return errors.Join(err, proof.ErrBlocked)
+	}
+	if w.Bind != nil {
+		exec, err = w.Bind(ctx, s, t, false)
+		if err != nil {
+			return err
+		}
 	}
 	if exec == nil {
 		return ErrPending

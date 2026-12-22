@@ -109,7 +109,10 @@ func (w *Worker) repositories(ctx context.Context, tx pgx.Tx, t agent.Task, refe
 	if err != nil {
 		return nil, err
 	}
-	refs, err := w.evidence(ctx, tx, r, in.Repositories)
+	var refs []string
+	if t.Route.Pin.Level != "basic" {
+		refs, err = w.evidence(ctx, tx, r, in.Repositories)
+	}
 	if err != nil {
 		return nil, err
 	}

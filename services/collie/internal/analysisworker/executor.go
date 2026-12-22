@@ -5,11 +5,11 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	"collie/internal/agent"
-	"collie/internal/integration/corgi"
+
 	"collie/internal/integration/openai"
 	"collie/internal/queue"
 	"github.com/jackc/pgx/v5"
@@ -19,7 +19,7 @@ import (
 type executor struct {
 	*Worker
 	job  queue.Job
-	used atomic.Bool
+	used sync.Map
 }
 
 func (x *executor) task(ctx context.Context, h agent.Handle) (agent.Task, error) {
@@ -71,24 +71,14 @@ func (x *executor) bind(ctx context.Context, t agent.Task, send bool) (agent.Exe
 	switch route.Executor {
 	case routing.Managed:
 		return openai.New(x.engine.Agents, x.engine.Scope, t, x.route(t), nil, openai.Journal(x.route(t).Journal))
-	case routing.Corgi:
-		var g *corgi.Gateway
-		var err error
-		if send {
-			g, err = corgi.Open(ctx, x.corgiConfig(t))
-		} else {
-			g, err = corgi.Restore(x.corgiConfig(t))
-		}
-		if err != nil {
-			return nil, err
-		}
-		return g.Bind(t, x.live)
+	case routing.Corgi, routing.ExternalA2A:
+		return x.remote(t).Bind(ctx, t, send, x.live)
 	}
 	return nil, agent.ErrDenied
 }
 
 func (x *executor) Send(ctx context.Context, a agent.Assignment) (agent.Event, error) {
-	if x.job.ID == "" || !x.used.CompareAndSwap(false, true) {
+	if x.job.ID == "" || a.Attempt == "" {
 		return agent.Event{}, agent.ErrDenied
 	}
 	t, err := x.task(ctx, a.Handle)
@@ -107,6 +97,9 @@ func (x *executor) Send(ctx context.Context, a agent.Assignment) (agent.Event, e
 	t.Deadline = a.Deadline
 	if !reflect.DeepEqual(t.Assignment(), a) {
 		return agent.Event{}, agent.ErrDenied
+	}
+	if _, used := x.used.LoadOrStore(t.Attempt, true); used {
+		return agent.Event{}, agent.ErrConflict
 	}
 	if err = x.live(ctx, t, "send"); err != nil {
 		return agent.Event{}, err

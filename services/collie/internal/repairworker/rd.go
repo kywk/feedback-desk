@@ -9,15 +9,19 @@ import (
 
 	"collie/internal/agent"
 	"collie/internal/agent/authority"
-	"collie/internal/integration/corgi"
 	"collie/internal/platform"
 	"collie/internal/repair"
+	"collie/internal/verificationagent/remote"
 	"github.com/jackc/pgx/v5"
 )
 
-func (w *worker) gateway() corgi.Config {
+func (w *worker) remote() remote.Config {
 	c, q := w.cfg, w.store.Queue
-	return corgi.Config{Origin: c.Origin, Parent: c.Parent, Organization: q.Org, Workspace: q.Workspace, Provider: c.Provider, Version: c.Version, PublicKey: c.PublicKey, Dir: c.Journal, Key: func(context.Context) (string, error) { return c.Key, nil }}
+	role := "rd"
+	if w.review != nil {
+		role = "reviewer"
+	}
+	return remote.Config{Approval: c.Remote, Org: q.Org, Workspace: q.Workspace, Provider: c.Provider, Version: c.Version, Endpoint: c.Origin, Alias: c.Alias, Parent: c.Parent, Dir: c.Journal, Key: c.Key, PublicKey: c.PublicKey, Role: role}
 }
 
 func (c config) approved(t agent.Task) string {
@@ -52,7 +56,7 @@ func (w *worker) check(ctx context.Context, tx pgx.Tx, s platform.Scope, t agent
 	}
 	var deny authority.Decision
 	c, j, r := w.cfg, w.job, t.Route
-	if s != w.scope || t.Phase != "repair" || r.Source != "corgi" || r.Protocol != "a2a_1.0" || r.Provider != c.Provider || r.ProviderVersion != c.Version || r.Definition != c.Definition || r.Target != c.Alias || r.Instruction != c.Instruction || r.Instance != "" {
+	if s != w.scope || t.Phase != "repair" || !c.Remote.Matches(r) || r.Provider != c.Provider || r.ProviderVersion != c.Version || r.Definition != c.Definition || r.Target != c.Alias || r.Instruction != c.Instruction || r.Instance != "" {
 		return deny, agent.ErrDenied
 	}
 	var ok bool
@@ -152,9 +156,9 @@ func (w *worker) task(ctx context.Context, h agent.Handle) (agent.Task, error) {
 	return t, nil
 }
 func (w *worker) live(ctx context.Context, t agent.Task, action string) error {
-	if action == "cancel" {
+	if action != "send" {
 		current, err := w.task(ctx, t.Handle())
-		if err != nil || current.State != "cancelling" || current.Authorization != t.Authorization {
+		if err != nil || current.State != t.State || action == "cancel" && current.State != "cancelling" || current.Authorization != t.Authorization {
 			return agent.ErrDenied
 		}
 		return nil
@@ -192,11 +196,7 @@ func (w *worker) Send(ctx context.Context, a agent.Assignment) (agent.Event, err
 	if err = w.live(ctx, t, "send"); err != nil {
 		return agent.Event{}, err
 	}
-	g, err := corgi.Open(ctx, w.gateway())
-	if err != nil {
-		return agent.Event{}, err
-	}
-	x, err := g.Bind(t, w.live)
+	x, err := w.remote().Bind(ctx, t, true, w.live)
 	if err != nil {
 		return agent.Event{}, err
 	}
@@ -207,11 +207,7 @@ func (w *worker) restore(ctx context.Context, h agent.Handle) (agent.Executor, e
 	if err != nil {
 		return nil, err
 	}
-	g, err := corgi.Restore(w.gateway())
-	if err != nil {
-		return nil, err
-	}
-	return g.Bind(t, w.live)
+	return w.remote().Bind(ctx, t, false, w.live)
 }
 func (w *worker) Lookup(ctx context.Context, h agent.Handle) (agent.Event, error) {
 	x, err := w.restore(ctx, h)

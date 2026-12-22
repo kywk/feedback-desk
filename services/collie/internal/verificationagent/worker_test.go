@@ -130,3 +130,25 @@ func TestStopRequiresRelease(t *testing.T) {
 		}
 	}
 }
+
+func TestBindAfterTransition(t *testing.T) {
+	f := fixture()
+	f.task.Route = agent.Route{Source: "external", Protocol: "a2a_1.0"}
+	var states []string
+	w := Worker{Bind: func(_ context.Context, _ platform.Scope, task agent.Task, send bool) (agent.Executor, error) {
+		if send != (task.State == "dispatched") {
+			t.Fatal("send permission")
+		}
+		states = append(states, task.State)
+		return f, nil
+	}}
+	if _, err := w.advance(t.Context(), platform.Scope{}, f, f.task, true); !errors.Is(err, ErrPending) {
+		t.Fatal(err)
+	}
+	if _, err := w.advance(t.Context(), platform.Scope{}, f, f.task, false); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(states, []string{"dispatched", "reconciling"}) {
+		t.Fatal(states)
+	}
+}

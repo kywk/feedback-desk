@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/netip"
 	"net/url"
 	"os"
@@ -20,11 +21,17 @@ import (
 	rt "agent-runtime"
 	"collie/internal/agent"
 	"collie/internal/platform"
+	"collie/internal/verificationagent/remote"
 	"github.com/google/uuid"
 )
 
 // Deployment-approved PM route and optional independent RD route. No endpoint or secret is taken from task input.
 type config struct {
+	Alternatives                                                                     []config
+	Remote                                                                           remote.Approval
+	AllowFallback                                                                    bool
+	Connection, Grant                                                                string
+	ConnectionVersion, GrantVersion                                                  int64
 	RD                                                                               *config
 	Proofs                                                                           map[string]string
 	Binding, Provider, Definition, Instruction, Target, Protocol, Endpoint, Currency string
@@ -63,11 +70,32 @@ func load(path string) (config, error) {
 		return config{}, agent.ErrInvalid
 	}
 	c.revision = fmt.Sprintf("%x", sha256.Sum256(b))
-	if d := c.RD; d != nil {
-		if d.RD != nil || !d.valid() || d.Binding != c.Binding || d.Currency != c.Currency || d.Definition == c.Definition || (d.Listen != "" && c.Listen != "" && (d.Listen != c.Listen || d.Protocol != c.Protocol)) {
-			return config{}, agent.ErrInvalid
+	seen := map[string]bool{}
+	listeners := map[string]string{}
+	for _, base := range []*config{&c, c.RD} {
+		if base == nil {
+			continue
 		}
-		d.revision = c.revision
+		for i := -1; i < len(base.Alternatives); i++ {
+			d := base
+			if i >= 0 {
+				d = &base.Alternatives[i]
+				if len(d.Alternatives) > 0 || !maps.Equal(d.Proofs, base.Proofs) {
+					return config{}, agent.ErrInvalid
+				}
+			}
+			if d != &c && d.RD != nil || !d.valid() || d.Binding != c.Binding || d.Currency != c.Currency || seen[d.Definition] {
+				return config{}, agent.ErrInvalid
+			}
+			seen[d.Definition] = true
+			if d.Listen != "" {
+				if prev := listeners[d.Listen]; prev != "" && prev != d.Protocol {
+					return config{}, agent.ErrInvalid
+				}
+				listeners[d.Listen] = d.Protocol
+			}
+			d.revision = c.revision
+		}
 	}
 	return c, nil
 }
@@ -100,7 +128,7 @@ func (c config) valid() bool {
 	case "responses", "chat_completions":
 		return strings.TrimSpace(c.Guide) != "" && c.MaxOutput > 0 && c.InputPrice > 0 && c.OutputPrice > 0 && c.FramingTokens > 0 && c.FramingTokens <= 1<<30
 	case "a2a_1.0":
-		return c.Endpoint == "https://"+u.Host && segment.MatchString(c.Parent) && segment.MatchString(c.Target) && len(c.PublicKey) == ed25519.PublicKeySize
+		return segment.MatchString(c.Target) && c.remote("org", "workspace", "pm").Valid()
 	}
 	return false
 }
@@ -108,7 +136,13 @@ func (c config) valid() bool {
 func (c config) key(context.Context) (string, error) { return c.Key, nil }
 func (c config) matches(r agent.Route) bool {
 	route, ok := routing.Resolve(r.Source, r.Protocol)
-	if !ok || route.Executor == routing.ExternalA2A || (route.Executor == routing.Claim) != (r.Instance != "") {
+	if !ok || (route.Executor == routing.Claim) != (r.Instance != "") {
+		return false
+	}
+	if c.Protocol == "a2a_1.0" && !c.Remote.Matches(r) {
+		return false
+	}
+	if c.Protocol != "a2a_1.0" && r.Pin.Version > 0 && (c.Connection == "" || c.Grant == "" || c.Connection != r.Pin.Connection || c.ConnectionVersion != r.Pin.ConnectionVersion || c.Grant != r.Pin.Grant || c.GrantVersion != r.Pin.GrantVersion) {
 		return false
 	}
 	return r.Provider == c.Provider && r.ProviderVersion == c.Version && r.Definition == c.Definition && r.Target == c.Target && r.Protocol == c.Protocol && r.Instance == c.Instance && r.Instruction == c.Instruction && len(r.Knowledge) == 0
@@ -122,4 +156,15 @@ func (c config) Resolve(_ context.Context, _ platform.Scope, r agent.Route) (rt.
 }
 func (config) Knowledge(context.Context, platform.Scope, string) (string, error) {
 	return "", agent.ErrDenied
+}
+
+func (c config) remote(org, ws, role string) remote.Config {
+	return remote.Config{Approval: c.Remote, Org: org, Workspace: ws, Role: role, Provider: c.Provider, Version: c.Version, Endpoint: c.Endpoint, Alias: c.Target, Parent: c.Parent, PublicKey: c.PublicKey, Key: c.Key, Dir: c.Journal}
+}
+func (c config) options() []config { return append([]config{c}, c.Alternatives...) }
+func (c config) instance() string {
+	if len(c.Alternatives) > 0 {
+		return ""
+	}
+	return c.Instance
 }

@@ -86,7 +86,7 @@ func (w *worker) authorizeReview(ctx context.Context, tx pgx.Tx, items []repair.
 			return route, "", err
 		}
 	}
-	route = repair.RD{Route: agent.Route{Definition: c.Definition, Source: "corgi", Protocol: "a2a_1.0"}, InstructionRevision: c.InstructionRevision, Summary: c.ReviewSummary, Currency: c.Currency, Tokens: c.Tokens, Cost: c.Cost, Deadline: c.Deadline}
+	route = repair.RD{Route: agent.Route{Definition: c.Definition, Source: c.Remote.Source, Protocol: "a2a_1.0"}, InstructionRevision: c.InstructionRevision, Summary: c.ReviewSummary, Currency: c.Currency, Tokens: c.Tokens, Cost: c.Cost, Deadline: c.Deadline}
 	return route, "", w.review.Authorize(ctx, tx, items, route)
 }
 
@@ -94,7 +94,7 @@ func (w *worker) checkReviewer(ctx context.Context, tx pgx.Tx, s platform.Scope,
 	var deny authority.Decision
 	c, j, r := w.cfg, w.job, t.Route
 	if s != w.scope || j.Stage != "review" || j.ID == "" || t.Work != j.ID || t.WorkLease != j.Token || t.WriterEpoch != j.Epoch || t.Version != j.Version || t.Phase != "review" || !strings.HasPrefix(t.Key, "review:") ||
-		r.Source != "corgi" || r.Protocol != "a2a_1.0" || r.Provider != c.Provider || r.ProviderVersion != c.Version || r.Definition != c.Definition || r.Target != c.Alias || r.Instruction != c.Instruction || r.Instance != "" || len(r.Tools)+len(r.Commands)+len(r.Knowledge) != 0 {
+		!c.Remote.Matches(r) || r.Provider != c.Provider || r.ProviderVersion != c.Version || r.Definition != c.Definition || r.Target != c.Alias || r.Instruction != c.Instruction || r.Instance != "" || len(r.Tools)+len(r.Commands)+len(r.Knowledge) != 0 {
 		return deny, agent.ErrDenied
 	}
 	switch e.Action {
@@ -108,6 +108,9 @@ func (w *worker) checkReviewer(ctx context.Context, tx pgx.Tx, s platform.Scope,
 	evidence := w.latest.Load()
 	if evidence == nil {
 		return deny, agent.ErrDenied
+	}
+	if err := w.destination(ctx, tx); err != nil {
+		return deny, err
 	}
 	items, err := w.store.CheckReview(ctx, tx, c.Plan, *evidence, j)
 	if err != nil {

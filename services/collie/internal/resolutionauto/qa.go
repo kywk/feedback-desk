@@ -143,7 +143,7 @@ func (a *Adapter) recoverExternal(ctx context.Context, s platform.Scope, u v.Sub
 		return v.Assessment{}, err
 	}
 	service := s
-	if service.UserID.Scan(a.opts.RecoveryUser) != nil || service.UserID == s.UserID || worker.Authority == nil || !qa.ClaimRoute(worker.Route) {
+	if service.UserID.Scan(a.opts.RecoveryUser) != nil || service.UserID == s.UserID || worker.Authority == nil || (!qa.ClaimRoute(worker.Route) && worker.Bind == nil) {
 		return v.Assessment{}, v.ErrDenied
 	}
 	store := agent.Store{DB: a.opts.DB, Auth: worker.Authority}
@@ -151,12 +151,21 @@ func (a *Adapter) recoverExternal(ctx context.Context, s platform.Scope, u v.Sub
 	if err != nil {
 		return v.Assessment{}, err
 	}
-	if t.Task != id || t.Key != key || t.Work != worker.Job.ID || t.WorkLease != worker.Job.Token || t.WriterEpoch != worker.Job.Epoch || t.Version != u.VersionID || t.Phase != "verification" || !qa.ClaimRoute(t.Route) || t.Route.Protocol != worker.Route.Protocol || t.Route.Instance != worker.Route.Instance || t.Route.Definition != worker.Route.Definition {
+	if t.Task != id || t.Key != key || t.Work != worker.Job.ID || t.WorkLease != worker.Job.Token || t.WriterEpoch != worker.Job.Epoch || t.Version != u.VersionID || t.Phase != "verification" || t.Route.Source != worker.Route.Source || t.Route.Protocol != worker.Route.Protocol || t.Route.Instance != worker.Route.Instance || t.Route.Definition != worker.Route.Definition {
 		return v.Assessment{}, agent.ErrConflict
 	}
 	switch t.State {
 	case "running", "dispatched", "reconciling":
-		return v.Assessment{}, qa.ErrPending
+		if qa.ClaimRoute(t.Route) {
+			return v.Assessment{}, qa.ErrPending
+		}
+		t, err = worker.Reconcile(ctx, service, t)
+		if err != nil {
+			return v.Assessment{}, err
+		}
+		if t.State != "completed" {
+			return v.Assessment{}, qa.ErrPending
+		}
 	case "completed":
 	default:
 		return v.Assessment{}, proof.ErrBlocked

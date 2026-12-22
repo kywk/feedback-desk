@@ -92,6 +92,8 @@ func TestReviewerLeaseAndRoute(t *testing.T) {
 	w := worker{review: &ReviewGates{}, cfg: config{Definition: "reviewer", Alias: "independent", Provider: "provider", Version: 1, Instruction: "instruction"}}
 	w.job.Stage, w.job.ID, w.job.Version, w.job.Token, w.job.Epoch = "review", "job", "version", 3, 4
 	task := agent.Task{Request: agent.Request{Phase: "review", Key: "review:seal", Work: "job", Version: "version", WorkLease: 3, WriterEpoch: 4}, Route: agent.Route{Definition: "reviewer", Target: "independent", Provider: "provider", ProviderVersion: 1, Instruction: "instruction", Source: "corgi", Protocol: "a2a_1.0"}}
+	w.cfg.Remote.Source = "corgi"
+	task.Route.Pin.Version = 1
 	check := func(task agent.Task, action string, want bool) {
 		t.Helper()
 		d, err := w.check(t.Context(), nil, w.scope, task, agent.Event{Action: action})

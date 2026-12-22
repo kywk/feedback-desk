@@ -2,6 +2,8 @@
 
 五波已完成本機整合。Airedale 發行候選 `a612d65934ae55ee5c6a9b0f01a152ad1edec310`，Corgi `872434964e2efabc7c05486f423a22094f1c5d24`。各版獨立 QA 與分段回歸見[工程紀錄](../devlog/R13.md)及[逐項驗收](../acceptance-r13.md)。本機離線包位於 ~/workspace/tests/airedale/r13/pm/release/，未部署或推送。
 
+2026-12-23 已在 `8ac336da` 上以 Corgi `4d7acc01` 重驗 SDK 與 Collie 兩種跨庫模式，Go SDK 仍固定 `87243496`。切換前請依[接入說明](../../integrations/corgi.md)排空、對帳、重綁並重設預算。另有既存的 `TestWorkerFallbackPG` 測資與斷言落差，見[工程紀錄](../devlog/R13.md)。本次未更新發行包或切換實站。
+
 下一步依 AI01～AI12 補受控站台與同版復原演練。真 Gateway 與工單生命週期已分開驗證，不能當作同單全鏈路、真實 Git 交付或常駐 Worker 重啟證據。取得環境、帳號、資料、費用及停止條件前不得對外送件。V13、V14、V23、V24 與 V1.0 發行簽核暫緩。
 
 ## 下一位 Agent

@@ -88,7 +88,7 @@ func TestR13(t *testing.T) {
 	dStore := dispatch.NewStore(db)
 	dSvc, err := dispatch.NewService(dispatch.Config{
 		Store: dStore, Engine: engine, Outbound: hub, Billing: bills,
-		Direct: directRunner{keyRing: kr, allowlist: allow}, Redis: rdb, TaskTimeout: time.Hour,
+		Direct: newDirectRunner(kr, allow), Redis: rdb, TaskTimeout: time.Hour,
 	})
 	must(err)
 	hub.OnDispatchRoster = dSvc.HandleRoster
@@ -133,6 +133,9 @@ func TestR13(t *testing.T) {
 
 	const agBase = "/v1/admin/workspaces/w/projects/proj-1/upstream-agents"
 	wrkAg := adminCall(pubCookie, pubCSRF, "POST", agBase, `{"alias":"wrk","name":"Worker","connectionMode":"outbound","role":"worker","capacity":1}`, 201)
+	if wrkAg["published"] != false || wrkAg["publishableRevision"] == nil {
+		t.Fatal("expected an unpublished worker with a review candidate")
+	}
 
 	targetID := wrkAg["id"].(string)
 	if cross {
@@ -140,9 +143,43 @@ func TestR13(t *testing.T) {
 	}
 	cred := adminCall(pubCookie, pubCSRF, "POST", agBase+"/"+targetID+"/credentials", "{}", 201)
 	token := cred["token"].(string)
-	rev := adminCall(pubCookie, pubCSRF, "POST", "/v1/admin/workspaces/w/projects/proj-1/reviews",
-		`{"targetType":"upstreamAgent","targetId":"`+targetID+`","revision":1,"action":"publish","reason":"go"}`, 200)
-	adminCall(revCookie, revCSRF, "POST", "/v1/admin/workspaces/w/projects/proj-1/reviews/"+rev["reviewId"].(string)+"/approve", `{"reason":"approved"}`, 200)
+	const reviews = "/v1/admin/workspaces/w/projects/proj-1/reviews"
+	detail := func() map[string]any {
+		return adminCall(pubCookie, pubCSRF, "GET", agBase+"/"+targetID, "", 200)
+	}
+	publish := func(agent map[string]any, want int) map[string]any {
+		t.Helper()
+		revision := agent["publishableRevision"]
+		if revision == nil {
+			return nil
+		}
+		body, err := json.Marshal(map[string]any{
+			"targetType": "upstreamAgent", "targetId": targetID,
+			"revision": revision, "action": "publish", "reason": "go",
+		})
+		must(err)
+		return adminCall(pubCookie, pubCSRF, "POST", reviews, string(body), want)
+	}
+	if !cross {
+		// Change the unreviewed draft so the original candidate becomes stale.
+		update, err := json.Marshal(map[string]any{"name": "Revised worker", "expectedRevision": wrkAg["revision"]})
+		must(err)
+		adminCall(pubCookie, pubCSRF, "PUT", agBase+"/"+targetID, string(update), 200)
+		publish(wrkAg, http.StatusConflict)
+	}
+	draft := detail()
+	rev := publish(draft, http.StatusOK)
+	if rev == nil || rev["requestedAt"] == nil || rev["status"] != "pending" {
+		t.Fatal("expected a pending review for the current draft")
+	}
+	adminCall(revCookie, revCSRF, "POST", reviews+"/"+rev["reviewId"].(string)+"/approve", `{"reason":"approved"}`, 200)
+	live := detail()
+	if live["published"] != true || live["publicationRevision"] != draft["publishableRevision"] {
+		t.Fatal("approved revision is not live")
+	}
+	if publish(live, http.StatusOK) != nil {
+		t.Fatal("already approved content was submitted again")
+	}
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/v1/upstream/outbound/connect"
 	ws, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + token}}})
 	must(err)

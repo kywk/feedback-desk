@@ -9,15 +9,18 @@ test "$(realpath "$base")" = "$base" || exit 1
 export TMPDIR="$base" GOENV=off GOTOOLCHAIN=local
 test "$(go env GOVERSION)" = go1.27.5 || exit 1
 python3 -B tests/e2e/v1/r13/smoke.py --collie
+python3 -B tests/e2e/v1/r13/smoke.py
 ```
 
-只從 ~/workspace/corgi 匯出 872434964e2efabc7c05486f423a22094f1c5d24 的追蹤檔。以本機 ~/go/pkg/mod/cache/download 當唯讀 file proxy，依 go.sum 驗證，缺件即停止。每輪使用新的 smoke-* 目錄、Go 快取、隨機回環埠及 PG、Redis bind。Flyway 在 PG 網路命名空間執行 migrate、validate，從範本複製空庫。只編譯隔離副本的 Gateway 測試執行檔，主測試只選 TestR13。
+只從 ~/workspace/corgi 匯出 `4d7acc01b36a30d582314e8d586b8b737e733935` 的追蹤檔，管理請求依該版 `contracts/openapi-v1.json`。以本機 ~/go/pkg/mod/cache/download 當唯讀 file proxy，依 go.sum 驗證，缺件即停止。每輪使用新的 smoke-* 目錄、Go 快取、隨機回環埠及 PG、Redis bind。Flyway 在 PG 網路命名空間執行 migrate、validate，從範本複製空庫。只編譯隔離副本的 Gateway 測試執行檔，主測試只選 TestR13。
+
+兩種模式都讀取 Agent 詳情，以 `publishableRevision` 送審並檢查 `requestedAt`。第二位管理員核准後，核對 `published` 和 `publicationRevision`，沒有新候選版本就不送審。SDK 基線另在首次送審前修改草稿，確認舊版送審回 409，重讀後才送新版。
 
 同一時間僅啟動一輪。先依專案建置說明預備 tools/mod 的 Go 下載快取。另見[工單生命週期與六項協定控制案例](lifecycle/README.md)。
 
 ## Collie adapter 跨庫開發驗證
 
-上方命令只走 Collie 路徑。另從當前 HEAD 匯出 Collie、契約及本機模組，將 adapter/main.go 複製到隔離副本內編譯，沿用 services/collie/go.mod 固定的 SDK。Collie 的 file proxy 讀取同批已備 tools/mod/cache/download。測試程序透過 stdin 傳遞短效合成設定，每次呼叫使用新程序與同一私有日誌。用報告的 adapter=collie 區分以下證據。
+加上 `--collie` 時從當前 HEAD 匯出 Collie、契約及本機模組，將 adapter/main.go 複製到隔離副本內編譯，沿用 services/collie/go.mod 固定的 SDK。Collie 的 file proxy 讀取同批已備 tools/mod/cache/download。測試程序透過 stdin 傳遞短效合成設定，每次呼叫使用新程序與同一私有日誌。用報告的 adapter=collie 區分以下證據。
 
 1. Gateway 開放合成 Client 建立子案，在雙人發布前加入合成業務 Schema。Collie Open 綁定子案，Catalog 探索繼承目標，Bind、Send 使用 PM 契約範例。Gateway 受理首件後截斷回應。新程序重送須被本機日誌拒絕，Restore、Lookup 按 messageId 取回的任務和 context 必須吻合 Worker 領件。
 2. Collie Cancel 後分階段 Lookup，只有 Worker 退出且槽位釋放後才能 Authenticate 停止與釋放證明。ResolveStop 使用獨立 WebSocket 領件、節點與本地派工時間。子任務數取自隔離 Gateway 的測試查詢。合成程序只有管線回音，外部工具副作用預設為零。

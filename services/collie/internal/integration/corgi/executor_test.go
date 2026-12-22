@@ -93,6 +93,47 @@ func TestAuthorization(t *testing.T) {
 		t.Fatal("unauthorized send")
 	}
 }
+func TestPausedTargetCanBeRediscovered(t *testing.T) {
+	ctx, f := t.Context(), setup(t)
+	x := f.bind(t, f.task)
+	f.mode.Store("disabled")
+	snapshot, err := x.gateway.Catalog(ctx)
+	must(t, err)
+	if len(snapshot.Targets) != 1 || snapshot.Targets[0].Alias != f.task.Route.Target || snapshot.Targets[0].Status != "paused" {
+		t.Fatal("paused target disappeared from the catalog")
+	}
+	if _, err := x.Send(ctx, f.task.Assignment()); !errors.Is(err, agent.ErrDenied) || f.sends.Load() != 0 {
+		t.Fatal("paused target accepted a dispatch")
+	}
+	// A cached list must not hide a change in the individual agent's status.
+	f.mode.Store("")
+	event, err := x.Send(ctx, f.task.Assignment())
+	must(t, err)
+	if event.Action != "started" || f.cached.Load() == 0 || f.sends.Load() != 1 {
+		t.Fatal("available target was not rediscovered")
+	}
+}
+
+func TestBudgetRejectionDoesNotResend(t *testing.T) {
+	ctx, f := t.Context(), setup(t)
+	f.mode.Store("rejected")
+	if _, err := f.bind(t, f.task).Send(ctx, f.task.Assignment()); !errors.Is(err, ErrUnknown) {
+		t.Fatal("an internal error cannot identify the reason for rejection", err)
+	}
+	task := f.task
+	task.State = "reconciling"
+	g, err := Restore(f.cfg)
+	must(t, err)
+	x, err := g.Bind(task, allow)
+	must(t, err)
+	if event, err := x.Lookup(ctx, task.Handle()); !errors.Is(err, ErrUnknown) || event.Action != "" || f.reads.Load() != 1 {
+		t.Fatal("rejected task must stay pending reconciliation", err)
+	}
+	if _, err := f.bind(t, f.task).Send(ctx, f.task.Assignment()); !errors.Is(err, agent.ErrConflict) || f.sends.Load() != 1 {
+		t.Fatal("replayed rejected message after restart", err)
+	}
+}
+
 func TestUnknown(t *testing.T) {
 	f := setup(t)
 	ctx := t.Context()
@@ -457,6 +498,11 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(503)
 			return
 		}
+		if mode == "rejected" {
+			w.WriteHeader(http.StatusInternalServerError)
+			enc.Encode(object{"message": "Internal error"})
+			return
+		}
 	case "GET " + api + "/tasks":
 		if r.Header.Get("Corgi-Message-Id") != b64.EncodeToString([]byte(f.task.Attempt)) || r.Header.Get("A2A-Extensions") != recovery {
 			t.Error("lookup")
@@ -494,6 +540,8 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		state = "TASK_STATE_CANCELED"
 	case "failed":
 		state = "TASK_STATE_FAILED"
+	case "rejected":
+		state = "TASK_STATE_REJECTED"
 	case "completed", "tamper", "future", "foreign", "role", "signature":
 		state = "TASK_STATE_COMPLETED"
 		result := f.result

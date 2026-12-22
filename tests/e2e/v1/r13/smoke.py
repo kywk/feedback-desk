@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-PIN = "872434964e2efabc7c05486f423a22094f1c5d24"
+PIN = "4d7acc01b36a30d582314e8d586b8b737e733935"
 HERE = Path(__file__).resolve().parent
 WORK = Path.home() / "workspace"
 ROOT = WORK / "tests/airedale/r13/10"

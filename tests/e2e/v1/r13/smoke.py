@@ -32,6 +32,21 @@ def docker(*args):
     return output("docker", *args)
 
 
+def build_adapter(run):
+    root = run / "airedale"
+    root.mkdir()
+    archive = run / "collie.tar"
+    subprocess.run(["git", "archive", "-o", archive, "HEAD", "services/collie",
+                    "contracts/agents", "runtimes/agent-runtime", "services/dbcheck"], check=True)
+    subprocess.run(["tar", "-xf", archive, "-C", root], check=True)
+    module = root / "services/collie"
+    shutil.copytree(HERE / "adapter", module / "cmd/r13-smoke")
+    proxy = (ROOT.parent / "tools/mod/cache/download").as_uri()
+    subprocess.run(["go", "build", "-mod=readonly", "-o", run / "adapter", "./cmd/r13-smoke"],
+                   cwd=module, env=dict(os.environ, GOPROXY=proxy), check=True)
+    shutil.copy(root / "contracts/agents/examples.json", run / "examples.json")
+
+
 def build(run):
     src = run / "src"
     src.mkdir()
@@ -40,7 +55,8 @@ def build(run):
                     PIN, "cmd", "db", "internal", "sdks/go", "go.mod", "go.sum"],
                    check=True)
     subprocess.run(["tar", "-xf", archive, "-C", src], check=True)
-    for test in (HERE / "r13_gateway_test.go", HERE / "r13_worker_test.go", HERE / "r13_receipt_test.go"):
+    for test in (HERE / "r13_gateway_test.go", HERE / "r13_worker_test.go", HERE / "r13_receipt_test.go",
+                 HERE / "r13_cross_test.go"):
         shutil.copy(test, src / "cmd/corgi-gateway" / test.name)
     subprocess.run(["go", "test", "-mod=readonly", "-c", "-o", run / "gateway.test",
                     "./cmd/corgi-gateway"], check=True, cwd=src)
@@ -60,6 +76,12 @@ def service(run, stack, name, image, port, target, *opts):
     addr = docker("port", cid, f"{port}/tcp")
     check(re.fullmatch(r"127\.0\.0\.1:\d+", addr), "nonlocal port")
     return cid, addr
+
+
+def read_report(path, collie):
+    report = json.loads(path.read_text())
+    check((report.get("adapter") == "collie") == collie, "wrong smoke mode")
+    return report
 
 
 def exercise(run, stack):
@@ -94,10 +116,10 @@ def exercise(run, stack):
                       R13_REPORT=str(run / "report.json"))
     subprocess.run([run / "gateway.test", "-test.run=^TestR13$", "-test.timeout=60s"],
                    cwd=run, check=True)
-    report = json.loads((run / "report.json").read_text())
+    report = read_report(run / "report.json", sys.argv[1:] == ["--collie"])
     report.update(corgi=PIN, airedale=output("git", "rev-parse", "HEAD"),
                   harness={p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-                           for p in [Path(__file__), *HERE.glob("*_test.go")]})
+                           for p in [Path(__file__), *HERE.glob("*_test.go"), HERE / "adapter/main.go"]})
     return report
 
 
@@ -129,7 +151,7 @@ def main():
           "{{.Endpoints.docker.Host}}").startswith("unix://"), "local Docker only")
     if len(sys.argv) == 3 and sys.argv[1] == "--cleanup":
         return cleanup(sys.argv[2])
-    check(len(sys.argv) == 1, "unexpected arguments")
+    check(sys.argv[1:] in ([], ["--collie"]), "unexpected arguments")
     signal.signal(signal.SIGTERM, interrupt)
     run = Path(tempfile.mkdtemp(prefix="smoke-", dir=ROOT))
     print(run.name, flush=True)
@@ -138,6 +160,8 @@ def main():
                       GOTOOLCHAIN="local", GOPROXY=(Path.home() / "go/pkg/mod/cache/download").as_uri(),
                       GOTELEMETRY="off", GOFLAGS="-modcacherw", XDG_CACHE_HOME=str(run))
     try:
+        if sys.argv[1:]:
+            build_adapter(run)
         build(run)
         with ExitStack() as stack:
             report = exercise(run, stack)

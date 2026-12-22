@@ -33,7 +33,7 @@ func (d *dropCancel) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 // The outbound adapter owns the slot until it reaps its executor and releases it.
-func observeStop(t *testing.T, client *corgi.Client, a corgi.Agent, req outbound.A2ARequestPayload, agent string, ws *websocket.Conn) map[string]any {
+func observeStop(t *testing.T, client *corgi.Client, a corgi.Agent, req outbound.A2ARequestPayload, agent string, ws *websocket.Conn, adapter func(string) bool) map[string]any {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 	must := func(err error) {
@@ -76,24 +76,32 @@ func observeStop(t *testing.T, client *corgi.Client, a corgi.Agent, req outbound
 		}
 	}
 	ping()
-	fault := &dropCancel{}
-	faulty := *client
-	faulty.HTTPClient = &http.Client{Transport: fault}
-	_, err = faulty.CancelTask(ctx, a, req.TaskID)
-	if !fault.accepted || !errors.Is(err, lostCancel) {
-		t.Fatalf("cancel fault not reached: %v", err)
+	if adapter != nil {
+		adapter("cancel")
+	} else {
+		fault := &dropCancel{}
+		faulty := *client
+		faulty.HTTPClient = &http.Client{Transport: fault}
+		_, err = faulty.CancelTask(ctx, a, req.TaskID)
+		if !fault.accepted || !errors.Is(err, lostCancel) {
+			t.Fatalf("cancel fault not reached: %v", err)
+		}
 	}
 	var frame outbound.Frame
 	must(wsjson.Read(ctx, ws, &frame))
 	var notice outbound.A2ARequestPayload
 	must(json.Unmarshal(frame.Payload, &notice))
-	if frame.FrameType != outbound.FrameA2ARequest || notice.Operation != "cancel" || notice.ProjectID != "proj-1" || notice.TaskID != req.TaskID || notice.AttemptID != req.AttemptID {
+	if frame.FrameType != outbound.FrameA2ARequest || notice.Operation != "cancel" || notice.ProjectID != req.ProjectID || notice.TaskID != req.TaskID || notice.AttemptID != req.AttemptID {
 		t.Fatal("missing matching gateway cancellation")
 	}
 	phases := map[string]bool{}
 	proof := map[string]any{"projectId": notice.ProjectID, "taskId": notice.TaskID, "attemptId": notice.AttemptID}
 	verify := func(phase string) {
 		t.Helper()
+		if adapter != nil {
+			phases[phase] = adapter(phase)
+			return
+		}
 		direct, err := client.GetTask(ctx, a, req.TaskID)
 		must(err)
 		recovered, err := client.GetTaskByMessageID(ctx, a, "mm-1")
@@ -133,9 +141,14 @@ func observeStop(t *testing.T, client *corgi.Client, a corgi.Agent, req outbound
 	if !errors.Is(acquire(), syscall.EWOULDBLOCK) {
 		t.Fatal("slot free during execution")
 	}
-	report := map[string]any{"task": req.TaskID, "attempt": req.AttemptID, "agent": agent, "message": "mm-1",
-		"stopSource": "synthetic-adapter", "recoveredAfterReplyLoss": true, "cancelHTTP": 200, "cancelReplyDropped": true, "state": "TASK_STATE_CANCELED", "confirmedStop": phases, "executionStop": proof,
+	report := map[string]any{"task": req.TaskID, "attempt": req.AttemptID, "agent": agent,
+		"stopSource": "synthetic-adapter", "recoveredAfterReplyLoss": true, "state": "TASK_STATE_CANCELED", "confirmedStop": phases, "executionStop": proof,
 		"aliveWithSlotAtCancel": time.Now().UTC()}
+	if adapter == nil {
+		report["message"] = "mm-1"
+		report["cancelReplyDropped"] = true
+		report["cancelHTTP"] = 200
+	}
 	must(cmd.Process.Signal(syscall.SIGTERM))
 	err = cmd.Wait()
 	if err == nil || cmd.ProcessState.Sys().(syscall.WaitStatus).Signal() != syscall.SIGTERM {

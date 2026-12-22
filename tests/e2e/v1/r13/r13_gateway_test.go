@@ -104,9 +104,18 @@ func TestR13(t *testing.T) {
 		objects: objs, secrets: kr.ActiveKey(), keyRing: kr, allowlist: allow,
 		hub: hub, dispatchSvc: dSvc, public: "http://" + srv.Listener.Addr().String(),
 	}
+	_, statErr := os.Stat("adapter")
+	cross := statErr == nil
+	if cross {
+		t.Setenv("GATEWAY_SUBPROJECT_CREATORS", "c1")
+	}
 	h, err := g.handler(config.All)
 	must(err)
 	srv.Config.Handler = h
+	boundary := &gatewayBoundary{next: h}
+	if cross {
+		srv.Config.Handler = boundary
+	}
 	srv.Start()
 	defer srv.Close()
 
@@ -126,14 +135,14 @@ func TestR13(t *testing.T) {
 	wrkAg := adminCall(pubCookie, pubCSRF, "POST", agBase, `{"alias":"wrk","name":"Worker","connectionMode":"outbound","role":"worker","capacity":1}`, 201)
 
 	targetID := wrkAg["id"].(string)
+	if cross {
+		must(cat.CreateTarget(ctx, catalog.PublishedTarget{Scope: catalog.Scope{WorkspaceID: "w", ProjectID: "proj-1"}, AgentID: targetID, Alias: "wrk", Card: []byte(`{"businessContractSchema":{"type":"object"}}`)}))
+	}
 	cred := adminCall(pubCookie, pubCSRF, "POST", agBase+"/"+targetID+"/credentials", "{}", 201)
 	token := cred["token"].(string)
 	rev := adminCall(pubCookie, pubCSRF, "POST", "/v1/admin/workspaces/w/projects/proj-1/reviews",
 		`{"targetType":"upstreamAgent","targetId":"`+targetID+`","revision":1,"action":"publish","reason":"go"}`, 200)
 	adminCall(revCookie, revCSRF, "POST", "/v1/admin/workspaces/w/projects/proj-1/reviews/"+rev["reviewId"].(string)+"/approve", `{"reason":"approved"}`, 200)
-	client := corgi.NewClient(srv.URL, apiKey)
-	target, err := client.GetAgent(ctx, "proj-1", "wrk")
-	must(err)
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/v1/upstream/outbound/connect"
 	ws, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{HTTPHeader: http.Header{"Authorization": []string{"Bearer " + token}}})
 	must(err)
@@ -153,6 +162,17 @@ func TestR13(t *testing.T) {
 	if ack.FrameType != outbound.FrameAck {
 		t.Fatal("registration refused")
 	}
+	if cross {
+		runCross(t, ctx, ws, boundary, adapterCommand{Origin: srv.URL, Key: apiKey, Public: signKey.Public().(ed25519.PublicKey), Node: targetID, Dir: t.TempDir()}, func(id string) int {
+			var children int
+			must(db.QueryRow(ctx, "SELECT count(*) FROM scheduler_tasks WHERE parent_task_id=$1", id).Scan(&children))
+			return children
+		})
+		return
+	}
+	client := corgi.NewClient(srv.URL, apiKey)
+	target, err := client.GetAgent(ctx, "proj-1", "wrk")
+	must(err)
 	f := restartFixture{Agent: target, DSN: dsn, APIKey: apiKey, Key: signKey}
 	f.Agent.CardURL = strings.TrimPrefix(target.CardURL, srv.URL)
 	accepted := f.loseReply(t)
@@ -168,7 +188,7 @@ func TestR13(t *testing.T) {
 	if frame.FrameType != outbound.FrameA2ARequest || req.Operation != "send" || req.TaskID != accepted || req.AttemptID == "" {
 		t.Fatal("unexpected assignment")
 	}
-	report := observeStop(t, client, target, req, targetID, ws)
+	report := observeStop(t, client, target, req, targetID, ws, nil)
 	// Test-only observation inside the isolated Gateway, never a consumer API.
 	var tasks, attempts, finished int
 	must(db.QueryRow(ctx, `SELECT (SELECT count(*) FROM scheduler_tasks), count(*),

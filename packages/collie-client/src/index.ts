@@ -1,5 +1,5 @@
 // Generated from contracts/collie/openapi.yaml and resolved R9 paths. Do not edit.
-// SHA-256: a997e3ee564612f0c314b3384e09eaad2ef1d0afa06cafe15c08e9d86a67849e
+// SHA-256: 92df92ff1b405f8ca0e9fb3b217867f3a33c346fe661b3acde62555577437937
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -1547,7 +1547,30 @@ export interface components {
             lastSuccessAt?: string;
             /** @enum {string} */
             failureReason?: "timeout" | "unauthorized" | "unavailable" | "denied";
-        };
+        } & ({
+            /** @enum {unknown} */
+            kind: "llm" | "mcp" | "bridge" | "corgi" | "a2a";
+            version: number;
+            checks: {
+                /** @enum {unknown} */
+                transport: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                identity: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                discover: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                invoke: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                read: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                cancel: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                createSubproject: "allowed" | "denied" | "unknown" | "unavailable";
+            };
+        } | {
+            /** @enum {unknown} */
+            kind: "airedale" | "jira" | "gitlab" | "git" | "whippet";
+        });
         UpdateConnection: {
             /** @enum {unknown} */
             authScheme?: "bearer" | "api_key";
@@ -2054,9 +2077,24 @@ export interface components {
             state: "never" | "syncing" | "ready" | "stale" | "failed";
             /** Format: date-time */
             lastSuccessAt: string | null;
-        };
+        } & ({
+            /** @constant */
+            state: "ready";
+            /** Format: date-time */
+            lastSuccessAt: string;
+        } | {
+            /** @enum {unknown} */
+            state: "never" | "syncing" | "stale" | "failed";
+        });
         AgentTarget: {
             alias: string;
+            /** @description 查詢時依提供者及別名附上目前可選的角色定義，未指派為空陣列。 */
+            definitions: {
+                /** @enum {unknown} */
+                role: "pm" | "rd" | "reviewer" | "qa";
+                /** Format: uuid */
+                definitionId: string;
+            }[];
             name: string;
             description: string;
             capabilities: string[];
@@ -2091,6 +2129,14 @@ export interface components {
             role: "pm" | "rd" | "reviewer" | "qa";
             phase: string;
             candidates: components["schemas"]["AgentCandidate"][];
+        };
+        AgentRuleView: {
+            /** @enum {unknown} */
+            role: "pm" | "rd" | "reviewer" | "qa";
+            phase: string;
+            candidates: components["schemas"]["AgentCandidate"][];
+            /** @description 指定狀態的政策版本。未儲存為零，空草稿儲存後也有獨立正版本。集合併發控制使用 ETag。 */
+            version: number;
         };
         AgentActivation: {
             /** @enum {unknown} */
@@ -5563,7 +5609,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentRules"];
+                    "application/json": components["schemas"]["AgentRuleView"];
                 };
             };
             400: components["responses"]["Error400"];

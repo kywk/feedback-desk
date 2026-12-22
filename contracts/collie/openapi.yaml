@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Collie 核心與工作區契約
-  version: 1.2.0
+  version: 1.3.0
 security:
   - bearer: []
 paths:
@@ -3954,7 +3954,7 @@ paths:
             Cache-Control: {required: true, schema: {const: no-store}}
           content:
             application/json:
-              schema: {$ref: "#/components/schemas/AgentRules"}
+              schema: {$ref: "#/components/schemas/AgentRuleView"}
         "400": {$ref: "#/components/responses/Error400"}
         "401": {$ref: "#/components/responses/Error401"}
         "403": {$ref: "#/components/responses/Error403"}
@@ -5477,6 +5477,26 @@ components:
         - enabled
         - instanceKey
         - health
+      oneOf:
+        - properties:
+            kind: {enum: [llm, mcp, bridge, corgi, a2a]}
+            version: {type: integer, minimum: 1}
+            checks: &connectionChecks
+              type: object
+              additionalProperties: false
+              required: [transport, identity, discover, invoke, read, cancel, createSubproject]
+              properties:
+                transport: &probe {enum: [allowed, denied, unknown, unavailable]}
+                identity: *probe
+                discover: *probe
+                invoke: *probe
+                read: *probe
+                cancel: *probe
+                createSubproject: *probe
+          required: [kind, version, checks]
+        - properties:
+            kind: {enum: [airedale, jira, gitlab, git, whippet]}
+          required: [kind]
       if:
         properties: {kind: {const: a2a}}
       then: {properties: {authScheme: true}, required: [authScheme]}
@@ -5484,18 +5504,7 @@ components:
       properties:
         authScheme: {enum: [bearer, api_key]}
         version: {type: integer, minimum: 1}
-        checks:
-          type: object
-          additionalProperties: false
-          required: [transport, identity, discover, invoke, read, cancel, createSubproject]
-          properties:
-            transport: &probe {enum: [allowed, denied, unknown, unavailable]}
-            identity: *probe
-            discover: *probe
-            invoke: *probe
-            read: *probe
-            cancel: *probe
-            createSubproject: *probe
+        checks: *connectionChecks
         connectionId:
           type: string
           format: uuid
@@ -7119,12 +7128,31 @@ components:
       properties:
         state: {enum: [never, syncing, ready, stale, failed]}
         lastSuccessAt: &syncTime {type: [string, 'null'], format: date-time}
+      oneOf:
+        - properties:
+            state: {const: ready}
+            lastSuccessAt: {type: string, format: date-time}
+          required: [state, lastSuccessAt]
+        - properties:
+            state: {enum: [never, syncing, stale, failed]}
+          required: [state]
     AgentTarget:
       type: object
       additionalProperties: false
-      required: [alias, name, description, capabilities, roles, state, mode, lastSuccessAt]
+      required: [alias, name, description, capabilities, roles, state, mode, lastSuccessAt, definitions]
       properties:
         alias: *agentText
+        definitions:
+          description: 查詢時依提供者及別名附上目前可選的角色定義，未指派為空陣列。
+          type: array
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [role, definitionId]
+            properties:
+              role: {enum: [pm, rd, reviewer, qa]}
+              definitionId: *agentId
         name: *agentText
         description: {type: string}
         capabilities: &agentSet {type: array, uniqueItems: true, items: *agentText}
@@ -7160,6 +7188,21 @@ components:
           type: array
           uniqueItems: true
           items: {$ref: '#/components/schemas/AgentCandidate'}
+    AgentRuleView:
+      type: object
+      additionalProperties: false
+      required: [role, phase, candidates, version]
+      properties:
+        role: *agentRole
+        phase: *agentText
+        candidates:
+          type: array
+          uniqueItems: true
+          items: {$ref: '#/components/schemas/AgentCandidate'}
+        version:
+          type: integer
+          minimum: 0
+          description: 指定狀態的政策版本。未儲存為零，空草稿儲存後也有獨立正版本。集合併發控制使用 ETag。
     AgentActivation:
       type: object
       additionalProperties: false

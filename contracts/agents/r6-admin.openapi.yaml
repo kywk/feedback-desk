@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
   title: Collie Agent 管理
-  version: 2.0.0
+  version: 2.1.0
   description: |
     agentadmin.Register(mux, pool) 掛在 collie-management，使用 collie_app。除交換外只接受真人工作階段及當前工作區管理員。
-    先透過 R2 建立連線與 invoke 授權，再登記提供者。金鑰由連線的 secret_id 參照，目標取自授權的 resource_ref。
+    先透過 R2 建立連線與 invoke 授權，再登記提供者。金鑰由連線的 secret_id 參照，目錄目標指定 targetAlias，非目錄服務才取授權的 resource_ref。
     定義引用已存在的同角色 instructions.version。R7 依定義 ID 建立 role_routes，使用 kind、protocol、定義 ID 與已配對實例 ID 組成 Route。
     只有 external 的 mcp、bridge 使用實例。先 GET 定義取得 ETag，再發碼。將 code 與 resourceId 私下交給操作員，十分鐘內用 resourceId 作為 instanceRef 交換。
     credential 供指定 MCP 或 Bridge 使用。不得記錄本文。遺失時 GET 實例取得最新 ETag，撤權後以新名稱重建。
@@ -161,6 +161,10 @@ components:
       properties:
         role: {enum: [pm, rd, reviewer, qa]}
         providerId: {$ref: '#/components/schemas/Id'}
+        targetAlias:
+          type: string
+          pattern: '\S'
+          description: 目錄型服務必填，須符合目前提供者、授權範圍及角色的可用別名。保存至 agent_definitions.target，查詢時回傳。
         instructionRevision: {$ref: '#/components/schemas/Positive'}
         capabilities:
           type: array

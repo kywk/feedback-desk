@@ -26,6 +26,12 @@ for (const name of Object.keys(api.components.schemas)) {
   const schema = JSON.parse(JSON.stringify({$defs: api.components.schemas, $ref: '#/$defs/' + name})
     .replaceAll('#/components/schemas/', '#/$defs/'))
   const validate = ajv.compile(schema)
+  if (name === 'DefinitionInput' || name === 'Definition') {
+    const definition = {...examples.DefinitionInput[0], targetAlias: 'target-b'}
+    if (name === 'Definition') definition.id = definition.providerId
+    assert(validate(definition))
+    assert(!validate({...definition, targetAlias: ' '}))
+  }
   if (name === 'ProviderInput') {
     const sources = require('./operations.json').sources
     for (const [kind, allowed] of Object.entries(sources)) {

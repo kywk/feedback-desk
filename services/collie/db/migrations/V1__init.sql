@@ -783,6 +783,20 @@ CREATE TABLE role_routes (
     UNIQUE (organization_id, workspace_id, role, priority)
 );
 
+-- The collection exists even when a saved draft has no candidates.
+CREATE TABLE agent_rule_sets (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    role text NOT NULL CHECK (role IN ('pm', 'rd', 'reviewer', 'qa')),
+    phase text NOT NULL CHECK (phase ~ '\S'),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    draft_version bigint NOT NULL DEFAULT 1 CHECK (draft_version > 0),
+    active_version bigint CHECK (active_version BETWEEN 1 AND draft_version),
+    PRIMARY KEY (organization_id, workspace_id, role, phase),
+    FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id)
+);
+
 -- Versioned candidate sets. role_routes remains the existing analysis projection.
 CREATE TABLE agent_rules (
     id uuid PRIMARY KEY CHECK (substring(id::text, 15, 1) = '7' AND substring(id::text, 20, 1) IN ('8','9','a','b')),
@@ -1353,6 +1367,17 @@ BEGIN
 END
 $$;
 
+-- Only an unreported cost can acquire a currency. Never re-denominate a meter.
+CREATE FUNCTION guard_meter_currency() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.currency IS DISTINCT FROM OLD.currency AND
+       (OLD.currency IS NOT NULL OR OLD.unit <> 'cost' OR OLD.quality <> 'unknown') THEN
+        RAISE EXCEPTION 'invalid meter currency change' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+
 -- Expiry requires reconciliation. It never authorizes completion or renewal.
 CREATE FUNCTION guard_work_lease() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -1386,7 +1411,7 @@ $$;
 CREATE TRIGGER consume BEFORE UPDATE ON pairing_codes
     FOR EACH ROW EXECUTE FUNCTION consume_pairing_code();
 
-REVOKE ALL ON FUNCTION scope_id(text), advance_version(), guard_work_lease(), consume_pairing_code() FROM PUBLIC;
+REVOKE ALL ON FUNCTION scope_id(text), advance_version(), guard_meter_currency(), guard_work_lease(), consume_pairing_code() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION scope_id(text) TO collie_app;
 REVOKE ALL ON ALL TABLES IN SCHEMA public FROM PUBLIC, collie_app;
 GRANT SELECT ON flyway_schema_history TO collie_app;
@@ -1475,6 +1500,8 @@ GRANT SELECT, INSERT ON agent_instances TO collie_app;
 GRANT UPDATE (definition_id, name, credential_hash, last_seen_at, max_parallel, revoked_at) ON agent_instances TO collie_app;
 GRANT SELECT, INSERT ON pairing_codes TO collie_app;
 GRANT UPDATE (used_at) ON pairing_codes TO collie_app;
+GRANT SELECT, INSERT ON agent_rule_sets TO collie_app;
+GRANT UPDATE (draft_version, active_version) ON agent_rule_sets TO collie_app;
 GRANT SELECT, INSERT ON agent_rules TO collie_app;
 GRANT UPDATE (enabled) ON agent_rules TO collie_app;
 GRANT SELECT, INSERT ON role_routes TO collie_app;
@@ -1487,7 +1514,7 @@ GRANT SELECT, INSERT ON ai_catalogs TO collie_app;
 GRANT UPDATE (etag, targets, last_success_at, state) ON ai_catalogs TO collie_app;
 GRANT SELECT, INSERT ON agent_attempt_events TO collie_app;
 GRANT SELECT, INSERT ON agent_usage TO collie_app;
-GRANT UPDATE (quality, amount) ON agent_usage TO collie_app;
+GRANT UPDATE (quality, amount, currency) ON agent_usage TO collie_app;
 GRANT SELECT, INSERT ON agent_tasks TO collie_app;
 GRANT UPDATE (state, cancelled_at, reason) ON agent_tasks TO collie_app;
 GRANT SELECT, INSERT ON agent_attempts TO collie_app;
@@ -1527,11 +1554,14 @@ CREATE TRIGGER bump_version BEFORE UPDATE ON case_links FOR EACH ROW EXECUTE FUN
 CREATE TRIGGER bump_version BEFORE UPDATE ON ai_providers FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON agent_instances FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON pairing_codes FOR EACH ROW EXECUTE FUNCTION advance_version();
+CREATE TRIGGER bump_version BEFORE UPDATE ON agent_rule_sets FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON agent_rules FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON role_routes FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON work_items FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON ai_bindings FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON ai_catalogs FOR EACH ROW EXECUTE FUNCTION advance_version();
+CREATE TRIGGER check_currency BEFORE UPDATE OF currency ON agent_usage
+    FOR EACH ROW EXECUTE FUNCTION guard_meter_currency();
 CREATE TRIGGER bump_version BEFORE UPDATE ON agent_usage FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON agent_tasks FOR EACH ROW EXECUTE FUNCTION advance_version();
 CREATE TRIGGER bump_version BEFORE UPDATE ON agent_attempts FOR EACH ROW EXECUTE FUNCTION advance_version();
@@ -1589,6 +1619,7 @@ DECLARE
         'agent_definitions',
         'agent_instances',
         'pairing_codes',
+        'agent_rule_sets',
         'agent_rules',
         'role_routes',
         'work_items',

@@ -43,8 +43,25 @@ module.exports = function verify(doc, examples) {
   test('ConnectionInput', {kind: 'a2a'})
   test('ConnectionInput', {kind: 'corgi', authScheme: 'bearer'})
   for (const authScheme of ['bearer', 'api_key']) test('ConnectionInput', {kind: 'a2a', authScheme}, true)
+  const checks = {transport: 'allowed', identity: 'allowed', discover: 'allowed',
+    invoke: 'unknown', read: 'unknown', cancel: 'unknown', createSubproject: 'unknown'}
+  for (const kind of ['llm', 'mcp', 'bridge', 'corgi', 'a2a']) {
+    const ai = {kind, ...(kind === 'a2a' ? {authScheme: 'bearer'} : {})}
+    test('Connection', ai)
+    test('Connection', {...ai, checks})
+    test('Connection', {...ai, version: 1})
+    test('Connection', {...ai, version: 1, checks}, true)
+  }
+  test('AgentSync', {state: 'ready', lastSuccessAt: null})
+  test('AgentSync', {state: 'ready', lastSuccessAt: '2030-01-01T00:00:00Z'}, true)
   test('AgentTrial', {confirmed: false})
   test('AgentTrial', {ticketId: examples.AgentChoice.definitionId})
+  test('AgentRules', {candidates: []}, true)
+  test('AgentRuleView', {version: undefined})
+  test('AgentRuleView', {version: 0}, true)
+  test('AgentActivation', {version: 0})
+  test('AgentTarget', {definitions: []}, true)
+  test('AgentTarget', {definitions: [{role: 'pm'}]})
   test('AgentCandidate', {priority: -1})
   test('AgentCandidate', {dataLevel: 'all'})
   test('AgentMeter', {amount: 0})

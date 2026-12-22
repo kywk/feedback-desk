@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"slices"
 
+	"collie/internal/agent"
 	"collie/internal/platform"
 	v "collie/internal/verification"
 	"github.com/jackc/pgx/v5"
@@ -67,6 +68,16 @@ func (s Store) Assess(ctx context.Context, scope platform.Scope, q v.Subject, ru
 			return err
 		}
 		t := rec.Task
+		if t.Route.Pin.Rule == "" {
+			return ErrBlocked
+		}
+		if _, _, err = agent.ResolveRoute(ctx, tx, t); err != nil {
+			return ErrBlocked
+		}
+		var pinned bool
+		if err = tx.QueryRow(ctx, `select not trial and message_id=id::text and dispatch_snapshot->'route'=$2::jsonb and dispatch_snapshot->>'authorizationDigest'=$3 from agent_attempts where id=$1`, t.Attempt, t.Route, t.Authorization).Scan(&pinned); err != nil || !pinned {
+			return ErrBlocked
+		}
 		id, err := record(ctx, tx, scope, q, "qa", t.ReceiptID, q.VersionID, rec.Pin, rec.Ended.Add(s.ProofTTL))
 		if err != nil {
 			return err

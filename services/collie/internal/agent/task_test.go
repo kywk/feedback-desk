@@ -30,10 +30,10 @@ func TestRoleContracts(t *testing.T) {
 		if !validInput(a, g) || !validResult(a, out, g) {
 			t.Fatal(role)
 		}
-		for source, modes := range protocols {
+		for source, modes := range map[string][]string{"managed": {"responses", "chat_completions"}, "external": {"mcp", "bridge", "a2a_1.0"}, "corgi": {"a2a_1.0"}} {
 			for _, mode := range modes {
 				a.Route = Route{Source: source, Protocol: mode}
-				if source == "external" {
+				if a.Route.Claim() {
 					a.Route.Instance = "bridge1"
 				}
 				if !a.allowed(g, Event{}) {
@@ -133,5 +133,64 @@ func TestToolScope(t *testing.T) {
 	g.Repositories["web"] = []string{"read"}
 	if a.allowed(g, Event{}) {
 		t.Fatal("readonly")
+	}
+}
+
+func TestRuleLimits(t *testing.T) {
+	a, g, out := fixture(t, "rd")
+	c := Candidate{Level: "basic"}
+	c.Budget.TokenLimit, c.Budget.CostLimit = a.MaxTokens, a.MaxCost
+	c.Conditions.TicketTypes = []string{"bug"}
+	c.Conditions.RepositoryIds = []string{"web", "api"}
+	c.Conditions.Capabilities = []string{"text"}
+	if !c.matches("bug", []string{"web"}) || c.matches("change", []string{"web"}) || c.matches("bug", nil) || c.matches("bug", []string{"web", "other"}) {
+		t.Fatal("conditions")
+	}
+	p := parse(a.Input)
+	p["evidence_refs"] = []string{"e1"}
+	a.Input, _ = json.Marshal(p)
+	if c.permits(a, a.Route, g.Capabilities) {
+		t.Fatal("basic evidence")
+	}
+	c.Level = "deep"
+	if !c.permits(a, a.Route, g.Capabilities) || c.permits(a, a.Route, nil) {
+		t.Fatal("deep capabilities")
+	}
+	a.Required = []string{"read"}
+	if c.permits(a, a.Route, g.Capabilities) {
+		t.Fatal("deep tool")
+	}
+	c.Level = "development"
+	if !c.permits(a, a.Route, g.Capabilities) {
+		t.Fatal("development")
+	}
+	c.Budget.TokenLimit--
+	if c.permits(a, a.Route, g.Capabilities) {
+		t.Fatal("budget")
+	}
+	a.Route = Route{Source: "external", Protocol: "a2a_1.0", Instance: "unexpected"}
+	a.Required = []string{"text"}
+	if a.allowed(g, Event{}) || validResult(a, append([]byte(`{"role":"pm",`), out[1:]...), g) {
+		t.Fatal("ambiguous result or paired A2A")
+	}
+}
+
+func TestStopRequiresIndependentEvidence(t *testing.T) {
+	a, g, _ := fixture(t, "pm")
+	a.cancel("requested")
+	e := Event{Attempt: a.Attempt, Lease: a.Lease, Action: "cancelled", External: "remote", Context: "ctx", Proof: "receipt"}
+	for _, release := range []string{"", "stop", "release"} {
+		e.Release = release
+		if release != "" {
+			e.Stop = "stop"
+		}
+		err := a.advance(time.Unix(10, 0), e, g)
+		if release == "release" {
+			if err != nil || a.State != "cancelled" {
+				t.Fatal(err, a.State)
+			}
+		} else if err != ErrInvalid || a.State != "cancelling" {
+			t.Fatal("missing or reused evidence")
+		}
 	}
 }

@@ -160,7 +160,7 @@ func (r *deliveryRun) runReviewer(ctx context.Context, req agent.Request) (agent
 	if len(t.Route.Commands)+len(t.Route.Tools)+len(t.Route.Knowledge) != 0 {
 		return t, ErrStopped
 	}
-	external := t.Route.Source == "external"
+	external := t.Route.Claim()
 	for first := true; ; first = false {
 		if err = r.guardReview(c, false, nil); err != nil {
 			return t, err

@@ -3,6 +3,7 @@ package authority
 import (
 	"bytes"
 	"context"
+	"slices"
 	"strings"
 
 	"collie/internal/agent"
@@ -54,7 +55,17 @@ func (a *Authority) Verify(ctx context.Context, tx pgx.Tx, t agent.Task, e agent
 	if err != nil {
 		return err
 	}
-	if r.Source != t.Route.Source || r.Provider != t.Route.Provider || r.Protocol != t.Route.Protocol ||
+	if status == "failed" || status == "cancelled" {
+		if r.Stop == r.Release {
+			return agent.ErrInvalid
+		}
+		for _, cap := range t.Required {
+			if !slices.Contains([]string{"text", "image", "structured", "read", "search"}, cap) && !r.Reconciled {
+				return agent.ErrInvalid
+			}
+		}
+	}
+	if r.TokenQuality != e.TokenQuality || r.CostQuality != e.CostQuality || r.Source != t.Route.Source || r.Provider != t.Route.Provider || r.Protocol != t.Route.Protocol ||
 		r.OperationKey != key || r.Attempt != t.Attempt || r.External != e.External || r.Context != e.Context ||
 		r.Status != status || r.Proof != e.Proof || r.Stop != e.Stop || r.Release != e.Release ||
 		r.Tokens != e.Tokens || r.Cost != e.Cost || !bytes.Equal(r.Result, e.Result) || status != "completed" && len(e.Result) != 0 {

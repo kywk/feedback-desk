@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -9,9 +10,39 @@ import (
 
 type payload map[string]any
 
+// Reject duplicate names before jsonb or encoding/json can collapse them.
+func unambiguous(d *json.Decoder, depth int) bool {
+	if depth > 8 {
+		return false
+	}
+	tok, err := d.Token()
+	if err != nil {
+		return false
+	}
+	if tok != json.Delim('{') && tok != json.Delim('[') {
+		return true
+	}
+	seen := map[string]bool{}
+	for d.More() {
+		if tok == json.Delim('{') {
+			key, err := d.Token()
+			name, ok := key.(string)
+			if err != nil || !ok || seen[name] {
+				return false
+			}
+			seen[name] = true
+		}
+		if !unambiguous(d, depth+1) {
+			return false
+		}
+	}
+	_, err = d.Token()
+	return err == nil
+}
+
 func parse(raw json.RawMessage) payload {
 	var p payload
-	if !utf8.Valid(raw) || json.Unmarshal(raw, &p) != nil {
+	if !utf8.Valid(raw) || !unambiguous(json.NewDecoder(bytes.NewReader(raw)), 0) || json.Unmarshal(raw, &p) != nil {
 		return nil
 	}
 	return p

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"collie-contracts/routing"
 	"collie/internal/analysis"
 	"collie/internal/ticket"
 	"github.com/jackc/pgx/v5"
@@ -59,17 +60,40 @@ func availability(ctx context.Context, tx pgx.Tx, p analysis.Policy, out *analys
 		out.Gaps = append(out.Gaps, "budget")
 	}
 	var roles []string
-	err := tx.QueryRow(ctx, `select array(select distinct r.role from role_routes r
- join agent_definitions d on d.id=r.definition_id and d.role=r.role
+	rows, err := tx.Query(ctx, `with routes as (
+ select role,workspace_id,definition_id,priority from role_routes r where enabled and not exists(select from agent_rule_sets s where s.role=r.role and s.phase=case r.role when 'pm' then 'triage' else 'analysis' end)
+ union all select r.role,r.workspace_id,r.definition_id,r.priority from agent_rules r join agent_rule_sets s using(organization_id,workspace_id,role,phase)
+ where r.enabled and r.policy_version=s.active_version and r.phase=case r.role when 'pm' then 'triage' else 'analysis' end)
+ select r.role,p.kind,coalesce(p.endpoint_mode,''),c.kind,c.secret_id is not null,exists(select from agent_instances x where x.definition_id=d.id and x.revoked_at is null and x.credential_hash is not null)
+ from routes r join agent_definitions d on d.id=r.definition_id and d.role=r.role
  join instructions i on i.id=d.instruction_id and i.role=r.role
  join ai_providers p on p.id=d.provider_id and p.enabled
  join connection_grants g on g.id=p.grant_id and g.revoked_at is null and 'invoke'=any(g.actions)
  join connections c on c.id=g.connection_id and c.enabled and (c.private_workspace_id is null or c.private_workspace_id=r.workspace_id)
- where r.enabled and r.role in ('pm','rd') and not exists(select from role_routes h where h.role=r.role and h.enabled and h.priority<r.priority)
- and g.resource_ref=d.target and (p.kind='external' or c.secret_id is not null)
- and (p.kind<>'external' or exists(select from agent_instances x where x.definition_id=d.id and x.revoked_at is null and x.credential_hash is not null))
- and ((p.kind='managed' and c.kind='llm') or (p.kind='external' and c.kind in ('mcp','bridge')) or (p.kind='corgi' and c.kind='corgi')))`).Scan(&roles)
+ where r.role in ('pm','rd') and not exists(select from routes h where h.role=r.role and h.priority<r.priority)
+ and ((p.endpoint_mode<>'a2a_1.0' and g.resource_ref=d.target)
+ or (p.endpoint_mode='a2a_1.0' and g.actions @> array['discover','read','cancel']::text[]
+ and exists(select from ai_catalogs k cross join lateral jsonb_array_elements(k.targets) x
+ where k.provider_id=p.id and k.state='ready' and k.provider_version=p.row_version and k.grant_version=g.row_version and k.connection_version=c.row_version
+ and k.scope_ref=d.params->>'scope_ref' and k.scope_ref=case p.kind when 'corgi' then p.subproject_ref else g.resource_ref end
+ and x->>'alias'=d.target and x->>'mode'='execution' and x->>'state'='available' and x->>'cardDigest'=d.params->>'card_digest'
+ and x->'roles' ? r.role and x->'capabilities' ?& d.capabilities)))`)
 	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var role, source, protocol, kind string
+		var secret, paired bool
+		if err = rows.Scan(&role, &source, &protocol, &kind, &secret, &paired); err != nil {
+			return err
+		}
+		route, ok := routing.Resolve(source, protocol)
+		if ok && route.ConnectionKind == kind && (route.Executor == routing.Claim && paired || route.Executor != routing.Claim && secret) {
+			roles = append(roles, role)
+		}
+	}
+	if err = rows.Err(); err != nil {
 		return err
 	}
 	ready := len(out.Gaps) == 0

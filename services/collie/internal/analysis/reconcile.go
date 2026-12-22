@@ -195,7 +195,7 @@ func (e Engine) cleanup(ctx context.Context) error {
 		if !grant.Workspace || !grant.Recovery {
 			return agent.ErrDenied
 		}
-		return nil
+		return agent.RecordStopIntent(ctx, tx, t)
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil

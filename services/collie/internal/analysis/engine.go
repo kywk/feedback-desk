@@ -104,7 +104,7 @@ func (e Engine) process(ctx context.Context, j queue.Job) (bool, error) {
 		if err != nil {
 			return err
 		}
-		req, route, err = e.plan(ctx, tx, r)
+		req, route, err = e.plan(ctx, tx, r, nil)
 		return err
 	})
 	if errors.Is(err, errNoRepositories) {
@@ -133,7 +133,33 @@ func (e Engine) process(ctx context.Context, j queue.Job) (bool, error) {
 	if err != nil {
 		return true, err
 	}
-	task, err = e.execute(ctx, j, task)
+	for {
+		task, err = e.execute(ctx, j, task)
+		if err != nil || task.State != "failed" || !task.AllowFallback || task.Number >= int64(len(task.Route.Pin.Candidates)) {
+			break
+		}
+		err = e.Queue.Within(ctx, func(tx pgx.Tx) error {
+			r, err := e.run(ctx, tx, j)
+			if err != nil {
+				return err
+			}
+			req, route, err = e.plan(ctx, tx, r, &task)
+			return err
+		})
+		if errors.Is(err, errManual) {
+			return true, e.handoff(ctx, j)
+		}
+		if err != nil {
+			return true, err
+		}
+		if err = e.Queue.Validate(ctx, j); err != nil {
+			return true, err
+		}
+		task, err = e.Agents.Dispatch(ctx, e.Scope, req, route, task.Attempt)
+		if err != nil {
+			return true, err
+		}
+	}
 	if err != nil {
 		return true, err
 	}
@@ -158,7 +184,7 @@ func (e Engine) process(ctx context.Context, j queue.Job) (bool, error) {
 		}
 		// Ended attempts cannot be authorized as running. Rebuild the same plan
 		// under lock and require its original receipt and grant digest.
-		digest, err := e.digest(ctx, tx, task.Request, route, task.Number)
+		digest, err := e.digest(ctx, tx, task.Request, task.Route, task.Number)
 		if err != nil {
 			return err
 		}

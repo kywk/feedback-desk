@@ -209,7 +209,7 @@ func (s Store) dispatch(ctx context.Context, k Key, j queue.Job, x Execution) (a
 		return t, err
 	}
 	// External assignments are pulled only through the authenticated R6 endpoint.
-	if t.Route.Source == "external" {
+	if t.Route.Claim() {
 		for {
 			select {
 			case <-c.Done():

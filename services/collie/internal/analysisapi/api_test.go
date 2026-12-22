@@ -186,7 +186,7 @@ func TestFresh(t *testing.T) {
 		return out
 	}
 	register := func(grant, protocol string) (string, string) {
-		provider := create("/agent-providers", "", fmt.Sprintf(`{"grantId":%q,"protocol":%q}`, grant, protocol))["resourceId"].(string)
+		provider := create("/agent-providers", "", fmt.Sprintf(`{"kind":%q,"grantId":%q,"protocol":%q}`, map[string]string{"responses": "managed", "bridge": "external"}[protocol], grant, protocol))["resourceId"].(string)
 		def := create("/agents", "", fmt.Sprintf(`{"providerId":%q,"role":"pm","capabilities":["text"],"instructionRevision":1}`, provider))["resourceId"].(string)
 		return provider, def
 	}

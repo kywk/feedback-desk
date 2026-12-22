@@ -98,7 +98,7 @@ func (w *worker) grants(ctx context.Context, tx pgx.Tx, items []repair.Passed, r
 		var ok bool
 		err := tx.QueryRow(ctx, `select true from repositories r join connection_grants g on g.id=r.grant_id
  join connections c on c.id=g.connection_id
- join role_routes rr on rr.definition_id=$8 and rr.role='reviewer' and rr.enabled
+ join agent_rule_sets rs on rs.role='reviewer' and rs.phase='review' join agent_rules rr on rr.definition_id=$8 and rr.role=rs.role and rr.phase=rs.phase and rr.policy_version=rs.active_version and rr.enabled
  join agent_attempts a on a.task_id=$1 join operation_receipts o on o.id=a.receipt_id
  where r.id=$2 and r.mode='remote' and r.locator=$3 and r.base_branch=$4
  and c.instance_key=$5 and c.enabled and c.kind in ('git','gitlab') and c.secret_id is not null
@@ -109,8 +109,8 @@ func (w *worker) grants(ctx context.Context, tx pgx.Tx, items []repair.Passed, r
  and a.definition_id=$7 and a.state='completed' and a.context_ref<>'' and o.state='recorded'
  and o.action='agent.dispatch' and o.operation_key=a.id::text and o.target_ref=a.task_id::text
  and a.number=(select max(number) from agent_attempts where task_id=a.task_id)
- and not exists(select from role_routes ahead where ahead.enabled and ahead.role=rr.role and ahead.priority<rr.priority)
- for share of r,g,c,a,o,rr`, x.TaskID, x.Target.RepositoryID, t.Locator, t.Branch, p.Instance, p.Origin, p.AuthorDefinition, w.cfg.Definition).Scan(&ok)
+
+ for share of r,g,c,a,o,rr,rs`, x.TaskID, x.Target.RepositoryID, t.Locator, t.Branch, p.Instance, p.Origin, p.AuthorDefinition, w.cfg.Definition).Scan(&ok)
 		if err != nil {
 			return err
 		}
@@ -123,7 +123,7 @@ func (w *worker) member(ctx context.Context, tx pgx.Tx, s platform.Scope, x repa
 	c := w.cfg
 	if s != w.scope || p == nil || ai == nil || rd.Route.Definition != p.AuthorDefinition || ai.Route.Definition != c.Definition ||
 		ai.Route.Provider != c.Provider || ai.Route.ProviderVersion != c.Version || ai.Route.Target != c.Alias || ai.Route.Instruction != c.Instruction ||
-		ai.Route.Source != "corgi" || ai.Route.Protocol != "a2a_1.0" || ai.Route.Instance != "" || ai.Context == rd.Context {
+		!c.Remote.Matches(ai.Route) || ai.Route.Instance != "" || ai.Context == rd.Context {
 		return review.Policy{}, agent.ErrDenied
 	}
 	if err := w.destination(ctx, tx); err != nil {

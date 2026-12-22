@@ -19,11 +19,11 @@ import (
 
 	"collie/internal/agent"
 	"collie/internal/agent/authority"
-	"collie/internal/integration/corgi"
 	"collie/internal/platform"
 	"collie/internal/queue"
 	"collie/internal/repair"
 	"collie/internal/source"
+	"collie/internal/verificationagent/remote"
 	"collie/internal/workflow"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -35,6 +35,7 @@ type target struct {
 	DiffRefs                                      []string
 }
 type config struct {
+	Remote                                                                           remote.Approval
 	ReviewerPrincipal                                                                string
 	ReviewSummary                                                                    string
 	Plan                                                                             repair.Key
@@ -138,16 +139,11 @@ func run(ctx context.Context, scope source.Scope, path, mode string, s repair.Sa
 			return repair.ErrStopped
 		}
 	}
-	gateway, err := corgi.Restore(w.gateway())
-	if err != nil && mode != "recover" {
-		return err
+	adapter := w.remote()
+	if !adapter.Valid() {
+		return agent.ErrInvalid
 	}
-	auth, err := authority.New(w.check, func(ctx context.Context, tx pgx.Tx, t agent.Task, ref string) (authority.Receipt, error) {
-		if gateway == nil {
-			return authority.Receipt{}, agent.ErrDenied
-		}
-		return gateway.Authenticate(ctx, tx, t, ref)
-	})
+	auth, err := authority.New(w.check, adapter.Authenticate)
 	if err != nil {
 		return err
 	}

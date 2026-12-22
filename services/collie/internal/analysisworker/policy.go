@@ -12,29 +12,36 @@ import (
 	"collie/internal/agent"
 	"collie/internal/agent/authority"
 	"collie/internal/agentadmin"
-	"collie/internal/integration/corgi"
 	"collie/internal/integration/openai"
 	"collie/internal/platform"
+	"collie/internal/verificationagent/remote"
 	"github.com/jackc/pgx/v5"
 )
 
-func (w *Worker) listener() config {
-	if w.cfg.Listen == "" && w.cfg.RD != nil && w.cfg.RD.Listen != "" {
-		return *w.cfg.RD
-	}
-	return w.cfg
-}
 func (w *Worker) route(t agent.Task) config {
+	base := &w.cfg
 	if t.Phase == "analysis" {
-		if w.cfg.RD != nil {
-			return *w.cfg.RD
-		}
-		return config{}
+		base = w.cfg.RD
 	}
-	return w.cfg
+	if base != nil {
+		for _, c := range base.options() {
+			if c.matches(t.Route) {
+				return c
+			}
+		}
+	}
+	return config{}
+}
+func (w *Worker) remote(t agent.Task) remote.Config {
+	q := w.engine.Queue
+	role := "pm"
+	if t.Phase == "analysis" {
+		role = "rd"
+	}
+	return w.route(t).remote(q.Org, q.Workspace, role)
 }
 func (c config) approved(t agent.Task) bool {
-	if !c.matches(t.Route) || t.Currency != c.Currency || !slices.Equal(t.Required, []string{"text"}) {
+	if c.Definition == "" || !c.matches(t.Route) || t.Currency != c.Currency || !slices.Equal(t.Required, []string{"text"}) {
 		return false
 	}
 	var in struct {
@@ -114,9 +121,9 @@ func (w *Worker) check(ctx context.Context, tx pgx.Tx, s platform.Scope, t agent
  join connections c on c.id=g.connection_id join instructions i on i.id=$3
  join users u on u.id=scope_id('app.user_id')
  where j.id=$4 and j.lease_owner=$5 and x.binding_id=$6 and c.endpoint=$7
- and a.endpoint_mode=$11 and c.kind=$12 and (c.kind in ('bridge','mcp') or c.secret_id is not null) and (a.kind='corgi' or g.resource_ref=$10) and u.kind='service' and (c.private_workspace_id is null or c.private_workspace_id=x.workspace_id)
+ and a.endpoint_mode=$11 and c.kind=$12 and (c.kind in ('bridge','mcp') or c.secret_id is not null) and (a.endpoint_mode='a2a_1.0' or g.resource_ref=$10) and (c.kind<>'a2a' or c.auth_scheme=$13) and u.kind='service' and (c.private_workspace_id is null or c.private_workspace_id=x.workspace_id)
  and (a.kind<>'managed' or i.body=$8) and (a.kind<>'corgi' or a.parent_ref=$9)
- for share of j,x,c,u`, t.Version, c.Provider, c.Instruction, t.Work, w.owner, c.Binding, c.Endpoint, c.Guide, c.Parent, c.Target, c.Protocol, route.ConnectionKind).Scan(&external)
+ for share of j,x,c,u`, t.Version, c.Provider, c.Instruction, t.Work, w.owner, c.Binding, c.Endpoint, c.Guide, c.Parent, c.Target, c.Protocol, route.ConnectionKind, c.Remote.AuthScheme).Scan(&external)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return deny, agent.ErrDenied
 	}
@@ -130,16 +137,11 @@ func (w *Worker) check(ctx context.Context, tx pgx.Tx, s platform.Scope, t agent
 	if err != nil {
 		return deny, err
 	}
-	d := authority.Decision{Caller: true, Recovery: true, Source: true, Credential: true, Egress: true, Revision: c.revision + diff.revision}
+	d := authority.Decision{Fallback: c.AllowFallback && t.Route.Pin.Version > 0 && t.Route.Pin.Reason != "manual", Caller: true, Recovery: true, Source: true, Credential: true, Egress: true, Revision: c.revision + diff.revision}
 	if t.Phase == "analysis" {
 		d.Repositories, err = w.repositories(ctx, tx, t, &d.References)
 	}
 	return d, err
-}
-
-func (w *Worker) corgiConfig(t agent.Task) corgi.Config {
-	c, q := w.route(t), w.engine.Queue
-	return corgi.Config{Origin: c.Endpoint, Parent: c.Parent, Organization: q.Org, Workspace: q.Workspace, Provider: c.Provider, Dir: c.Journal, Version: c.Version, PublicKey: c.PublicKey, Key: c.key}
 }
 
 func (w *Worker) authenticate(ctx context.Context, tx pgx.Tx, t agent.Task, ref string) (authority.Receipt, error) {
@@ -152,12 +154,8 @@ func (w *Worker) authenticate(ctx context.Context, tx pgx.Tx, t agent.Task, ref 
 		return r, agent.ErrDenied
 	}
 	switch route.Executor {
-	case routing.Corgi:
-		g, err := corgi.Restore(w.corgiConfig(t))
-		if err != nil {
-			return r, err
-		}
-		return g.Authenticate(ctx, tx, t, ref)
+	case routing.Corgi, routing.ExternalA2A:
+		return w.remote(t).Authenticate(ctx, tx, t, ref)
 	case routing.Managed:
 		v, err := openai.Journal(w.route(t).Journal).Read(t, ref)
 		if err != nil {
@@ -177,7 +175,7 @@ func (w *Worker) authenticate(ctx context.Context, tx pgx.Tx, t agent.Task, ref 
 		default:
 			return r, agent.ErrDenied
 		}
-		return authority.Receipt{Source: "managed", Provider: v.Provider, Protocol: v.Protocol, OperationKey: key, Attempt: e.Attempt, External: e.External, Context: e.Context, Proof: e.Proof, Stop: e.Stop, Release: e.Release, Status: status, Tokens: e.Tokens, Cost: e.Cost, Result: e.Result}, nil
+		return authority.Receipt{TokenQuality: e.TokenQuality, CostQuality: e.CostQuality, Source: "managed", Provider: v.Provider, Protocol: v.Protocol, OperationKey: key, Attempt: e.Attempt, External: e.External, Context: e.Context, Proof: e.Proof, Stop: e.Stop, Release: e.Release, Status: status, Tokens: e.Tokens, Cost: e.Cost, Result: e.Result}, nil
 	}
 	return r, agent.ErrDenied
 }

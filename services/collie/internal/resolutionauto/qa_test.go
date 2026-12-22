@@ -50,7 +50,7 @@ func (db *qaDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 			*d[0].(*agent.Task) = db.task
 		case strings.Contains(sql, "select true where not exists"), strings.Contains(sql, "select true from agent_tasks"), strings.Contains(sql, "select true from agent_instances"):
 			*d[0].(*bool) = true
-		case strings.Contains(sql, "from agent_tasks"):
+		case strings.Contains(sql, "from agent_tasks") && !strings.Contains(sql, "select p.version,v.revision,x.row_version"):
 			if db.task.Task == "" {
 				return pgx.ErrNoRows
 			}
@@ -68,15 +68,17 @@ func (db *qaDB) QueryRow(ctx context.Context, sql string, args ...any) pgx.Row {
 		case strings.Contains(sql, "select x.row_version,f.id"):
 			*d[0].(*int64) = 1
 			*d[6].(*string) = "builtin"
+		case strings.Contains(sql, "from agent_rule_sets"):
+			return pgx.ErrNoRows
+		case strings.Contains(sql, "select p.version,v.revision,x.row_version"):
+			for _, v := range d {
+				*v.(*int64) = 1
+			}
 		case strings.Contains(sql, "select a.kind,a.id"):
 			*d[0].(*string) = "external"
 			*d[4].(*[]string) = []string{"text"}
-		case strings.Contains(sql, "select ap.kind,ap.id"):
-			*d[0].(*string) = "external"
-			*d[3].(*[]string) = []string{"text"}
-			for _, i := range []int{5, 9, 10, 13} {
-				*d[i].(*int64) = 1
-			}
+			*d[6].(*string) = "1"
+			*d[14].(*string) = "bridge"
 		case strings.Contains(sql, "select credential_hash"):
 			*d[0].(*string) = "credential"
 		case strings.Contains(sql, "select lease_token from work_items"):
@@ -140,4 +142,32 @@ func TestExternalQAIdentity(t *testing.T) {
 	if _, err = a.RecoverQA(ctx, s, u, key); err != agent.ErrDenied || db.dispatches != 1 {
 		t.Fatal("human recovery or redispatch", err)
 	}
+}
+
+type projectionRows struct {
+	pgx.Rows
+	done bool
+}
+
+func (r *projectionRows) Next() bool {
+	if r.done {
+		return false
+	}
+	r.done = true
+	return true
+}
+func (*projectionRows) Close()     {}
+func (*projectionRows) Err() error { return nil }
+func (*projectionRows) Scan(out ...any) error {
+	*out[0].(*string) = "rule"
+	*out[1].(*string) = "def"
+	*out[2].(*int64) = 0
+	*out[3].(*int64) = 1
+	return nil
+}
+func (db *qaDB) Query(_ context.Context, sql string, args ...any) (pgx.Rows, error) {
+	if !strings.Contains(sql, "from role_routes") || args[0] != "qa" {
+		panic(sql)
+	}
+	return &projectionRows{}, nil
 }

@@ -74,6 +74,8 @@ func TestReviewDeploymentPolicy(t *testing.T) {
 	}
 	rd := agent.Task{Route: agent.Route{Definition: "rd"}, Context: "author-session"}
 	ai := agent.Task{Route: agent.Route{Definition: "review", Source: "corgi", Protocol: "a2a_1.0", Target: "reviewer", Provider: "provider", ProviderVersion: 1, Instruction: "instruction"}, Context: "independent-session"}
+	w.cfg.Remote.Source = "corgi"
+	ai.Route.Pin.Version = 1
 	policy, err := w.member(t.Context(), tx, w.scope, x, rd, &ai)
 	if err != nil || policy.Author != "author" || policy.Reviewer != "independent" || len(policy.Checks) != 1 || policy.Checks[0] != "unit" {
 		t.Fatal("member policy", err)

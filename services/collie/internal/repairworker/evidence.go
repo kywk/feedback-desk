@@ -130,13 +130,13 @@ func (w *worker) destination(ctx context.Context, tx pgx.Tx) error {
 	return tx.QueryRow(ctx, `select true from agent_definitions d join ai_providers a on a.id=d.provider_id
  join connection_grants g on g.id=a.grant_id join connections c on c.id=g.connection_id
  join instructions i on i.id=d.instruction_id
- where d.id=$1 and d.role=$9 and d.target=$2 and a.id=$3 and a.row_version=$4 and a.kind='corgi' and a.endpoint_mode='a2a_1.0' and a.enabled and a.parent_ref=$5
- and c.kind='corgi' and c.enabled and c.endpoint=$6 and c.secret_id is not null and (c.private_workspace_id is null or c.private_workspace_id=d.workspace_id)
- and g.revoked_at is null and g.resource_ref=a.parent_ref and 'invoke'=any(g.actions)
+ where d.id=$1 and d.role=$9 and d.target=$2 and a.id=$3 and a.row_version=$4 and a.kind=$10 and a.endpoint_mode='a2a_1.0' and a.enabled
+ and ((a.kind='corgi' and c.kind='corgi' and a.parent_ref=$5 and g.resource_ref=a.parent_ref and a.subproject_ref=$11) or (a.kind='external' and c.kind='a2a' and c.auth_scheme=$12 and g.resource_ref=$11)) and c.enabled and c.endpoint=$6 and c.secret_id is not null and (c.private_workspace_id is null or c.private_workspace_id=d.workspace_id)
+ and g.revoked_at is null and d.params->>'card_digest'=$13 and 'invoke'=any(g.actions)
  and i.id=$7 and i.version::text=$8 and i.role=d.role and (
  (d.role='rd' and 'read'=any(i.allowed_tools) and 'modify'=any(i.allowed_tools))
  or (d.role='reviewer' and cardinality(i.allowed_tools)=0 and cardinality(i.allowed_commands)=0 and cardinality(i.knowledge_refs)=0))
- for share of a,g,c`, c.Definition, c.Alias, c.Provider, c.Version, c.Parent, c.Origin, c.Instruction, c.InstructionRevision, role).Scan(&ok)
+ for share of a,g,c`, c.Definition, c.Alias, c.Provider, c.Version, c.Parent, c.Origin, c.Instruction, c.InstructionRevision, role, c.Remote.Source, c.Remote.Scope, c.Remote.AuthScheme, c.Remote.Card).Scan(&ok)
 }
 func (w *worker) route(ctx context.Context, tx pgx.Tx, x repair.Execution) (repair.RD, error) {
 	c := w.cfg
@@ -147,5 +147,5 @@ func (w *worker) route(ctx context.Context, tx pgx.Tx, x repair.Execution) (repa
 	if err := w.destination(ctx, tx); err != nil {
 		return repair.RD{}, err
 	}
-	return repair.RD{Route: agent.Route{Definition: c.Definition, Source: "corgi", Protocol: "a2a_1.0"}, InstructionRevision: c.InstructionRevision, Summary: t.Summary, Currency: c.Currency, Tokens: c.Tokens, Cost: c.Cost, Deadline: c.Deadline}, nil
+	return repair.RD{Route: agent.Route{Definition: c.Definition, Source: c.Remote.Source, Protocol: "a2a_1.0"}, InstructionRevision: c.InstructionRevision, Summary: t.Summary, Currency: c.Currency, Tokens: c.Tokens, Cost: c.Cost, Deadline: c.Deadline}, nil
 }

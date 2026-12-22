@@ -54,6 +54,15 @@ func TestTrustedConfig(t *testing.T) {
 	c.Protocol = "a2a_1.0"
 	c.Endpoint = "https://example.invalid"
 	c.Parent = "parent"
+	c.Remote.Source = "corgi"
+	c.Remote.Scope = "child"
+	c.Remote.Card = "card"
+	c.Remote.Publication = "1"
+	c.Remote.SchemaSHA256 = c.SummarySHA256[0]
+	c.Remote.Connection = "conn"
+	c.Remote.Grant = "grant"
+	c.Remote.ConnectionVersion = 1
+	c.Remote.GrantVersion = 1
 	if c.valid() {
 		t.Fatal("missing signing key accepted")
 	}

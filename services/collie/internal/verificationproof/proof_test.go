@@ -96,12 +96,12 @@ func TestProof(t *testing.T) {
 	seed("ticket_versions", "ticket_id,revision,source_revision,input_digest,title,description,labels,snapshot", version+"|'"+ticket+"',42,'42','digest','test','','{}','{}'")
 	seed("policies", "version,max_risk,max_parallel,enabled,token_budget", policy+"|1,1,1,true,10")
 	seed("instructions", "role,version,body,knowledge_refs,allowed_tools,allowed_commands", instruction+"|'qa',1,'test','{}','{}','{}'")
-	_, err = db.Exec(ctx, "insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'managed','test','synthetic','test',true,'healthy')", connection, org)
+	_, err = db.Exec(ctx, "insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'llm','test','synthetic','test',true,'healthy')", connection, org)
 	if err != nil {
 		t.Fatal(err)
 	}
-	seed("connection_grants", "connection_id,resource_ref,actions", grant+"|'"+connection+"','test','{dispatch}'")
-	seed("ai_providers", "grant_id,kind,enabled,config", provider+"|'"+grant+"','managed',true,'{}'")
+	seed("connection_grants", "connection_id,resource_ref,actions", grant+"|'"+connection+"','test','{invoke}'")
+	seed("ai_providers", "grant_id,kind,enabled,endpoint_mode,config", provider+"|'"+grant+"','managed',true,'responses','{}'")
 	seed("agent_definitions", "provider_id,role,name,version,target,capabilities,params,instruction_id", def+"|'"+provider+"','qa','test',1,'test','{text}','{}','"+instruction+"'")
 	seed("role_routes", "role,priority,definition_id,enabled", id()+"|'qa',0,'"+def+"',true")
 	run, plan, env, repo, target, repair, receipt := id(), id(), id(), id(), id(), id(), id()

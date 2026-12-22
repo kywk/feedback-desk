@@ -77,34 +77,30 @@ func (s Store) Recover(ctx context.Context, scope platform.Scope, id string) (Ta
 // check locks mutable policy, provider and ticket rows until commit.
 func check(ctx context.Context, tx pgx.Tx, t *Task, admit bool) error {
 	p := parse(t.Input)
-	var capabilities []string
-	var policy, instruction, revision, ticketVersion int64
-	var route Route
-	route.Definition, route.Instance, route.Protocol = t.Route.Definition, t.Route.Instance, t.Route.Protocol
-	err := tx.QueryRow(ctx, `select ap.kind,ap.id::text,d.target,d.capabilities,i.id::text,i.version,i.allowed_tools,i.allowed_commands,i.knowledge_refs,p.version,v.revision,r.priority,ap.row_version,x.row_version
- from ticket_versions v join tickets x on x.id=v.ticket_id and x.current_revision=v.revision
- join source_bindings b on b.id=x.binding_id and b.enabled_at is not null and b.writer_epoch=$12
- join workspaces w on w.id=x.workspace_id and w.state='active'
- join organizations o on o.id=w.organization_id and o.state='active'
- join policies p on p.workspace_id=w.id and p.enabled
- join role_routes r on r.workspace_id=w.id and r.enabled
- join agent_definitions d on d.id=r.definition_id and d.role=r.role
- join instructions i on i.id=d.instruction_id and i.role=d.role
- join ai_providers ap on ap.id=d.provider_id and ap.enabled
- join connection_grants g on g.id=ap.grant_id and g.revoked_at is null
- join connections c on c.id=g.connection_id and c.enabled
- where v.id=$1 and x.id=$2 and x.control='active' and x.closed_at is null and x.deleted_at is null
- and x.status not in ('closed','cancelled') and x.phase=$3 and p.id=$4 and d.id=$5 and d.role=$6
- and p.max_attempts >= $7 and (p.token_budget is null or p.token_budget >= $8)
- and (p.cost_limit is null or p.cost_limit >= $9::bigint/100000000::numeric)
- and $10::timestamptz <= clock_timestamp()+p.minutes*interval '1 minute'
- and (not $11 or p.max_parallel > (select count(*) from agent_attempts where ended_at is null))
- for share of x,b,w,o,p,r,ap,g,c`, t.Version, p["ticket_ref"], t.Phase, t.Policy, route.Definition, p["role"], t.Number, t.MaxTokens, t.MaxCost, t.Deadline, admit, t.WriterEpoch).Scan(&route.Source, &route.Provider, &route.Target, &capabilities, &route.Instruction, &instruction, &route.Tools, &route.Commands, &route.Knowledge, &policy, &revision, &route.Priority, &route.ProviderVersion, &ticketVersion)
+	route, capabilities, err := ResolveRoute(ctx, tx, *t)
 	if err != nil {
 		return err
 	}
-	if route.Source != t.Route.Source || !admit && (ticketVersion != t.TicketVersion || route.ProviderVersion != t.Route.ProviderVersion || route.Provider != t.Route.Provider || route.Instruction != t.Route.Instruction) ||
-		p["policy_revision"] != strconv.FormatInt(policy, 10) || p["instruction_revision"] != strconv.FormatInt(instruction, 10) || p["input_revision"] != strconv.FormatInt(revision, 10) {
+	var policy, revision, ticketVersion int64
+	err = tx.QueryRow(ctx, `select p.version,v.revision,x.row_version
+ from ticket_versions v join tickets x on x.id=v.ticket_id and x.current_revision=v.revision
+ join source_bindings b on b.id=x.binding_id and b.enabled_at is not null and b.writer_epoch=$10
+ join workspaces w on w.id=x.workspace_id and w.state='active'
+ join organizations o on o.id=w.organization_id and o.state='active'
+ join policies p on p.workspace_id=w.id and p.enabled
+ where v.id=$1 and x.id=$2 and x.control='active' and x.closed_at is null and x.deleted_at is null
+ and x.status not in ('closed','cancelled','resolved') and x.phase=$3 and p.id=$4
+ and p.max_attempts >= $5 and (p.token_budget is null or p.token_budget >= $6)
+ and (p.cost_limit is null or p.cost_limit >= $7::bigint/100000000::numeric)
+ and $8::timestamptz <= clock_timestamp()+p.minutes*interval '1 minute'
+ and not exists(select from agent_tasks pending join ticket_versions old on old.id=pending.input_version_id
+ where old.ticket_id=x.id and pending.state in ('cancelling','reconciling') and pending.id<>$11)
+ and (not $9 or p.max_parallel > (select count(*) from agent_attempts where ended_at is null))
+ for share of x,b,w,o,p`, t.Version, p["ticket_ref"], t.Phase, t.Policy, t.Number, t.MaxTokens, t.MaxCost, t.Deadline, admit, t.WriterEpoch, t.Task).Scan(&policy, &revision, &ticketVersion)
+	if err != nil {
+		return err
+	}
+	if !admit && ticketVersion != t.TicketVersion || p["policy_revision"] != strconv.FormatInt(policy, 10) || p["input_revision"] != strconv.FormatInt(revision, 10) {
 		return ErrDenied
 	}
 	for _, v := range t.Required {
@@ -150,9 +146,10 @@ func (s Store) Dispatch(ctx context.Context, scope platform.Scope, r Request, ro
 			if err != nil {
 				return err
 			}
-			if old.State != "failed" || old.Attempt != retry || old.Key != r.Key || old.WriterEpoch != r.WriterEpoch || old.Work != r.Work || old.Policy != r.Policy || old.Version != r.Version || old.Phase != r.Phase || old.Deadline.Before(r.Deadline.Truncate(time.Microsecond)) || old.Currency != r.Currency || old.MaxTokens != r.MaxTokens || old.MaxCost != r.MaxCost || !slices.Equal(old.Required, r.Required) || !sameInput(old.Input, r.Input) {
+			if old.State != "failed" || !text(old.Stop) || !text(old.Release) || old.Stop == old.Release || old.Attempt != retry || old.Key != r.Key || old.WriterEpoch != r.WriterEpoch || old.Work != r.Work || old.Policy != r.Policy || old.Version != r.Version || old.Phase != r.Phase || old.Deadline.Before(r.Deadline.Truncate(time.Microsecond)) || old.Currency != r.Currency || old.MaxTokens < r.MaxTokens || old.MaxCost < r.MaxCost || !slices.Equal(old.Required, r.Required) || !sameInput(old.Input, r.Input) {
 				return ErrConflict
 			}
+			t.BaseTokens, t.BaseCost = old.Tokens, old.Cost
 			t.Number, t.Tokens, t.Cost = old.Number+1, old.Tokens, old.Cost
 		}
 		if err := check(ctx, tx, &t, true); err != nil {
@@ -165,10 +162,13 @@ func (s Store) Dispatch(ctx context.Context, scope platform.Scope, r Request, ro
 		if err != nil {
 			return err
 		}
-		if retry != "" && old.Route.Provider == t.Route.Provider && (old.Route.ProviderVersion != t.Route.ProviderVersion || old.Route.Definition != t.Route.Definition || old.Route.Protocol != t.Route.Protocol) {
+		if retry != "" && old.Route.Pin.Version != t.Route.Pin.Version {
 			return ErrDenied
 		}
-		if retry != "" && old.Route.Provider != t.Route.Provider && !(old.AllowFallback && r.AllowFallback && g.Fallback && t.Route.Priority > old.Route.Priority) {
+		if retry != "" && old.Route.Provider == t.Route.Provider && (old.Route.Definition != t.Route.Definition || old.Route.ProviderVersion != t.Route.ProviderVersion || old.Route.Protocol != t.Route.Protocol) {
+			return ErrDenied
+		}
+		if retry != "" && old.Route.Definition != t.Route.Definition && !(old.AllowFallback && r.AllowFallback && g.Fallback && t.Route.Priority > old.Route.Priority) {
 			return ErrDenied
 		}
 		if retry != "" && r.AllowFallback && !old.AllowFallback {
@@ -203,9 +203,12 @@ func (s Store) Dispatch(ctx context.Context, scope platform.Scope, r Request, ro
 		if err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,instance_id,lease_token,lease_until,state,started_at,receipt_id,tokens,cost,currency)
- values($1,$2,$3,$4,$5,$6,nullif($7,'')::uuid,$8,$9,$10,clock_timestamp(),$11,$12,$13::bigint/100000000::numeric,$14)`, t.Attempt, org, ws, t.Task, t.Number, t.Route.Definition, t.Route.Instance, t.Lease, t.Until, t.State, t.ReceiptID, t.Tokens, t.Cost, t.Currency)
-		return err
+		_, err = tx.Exec(ctx, `insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,instance_id,lease_token,lease_until,state,started_at,receipt_id,tokens,cost,currency,message_id,dispatch_snapshot)
+ values($1,$2,$3,$4,$5,$6,nullif($7,'')::uuid,$8,$9,$10,clock_timestamp(),$11,$12,$13::bigint/100000000::numeric,$14,$15,$16)`, t.Attempt, org, ws, t.Task, t.Number, t.Route.Definition, t.Route.Instance, t.Lease, t.Until, t.State, t.ReceiptID, t.Tokens, t.Cost, t.Currency, t.Attempt, snapshot(t))
+		if err != nil {
+			return err
+		}
+		return journal(ctx, tx, t, Event{Action: "dispatch"})
 	})
 	if err != nil {
 		return Task{}, err
@@ -322,7 +325,17 @@ func (s Store) Apply(ctx context.Context, scope platform.Scope, id string, e Eve
 		if err = t.advance(now, e, g); err != nil {
 			return err
 		}
-		if e.Action == "heartbeat" && t.Route.Source == "external" && t.CanContinue() {
+		if t.State == "failed" || t.State == "cancelled" || t.State == "completed" {
+			var unresolved bool
+			err = tx.QueryRow(ctx, `select exists(select from operation_receipts where actor_ref=$1 and action like 'agent.tool.%' and state not in ('recorded','failed'))`, t.Attempt).Scan(&unresolved)
+			if err != nil {
+				return err
+			}
+			if unresolved {
+				return ErrConflict
+			}
+		}
+		if e.Action == "heartbeat" && t.Route.Claim() && t.CanContinue() {
 			tag, err := tx.Exec(ctx, `update agent_instances set last_seen_at=$1
  where id=$2 and definition_id=$3 and credential_hash is not null and revoked_at is null`, now, t.Route.Instance, t.Route.Definition)
 			if err != nil {
@@ -346,7 +359,10 @@ func (s Store) Apply(ctx context.Context, scope platform.Scope, id string, e Eve
 				return ErrConflict
 			}
 		}
-		return save(ctx, tx, t)
+		if err = save(ctx, tx, t); err != nil {
+			return err
+		}
+		return journal(ctx, tx, t, e)
 	})
 	if err != nil {
 		return Task{}, err
@@ -409,6 +425,9 @@ func (s Store) RevokeInstance(ctx context.Context, scope platform.Scope, instanc
 				return err
 			}
 			t.cancel("instance_revoked")
+			if err = journal(ctx, tx, t, Event{Action: "revoke"}); err != nil {
+				return err
+			}
 			if err = save(ctx, tx, t); err != nil {
 				return err
 			}

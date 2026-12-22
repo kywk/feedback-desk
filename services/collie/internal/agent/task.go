@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"collie-contracts/routing"
 	"collie/internal/platform"
 	"github.com/jackc/pgx/v5"
 )
@@ -33,6 +34,7 @@ type Request struct {
 }
 
 type Route struct {
+	Pin                                                                   Pin
 	Source, Protocol, Definition, Instance, Instruction, Provider, Target string
 	Priority, ProviderVersion                                             int64
 	Tools, Commands, Knowledge                                            []string
@@ -47,6 +49,7 @@ type Grant struct {
 }
 
 type Task struct {
+	BaseTokens, BaseCost int64
 	Request
 	Route                                                Route
 	Attempt, ReceiptID, State, External, Context, Reason string
@@ -59,6 +62,7 @@ type Task struct {
 }
 
 type Event struct {
+	TokenQuality, CostQuality                               string
 	Action, Attempt, Instance, External, Context, Reference string
 	Lease                                                   int64
 	OperationKey, ArgumentsDigest                           string
@@ -76,11 +80,10 @@ type Authority interface {
 	Verify(context.Context, pgx.Tx, Task, Event) error
 }
 
-var protocols = map[string][]string{"managed": {"chat_completions", "responses"}, "external": {"mcp", "bridge"}, "corgi": {"a2a_1.0"}}
-
 func (t Task) allowed(g Grant, e Event) bool {
-	if !g.Workspace || !g.Source || !g.Egress || g.Digest == "" || g.Digest != t.Authorization || !slices.Contains(protocols[t.Route.Source], t.Route.Protocol) ||
-		(t.Route.Source == "external") != (t.Route.Instance != "") {
+	route, ok := routing.Resolve(t.Route.Source, t.Route.Protocol)
+	if !g.Workspace || !g.Source || !g.Egress || g.Digest == "" || g.Digest != t.Authorization || !ok ||
+		(route.Executor == routing.Claim) != (t.Route.Instance != "") {
 		return false
 	}
 	var in struct {
@@ -210,7 +213,7 @@ func (t *Task) advance(now time.Time, e Event, g Grant) error {
 			}
 			t.renew(now)
 		case "cancelled", "failed":
-			if !text(e.Stop) || !text(e.Release) || e.Action == "cancelled" && t.State != "cancelling" {
+			if !text(e.Stop) || !text(e.Release) || e.Stop == e.Release || e.Action == "cancelled" && t.State != "cancelling" {
 				return ErrInvalid
 			}
 			t.Stop, t.Release, t.State = e.Stop, e.Release, e.Action

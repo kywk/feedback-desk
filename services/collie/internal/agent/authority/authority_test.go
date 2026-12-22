@@ -86,7 +86,7 @@ func TestAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed("connection_grants", "connection_id,resource_ref,actions", grant+"|'"+connection+"','test','{invoke}'")
-	seed("ai_providers", "grant_id,kind,enabled,config", provider+"|'"+grant+"','managed',true,'{}'")
+	seed("ai_providers", "grant_id,kind,enabled,endpoint_mode,config", provider+"|'"+grant+"','managed',true,'responses','{}'")
 	seed("agent_definitions", "provider_id,role,name,version,target,capabilities,params,instruction_id", def+"|'"+provider+"','pm','test',1,'test','{text,read}','{}','"+instruction+"'")
 	seed("role_routes", "role,priority,definition_id,enabled", id()+"|'pm',0,'"+def+"',true")
 	run := id()
@@ -295,6 +295,11 @@ func TestAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	receipt.Release = "release"
+	receipt.Reconciled = true
+	if _, err = s.Apply(ctx, scope, task, e); !errors.Is(err, agent.ErrConflict) {
+		t.Fatal("pending tool", err)
+	}
+	change("update operation_receipts set state='recorded' where action='agent.tool.read'")
 	if _, err = s.Apply(ctx, scope, task, e); err != nil {
 		t.Fatal(err)
 	}

@@ -147,7 +147,7 @@ func TestT21(t *testing.T) {
 			conn, grant, provider, instruction, def := newID(), newID(), newID(), newID(), newID()
 			exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'llm','demo','synthetic','fake',true,'healthy')", conn, org)
 			seed("connection_grants", "connection_id,resource_ref,actions", "$4,'fake','{invoke}'", grant, conn)
-			seed("ai_providers", "grant_id,kind,enabled,config", "$4,'managed',true,'{}'", provider, grant)
+			seed("ai_providers", "grant_id,kind,enabled,endpoint_mode,config", "$4,'managed',true,'responses','{}'", provider, grant)
 			seed("instructions", "role,version,body,knowledge_refs,allowed_tools,allowed_commands", "'rd',1,'test','{}','{read,modify}','{}'", instruction)
 			seed("agent_definitions", "provider_id,role,name,version,target,capabilities,params,instruction_id", "$4,'rd','demo',1,'fake','{text,read,modify}','{}',$5", def, provider, instruction)
 			seed("role_routes", "role,priority,definition_id,enabled", "'rd',1,$4,true", id(), def)

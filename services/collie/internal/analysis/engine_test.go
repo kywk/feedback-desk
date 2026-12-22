@@ -60,7 +60,7 @@ func database(t *testing.T) *pgx.Conn {
 }
 
 func TestPostgresEngine(t *testing.T) {
-	for _, mode := range []string{"delivered", "unknown", "takeover", "revoked", "observe", "technical_analysis", "rd", "outbox"} {
+	for _, mode := range []string{"stale", "preflight", "blocked", "retry", "manual", "a2a", "consultation", "delivered", "unknown", "takeover", "revoked", "observe", "technical_analysis", "rd", "outbox"} {
 		t.Run(mode, func(t *testing.T) { testProcess(t, mode) })
 	}
 }
@@ -104,6 +104,11 @@ func testProcess(t *testing.T, mode string) {
 		if _, err := db.Exec(ctx, sql, args...); err != nil {
 			t.Fatal(err)
 		}
+	}
+	var selected string
+	switch mode {
+	case "stale", "preflight", "blocked", "retry", "manual", "a2a", "consultation", "unknown":
+		selected = installRules(t, db, mode, org, ws, ticket, version, provider, grant, connection, def, instruction)
 	}
 	member, wm := id(), id()
 	exec("insert into users(id,kind,display_name,platform_admin) values($1,'service','test',false)", scope.UserID)
@@ -152,12 +157,15 @@ func testProcess(t *testing.T, mode string) {
 		if mode == "revoked" && f.lookups > 0 {
 			revision = "2"
 		}
-		return authority.Decision{Caller: true, Source: true, Credential: true, Egress: true, Revision: revision, Recovery: true, Repositories: repos}, nil
+		return authority.Decision{Caller: true, Fallback: true, Source: true, Credential: true, Egress: true, Revision: revision, Recovery: true, Repositories: repos}, nil
 	}, func(_ context.Context, _ pgx.Tx, a agent.Task, _ string) (authority.Receipt, error) {
 		if a.State == "cancelling" {
-			return authority.Receipt{Source: "managed", Provider: provider, Protocol: "responses", OperationKey: "cancel/" + a.Attempt, Attempt: a.Attempt, External: "remote", Context: "ctx", Proof: "stop", Status: "cancelled", Stop: "stop", Release: "release"}, nil
+			return authority.Receipt{Source: "managed", Provider: provider, Protocol: "responses", OperationKey: "cancel/" + a.Attempt, Attempt: a.Attempt, External: "remote", Context: "ctx", Proof: "stop", Status: "cancelled", Reconciled: true, Stop: "stop", Release: "release"}, nil
 		}
-		return authority.Receipt{Source: "managed", Provider: provider, Protocol: "responses", OperationKey: a.Attempt, Attempt: a.Attempt, External: "remote", Context: "ctx", Proof: "proof", Status: "completed", Result: f.result}, nil
+		if mode == "retry" && a.Number == 1 {
+			return authority.Receipt{Source: "managed", Provider: provider, Protocol: "responses", OperationKey: a.Attempt, Attempt: a.Attempt, External: "remote", Context: "ctx", Proof: "failure", Status: "failed", Stop: "stop", Release: "release", Tokens: 2}, nil
+		}
+		return authority.Receipt{Tokens: a.Tokens, Source: a.Route.Source, Provider: a.Route.Provider, Protocol: a.Route.Protocol, OperationKey: a.Attempt, Attempt: a.Attempt, External: "remote", Context: "ctx", Proof: "proof", Status: "completed", Result: f.result}, nil
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -201,7 +209,7 @@ func testProcess(t *testing.T, mode string) {
 				t.Fatal(err)
 			}
 			var ok bool
-			err = db.QueryRow(ctx, `select a.state='cancelled' and a.ended_at is not null and not exists(select from analyses) and not exists(select from ticket_comments) and (t.control='manual_takeover' or t.phase='handoff') from agent_attempts a cross join tickets t`).Scan(&ok)
+			err = db.QueryRow(ctx, `select a.state='cancelled' and exists(select from agent_attempt_events where attempt_id=a.id and kind='cancelling' and summary->>'waitReason'<>'') and exists(select from agent_attempt_events where attempt_id=a.id and kind='cancelled' and summary @> '{"stopVerified":true,"releaseVerified":true}') and a.ended_at is not null and not exists(select from analyses) and not exists(select from ticket_comments) and (t.control='manual_takeover' or t.phase='handoff') from agent_attempts a cross join tickets t`).Scan(&ok)
 			if err != nil || !ok || f.sent != 1 || f.cancelled != 1 {
 				t.Fatal(err, ok, f.sent, f.cancelled)
 			}
@@ -218,6 +226,31 @@ func testProcess(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	var ok bool
+	if selected != "" {
+		if mode == "stale" || mode == "blocked" || mode == "consultation" {
+			if err = db.QueryRow(ctx, "select phase='handoff' and not exists(select from agent_attempts) from tickets").Scan(&ok); err != nil || !ok || f.sent != 0 {
+				t.Fatal("unexpected dispatch", err, ok, f.sent)
+			}
+			return
+		}
+		sends := 1
+		if mode == "retry" {
+			sends = 2
+		}
+		err = db.QueryRow(ctx, `select definition_id=$1 and message_id=id::text and instance_id is null and dispatch_snapshot->>'tokenLimit'='8'
+ and (select count(*) from agent_attempt_events where attempt_id=a.id and kind='completed')=1
+ and (select count(*) from agent_usage where attempt_id=a.id and quality='unknown' and amount is null)=2
+ from agent_attempts a where state='completed'`, selected).Scan(&ok)
+		if err != nil || !ok || f.sent != sends || f.delivered != 1 {
+			t.Fatal("route", err, ok, f.sent, f.delivered)
+		}
+		if mode == "retry" {
+			if err = db.QueryRow(ctx, `select sum(amount)=2 from agent_usage where unit='tokens'`).Scan(&ok); err != nil || !ok {
+				t.Fatal("usage", err, ok)
+			}
+		}
+		return
+	}
 	if mode == "outbox" {
 		if err = e.Reconcile(ctx); err != nil {
 			t.Fatal(err)
@@ -260,6 +293,12 @@ type fixture struct {
 
 func (f *fixture) Send(_ context.Context, a agent.Assignment) (agent.Event, error) {
 	f.sent++
+	if f.mode == "retry" && f.sent == 1 {
+		return agent.Event{Action: "failed", Attempt: a.Attempt, Lease: f.lease, External: "remote", Context: "ctx", Proof: "failure", Stop: "stop", Release: "release", Tokens: 2}, nil
+	}
+	if f.mode == "retry" && a.RemainingTokens != 6 {
+		return agent.Event{}, agent.ErrInvalid
+	}
 	if f.hook != nil {
 		if err := f.hook(); err != nil {
 			return agent.Event{}, err
@@ -294,7 +333,11 @@ func (f *fixture) Lookup(_ context.Context, h agent.Handle) (agent.Event, error)
 	if f.mode == "unknown" {
 		return agent.Event{Action: "unknown"}, nil
 	}
-	return agent.Event{Action: "found_completed", Attempt: h.Attempt, External: "remote", Context: "ctx", Lease: f.lease, Proof: "proof", Result: f.result}, nil
+	var tokens int64
+	if f.mode == "retry" {
+		tokens = 2
+	}
+	return agent.Event{Tokens: tokens, Action: "found_completed", Attempt: h.Attempt, External: "remote", Context: "ctx", Lease: f.lease, Proof: "proof", Result: f.result}, nil
 }
 func (f *fixture) Cancel(_ context.Context, h agent.Handle) (agent.Event, error) {
 	f.cancelled++

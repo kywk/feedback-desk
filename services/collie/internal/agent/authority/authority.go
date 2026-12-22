@@ -36,6 +36,8 @@ type Decision struct {
 // Verify the currency against Task.Currency when authenticating cost.
 type Authenticate func(context.Context, pgx.Tx, agent.Task, string) (Receipt, error)
 type Receipt struct {
+	Reconciled                                                                                         bool
+	TokenQuality, CostQuality                                                                          string
 	Source, Provider, Protocol, OperationKey, Attempt, External, Context, Proof, Stop, Release, Status string
 	Tokens, Cost                                                                                       int64
 	Result                                                                                             json.RawMessage
@@ -146,6 +148,10 @@ func (a *Authority) evaluate(ctx context.Context, tx pgx.Tx, s platform.Scope, t
 	g = agent.Grant{Workspace: true, Source: true, Egress: true, Approval: d.Approval, Fallback: d.Fallback, Recovery: d.Recovery && kind == "service", References: d.References, Commands: d.Commands, Capabilities: live.Capabilities, Repositories: d.Repositories}
 	if strings.HasPrefix(e.Action, "found") && !g.Recovery {
 		return agent.Grant{}, agent.ErrDenied
+	}
+	if t.Route.Pin.Level == "basic" {
+		// Do not let a wider worker grant expose attachments through wait/resume or results.
+		g.References = nil
 	}
 	for _, ref := range t.Route.Knowledge {
 		if !slices.Contains(g.References, ref) {

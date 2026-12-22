@@ -65,7 +65,7 @@ func (l *snapshot) repositories(ctx context.Context, tx pgx.Tx, t agent.Task, in
 		if mode == "remote" {
 			var remote string
 			err = tx.QueryRow(ctx, `select g.actions,jsonb_build_array(g.row_version,c.id,c.row_version)::text
- from connection_grants g join connections c on c.id=g.connection_id where g.id=$1 and g.revoked_at is null and c.enabled and 'read'=any(g.actions) for share`, grant).Scan(&actions, &remote)
+ from connection_grants g join connections c on c.id=g.connection_id where g.id=$1 and g.revoked_at is null and c.enabled and c.kind in ('git','gitlab') and (c.private_workspace_id is null or c.private_workspace_id=g.workspace_id) and 'read'=any(g.actions) for share`, grant).Scan(&actions, &remote)
 			if err != nil {
 				return err
 			}

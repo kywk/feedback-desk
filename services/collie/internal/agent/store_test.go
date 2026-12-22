@@ -99,17 +99,22 @@ func runRecovery(t *testing.T, mode string) {
 	seed("ticket_versions", "ticket_id,revision,source_revision,input_digest,title,description,labels,snapshot", version+"|'"+ticket+"',42,'42','digest','test','','{}','{}'")
 	seed("policies", "version,max_risk,max_parallel,enabled,token_budget", policy+"|1,1,1,true,10")
 	seed("instructions", "role,version,body,knowledge_refs,allowed_tools,allowed_commands", instruction+"|'pm',1,'test','{}','{}','{}'")
-	_, err = db.Exec(ctx, "insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'managed','test','synthetic','test',true,'healthy')", connection, org)
+	_, err = db.Exec(ctx, "insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'llm','test','synthetic','test',true,'healthy')", connection, org)
 	if err != nil {
 		t.Fatal(err)
 	}
-	seed("connection_grants", "connection_id,resource_ref,actions", grant+"|'"+connection+"','test','{dispatch}'")
-	seed("ai_providers", "grant_id,kind,enabled,config", provider+"|'"+grant+"','managed',true,'{}'")
+	seed("connection_grants", "connection_id,resource_ref,actions", grant+"|'"+connection+"','test','{invoke}'")
+	seed("ai_providers", "grant_id,kind,enabled,endpoint_mode,config", provider+"|'"+grant+"','managed',true,'responses','{}'")
 	seed("agent_definitions", "provider_id,role,name,version,target,capabilities,params,instruction_id", def+"|'"+provider+"','pm','test',1,'test','{text}','{}','"+instruction+"'")
 	seed("role_routes", "role,priority,definition_id,enabled", id()+"|'pm',0,'"+def+"',true")
 	seed("work_items", "stage,dedup_key,state,priority,available_at,attempts,lease_owner,lease_until,lease_token,writer_epoch", work+"|'triage','test','leased',1,now(),1,'worker',now()+interval '10 minutes',1,1")
 	external, extDef, instance := id(), id(), id()
-	seed("ai_providers", "grant_id,kind,enabled,config", external+"|'"+grant+"','external',true,'{}'")
+	connection, grant = id(), id()
+	if _, err = db.Exec(ctx, "insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health) values($1,$2,'bridge','bridge','synthetic','bridge',true,'healthy')", connection, org); err != nil {
+		t.Fatal(err)
+	}
+	seed("connection_grants", "connection_id,resource_ref,actions", grant+"|'"+connection+"','test','{invoke}'")
+	seed("ai_providers", "grant_id,kind,enabled,endpoint_mode,config", external+"|'"+grant+"','external',true,'bridge','{}'")
 	seed("agent_definitions", "provider_id,role,name,version,target,capabilities,params,instruction_id", extDef+"|'"+external+"','pm','bridge',1,'test','{text}','{}','"+instruction+"'")
 	seed("role_routes", "role,priority,definition_id,enabled", id()+"|'pm',1,'"+extDef+"',true")
 	seed("agent_instances", "definition_id,name,credential_hash", instance+"|'"+extDef+"','test','synthetic'")

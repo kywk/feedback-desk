@@ -57,3 +57,11 @@ RD 只收到摘要、契約識別碼及通過檢查的證據 ID。R6 事件缺�
 修復與審查沿用各自的計畫設定，Remote 使用上述 A2A 欄位。QA 簽署指派的 RemoteDigest 為私有政策目錄中 `<digest>.transport` 檔案的 SHA-256 小寫十六進位值。檔案使用 0600，內容為 `verificationagent/remote.Config` JSON，Approval 欄位展開至頂層，Dir 指向私有收據目錄。未指定 RemoteDigest 的外部 QA 走既有 MCP 或 Bridge 領件。
 
 外部 A2A 觀測端按 `remote.Config.evidenceDigest` 的 Go JSON 編碼計算摘要，綁定組織、工作區、任務、嘗試、授權、幣別、路由、收據、結果原文雜湊及工具。將 64 位元組 Ed25519 簽章接上簽署的 `json.Marshal(remote.Observation)` 放入 EvidenceDir 的 `<digest>.signed`（0600）。有效期至多一分鐘，收件與採用時均須有效。須證實用量和操作已對帳，完成時另驗結果，失敗或取消時另驗停止與回收，兩者須有不同證據識別碼。此程序只讀取證據，未包含觀測端。
+
+### Corgi 停止查核
+
+要採用取消結果，請在 Remote 設定 EvidenceDir（本機絕對路徑，0700）及 ObserverKey（獨立觀測端的 Base64 Ed25519 公鑰，須與 PublicKey 不同）。QA 的 transport 檔直接在頂層填寫這兩欄。缺設定或缺證時保持待查。
+
+觀測端依唯一 Outbound 領件紀錄及副作用、子任務查核紀錄產生 `remote.StopObservation`。禁止從待驗的 stop/v1 或 Gateway 收據反填。以 Go `json.Marshal([]any{"collie/corgi/stop/v1", scope})` 的 SHA-256 小寫十六進位值作為 Digest，scope 為完整的 `corgi.StopScope`。將 64 位元組 Ed25519 簽章接上簽署的 `json.Marshal(remote.StopObservation)`，原子發布至 EvidenceDir 的 `<Digest>.signed`（0600，最多 8192 位元組）。
+
+ObservedAt 至 ExpiresAt 最多一分鐘。AttemptCount 須為 1，Expected 填遠端 AttemptID、NodeID、DispatchedAtMs（UTC Unix 毫秒）、EffectsRef、SubtasksRef。即使無副作用或子任務也須留下對帳參照。Stopped、Released、EffectsReconciled、SubtasksReconciled 均須為真。查回及交易採用各自讀取有效簽證，兩次 Expected 必須一致。觀測端由部署方另備。

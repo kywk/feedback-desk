@@ -83,7 +83,7 @@ func (c Config) approve(_ context.Context, target corgi.Target, role string, req
 	return true
 }
 func (c Config) gateway() corgi.Config {
-	return corgi.Config{Origin: c.Endpoint, Organization: c.Org, Workspace: c.Workspace, Provider: c.Provider, Parent: c.Parent, Project: c.Scope, Dir: c.Dir, Version: c.Version, PublicKey: c.PublicKey, Key: c.secret, Approve: c.approve}
+	return corgi.Config{Origin: c.Endpoint, Organization: c.Org, Workspace: c.Workspace, Provider: c.Provider, Parent: c.Parent, Project: c.Scope, Dir: c.Dir, Version: c.Version, PublicKey: c.PublicKey, Key: c.secret, Approve: c.approve, ResolveStop: c.resolveStop}
 }
 func (c Config) client() (*a2a.Client, error) {
 	ip, err := netip.ParseAddr(c.Address)

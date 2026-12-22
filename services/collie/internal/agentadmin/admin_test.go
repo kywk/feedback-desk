@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"os"
 	"strings"
 	"testing"
@@ -322,6 +323,14 @@ func TestAdminPG(t *testing.T) {
 	if !strings.Contains(fmt.Sprint(page), "definitionId") {
 		t.Fatal("catalog definition")
 	}
+	schedule := Site{Organization: org, Workspace: ws, Provider: pid, ScheduleUser: user}
+	if err := scheduledSync(ctx, pool, discovery, schedule); err != nil || discovery.calls != 2 {
+		t.Fatal("scheduled sync", err)
+	}
+	schedule.ScheduleUser = id()
+	if scheduledSync(ctx, pool, discovery, schedule) == nil || discovery.calls != 2 {
+		t.Fatal("unprivileged schedule")
+	}
 	discovery.fail = true
 	if call(200, "POST", pathGateway+"/sync", `{"version":3}`, "sync", `"v3"`)["state"] != "failed" {
 		t.Fatal("failed refresh")
@@ -342,6 +351,54 @@ func TestAdminPG(t *testing.T) {
 		t.Fatal("discover is not invoke")
 	}
 	call(422, "POST", agents, data, "discover-only", "")
+	// An isolated consultation uses the real receipt, task, RLS and meter
+	// paths. Replace only the outbound call.
+	ai, ag, ap := id(), id(), id()
+	endpoint := "https://fixture.invalid"
+	t.Setenv("COLLIE_CONNECTION_ENDPOINTS", endpoint)
+	exec("update policies set max_parallel=3 where id=$1", policy)
+	exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health,secret_id,auth_scheme) values($1,$2,'a2a','advisor',$3,'fixture',true,'unknown',$4,'bearer')", ai, org, endpoint, ref)
+	exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'advisor','{invoke,discover}')", ag, org, ws, ai)
+	exec("insert into ai_providers(id,organization_id,workspace_id,grant_id,kind,endpoint_mode,enabled,config) values($1,$2,$3,$4,'external','a2a_1.0',true,'{}')", ap, org, ws, ag)
+	targets := []Target{{Alias: "advisor", Name: "Advisor", Card: "fixture", Roles: []string{"pm"}, Capabilities: []string{"text"}, State: "available", Mode: "consultation"}}
+	exec("insert into ai_catalogs(id,organization_id,workspace_id,provider_id,provider_version,grant_version,connection_version,scope_ref,state,last_success_at,targets) values($1,$2,$3,$4,1,1,1,'advisor','ready',now(),$5)", id(), org, ws, ap, targets)
+	advisor := call(200, "POST", agents, strings.Replace(strings.Replace(data, pid, ap, 1), "bot", "advisor", 1), "advisor", "")["resourceId"].(string)
+	site := Site{Organization: org, Workspace: ws, Provider: ap, Connection: ai, Grant: ag, GrantVersion: 1, ConnectionVersion: 1, Resource: "advisor", Alias: "advisor", Address: netip.MustParseAddr("192.0.2.1"), Endpoint: endpoint, AuthScheme: "bearer", SecretRef: ref, Mode: "consultation", Trial: &Limits{Tokens: 4096, Currency: "USD"}}
+	h := &Integration{pool: pool, sites: map[string]Site{ap: site}}
+	calls := 0
+	runner := sampleRunner{h, func(_ Site, ctx context.Context, r sampleRun, check func(context.Context) error) (trialResult, error) {
+		calls++
+		if err := check(ctx); err != nil {
+			t.Fatal("trial guard", err)
+		}
+		if r.Mode != "consultation" || len(r.task.Assignment().Tools) != 0 || r.task.Version == inputID {
+			t.Fatal("sample isolation")
+		}
+		if calls == 2 {
+			exec("update connections set enabled=false where id=$1", ai)
+			if check(ctx) == nil {
+				t.Fatal("late authorization")
+			}
+		}
+		return trialResult{complete: true, output: object{"draft": "untrusted", "requiresConfirmation": true}}, nil
+	}}
+	mux = http.NewServeMux()
+	RegisterServices(mux, pool, Services{Trials: runner})
+	bodySample := strings.Replace(trial, def, advisor, 1)
+	call(422, "POST", base+"agent-trials", strings.Replace(bodySample, "basic", "deep", 1), "deep", tag)
+	call(412, "POST", base+"agent-trials", bodySample, "old", `"v2"`)
+	result := call(200, "POST", base+"agent-trials", bodySample, "confirmed", tag)
+	if call(200, "POST", base+"agent-trials", bodySample, "confirmed", tag)["taskId"] != result["taskId"] || calls != 1 {
+		t.Fatal("trial replay")
+	}
+	var count int
+	if err := db.QueryRow(ctx, `select count(*) from agent_usage u join agent_attempts a on a.id=u.attempt_id join agent_tasks t on t.id=a.task_id join ticket_versions v on v.id=t.input_version_id join tickets x on x.id=v.ticket_id where a.task_id=$1 and a.trial and a.state='completed' and a.output->>'requiresConfirmation'='true' and x.deleted_at is not null and u.quality='unknown' and u.amount is null`, result["taskId"]).Scan(&count); err != nil || count != 2 {
+		t.Fatal("trial meters", err, count)
+	}
+	lateTrial := call(200, "POST", base+"agent-trials", bodySample, "revoked", tag)
+	if err := db.QueryRow(ctx, "select count(*) from agent_attempts where task_id=$1 and state='reconciling' and output is null", lateTrial["taskId"]).Scan(&count); err != nil || count != 1 {
+		t.Fatal("late trial", err, count)
+	}
 	exec("delete from member_roles where member_id=$1", wm)
 	late["code"] = original
 	call(401, "POST", exchange, payload(late), "", "")
@@ -370,4 +427,17 @@ func (d *syntheticCatalog) Discover(ctx context.Context, q DiscoveryRequest) (Sn
 		return Snapshot{}, err
 	}
 	return Snapshot{Subproject: "child", ETag: "catalog", Targets: []Target{{Alias: "bot", Name: "synthetic", Roles: []string{"pm"}, Capabilities: []string{"text"}, Mode: "execution", State: "available", Card: "digest"}}}, nil
+}
+
+type sampleRunner struct {
+	h       *Integration
+	execute runSample
+}
+
+func (r sampleRunner) Start(ctx context.Context, t Trial) (string, error) {
+	key, err := r.h.start(ctx, t, r.execute)
+	if err != nil {
+		return "", err
+	}
+	return key, nil
 }

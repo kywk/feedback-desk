@@ -42,6 +42,11 @@ func TestManagementStartup(t *testing.T) {
 }
 
 func TestAgentManagementRoutes(t *testing.T) {
+	t.Setenv("COLLIE_AGENT_SERVICES", t.TempDir()+"/missing")
+	if managementRoutes(nil, nil) != nil {
+		t.Fatal("invalid configured service accepted")
+	}
+	t.Setenv("COLLIE_AGENT_SERVICES", "")
 	mux := managementRoutes(nil, nil)
 	for method, path := range map[string]string{
 		"GET":    "/api/v1/workspaces/w/agents",

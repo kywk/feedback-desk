@@ -151,7 +151,16 @@ func managementRoutes(pool *pgxpool.Pool, reader source.Reader) *http.ServeMux {
 	analysisapi.Register(mux, pool, cfg)
 	repository.Register(mux, pool, cfg)
 	workspace.Register(mux, pool)
-	agentadmin.RegisterServices(mux, pool, agentadmin.Services{Reader: reader})
+	services := agentadmin.Services{Reader: reader}
+	if file := os.Getenv("COLLIE_AGENT_SERVICES"); file != "" {
+		integration, e := agentadmin.Load(pool, file)
+		if e != nil {
+			return nil
+		}
+		services.Discovery, services.Trials = integration, integration
+		integration.Schedule(context.Background(), func() { log.Print("agent catalog refresh incomplete") })
+	}
+	agentadmin.RegisterServices(mux, pool, services)
 	retention.Register(mux, pool)
 	template.Register(mux, pool)
 	workspace.RegisterConnections(mux, pool)

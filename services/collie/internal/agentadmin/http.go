@@ -45,6 +45,7 @@ type Services struct {
 type request struct {
 	Services
 	pool      *pgxpool.Pool
+	scheduled bool
 	conflict  bool
 	input     ticketInput
 	selection *choice
@@ -246,6 +247,13 @@ func (s *request) admin() error {
 	var ok bool
 	if e := s.row("select true from organizations where id=$1 and state='active' for share", s.org).Scan(&ok); e != nil {
 		return e
+	}
+	if s.scheduled {
+		return s.row(`select true from users u join organization_members m on m.user_id=u.id and m.state='active'
+ join workspace_members w on w.member_id=m.id and w.state='active'
+ join workspaces ws on ws.id=w.workspace_id and ws.state='active'
+ join member_roles r on r.member_id=w.id and r.role='admin'
+ where u.id=$1 and u.disabled_at is null and ws.id=$2 and m.organization_id=$3 for share of u,m,w,ws`, s.actor.UserID, s.ws, s.org).Scan(&ok)
 	}
 	e := s.row(`select exists(select from member_roles where member_id=w.id and (role='admin' or ($5 and role in ('developer','reviewer'))))
  from credentials c join users u on u.id=c.user_id

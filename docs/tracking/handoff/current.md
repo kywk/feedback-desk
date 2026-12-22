@@ -1,26 +1,20 @@
 # Airedale V1.0 交接
 
-2026-12-21 · [文件入口](../../README.md) · [下一位 PM](next-pm.md) · [R11 紀錄](../devlog/R11.md)
+2026-12-22 · [文件入口](../../README.md) · [下一位 PM](next-pm.md) · [R12 任務卡](../tasks/R12.md) · [R11 紀錄](../devlog/R11.md)
 
-**從本機 `main` 接續。** R2～R11 的程式與文件已整合。V1.0 暫緩發行簽核，未推送或部署至正式環境。本次子代理、分工分支與額外工作樹已回收。
+R12 已在本機完成三波整合，基準為 `29a8d95` 與交接時的工具鏈及介面修改。詳見 [R12 驗收紀錄](../devlog/R12.md)。V1.0 發行簽核維持暫緩，未推送或部署。
 
-## 版本與證據
+## 接續工作
 
-| 版本 | 已完成 | 尚需確認 |
-| --- | --- | --- |
-| 第四輪候選 `7655c1c` | [逐環境矩陣](../release/RC-matrix.md)共 121 項，67 通過、4 失敗、50 阻擋 | 4 項失敗涵蓋 V12 預選、V17 回收、V18 本機與合成死結。48 項缺實站授權，另 2 項是 V23 串案。 |
-| 修正版 `9175849` | Runner 建立逾時回收與工作區鎖序修正。根驗證、實庫與空閒 Runner 複驗通過 | 尚未重現原高負載，保留第四輪失敗紀錄。 |
-| 最後程式提交 `3c59ef3` | 補 Airedale 新增來源與自動觸發預選。來源測例、型別與合成介面通過 | 尚未以真瀏覽器串管理 API，未重新凍結全版。 |
+1. 先讀[設計規格](../../requirements/collie-ui-design.md)、[工作區功能](../../requirements/collie-workbench-spec.md)、[系統機制](../../architecture/collie-workspace-ui.md)與 [R12 任務卡](../tasks/R12.md)。
+2. 若要驗證正式環境的外部來源對帳，需有具合法授權及可對帳狀態的原單。本輪 403、412 使用合成回應，真實後端驗收涵蓋登入、組織、建立工作區、看板及保存用量。
+3. 人工接手、暫停、交回及分析沿用只接受動作名稱的契約。若需保存這些動作的理由，須先調整公開契約及後端稽核流程。
 
-完整 SHA、發行摘要與複驗範圍見 [RC 決議](../release/RC.md)。以 `git rev-parse main` 取得最新基準。歷次候選與修正版的證據分開保存。
+## 本機開發與隔離測試環境注意事項
 
-## 下一步
-
-1. 依 [T26](tickets.md) 先核對可用的受控站台、核准範圍與測試身分。Corgi 實機責任在 V14。未授權不得向外部送件。
-2. 針對上述未驗路徑補證。局部變更只驗受影響行為，沿用既有失敗紀錄定位，避免重派已完成的整批工作。
-3. 發行條件具備後，依[凍結程序](../../../deploy/release/README.md)指定完整 SHA，按[驗收入口](../../testing/README.md)建立同版索引，完成 V01～V22、V23 全程串案、V24 獨立驗收與 PM 決議。
-
-## 環境與追蹤
-
-- [三庫](../../../deploy/r2/README.md)只支援全新安裝與同版復工。新測試使用新卷與合成資料，保留既有隔離卷、私有狀態及故障證據。重啟後重新查詢動態埠。復工依[復原手冊](../../deployment/recovery.md)核對收據與停領狀態。
-- [功能票](tickets.md)的 T01～T26 是本機對照碼。公開儲存庫 kywk/feedback-desk 的 Issue 須另行核准並先查重。歷史計畫見[封存](../../history/README.md)。
+- **Dropbox 隔離紅線**：`/Users/kywk/workspace/airedale` 為指向 `/Users/kywk/Dropbox/project/airedale` 的軟連結。**禁止**在專案根目錄執行 `pnpm install` 或寫入 `node_modules`／`dist`。所有依賴安裝、建置、測試與 Vite dev server 一律於隔離工作樹 **`~/workspace/worktrees/airedale/ui-preview`** 執行，並使用：
+  ```sh
+  mise x node@26.15.1 pnpm@12.30.1 go@1.27.5 -- <command>
+  ```
+- **預覽模式**：`http://127.0.0.1:5174/preview.html`（Collie 合成範例互動預覽）；同步檔案後 Vite HMR 會自動更新。
+- **既有 RC / V1.0 發行追蹤**：歷次候選版與 V01～V24 發行簽核狀態維持於 [RC 決議](../release/RC.md) 與 [逐環境矩陣](../release/RC-matrix.md)；[三庫](../../../deploy/r2/README.md) 仍只支援全新安裝與同版復工。

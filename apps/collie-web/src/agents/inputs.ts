@@ -25,7 +25,7 @@ export function policyInput(f: FormData, routes: Policy['routes'], definitions: 
   return input
 }
 
-const lines = (data: FormData, name: string) => value(data, name).split('\n').map(s => s.trim()).filter(Boolean)
+const lines = (data: FormData, name: string) => data.getAll(name).flatMap(v => String(v).split('\n')).map(s => s.trim()).filter(Boolean)
 
 export function repositoryInput(f: FormData, mode: string, rules: Repository['config']['rules']): Repository['config'] {
   return {

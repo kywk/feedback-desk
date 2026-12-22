@@ -6,7 +6,8 @@ import { policyInput } from './inputs.ts'
 
 type Snapshot = Awaited<ReturnType<Editor['api']['policy']>>
 
-export function policyForm(ctx: Editor, current: Snapshot, data: Registry, routes: Ref<Policy['routes']>) {
+export function policyForm(ctx: Editor, current: Snapshot, data: Registry, routes: Ref<Policy['routes']>,
+  name: (d: Registry['definitions'][number]) => string) {
   const { api, editor, button, rowKey } = ctx
   const p = current.item.policy
   const limits = [
@@ -25,7 +26,7 @@ export function policyForm(ctx: Editor, current: Snapshot, data: Registry, route
       field('費用上限', 'costLimit', { value: p.costLimit, pattern: '(0|[1-9][0-9]{0,11})(\\.[0-9]{1,8})?' })),
     h('h3', 'PM 與 RD 路由'), h('p', '同角色優先序不可重複，數字小者優先。發布會替換全部路由。'),
     ...routes.value.map((r, i) => h('article', { key: rowKey(r) }, [group(
-      select('角色定義', 'definition' + i, [['', '請選擇'], ...definitions.map(d => [d.id, d.role + ' · ' + d.id])],
+      select('角色定義', 'definition' + i, [['', '請選擇'], ...definitions.map(d => [d.id, name(d)])],
         { required: true, value: r.definitionId }),
       number('優先序', 'priority' + i, r.priority, 0), enabled('enabled' + i, r.enabled),
       button('移除路由', () => routes.value.splice(i, 1)))])),

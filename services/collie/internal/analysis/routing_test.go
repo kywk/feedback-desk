@@ -33,20 +33,13 @@ func installRules(t *testing.T, db *pgx.Conn, mode, org, ws, ticket, version, pr
  values($1,$2,$3,'pm','triage',1,true,$4,$5,$6,'{"tokenLimit":8,"costLimit":1000000,"currency":"USD"}',$7)`, id(), org, ws, priority, d, conditions, fallback)
 	}
 	rule(0, def, `{"ticketTypes":["other"]}`, false)
-	conditions := "{}"
+	conditions := `{"capabilities":["text"]}`
 	if mode == "preflight" || mode == "blocked" {
 		conditions = `{"capabilities":["missing"]}`
 	}
 	rule(1, def, conditions, mode != "blocked" && mode != "manual" && mode != "consultation")
-	rule(2, alt, "{}", false)
-	if mode == "manual" || mode == "stale" {
-		if mode == "stale" {
-			version = id()
-		}
-		run(`insert into operation_receipts(id,organization_id,workspace_id,actor_ref,operation_key,action,target_ref,request_digest,state,result)
- values($1,$2,$3,'fixture','select','agent.selection',$4,'fixture','recorded',$5)`, id(), org, ws, ticket, map[string]any{"Choice": map[string]any{"Role": "pm", "Phase": "triage", "Input": version, "Policy": 1, "Definition": alt, "Provider": map[string]any{"Provider": provider, "Connection": conn, "Grant": grant, "ProviderVersion": 1, "ConnectionVersion": 2, "GrantVersion": 1}}})
-	}
-	if mode == "a2a" || mode == "consultation" {
+	rule(2, alt, `{"capabilities":["text"]}`, false)
+	if mode == "a2a" || mode == "consultation" || mode == "rotation" || mode == "loss" || mode == "oldCatalog" {
 		run("update connections set kind='a2a',auth_scheme='bearer'")
 		run("update connection_grants set actions='{invoke,discover,read,cancel}'")
 		run("update ai_providers set kind='external',endpoint_mode='a2a_1.0'")
@@ -57,7 +50,27 @@ func installRules(t *testing.T, db *pgx.Conn, mode, org, ws, ticket, version, pr
 		}
 		run(`insert into ai_catalogs(id,organization_id,workspace_id,provider_id,provider_version,grant_version,connection_version,scope_ref,targets,last_success_at,state)
  values($1,$2,$3,$4,2,2,3,'test',$5,now(),'ready')`, id(), org, ws, provider, []map[string]any{{"alias": "test", "mode": targetMode, "state": "available", "roles": []string{"pm"}, "capabilities": []string{"text", "read"}, "cardDigest": "card"}})
+		if mode == "oldCatalog" {
+			run("update secrets set key_version='2'")
+		}
 		return def
 	}
 	return alt
+}
+
+func choose(t *testing.T, db *pgx.Conn, mode, org, ws, ticket, version, provider, grant, conn, selected string) {
+	t.Helper()
+	var row int64
+	ctx := context.Background()
+	if err := db.QueryRow(ctx, "update tickets set phase=phase where id=$1 returning row_version", ticket).Scan(&row); err != nil {
+		t.Fatal(err)
+	}
+	if mode == "stale" {
+		row--
+	}
+	_, err := db.Exec(ctx, `insert into operation_receipts(id,organization_id,workspace_id,actor_ref,operation_key,action,target_ref,request_digest,state,result,checked_at)
+ values($1,$2,$3,'fixture','select','agent.selection',$4,'fixture','recorded',$5,now())`, id(), org, ws, ticket, map[string]any{"Choice": map[string]any{"Role": "pm", "Phase": "triage", "Input": version, "Policy": 1, "Version": row, "Definition": selected, "Provider": map[string]any{"Organization": org, "Workspace": ws, "Resource": "test", "Gateway": "test", "Executor": "managed", "Provider": provider, "Connection": conn, "Grant": grant, "ProviderVersion": 1, "ConnectionVersion": 2, "GrantVersion": 1}}})
+	if err != nil {
+		t.Fatal(err)
+	}
 }

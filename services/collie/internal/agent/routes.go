@@ -18,12 +18,18 @@ func (r Route) Claim() bool {
 
 type selection struct {
 	Definition, Input string
-	Policy            int64
-	Provider          struct {
-		Provider, Connection, Grant                      string
-		ProviderVersion, ConnectionVersion, GrantVersion int64
-	}
+	Policy, Version   int64
+	Provider          selectedProvider
 }
+
+// Matches the persisted agentadmin.DiscoveryRequest without importing the HTTP layer.
+type selectedProvider struct {
+	Organization, Workspace, Provider, Connection, Grant, Resource, Gateway, Parent, Subproject, ExternalID, CreationKey, ETag string
+	Executor                                                                                                                   routing.Executor
+	CanCreate                                                                                                                  bool
+	ProviderVersion, ConnectionVersion, GrantVersion                                                                           int64
+}
+
 type Candidate struct {
 	choice                        *selection
 	ID, Definition, Level, Reason string
@@ -76,16 +82,17 @@ func Candidates(ctx context.Context, tx pgx.Tx, role, phase, version string, rep
 		return nil, err
 	}
 	var issue, ticket string
-	if err = tx.QueryRow(ctx, "select coalesce(issue_type,''),ticket_id::text from ticket_versions where id=$1", version).Scan(&issue, &ticket); err != nil {
+	var rowVersion int64
+	if err = tx.QueryRow(ctx, "select coalesce(v.issue_type,''),v.ticket_id::text,t.row_version from ticket_versions v join tickets t on t.id=v.ticket_id and t.current_revision=v.revision where v.id=$1 for share of t", version).Scan(&issue, &ticket, &rowVersion); err != nil {
 		return nil, err
 	}
 	var choice selection
-	err = tx.QueryRow(ctx, `select result->'Choice' from operation_receipts where action='agent.selection' and target_ref=$1 and state='recorded' and result->'Choice'->>'Role'=$2 and result->'Choice'->>'Phase'=$3 order by created_at desc,id desc limit 1 for share`, ticket, role, phase).Scan(&choice)
+	err = tx.QueryRow(ctx, `select result->'Choice' from operation_receipts where action='agent.selection' and target_ref=$1 and state='recorded' and result->'Choice'->>'Role'=$2 and result->'Choice'->>'Phase'=$3 and result#>>'{Choice,Input}'=$4 order by checked_at desc,id desc limit 1 for share`, ticket, role, phase, version).Scan(&choice)
 	manual := err == nil
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	if manual && (choice.Input != version || choice.Policy != active) {
+	if manual && (choice.Version != rowVersion || choice.Input != version || choice.Policy != active) {
 		return nil, nil
 	}
 	rows, err := tx.Query(ctx, `select id::text,definition_id::text,priority,row_version,conditions,data_level,tools,budget,fallback from agent_rules where role=$1 and phase=$2 and policy_version=$3 and enabled order by priority for share`, role, phase, active)
@@ -99,7 +106,12 @@ func Candidates(ctx context.Context, tx pgx.Tx, role, phase, version string, rep
 		if err = rows.Scan(&c.ID, &c.Definition, &c.Priority, &c.Revision, &c.Conditions, &c.Level, &c.Tools, &c.Budget, &c.Fallback); err != nil {
 			return nil, err
 		}
-		if !c.matches(issue, repos) {
+		// RD needs the candidate to determine its readable repositories.
+		if role == "rd" && phase == "analysis" && repos == nil {
+			if types := c.Conditions.TicketTypes; len(types) > 0 && !slices.Contains(types, issue) {
+				continue
+			}
+		} else if !c.matches(issue, repos) {
 			continue
 		}
 		if manual {
@@ -107,10 +119,10 @@ func Candidates(ctx context.Context, tx pgx.Tx, role, phase, version string, rep
 				continue
 			}
 			c.choice = &choice
-			c.Reason = "manual"
+			c.Reason = "manual_selection"
 			c.Fallback = false
 		} else if len(out) > 0 {
-			c.Reason = "fallback"
+			c.Reason = "fallback_before_send"
 		}
 		out = append(out, c)
 		if !c.Fallback {
@@ -154,33 +166,64 @@ func ResolveRoute(ctx context.Context, tx pgx.Tx, t Task) (Route, []string, erro
 	if c.ID == "" {
 		return Route{}, nil, ErrDenied
 	}
+	r, caps, err := c.resolve(ctx, tx, in.Role, r)
+	if err != nil {
+		return Route{}, nil, err
+	}
+	if r.Source != t.Route.Source || t.Route.Pin.Rule != "" && !reflect.DeepEqual(r, t.Route) || c.Version > 0 && !c.permits(t, r, caps) {
+		return Route{}, nil, ErrDenied
+	}
+	var ok bool
+	err = tx.QueryRow(ctx, `select true from instructions i,ai_providers a where i.id=$1 and i.version::text=$2 and a.id=$3 and coalesce(nullif(a.config->>'currency',''),$4)=$4`, r.Instruction, in.Instruction, r.Provider, t.Currency).Scan(&ok)
+	if err != nil {
+		return Route{}, nil, err
+	}
+	return r, caps, nil
+}
+
+func (c Candidate) resolve(ctx context.Context, tx pgx.Tx, role string, r Route) (Route, []string, error) {
 	pin := &r.Pin
 	pin.Rule, pin.Level, pin.Reason, pin.Version, pin.Revision = c.ID, c.Level, c.Reason, c.Version, c.Revision
 	r.Priority = c.Priority
 	var caps, actions []string
-	var kind, revision, resource, currency string
-	err = tx.QueryRow(ctx, `select a.kind,a.id::text,a.row_version,d.target,d.capabilities,i.id::text,i.version::text,i.allowed_tools,i.allowed_commands,i.knowledge_refs,
- g.id::text,g.row_version,c.id::text,c.row_version,c.kind,g.actions,g.resource_ref,coalesce(a.config->>'currency',''),coalesce(d.params->>'scope_ref',''),coalesce(d.params->>'card_digest','')
+	var kind, resource string
+	err := tx.QueryRow(ctx, `select a.kind,a.id::text,a.row_version,d.target,d.capabilities,i.id::text,i.allowed_tools,i.allowed_commands,i.knowledge_refs,
+ g.id::text,g.row_version,c.id::text,c.row_version,c.kind,g.actions,g.resource_ref,coalesce(d.params->>'scope_ref',''),coalesce(d.params->>'card_digest','')
  from agent_definitions d join instructions i on i.id=d.instruction_id and i.role=d.role
  join ai_providers a on a.id=d.provider_id and a.enabled and a.endpoint_mode=$3
  join connection_grants g on g.id=a.grant_id and g.revoked_at is null and 'invoke'=any(g.actions)
  join connections c on c.id=g.connection_id and c.enabled and (c.private_workspace_id is null or c.private_workspace_id=d.workspace_id)
- where d.id=$1 and d.role=$2 and (not $4 or c.kind in ('bridge','mcp') or c.secret_id is not null) for share of a,g,c`, r.Definition, in.Role, r.Protocol, c.Version > 0).Scan(&r.Source, &r.Provider, &r.ProviderVersion, &r.Target, &caps, &r.Instruction, &revision, &r.Tools, &r.Commands, &r.Knowledge, &pin.Grant, &pin.GrantVersion, &pin.Connection, &pin.ConnectionVersion, &kind, &actions, &resource, &currency, &pin.Scope, &pin.Card)
+ where d.id=$1 and d.role=$2 and (not $4 or c.kind in ('bridge','mcp') or c.secret_id is not null) for share of a,g,c`, r.Definition, role, r.Protocol, c.Version > 0).Scan(&r.Source, &r.Provider, &r.ProviderVersion, &r.Target, &caps, &r.Instruction, &r.Tools, &r.Commands, &r.Knowledge, &pin.Grant, &pin.GrantVersion, &pin.Connection, &pin.ConnectionVersion, &kind, &actions, &resource, &pin.Scope, &pin.Card)
 	if err != nil {
 		return Route{}, nil, err
 	}
-	if c.choice != nil {
-		v := c.choice.Provider
-		if v.Provider != r.Provider || v.ProviderVersion != r.ProviderVersion || v.Connection != pin.Connection || v.ConnectionVersion != pin.ConnectionVersion || v.Grant != pin.Grant || v.GrantVersion != pin.GrantVersion {
-			return Route{}, nil, ErrDenied
+	if r.Claim() && r.Instance != "" {
+		var paired bool
+		if err = tx.QueryRow(ctx, `select true from agent_instances where id=$1 and definition_id=$2 and credential_hash is not null and revoked_at is null for share`, r.Instance, r.Definition).Scan(&paired); err != nil {
+			return Route{}, nil, err
 		}
 	}
 	resolved, ok := routing.Resolve(r.Source, r.Protocol)
-	if !ok || resolved.ConnectionKind != kind || r.Source != t.Route.Source || revision != in.Instruction || r.Claim() != (r.Instance != "") || currency != "" && currency != t.Currency {
+	if !ok || resolved.ConnectionKind != kind || r.Claim() != (r.Instance != "") {
 		return Route{}, nil, ErrDenied
 	}
+	if c.choice != nil {
+		current := selectedProvider{Provider: r.Provider, ProviderVersion: r.ProviderVersion, Connection: pin.Connection, ConnectionVersion: pin.ConnectionVersion, Grant: pin.Grant, GrantVersion: pin.GrantVersion, Resource: resource, Executor: resolved.Executor, CanCreate: slices.Contains(actions, "create_subproject")}
+		err = tx.QueryRow(ctx, `select p.organization_id::text,p.workspace_id::text,c.instance_key,coalesce(p.parent_ref,''),coalesce(p.subproject_ref,''),
+ coalesce(b.external_id,''),coalesce(b.creation_key,''),coalesce(k.etag,'')
+ from ai_providers p join connection_grants g on g.id=p.grant_id join connections c on c.id=g.connection_id
+ left join ai_bindings b on b.provider_id=p.id and b.gateway_ref=c.instance_key and b.parent_ref=p.parent_ref
+ left join ai_catalogs k on k.provider_id=p.id and k.provider_version=p.row_version and k.grant_version=g.row_version and k.connection_version=c.row_version
+ and k.scope_ref=coalesce(p.subproject_ref,p.parent_ref,g.resource_ref) where p.id=$1`, r.Provider).Scan(&current.Organization, &current.Workspace, &current.Gateway, &current.Parent, &current.Subproject, &current.ExternalID, &current.CreationKey, &current.ETag)
+		if err != nil {
+			return Route{}, nil, err
+		}
+		if current != c.choice.Provider {
+			return Route{}, nil, ErrDenied
+		}
+	}
 	if c.Version > 0 {
-		if !c.permits(t, r, caps) {
+		if !c.validTools(r, caps) {
 			return Route{}, nil, ErrDenied
 		}
 		r.Tools = slices.DeleteFunc(r.Tools, func(x string) bool { return !slices.Contains(c.Tools, x) })
@@ -192,33 +235,25 @@ func ResolveRoute(ctx context.Context, tx pgx.Tx, t Task) (Route, []string, erro
 		if c.Version == 0 || resolved.Executor == routing.ExternalA2A && resource != pin.Scope || !slices.Contains(actions, "discover") || pin.Card == "" || pin.Scope == "" || !slices.Contains(actions, "read") || !slices.Contains(actions, "cancel") {
 			return Route{}, nil, ErrDenied
 		}
-		if err = checkCatalog(ctx, tx, r, in.Role, caps); err != nil {
+		if err = checkCatalog(ctx, tx, r, role, caps); err != nil {
 			return Route{}, nil, err
 		}
 	} else if c.Version > 0 && resource != r.Target {
 		return Route{}, nil, ErrDenied
 	}
-	if t.Route.Pin.Rule != "" && !reflect.DeepEqual(r, t.Route) {
-		return Route{}, nil, ErrDenied
-	}
 	return r, caps, nil
 }
-
 func (c Candidate) permits(t Task, r Route, caps []string) bool {
 	b := c.Budget
-	if b.Currency != t.Currency || t.MaxTokens > b.TokenLimit || t.MaxCost > b.CostLimit || c.Reason == "fallback" && !t.AllowFallback {
+	if b.Currency != t.Currency || t.MaxTokens > b.TokenLimit || t.MaxCost > b.CostLimit || c.Reason == "fallback_before_send" && !t.AllowFallback {
 		return false
 	}
-	for _, v := range c.Conditions.Capabilities {
-		if !slices.Contains(caps, v) {
-			return false
-		}
+	if !c.validTools(r, caps) {
+		return false
 	}
-	if c.Level == "development" {
-		for _, tool := range c.Tools {
-			if !slices.Contains(caps, tool) || !slices.Contains(r.Tools, tool) {
-				return false
-			}
+	for _, required := range t.Required {
+		if !slices.Contains(c.Conditions.Capabilities, required) {
+			return false
 		}
 	}
 	if c.Level == "basic" {
@@ -244,11 +279,27 @@ func checkCatalog(ctx context.Context, tx pgx.Tx, r Route, role string, caps []s
 	p := r.Pin
 	var ok bool
 	if r.Source == "corgi" {
-		if err := tx.QueryRow(ctx, `select true from ai_bindings b join ai_providers a on a.id=b.provider_id join connection_grants g on g.id=a.grant_id join connections c on c.id=g.connection_id where b.gateway_ref=c.instance_key and b.subproject_ref=a.subproject_ref and b.provider_id=$1 and b.subproject_ref=$2 and b.parent_ref=a.parent_ref and b.state='active' for share of b`, r.Provider, p.Scope).Scan(&ok); err != nil {
+		if err := tx.QueryRow(ctx, `select true from ai_bindings b join ai_providers a on a.id=b.provider_id join connection_grants g on g.id=a.grant_id join connections c on c.id=g.connection_id where b.gateway_ref=c.instance_key and b.subproject_ref=a.subproject_ref and b.provider_id=$1 and b.subproject_ref=$2 and b.parent_ref=a.parent_ref and b.parent_ref=g.resource_ref and b.state='active' for share of b`, r.Provider, p.Scope).Scan(&ok); err != nil {
 			return err
 		}
 	}
 	return tx.QueryRow(ctx, `select true from ai_catalogs k where provider_id=$1 and provider_version=$2 and grant_version=$3 and connection_version=$4 and scope_ref=$5 and state='ready'
  and (select count(*) from jsonb_array_elements(targets) x where x->>'alias'=$6)=1
  and exists(select from jsonb_array_elements(targets) x where x->>'alias'=$6 and x->>'cardDigest'=$7 and x->>'mode'='execution' and x->>'state'='available' and x->'roles' ? $8 and x->'capabilities' ?& $9::text[]) for share of k`, r.Provider, r.ProviderVersion, p.GrantVersion, p.ConnectionVersion, p.Scope, r.Target, p.Card, role, caps).Scan(&ok)
+}
+
+func (c Candidate) validTools(r Route, caps []string) bool {
+	for _, v := range c.Conditions.Capabilities {
+		if !slices.Contains(caps, v) {
+			return false
+		}
+	}
+	if c.Level == "development" {
+		for _, tool := range c.Tools {
+			if !slices.Contains(caps, tool) || !slices.Contains(r.Tools, tool) {
+				return false
+			}
+		}
+	}
+	return true
 }

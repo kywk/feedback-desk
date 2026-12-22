@@ -60,7 +60,7 @@ func database(t *testing.T) *pgx.Conn {
 }
 
 func TestPostgresEngine(t *testing.T) {
-	for _, mode := range []string{"stale", "preflight", "blocked", "retry", "manual", "a2a", "consultation", "delivered", "unknown", "takeover", "revoked", "observe", "technical_analysis", "rd", "outbox"} {
+	for _, mode := range []string{"rotation", "loss", "oldCatalog", "stale", "preflight", "blocked", "retry", "manual", "a2a", "consultation", "delivered", "unknown", "takeover", "revoked", "observe", "technical_analysis", "rd", "outbox"} {
 		t.Run(mode, func(t *testing.T) { testProcess(t, mode) })
 	}
 }
@@ -107,7 +107,7 @@ func testProcess(t *testing.T, mode string) {
 	}
 	var selected string
 	switch mode {
-	case "stale", "preflight", "blocked", "retry", "manual", "a2a", "consultation", "unknown":
+	case "rotation", "loss", "oldCatalog", "stale", "preflight", "blocked", "retry", "manual", "a2a", "consultation", "unknown":
 		selected = installRules(t, db, mode, org, ws, ticket, version, provider, grant, connection, def, instruction)
 	}
 	member, wm := id(), id()
@@ -138,6 +138,16 @@ func testProcess(t *testing.T, mode string) {
 	if mode == "observe" {
 		exec("update policies set mode='observe'")
 	}
+	if mode == "rotation" || mode == "loss" {
+		f.hook = func() error {
+			if mode == "rotation" {
+				exec("update secrets set key_version='2'")
+			} else {
+				exec("update connection_grants set revoked_at=now()")
+			}
+			return nil
+		}
+	}
 	if mode == "takeover" {
 		f.hook = func() error {
 			return (source.Scope{Pool: pool, Org: org, Workspace: ws, User: scope.UserID.String()}).Within(ctx, func(tx pgx.Tx) error {
@@ -160,7 +170,7 @@ func testProcess(t *testing.T, mode string) {
 		return authority.Decision{Caller: true, Fallback: true, Source: true, Credential: true, Egress: true, Revision: revision, Recovery: true, Repositories: repos}, nil
 	}, func(_ context.Context, _ pgx.Tx, a agent.Task, _ string) (authority.Receipt, error) {
 		if a.State == "cancelling" {
-			return authority.Receipt{Source: "managed", Provider: provider, Protocol: "responses", OperationKey: "cancel/" + a.Attempt, Attempt: a.Attempt, External: "remote", Context: "ctx", Proof: "stop", Status: "cancelled", Reconciled: true, Stop: "stop", Release: "release"}, nil
+			return authority.Receipt{Source: a.Route.Source, Provider: provider, Protocol: a.Route.Protocol, OperationKey: "cancel/" + a.Attempt, Attempt: a.Attempt, External: "remote", Context: "ctx", Proof: "stop", Status: "cancelled", Reconciled: true, Stop: "stop", Release: "release"}, nil
 		}
 		if mode == "retry" && a.Number == 1 {
 			return authority.Receipt{Source: "managed", Provider: provider, Protocol: "responses", OperationKey: a.Attempt, Attempt: a.Attempt, External: "remote", Context: "ctx", Proof: "failure", Status: "failed", Stop: "stop", Release: "release", Tokens: 2}, nil
@@ -199,9 +209,18 @@ func testProcess(t *testing.T, mode string) {
 		if err != nil || j.Stage != stage {
 			t.Fatal(stage, j, err)
 		}
+		if stage == "triage" && (mode == "manual" || mode == "stale") {
+			choose(t, db, mode, org, ws, ticket, version, provider, grant, connection, selected)
+		}
 		f.lease = j.Token
 		err = e.Process(ctx, j)
-		if stage == "triage" && (mode == "takeover" || mode == "unknown" || mode == "revoked") {
+		if stage == "triage" && (mode == "rotation" || mode == "loss" || mode == "takeover" || mode == "unknown" || mode == "revoked") {
+			if mode == "rotation" {
+				var fenced bool
+				if err := db.QueryRow(ctx, `select c.row_version=4 and k.connection_version=3 and a.dispatch_snapshot#>>'{route,Pin,ConnectionVersion}'='3' from connections c cross join ai_catalogs k cross join agent_attempts a`).Scan(&fenced); err != nil || !fenced {
+					t.Fatal("rotation fence", err)
+				}
+			}
 			if err == nil {
 				t.Fatal("accepted stale result")
 			}
@@ -227,7 +246,7 @@ func testProcess(t *testing.T, mode string) {
 	}
 	var ok bool
 	if selected != "" {
-		if mode == "stale" || mode == "blocked" || mode == "consultation" {
+		if mode == "oldCatalog" || mode == "stale" || mode == "blocked" || mode == "consultation" {
 			if err = db.QueryRow(ctx, "select phase='handoff' and not exists(select from agent_attempts) from tickets").Scan(&ok); err != nil || !ok || f.sent != 0 {
 				t.Fatal("unexpected dispatch", err, ok, f.sent)
 			}

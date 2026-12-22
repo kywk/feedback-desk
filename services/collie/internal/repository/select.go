@@ -15,12 +15,11 @@ import (
 
 type facts struct {
 	binding, body, instance, definition string
-	modules, suggested, tools           []string
+	modules, suggested, tools, allowed  []string
 	risk                                int64
 }
 
-// Use the same first enabled RD route and instance ordering as analysis.dispatch.
-// Never skip an unavailable first choice to obtain broader permissions.
+// Repository scope follows the same candidate on planning and revalidation.
 func current(ctx context.Context, tx pgx.Tx, r analysis.Run) (facts, error) {
 	var f facts
 	j := r.Job
@@ -45,22 +44,12 @@ func current(ctx context.Context, tx pgx.Tx, r analysis.Run) (facts, error) {
 	if err != nil {
 		return f, err
 	}
-	return route(ctx, tx, f)
+	return route(ctx, tx, f, j.Version)
 }
 
-func route(ctx context.Context, tx pgx.Tx, f facts) (facts, error) {
-	err := tx.QueryRow(ctx, `select d.id::text,coalesce((select id::text from agent_instances where definition_id=d.id and a.kind='external'
- and revoked_at is null and credential_hash is not null order by id limit 1 for share),''),
- array(select unnest(d.capabilities) intersect select unnest(i.allowed_tools))
- from role_routes rr join agent_definitions d on d.id=rr.definition_id and d.role=rr.role
- join instructions i on i.id=d.instruction_id and i.role=d.role join ai_providers a on a.id=d.provider_id
- join connection_grants g on g.id=a.grant_id join connections c on c.id=g.connection_id
- where (a.kind<>'external' or exists(select 1 from agent_instances where definition_id=d.id and revoked_at is null and credential_hash is not null))
- and rr.enabled and rr.role='rd' and rr.priority=(select min(priority) from role_routes where enabled and role='rd')
- and a.enabled and g.revoked_at is null and 'invoke'=any(g.actions) and c.enabled
- and (c.private_workspace_id is null or c.private_workspace_id=g.workspace_id)
- and ((a.kind='external' and c.kind in ('mcp','bridge') and (a.endpoint_mode is null or a.endpoint_mode=c.kind)) or (a.kind='managed' and c.kind='llm') or (a.kind='corgi' and c.kind='corgi'))
- for share of rr,a,g,c`).Scan(&f.definition, &f.instance, &f.tools)
+func route(ctx context.Context, tx pgx.Tx, f facts, version string) (facts, error) {
+	r, ids, err := agent.RepositoryRoute(ctx, tx, version)
+	f.definition, f.instance, f.tools, f.allowed = r.Definition, r.Instance, r.Tools, ids
 	return f, err
 }
 
@@ -79,7 +68,7 @@ type Permission struct {
 
 func (f facts) permission(v analysis.Repository, action string) (Permission, bool) {
 	p := Permission{RuleVersion: v.RuleVersion, BaseBranch: v.Config.BaseBranch}
-	if !slices.Contains(f.tools, action) || v.Config.Mode == "external" && (f.instance == "" || v.Config.InstanceID != f.instance) {
+	if len(f.allowed) > 0 && !slices.Contains(f.allowed, v.RepositoryID) || !slices.Contains(f.tools, action) || v.Config.Mode == "external" && (f.instance == "" || v.Config.InstanceID != f.instance) {
 		return p, false
 	}
 	for _, r := range v.Config.Rules {

@@ -9,6 +9,8 @@ import (
 )
 
 type Trial struct {
+	credential                                                          string
+	revision                                                            int64
 	Organization, Workspace, Actor, Operation, Sample, Definition, Mode string
 	Provider                                                            DiscoveryRequest
 }
@@ -46,10 +48,15 @@ func (s *request) trial(r *http.Request, op string) error {
 	if s.Trials == nil {
 		return problem(503)
 	}
+	if integration, ok := s.Trials.(*Integration); ok {
+		if err = integration.permitSample(p, mode); err != nil {
+			return err
+		}
+	}
 	var task string
 	var runErr error
 	err = s.outside(func() {
-		task, runErr = s.Trials.Start(s.Context, Trial{s.org, s.ws, s.actor.UserID, op, sample, def, mode, p.DiscoveryRequest})
+		task, runErr = s.Trials.Start(s.Context, Trial{credential: s.actor.CredentialID, revision: version, Organization: s.org, Workspace: s.ws, Actor: s.actor.UserID, Operation: op, Sample: sample, Definition: def, Mode: mode, Provider: p.DiscoveryRequest})
 	})
 	if err != nil {
 		return err
@@ -58,7 +65,7 @@ func (s *request) trial(r *http.Request, op string) error {
 		return problem(503)
 	}
 	var ok bool
-	if err = s.row("select exists(select from agent_attempts where task_id=$1 and definition_id=$2 and trial)", task, def).Scan(&ok); err != nil {
+	if err = s.row("select exists(select from agent_attempts where task_id=$1 and definition_id=$2 and trial and receipt_id=$3)", task, def, op).Scan(&ok); err != nil {
 		return err
 	}
 	if !ok {
@@ -112,6 +119,21 @@ func (s *request) ticket() (ticketInput, source.Binding, error) {
 	return t, b, nil
 }
 func (s *request) access() error {
+	// Trials have no live ticket. Only the initiating workspace administrator
+	// can read the local summaries, and the draft is never an event payload.
+	if s.action == "events" {
+		var own bool
+		err := s.row(`select exists(select from agent_attempts a join operation_receipts r on r.id=a.receipt_id where a.task_id=$1 and a.trial and r.action='agent.trial' and r.actor_ref=$2)`, s.target, s.actor.UserID).Scan(&own)
+		if err != nil {
+			return err
+		}
+		if own {
+			s.action = "trial"
+			defer func() { s.action = "events" }()
+			return s.admin()
+		}
+	}
+
 	t, b, err := s.ticket()
 	if err != nil {
 		return err

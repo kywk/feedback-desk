@@ -4,6 +4,7 @@ import (
 	"collie-contracts/routing"
 	"context"
 	"encoding/json"
+	"github.com/jackc/pgx/v5"
 	"net/http"
 	"slices"
 	"time"
@@ -18,6 +19,7 @@ type DiscoveryRequest struct {
 	Organization, Workspace, Provider, Connection, Gateway, Grant, Resource, Parent, Subproject, ExternalID, CreationKey, ETag string
 	ProviderVersion, ConnectionVersion, GrantVersion                                                                           int64
 	Executor                                                                                                                   routing.Executor
+	Destination                                                                                                                string
 	CanCreate                                                                                                                  bool
 }
 type Snapshot struct {
@@ -45,14 +47,15 @@ type provider struct {
 
 func (s *request) provider(key string) (provider, error) {
 	p := provider{DiscoveryRequest: DiscoveryRequest{Organization: s.org, Workspace: s.ws, Provider: key}}
-	var kind string
+	var kind, endpoint, secret, scheme string
 	err := s.row(`select p.kind,coalesce(p.endpoint_mode,''),p.enabled,p.row_version,g.id::text,g.row_version,g.resource_ref,
  c.id::text,c.kind,c.instance_key,c.row_version,coalesce(p.parent_ref,''),coalesce(p.subproject_ref,''),
+ c.endpoint,coalesce(c.secret_id::text,''),coalesce(c.auth_scheme,''),
  'invoke'=any(g.actions),'discover'=any(g.actions),'create_subproject'=any(g.actions)
  from ai_providers p join connection_grants g on g.id=p.grant_id join connections c on c.id=g.connection_id
  where p.id=$1 and g.revoked_at is null and c.enabled
  and (c.private_workspace_id is null or c.private_workspace_id=p.workspace_id)
- and (c.kind in ('mcp','bridge') or c.secret_id is not null) for update of p for share of g,c`, key).Scan(&p.Kind, &p.Protocol, &p.Enabled, &p.ProviderVersion, &p.Grant, &p.GrantVersion, &p.Resource, &p.Connection, &kind, &p.Gateway, &p.ConnectionVersion, &p.Parent, &p.Subproject, &p.Invoke, &p.Discover, &p.CanCreate)
+ and (c.kind in ('mcp','bridge') or c.secret_id is not null) for update of p for share of g,c`, key).Scan(&p.Kind, &p.Protocol, &p.Enabled, &p.ProviderVersion, &p.Grant, &p.GrantVersion, &p.Resource, &p.Connection, &kind, &p.Gateway, &p.ConnectionVersion, &p.Parent, &p.Subproject, &endpoint, &secret, &scheme, &p.Invoke, &p.Discover, &p.CanCreate)
 	if err != nil {
 		return p, err
 	}
@@ -60,6 +63,7 @@ func (s *request) provider(key string) (provider, error) {
 	if !ok || kind != route.ConnectionKind {
 		return p, problem(422)
 	}
+	p.Destination = hashParts(endpoint, secret, scheme)
 	p.Executor = route.Executor
 	p.Scope = p.Resource
 	p.Binding = "disabled"
@@ -81,7 +85,7 @@ func (s *request) provider(key string) (provider, error) {
 }
 
 func (p provider) target(alias, role string, caps []string) (string, object, string, error) {
-	if p.Invoke && p.Enabled && p.Binding == "active" {
+	if p.Invoke && p.Enabled && p.Binding == "active" && (p.Executor != routing.Corgi || p.Parent == p.Resource && p.Subproject != "") {
 		if p.Executor == routing.Claim || p.Executor == routing.Managed {
 			if alias == "" {
 				return p.Resource, object{}, "execution", nil
@@ -187,7 +191,11 @@ func (s *request) configure(r *http.Request) error {
 				return err
 			}
 			if enabled {
-				external, key := id(), id()
+				var endpoint string
+				if err = s.row("select endpoint from connections where id=$1", p.Connection).Scan(&endpoint); err != nil {
+					return err
+				}
+				external, key := projectKeys(s.org, s.ws, endpoint, parent)
 				err = s.row(`insert into ai_bindings(id,organization_id,workspace_id,provider_id,gateway_ref,parent_ref,external_id,creation_key,request_digest,state)
  values($1,$2,$3,$4,$5,$6,$7,$8,$9,'pending')
  on conflict(organization_id,workspace_id,gateway_ref,parent_ref) do update set provider_id=excluded.provider_id,state='pending'
@@ -240,12 +248,24 @@ func (s *request) configure(r *http.Request) error {
 }
 
 func (s *request) refresh(p provider) (provider, error) {
+	if !p.Enabled || !p.Discover || p.Executor == routing.Corgi && (p.Parent == "" || p.Parent != p.Resource) {
+		return p, problem(403)
+	}
+	if p.Executor == routing.Corgi && p.Subproject == "" && !p.CanCreate {
+		pinned, ok := s.Discovery.(interface{ knownChild(DiscoveryRequest) bool })
+		if !ok || !pinned.knownChild(p.DiscoveryRequest) {
+			return p, problem(403)
+		}
+	}
 	scope := first(p.Scope, p.Parent)
 	var generation int64
 	err := s.row(`insert into ai_catalogs(id,organization_id,workspace_id,provider_id,provider_version,grant_version,connection_version,scope_ref,state)
  values($1,$2,$3,$4,$5,$6,$7,$8,'syncing')
  on conflict(organization_id,workspace_id,provider_id,provider_version,grant_version,connection_version,scope_ref)
  do update set state='syncing' where ai_catalogs.state<>'syncing' or ai_catalogs.updated_at<now()-interval '5 minutes' returning row_version`, id(), s.org, s.ws, p.Provider, p.ProviderVersion, p.GrantVersion, p.ConnectionVersion, scope).Scan(&generation)
+	if err == pgx.ErrNoRows {
+		return p, nil
+	}
 	if err != nil {
 		return p, err
 	}
@@ -258,7 +278,7 @@ func (s *request) refresh(p provider) (provider, error) {
 	if err != nil {
 		return p, err
 	}
-	if now.DiscoveryRequest != p.DiscoveryRequest {
+	if !now.Enabled || !now.Discover || now.DiscoveryRequest != p.DiscoveryRequest {
 		return p, problem(412)
 	}
 	state := "ready"

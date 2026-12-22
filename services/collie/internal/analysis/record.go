@@ -31,7 +31,7 @@ func intent(ctx context.Context, tx pgx.Tx, r Run, phase, op string) error {
 
 func (e Engine) record(ctx context.Context, tx pgx.Tx, r Run, t agent.Task, etag string) error {
 	if r.Job.Stage == "analysis" {
-		rd, plan, err := e.Decision.RecordRD(ctx, tx, r, t)
+		rd, plan, err := e.Decision.RecordRD(agent.WithRepositoryRoute(ctx, t.Route), tx, r, t)
 		if err != nil {
 			return err
 		}

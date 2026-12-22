@@ -51,6 +51,60 @@ export function useTicketBoard(queue: TicketSession['queue']) {
     ])
   }
 
+  function card(ticket: Ticket, column: BoardColumnId) {
+    const ctrl = ticket.control ? controlLabels[ticket.control] : undefined
+    return h('article', {
+      key: ticket.ticketId,
+      class: 'kanban-card' + (draggingId.value === ticket.ticketId ? ' is-dragging' : ''),
+      draggable: engineer && !busy.value,
+      onDragstart: (e: DragEvent) => {
+        draggingId.value = ticket.ticketId
+        e.dataTransfer?.setData('text/plain', ticket.ticketId)
+        if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
+      },
+      onDragend: () => {
+        draggingId.value = undefined
+        dragOverCol.value = undefined
+      },
+    }, [
+      h('div', { class: 'row between' }, [
+        h('button', {
+          type: 'button',
+          class: 'ticket-link',
+          disabled: busy.value,
+          onClick: () => run(() => read(ticket.ticketId)),
+        }, h('code', ticket.displayKey)),
+        h('span', { class: 'source-tag source-' + (ticket.sourceKind ?? 'builtin') }, kinds[ticket.sourceKind] ?? ticket.sourceKind),
+      ]),
+      h('button', {
+        type: 'button',
+        class: 'kanban-title-btn',
+        disabled: busy.value,
+        onClick: () => run(() => read(ticket.ticketId)),
+      }, ticket.summary),
+      ticket.progress && h('p', { class: 'kanban-progress' }, ticket.progress),
+      h('div', { class: 'state-stack' }, [
+        h('span', { class: 'badge badge-' + statusTone(ticket.status) }, statuses[ticket.status] ?? ticket.status),
+        ctrl && h('span', { class: 'badge badge-' + ctrl.tone }, ctrl.label),
+      ]),
+      h('div', { class: 'kanban-card-foot' }, [
+        h('time', { datetime: ticket.updatedAt }, date(ticket.updatedAt)),
+        engineer && h('select', {
+          class: 'kanban-move-select',
+          'aria-label': '移動 ' + ticket.displayKey + ' 至其他列表',
+          value: column,
+          disabled: busy.value,
+          onChange: (e: Event) => {
+            const selectEl = e.target as HTMLSelectElement
+            const target = selectEl.value as BoardColumnId
+            selectEl.value = column
+            requestMove(ticket, target)
+          },
+        }, boardColumns.map(c => h('option', { key: c.id, value: c.id }, c.id === column ? '移動至…' : '移至 ' + c.title))),
+      ]),
+    ])
+  }
+
   function renderKanban(items: Ticket[]) {
     return h('div', { class: 'kanban-board', role: 'region', 'aria-label': '工單看板' }, boardColumns.map(col => {
       const colTickets = items.filter(t => columnOf(t) === col.id)
@@ -85,59 +139,7 @@ export function useTicketBoard(queue: TicketSession['queue']) {
           h('span', { class: 'tab-count' }, String(colTickets.length)),
         ]),
         h('div', { class: 'kanban-cards' }, colTickets.length
-          ? colTickets.map(ticket => {
-              const ctrl = ticket.control ? controlLabels[ticket.control] : undefined
-              return h('article', {
-                key: ticket.ticketId,
-                class: 'kanban-card' + (draggingId.value === ticket.ticketId ? ' is-dragging' : ''),
-                draggable: engineer && !busy.value,
-                onDragstart: (e: DragEvent) => {
-                  draggingId.value = ticket.ticketId
-                  e.dataTransfer?.setData('text/plain', ticket.ticketId)
-                  if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
-                },
-                onDragend: () => {
-                  draggingId.value = undefined
-                  dragOverCol.value = undefined
-                },
-              }, [
-                h('div', { class: 'row between' }, [
-                  h('button', {
-                    type: 'button',
-                    class: 'ticket-link',
-                    disabled: busy.value,
-                    onClick: () => run(() => read(ticket.ticketId)),
-                  }, h('code', ticket.displayKey)),
-                  h('span', { class: 'source-tag source-' + (ticket.sourceKind ?? 'builtin') }, kinds[ticket.sourceKind] ?? ticket.sourceKind),
-                ]),
-                h('button', {
-                  type: 'button',
-                  class: 'kanban-title-btn',
-                  disabled: busy.value,
-                  onClick: () => run(() => read(ticket.ticketId)),
-                }, ticket.summary),
-                ticket.progress && h('p', { class: 'kanban-progress' }, ticket.progress),
-                h('div', { class: 'state-stack' }, [
-                  h('span', { class: 'badge badge-' + statusTone(ticket.status) }, statuses[ticket.status] ?? ticket.status),
-                  ctrl && h('span', { class: 'badge badge-' + ctrl.tone }, ctrl.label),
-                ]),
-                h('div', { class: 'kanban-card-foot' }, [
-                  h('time', { datetime: ticket.updatedAt }, date(ticket.updatedAt)),
-                  engineer && h('select', {
-                    class: 'kanban-move-select',
-                    'aria-label': '移動 ' + ticket.displayKey + ' 至其他列表',
-                    value: col.id,
-                    disabled: busy.value,
-                    onChange: (e: Event) => {
-                      const selectEl = e.target as HTMLSelectElement
-                      const target = selectEl.value as BoardColumnId
-                      selectEl.value = col.id
-                      requestMove(ticket, target)
-                    },
-                  }, boardColumns.map(c => h('option', { key: c.id, value: c.id }, c.id === col.id ? '移動至…' : '移至 ' + c.title))),
-                ]),
-              ])
-            })
+          ? colTickets.map(ticket => card(ticket, col.id))
           : [h('p', { class: 'kanban-empty' }, '拖曳工單卡片至此列表')]),
       ])
     }))

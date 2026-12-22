@@ -11,7 +11,7 @@ const roles: Record<Schema['Workspace']['roles'][number], string> = {
   reporter: '報案人',
 }
 
-interface SidebarProps {
+export interface SidebarProps {
   navigation: Navigation
   user: Schema['Principal']
   current?: Schema['Workspace']

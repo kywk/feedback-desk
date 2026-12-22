@@ -1,10 +1,13 @@
 # R13-10b｜工單側本機驗證
 
-從隔離工作樹根目錄執行。第三波 QA 請使用乾淨整合版，記錄完整 SHA、輸出及退出碼。需要本機 ARM64 Docker Unix socket、已下載的 postgres:16.11-bookworm、Python 3、Go 1.27.5 與 10b/mod 離線快取。10b 目錄及快取已備，勿與其他執行共用。若重建快取，先核實實體路徑，僅在 10b/mod 不存在時從同批 tools/mod 複製。
+從隔離工作樹根目錄執行。第四波 QA 請使用乾淨整合版，記錄完整 SHA、輸出及退出碼。需要本機 ARM64 Docker Unix socket、已下載的 postgres:16.11-bookworm、Python 3、Go 1.27.5 與 10b/mod 離線快取。10b 目錄及快取已備，勿與其他執行共用。若重建快取，先核實實體路徑，僅在 10b/mod 不存在時從同批 tools/mod 複製。
 
 ```sh
 unset GOROOT
-source ~/workspace/tests/airedale/r13/env 10b
+base="$HOME/workspace/tests/airedale/r13/10b"
+test "$(realpath "$base")" = "$base" || exit 1
+export TMPDIR="$base" GOENV=off GOTOOLCHAIN=local
+test "$(go env GOVERSION)" = go1.27.5 || exit 1
 sh tests/e2e/v1/r13/lifecycle/run.sh
 ```
 

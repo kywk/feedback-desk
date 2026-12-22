@@ -1,14 +1,19 @@
-# R13-10 跨庫測試前置框架
+# R13-10 跨庫測試
 
 從 Airedale 隔離工作樹根目錄執行。需要 Python 3.9+、Go 1.27.5、Unix flock、可用的本機 Docker Unix socket，以及預先備好的 postgres:17-alpine、redis:7-alpine、flyway/flyway:13.13.0。先確認 ~/workspace/tests/airedale/r13/10 已建立且實體路徑一致。
 
 ```sh
 unset GOROOT
-source ~/workspace/tests/airedale/r13/env 10
+base="$HOME/workspace/tests/airedale/r13/10"
+test "$(realpath "$base")" = "$base" || exit 1
+export TMPDIR="$base" GOENV=off GOTOOLCHAIN=local
+test "$(go env GOVERSION)" = go1.27.5 || exit 1
 python3 -B tests/e2e/v1/r13/smoke.py --collie
 ```
 
 只從 ~/workspace/corgi 匯出 872434964e2efabc7c05486f423a22094f1c5d24 的追蹤檔。以本機 ~/go/pkg/mod/cache/download 當唯讀 file proxy，依 go.sum 驗證，缺件即停止。每輪使用新的 smoke-* 目錄、Go 快取、隨機回環埠及 PG、Redis bind。Flyway 在 PG 網路命名空間執行 migrate、validate，從範本複製空庫。只編譯隔離副本的 Gateway 測試執行檔，主測試只選 TestR13。
+
+同一時間僅啟動一輪。先依專案建置說明預備 tools/mod 的 Go 下載快取。另見[工單生命週期與六項協定控制案例](lifecycle/README.md)。
 
 ## Collie adapter 跨庫開發驗證
 
@@ -29,7 +34,7 @@ python3 -B tests/e2e/v1/r13/smoke.py --collie
 4. 在待停止、已退出、已釋放三階段，以 GetTask 與 GetTaskByMessageID 核對相同任務、嘗試、節點及各階段時間。SDK ConfirmedStop 須依序為 false、false、true。此時隔離庫須只有一筆任務及一次已結束的嘗試。
 5. 同一 Worker 再領取 success-1，回傳單一結構化成果。保留 SDK 查件回應中的 data 原始位元組，以 Gateway JWKS 和 VerifyReceipt 驗證收據，核對任務、嘗試和節點。另驗證只改空白、改成果值、錯置任務 ID 均拒收。
 
-以上供 AI03、AI08、AI11 續接。槽位是合成 Worker 本機鎖。Collie 的停止判定、成果採用前故障、重啟後實際送件次數和工單副作用均待第三波整合版驗收。不可據此簽核 AI01～AI11。
+以上為未加 --collie 的 SDK 對照案例。槽位是合成 Worker 本機鎖。Collie 的停止判定與重啟送件次數見上方 adapter 案例。工單副作用由另一套測試核對。不可據此簽核 AI01～AI11。
 
 ## 證據與清理
 

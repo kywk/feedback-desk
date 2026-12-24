@@ -16,7 +16,7 @@ python3 -B tests/e2e/v1/r13/smoke.py
 
 兩種模式都讀取 Agent 詳情，以 `publishableRevision` 送審並檢查 `requestedAt`。第二位管理員核准後，核對 `published` 和 `publicationRevision`，沒有新候選版本就不送審。SDK 基線另在首次送審前修改草稿，確認舊版送審回 409，重讀後才送新版。
 
-同一時間僅啟動一輪。Collie 模式從 HEAD 匯出程式，先確認候選變更已包含在該提交。以 AIREDALE_V1_GO_MODCACHE 指定含 Rudy v0.1.2 與官方 SDK v0.1.0 的離線快取，預設使用 r13/tools/mod。另見[工單生命週期與六項協定控制案例](lifecycle/README.md)。
+同一時間僅啟動一輪。Collie 模式從 HEAD 匯出程式，先確認候選變更已包含在該提交。以 AIREDALE_V1_GO_MODCACHE 指定含 Rudy v0.2.0 與官方 SDK v0.1.0 的離線快取，預設使用 r13/tools/mod。另見[工單生命週期與六項協定控制案例](lifecycle/README.md)。
 
 ## Collie adapter 跨庫開發驗證
 

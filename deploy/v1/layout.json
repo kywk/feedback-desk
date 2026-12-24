@@ -47,7 +47,7 @@
     "contracts": "contracts/",
     "buildInputs": "ops/build-inputs.json",
     "aiModules": {
-      "github.com/kywk/rudy": {"version": "v0.1.2", "sum": "h1:6LhpXfXWpUbsGElnSpy1yXHcqKiTjBIkHgnyudS18vc=", "commit": "7db7774bd08988233cc2322966cedcf6cafe6b1f"},
+      "github.com/kywk/rudy": {"version": "v0.2.0", "sum": "h1:unPPEhw4sI5KSGrJaW4gW3CQ7rRcGreU7DDFmMISYRU=", "commit": "0844f25b26c7e4f1ac2b9c07b9cd0d97b14a5fa5"},
       "github.com/kywk/corgi/sdks/go": {"version": "v0.1.0", "sum": "h1:QZuwRE8PVr5P9PAUy3K9KtTh3BChgNQIZv5GXZDMdXw=", "commit": "1f1e4f76588b2efd73f5cba9ca4ee2a244da7077"}
     },
     "aiWorkers": ["collie-management", "collie-worker", "collie-repair"],

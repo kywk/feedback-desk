@@ -12,7 +12,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/kywk/corgi/sdks/go v0.1.0
-	github.com/kywk/rudy v0.1.2
+	github.com/kywk/rudy v0.2.0
 	go.opentelemetry.io/otel/trace v1.48.0
 	golang.org/x/crypto v0.62.0
 	golang.org/x/oauth2 v0.38.0

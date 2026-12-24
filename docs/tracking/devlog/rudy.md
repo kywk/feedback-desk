@@ -2,6 +2,15 @@
 
 第一階段只切換 Corgi 子案查找與建立。尚不可切正式派工。PM 基準 main `5f8d7931c0aef374946ac92f25c833e512868071`，工作樹 `~/workspace/worktrees/airedale/rudy-01-pm`，分支 `work/air-rudy-01-pm`。受測內容為此基準加未提交變更。實站版號、在途數量與代管別名均未知。
 
+## 第五階段 · v0.2.0 升級
+
+2026-12-25 改用 v0.2.0，提交 `0844f25b26c7e4f1ac2b9c07b9cd0d97b14a5fa5`，校驗值 `h1:unPPEhw4sI5KSGrJaW4gW3CQ7rRcGreU7DDFmMISYRU=`。只更新 Collie 模組、發行清單與文件，程式不必修改，正式派工與諮詢入口不變。
+
+- v0.2.0 新增預設回應上限。Collie 已明確設定 Corgi 4 MiB、外部諮詢 2 MiB，不受影響。沒有使用已移除的介面，也沒有使用統一執行入口。
+- Collie 53 個套件競態測試、vet、模組與發行清單核對、check-ai01、check-boundaries、verify-r0、發行腳本測試、三個 Linux arm64 建置通過。
+- 沿用第三階段的獨立案例，候選 6 項、原入口 4 項（含子案例 8 項）通過。原入口以本機 Gateway `df0f1632` 通過跨庫測試。
+- 沒有重跑候選入口的 Gateway 測試、前端 make verify、實站與付費服務。證據在 `~/workspace/tests/airedale/rudy-v020/`。
+
 ## 第四階段 · v0.1.2 唯讀複驗交接
 
 公開代理下載的 v0.1.2 對應 `7db7774bd08988233cc2322966cedcf6cafe6b1f`，校驗值 `h1:6LhpXfXWpUbsGElnSpy1yXHcqKiTjBIkHgnyudS18vc=`。更新 Collie 模組與發行清單，無 Rudy 或 Corgi SDK replace。自第三階段起沒有變更正式通訊入口。本輪調整鎖檔、驗收與文件。make verify、make check-ai01、go mod verify、整合套件與管理模組 vet、Collie 53 個套件競態測試、三個 Linux arm64 建置均通過。4 MiB 邊界實測通過，多一位元組拒收且無重送。包含未追蹤的候選程式，僅匯出 HEAD 會漏測。

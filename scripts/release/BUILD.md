@@ -18,7 +18,7 @@ scripts/release/build.sh <40 位 commit SHA>
 
 成功時標準輸出為 `dist/v1/{sha}/linux-arm64/` 的絕對路徑。兩個網站、兩個獨立 CLI `index.js`、layout 允許的服務與維運二進位檔、執行節點、三庫各自唯一 V1 SQL 與原版指紋，以及公開契約。
 
-建置前後以 go.work 解析本機模組，執行 contracts/agents/check-sdk.py 並核對 Collie 的 SDK 模組版本。隨包的 `ops/build-inputs.json` 列出管理、分析、修復入口、SDK 提交與子樹、go.work、go.work.sum、各 go.mod 和 pnpm 鎖檔摘要。依賴變動即停。SDK 原始碼目錄 `contracts/agents/corgi/sdks/go` 僅用於編譯，不複製至發行包。含 SDK 的二進位仍限本機，外部散布前須另查授權。
+建置前後執行 contracts/agents/check-sdk.py，分別在 Go workspace 與 Collie 單模組模式核對 Rudy、Corgi SDK 的版本、校驗值和替換狀態。離線快取須備齊兩個正式模組和間接相依。隨包的 ops/build-inputs.json 記錄 aiModules、三個工作入口、工作區及模組鎖檔摘要。來源提交依 layout 宣告，內容以 Go 模組校驗值核對。外部散布前另查授權。
 
 `manifest.json` 包含 `layoutVersion`、`sha`、`platform`、`files`（所有發行檔的相對路徑與 SHA-256，manifest 本身除外）、`images`（layout 映像名稱與 ID）、`contractVersions`（契約相對路徑與 OpenAPI `info.version`、JSON schema_version 或 operations.version）。manifest 完成後原子更名為正式發行目錄，既有發行目錄會被拒絕覆寫。
 

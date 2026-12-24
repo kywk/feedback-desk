@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/netip"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -17,9 +19,12 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"collie/internal/agent"
-	sdk "github.com/whippet/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy"
+	rc "github.com/kywk/rudy/corgi"
 )
 
 const responseLimit = 4 << 20
@@ -42,10 +47,10 @@ type Config struct {
 	ResolveStop StopResolver
 }
 type Gateway struct {
-	recovery          bool
-	principal         string
 	mu                sync.Mutex
 	pages             map[string]page
+	recovery          bool
+	principal         string
 	cfg               Config
 	external, project string
 }
@@ -148,45 +153,56 @@ func (g *Gateway) child(p sdk.Object) (string, error) {
 	return "", agent.ErrDenied
 }
 
-func (g *Gateway) locate(ctx context.Context, c *sdk.Client, key string) (string, error) {
-	filters := url.Values{"externalProjectId": {g.external}}
-	var found string
-	for n := 0; n < 100; n++ {
-		p, err := c.ListSubprojects(ctx, g.cfg.Parent, filters)
-		if err != nil {
-			return "", remoteError(err)
-		}
-		items, ok := p["subprojects"].([]any)
-		if !ok {
-			return "", agent.ErrDenied
-		}
-		for _, item := range items {
-			if found != "" {
-				return "", agent.ErrConflict
-			}
-			obj, _ := item.(map[string]any)
-			found, err = g.child(obj)
-			if err != nil {
-				return "", err
-			}
-		}
-		if p["nextCursor"] == nil || p["nextCursor"] == "" {
-			if found != "" {
-				return found, nil
-			}
-			obj, err := c.CreateSubproject(ctx, g.cfg.Parent, g.external, "Collie-"+g.external, key)
-			if err != nil {
-				return "", remoteError(err)
-			}
-			return g.child(obj)
-		}
-		cursor, ok := p["nextCursor"].(string)
-		if !ok {
-			return "", agent.ErrDenied
-		}
-		filters.Set("cursor", cursor)
+// Resolve only the credential already bound to this activation.
+type activationKey string
+
+func (k activationKey) Resolve(context.Context, string) (string, error) { return string(k), nil }
+
+func (g *Gateway) rudyClient(ctx context.Context, config rudy.CorgiConfig) (*rc.Client, error) {
+	secret, err := g.cfg.Key(ctx)
+	if err != nil || id(g.binding(), secret) != g.principal {
+		return nil, agent.ErrDenied
 	}
-	return "", ErrUnknown
+	u, _ := url.Parse(g.cfg.Origin) // validated by configured
+	policy := rudy.NetworkPolicy{MaxResponseBytes: responseLimit}
+	if u.Scheme == "http" {
+		policy.PrivateHTTPEndpoints = []string{g.cfg.Origin} // only 127.0.0.1
+	} else if addr, e := netip.ParseAddr(u.Hostname()); e == nil && addr.IsPrivate() {
+		policy.Allowlist = []string{netip.PrefixFrom(addr, addr.BitLen()).String()}
+	}
+	client, err := rc.New(rudy.Source{
+		ID: g.cfg.Provider, Version: fmt.Sprint(g.cfg.Version), Kind: rudy.SourceCorgi, Endpoint: g.cfg.Origin,
+		Corgi:         &config,
+		CredentialRef: g.binding(), Runtime: rudy.Runtime{Credentials: activationKey(secret), Transport: &http.Transport{MaxResponseHeaderBytes: 1 << 16}},
+		Network: policy, MaxReadRetries: new(int), Timeouts: rudy.Timeouts{Discover: 15 * time.Second, Query: 15 * time.Second, Send: 15 * time.Second},
+	})
+	if err != nil {
+		return nil, agent.ErrDenied
+	}
+	return client, nil
+}
+
+func (g *Gateway) locate(ctx context.Context, key string) (string, error) {
+	// Provisioning precedes target selection. EnsureSubproject never dispatches.
+	client, err := g.rudyClient(ctx, rudy.CorgiConfig{ParentProjectID: g.cfg.Parent, ExternalProjectID: g.external, Alias: "provision"})
+	if err != nil {
+		return "", err
+	}
+	sub, err := client.EnsureSubproject(ctx, rc.SubprojectRequest{Name: "Collie-" + g.external, IdempotencyKey: key})
+	if errors.Is(err, rudy.UnknownOutcome) {
+		return "", ErrUnknown
+	}
+	if errors.Is(err, rudy.PermissionDenied) || errors.Is(err, rudy.AuthenticationFailed) || errors.Is(err, rudy.EndpointDenied) {
+		return "", agent.ErrDenied
+	}
+	if err != nil {
+		return "", ErrUnknown
+	}
+	if !segment.MatchString(sub.ID) {
+		return "", agent.ErrDenied
+	}
+	// Open checks GetSubproject, including access and status, before binding.
+	return sub.ID, nil
 }
 
 // Open serializes activation across processes sharing the private journal.
@@ -234,7 +250,7 @@ func Open(ctx context.Context, c Config) (*Gateway, error) {
 	case c.Project != "":
 		g.project = c.Project
 	default:
-		g.project, err = g.locate(ctx, client, key)
+		g.project, err = g.locate(ctx, key)
 		if err != nil {
 			return nil, err
 		}

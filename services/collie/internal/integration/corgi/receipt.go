@@ -11,14 +11,17 @@ import (
 	"collie/internal/agent"
 	"collie/internal/agent/authority"
 	"github.com/jackc/pgx/v5"
-	sdk "github.com/whippet/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
 )
 
 type remoteTask struct {
 	ID, ContextID string
 	Status        struct{ State string }
 	Metadata      map[string]sdk.Object
-	Artifacts     []struct{ Parts []map[string]json.RawMessage }
+	Artifacts     []artifact
+}
+type artifact struct {
+	Parts []map[string]json.RawMessage
 }
 
 func (g *Gateway) matches(t agent.Task) bool {
@@ -31,7 +34,7 @@ func (g *Gateway) proof(t agent.Task, raw []byte) string {
 func (g *Gateway) verifyResponse(t agent.Task, raw []byte) (authority.Receipt, error) {
 	var zero authority.Receipt
 	var task remoteTask
-	if !g.matches(t) || !uniqueJSON(raw) || json.Unmarshal(raw, &task) != nil || !segment.MatchString(task.ID) || !segment.MatchString(task.ContextID) ||
+	if !g.matches(t) || decodeTask(raw, &task) != nil || !segment.MatchString(task.ID) || !segment.MatchString(task.ContextID) ||
 		(t.External != "" || t.Context != "") && (t.External != task.ID || t.Context != task.ContextID) {
 		return zero, agent.ErrInvalid
 	}

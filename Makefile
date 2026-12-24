@@ -132,9 +132,8 @@ doctor:
 
 .PHONY: check-corgi-sdk
 check-corgi-sdk:
-	python3 -B contracts/agents/check-sdk.py
-	GOWORK=off GOPROXY=off $(GO) -C contracts/agents/corgi/sdks/go test ./...
-	GOWORK=off GOPROXY=off $(GO) -C services/collie build github.com/whippet/corgi/sdks/go
+	python3 -B contracts/agents/check-sdk.py "$(GO)"
+	GOWORK=off GOPROXY=off $(GO) -C services/collie build github.com/kywk/rudy/corgi github.com/kywk/corgi/sdks/go
 
 .PHONY: check-ai01
 check-ai01: check-corgi-sdk

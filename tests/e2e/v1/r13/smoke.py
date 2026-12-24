@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 
-PIN = "4d7acc01b36a30d582314e8d586b8b737e733935"
+PIN = "df0f16328cf4b87452bf1d6907dce1f186fe3e79"
 HERE = Path(__file__).resolve().parent
 WORK = Path.home() / "workspace"
 ROOT = WORK / "tests/airedale/r13/10"
@@ -41,7 +41,8 @@ def build_adapter(run):
     subprocess.run(["tar", "-xf", archive, "-C", root], check=True)
     module = root / "services/collie"
     shutil.copytree(HERE / "adapter", module / "cmd/r13-smoke")
-    proxy = (ROOT.parent / "tools/mod/cache/download").as_uri()
+    cache = Path(os.environ.get("AIREDALE_V1_GO_MODCACHE", ROOT.parent / "tools/mod"))
+    proxy = (cache / "cache/download").as_uri()
     subprocess.run(["go", "build", "-mod=readonly", "-o", run / "adapter", "./cmd/r13-smoke"],
                    cwd=module, env=dict(os.environ, GOPROXY=proxy), check=True)
     shutil.copy(root / "contracts/agents/examples.json", run / "examples.json")

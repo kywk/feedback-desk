@@ -518,10 +518,11 @@ class Run:
         inputs = json.loads(self.release_path(release["buildInputs"]).read_text())
         workers = {name: release["artifacts"][name]["path"] for name in release["aiWorkers"]}
         require(inputs["sha"] == self.manifest["sha"] and inputs["workers"] == workers
+                and inputs.get("aiModules") == release["aiModules"]
                 and set(workers.values()) <= self.manifest["files"].keys()
-                and {"go.work", "go.work.sum", release["sdkSource"] + "/go.mod",
+                and {"go.work", "go.work.sum", "services/collie/go.mod", "services/collie/go.sum",
                      "contracts/agents/routing/go.mod"} <= inputs["sha256"].keys()
-                and not any(path.startswith(release["sdkSource"] + "/") for path in self.manifest["files"]),
+                and not any(path.startswith("contracts/agents/corgi/sdks/go/") for path in self.manifest["files"]),
                 "AI worker or dependency inventory mismatch")
 
     def release_path(self, relative):

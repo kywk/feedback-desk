@@ -33,13 +33,14 @@ class InputsTest(unittest.TestCase):
     def test_sdk_and_workers(self):
         release = local.LAYOUT["release"]
         inputs = build.build_inputs(release, local.ROOT, os.getenv("GO", "go"), os.environ)
+        self.assertEqual(inputs["aiModules"], release["aiModules"])
         self.assertIn("go.work", inputs["sha256"])
         self.assertIn("contracts/agents/routing/go.mod", inputs["sha256"])
         self.assertEqual(set(inputs["workers"]), {"collie-management", "collie-worker", "collie-repair"})
         with tempfile.TemporaryDirectory() as tmp:
             stage = Path(tmp)
             build.copy_contracts(release, local.ROOT, stage)
-            self.assertFalse((stage / release["sdkSource"]).exists())
+            self.assertFalse((stage / "contracts/agents/corgi/sdks/go").exists())
             self.assertTrue((stage / "contracts/agents/operations.json").is_file())
 
     def test_manual_worker(self):

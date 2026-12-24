@@ -10,7 +10,7 @@ import (
 	"collie/internal/agent"
 	"collie/internal/agent/authority"
 	"github.com/jackc/pgx/v5"
-	sdk "github.com/whippet/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
 )
 
 // StopScope identifies the local dispatch and its persisted remote handle.
@@ -81,7 +81,7 @@ func (g *Gateway) expectedStop(ctx context.Context, tx pgx.Tx, t agent.Task, h a
 	}
 	x := Executor{gateway: g, task: t}
 	intent, err := os.ReadFile(filepath.Join(g.cfg.Dir, "send-"+id(t.Attempt)))
-	if err != nil || string(intent) != x.record()+" "+g.agent(t.Route.Target).CardURL {
+	if err != nil || !x.validIntent(intent) {
 		return zero, ErrUnknown
 	}
 	saved, err := os.ReadFile(filepath.Join(g.cfg.Dir, "handle-"+x.record()))
@@ -105,21 +105,15 @@ func (g *Gateway) stopRef(data []byte) string {
 
 func (g *Gateway) verifyStop(t agent.Task, raw []byte, e StopExpectation, ref string) (authority.Receipt, error) {
 	var zero authority.Receipt
-	var task sdk.Object
-	var exact struct {
-		Metadata  map[string]json.RawMessage
-		Status    struct{ Timestamp *time.Time }
-		Artifacts []json.RawMessage
-	}
-	if !uniqueJSON(raw) || json.Unmarshal(raw, &task) != nil || task["contextId"] != t.Context ||
-		!sdk.ConfirmedStop(task, t.External, e.AttemptID, e.NodeID) || json.Unmarshal(raw, &exact) != nil || len(exact.Artifacts) != 0 || exact.Metadata[sdk.ReceiptURI] != nil {
+	task, stop, stamp, err := stopFields(raw)
+	if err != nil || task["contextId"] != t.Context || !sdk.ConfirmedStop(task, t.External, e.AttemptID, e.NodeID) {
 		return zero, ErrUnknown
 	}
 	// The SDK checks float64 values. Decode original integer tokens too, so
 	// rounding cannot turn fractional or reversed observations into valid times.
 	var times struct{ CanceledAtMs, StoppedAtMs, ReleasedAtMs int64 }
-	if json.Unmarshal(exact.Metadata[sdk.StopURI], &times) != nil || times.CanceledAtMs < e.DispatchedAtMs ||
-		exact.Status.Timestamp != nil && exact.Status.Timestamp.UnixMilli() != times.CanceledAtMs {
+	if json.Unmarshal(stop, &times) != nil || times.CanceledAtMs < e.DispatchedAtMs ||
+		stamp != nil && stamp.UnixMilli() != times.CanceledAtMs {
 		return zero, ErrUnknown
 	}
 	if times.StoppedAtMs < times.CanceledAtMs {
@@ -143,7 +137,7 @@ func (g *Gateway) authenticateStop(ctx context.Context, tx pgx.Tx, t agent.Task,
 		return zero, ErrUnknown
 	}
 	raw, err := os.ReadFile(filepath.Join(g.cfg.Dir, "proof-"+rec.RawRef))
-	if err != nil || g.proof(t, raw) != rec.RawRef || json.Unmarshal(raw, &task) != nil {
+	if err != nil || g.proof(t, raw) != rec.RawRef || decodeTask(raw, &task) != nil {
 		return zero, ErrUnknown
 	}
 	h := agent.Handle{Attempt: t.Attempt, External: task.ID, Context: task.ContextID}

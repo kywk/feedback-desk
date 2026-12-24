@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"collie/internal/agent"
-	sdk "github.com/whippet/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
 )
 
 // Check revalidates worker identity, live scope, lease and operation immediately before I/O.
@@ -42,20 +42,29 @@ func (x *Executor) record() string {
 	return id(g.binding(), g.project, t.Route.Provider, t.Route.Target, t.Task, t.Attempt, t.Authorization)
 }
 
-func (x *Executor) Send(ctx context.Context, a agent.Assignment) (agent.Event, error) {
+func (x *Executor) beforeSend(ctx context.Context, a agent.Assignment) (string, error) {
 	t := x.task
 	if x.gateway.recovery || t.State != "dispatched" || t.External != "" || t.Context != "" || !reflect.DeepEqual(a, t.Assignment()) || a.RemainingTokens < 0 || a.RemainingCost < 0 || !time.Now().Before(t.Until) || !time.Now().Before(t.Deadline) {
-		return agent.Event{}, agent.ErrConflict
+		return "", agent.ErrConflict
 	}
 	if err := x.check(ctx, t, "send"); err != nil {
-		return agent.Event{}, err
+		return "", err
 	}
 	var input struct{ Role string }
 	if json.Unmarshal(a.Input, &input) != nil {
-		return agent.Event{}, agent.ErrInvalid
+		return "", agent.ErrInvalid
 	}
+	return input.Role, nil
+}
+
+func (x *Executor) Send(ctx context.Context, a agent.Assignment) (agent.Event, error) {
+	role, err := x.beforeSend(ctx, a)
+	if err != nil {
+		return agent.Event{}, err
+	}
+	t := x.task
 	g := x.gateway
-	path, err := g.Discover(ctx, t.Route.Target, input.Role, t.Required)
+	path, err := g.Discover(ctx, t.Route.Target, role, t.Required)
 	if err != nil {
 		return agent.Event{}, err
 	}
@@ -160,6 +169,9 @@ func (x *Executor) read(ctx context.Context, h agent.Handle, cancel bool) (agent
 	if err != nil {
 		return agent.Event{}, ErrUnknown
 	}
+	if err = x.check(ctx, t, action); err != nil {
+		return agent.Event{}, err
+	}
 	copyX := *x
 	copyX.task.External, copyX.task.Context = saved.External, saved.Context
 	if !cancel && t.State == "cancelling" {
@@ -173,7 +185,7 @@ func (x *Executor) read(ctx context.Context, h agent.Handle, cancel bool) (agent
 func (x *Executor) remember(raw []byte) (remoteTask, error) {
 	g, t := x.gateway, x.task
 	var task remoteTask
-	if json.Unmarshal(raw, &task) != nil || !segment.MatchString(task.ID) || !segment.MatchString(task.ContextID) || t.External != "" && (t.External != task.ID || t.Context != task.ContextID) {
+	if decodeTask(raw, &task) != nil || !segment.MatchString(task.ID) || !segment.MatchString(task.ContextID) || t.External != "" && (t.External != task.ID || t.Context != task.ContextID) {
 		return remoteTask{}, agent.ErrInvalid
 	}
 	h, _ := json.Marshal(agent.Handle{Attempt: t.Attempt, External: task.ID, Context: task.ContextID})
@@ -214,6 +226,11 @@ func (x *Executor) receive(ctx context.Context, raw []byte) (agent.Event, error)
 			return agent.Event{}, err
 		}
 	}
+	return x.event(ctx, ref)
+}
+
+func (x *Executor) event(ctx context.Context, ref string) (agent.Event, error) {
+	g, t := x.gateway, x.task
 	r, err := g.Authenticate(ctx, nil, t, ref)
 	if err != nil {
 		return agent.Event{}, err

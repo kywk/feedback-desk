@@ -71,6 +71,10 @@ func (c *Client) Discover(ctx context.Context) (Target, error) {
 	if err != nil {
 		return Target{}, err
 	}
+	return c.inspectCard(raw)
+}
+
+func (c *Client) inspectCard(raw []byte) (Target, error) {
 	var a card
 	if json.Unmarshal(raw, &a) != nil || a.Name != c.cfg.Service || strings.TrimSpace(a.Version) == "" || !a.accepts(c.cfg.AuthScheme) {
 		return Target{}, agent.ErrDenied

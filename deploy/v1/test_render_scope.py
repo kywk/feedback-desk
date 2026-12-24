@@ -131,8 +131,8 @@ class ScopeTest(unittest.TestCase):
         release = render.LAYOUT["release"]
         workers = {name: release["artifacts"][name]["path"] for name in release["aiWorkers"]}
         r.manifest = {"sha": "a" * 40, "files": dict.fromkeys(workers.values())}
-        inputs = {"sha": r.manifest["sha"], "workers": workers,
-                  "sha256": dict.fromkeys(["go.work", "go.work.sum", release["sdkSource"] + "/go.mod",
+        inputs = {"aiModules": release["aiModules"], "sha": r.manifest["sha"], "workers": workers,
+                  "sha256": dict.fromkeys(["go.work", "go.work.sum", "services/collie/go.mod", "services/collie/go.sum",
                                            "contracts/agents/routing/go.mod"])}
         path = r.release_path(release["buildInputs"])
         path.write_text(json.dumps(inputs))

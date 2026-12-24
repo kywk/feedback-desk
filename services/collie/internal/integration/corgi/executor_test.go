@@ -17,7 +17,7 @@ import (
 	"time"
 
 	"collie/internal/agent"
-	sdk "github.com/whippet/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
 )
 
 type object = map[string]any
@@ -28,6 +28,7 @@ type fixture struct {
 	signer                                 ed25519.PrivateKey
 	mode                                   atomic.Value
 	creates, cached, sends, cancels, reads atomic.Int32
+	cards, lookups                         atomic.Int32
 }
 
 func must(t *testing.T, err error) {
@@ -233,7 +234,7 @@ func TestReceipts(t *testing.T) {
 	if _, err = stranger.Lookup(ctx, task.Handle()); !errors.Is(err, agent.ErrDenied) {
 		t.Fatal("other principal", err)
 	}
-	for _, mode := range []string{"foreign", "future", "signature", "tamper", "role", "denied"} {
+	for _, mode := range []string{"foreign", "future", "signature", "tamper", "role", "legacy", "missing", "denied"} {
 		f.mode.Store(mode)
 		if _, err = x.Lookup(ctx, task.Handle()); err == nil {
 			t.Fatal(mode)
@@ -379,6 +380,7 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
+	w.Header().Set("Content-Type", "application/json")
 	enc := json.NewEncoder(w)
 	const root = "/edge/v1/projects/root/subprojects"
 	const agents = "/edge/v1/projects/child/agents"
@@ -387,11 +389,11 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	const recovery = "https://corgi.internal/ext/recovery/v1"
 	base := "http://" + r.Host + alias
 	child := object{"id": "child", "externalProjectId": id("collie", "org", "ws"), "parentProjectId": "root", "status": "AVAILABLE", "permissions": object{"access": true}}
-	if mode == "parent" {
+	if mode == "parent" || mode == "foreign-create" {
 		child["parentProjectId"] = "foreign"
 	}
 	cardURL := base + "/.well-known/agent-card.json"
-	item := object{"alias": "triage", "cardUrl": cardURL, "agentCardUrl": cardURL, "status": "available", "a2aHttpUrl": base + "/http", "businessContractSchema": object{"type": "object"}}
+	item := object{"alias": "triage", "cardUrl": cardURL, "status": "available", "a2aHttpUrl": base + "/http", "businessContractSchema": object{"type": "object"}}
 	if mode == "origin" {
 		item["cardUrl"] = "https://other.invalid"
 	}
@@ -409,11 +411,15 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		enc.Encode(object{"items": []object{}})
 		return
 	case "GET " + root:
+		if mode == "lost-create" && f.creates.Load() > 0 {
+			w.WriteHeader(503)
+			return
+		}
 		if r.URL.Query().Get("externalProjectId") != child["externalProjectId"] {
 			t.Error("external ID")
 		}
 		items := []object{}
-		if f.creates.Load() > 0 {
+		if f.creates.Load() > 0 || mode == "parent" {
 			items = append(items, child)
 		}
 		enc.Encode(object{"subprojects": items})
@@ -424,7 +430,7 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 			t.Error("creation")
 		}
 		f.creates.Add(1)
-		if mode == "lost-create" {
+		if mode == "lost-create" || mode == "recover-create" {
 			w.WriteHeader(503)
 			return
 		}
@@ -434,6 +440,10 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		enc.Encode(child)
 		return
 	case "GET /edge/v1/.well-known/jwks.json":
+		if mode == "keys-unavailable" {
+			w.WriteHeader(503)
+			return
+		}
 		kid := "key"
 		if mode == "wrong-key" {
 			kid = "other"
@@ -463,6 +473,15 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		enc.Encode(item)
 		return
 	case "GET " + alias + "/.well-known/agent-card.json":
+		count := f.cards.Add(1)
+		if mode == "expire" && count == 2 {
+			select {
+			case <-r.Context().Done():
+			case <-time.After(2 * time.Second):
+				t.Error("expired query not cancelled")
+			}
+			return
+		}
 		exts := []object{{"uri": sdk.ReceiptURI}}
 		if mode != "unsupported" {
 			exts = append(exts, object{"uri": recovery, "params": object{"lookupByMessageId": true, "retention": "taskLifetime"}})
@@ -485,13 +504,32 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		return
 	case "POST " + api + "/message:send":
 		f.sends.Add(1)
+		if mode == "forbidden" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		if mode == "rudy" {
+			var payload map[string]json.RawMessage
+			if json.NewDecoder(r.Body).Decode(&payload) != nil || payload["metadata"] != nil {
+				t.Error("local policy sent")
+			}
+			var message map[string]json.RawMessage
+			if json.Unmarshal(payload["message"], &message) != nil || message["metadata"] != nil {
+				t.Error("unexpected message metadata")
+			}
+			var parts []map[string]json.RawMessage
+			if json.Unmarshal(message["parts"], &parts) != nil || len(parts) != 1 || len(parts[0]) != 1 || parts[0]["data"] == nil {
+				t.Error("expected one data part")
+			}
+			break
+		}
 		var body struct {
 			Message struct {
 				MessageID, Role string
 				Parts           []map[string]json.RawMessage
 			}
 		}
-		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Message.MessageID != f.task.Attempt || body.Message.Role != "ROLE_USER" || len(body.Message.Parts) != 1 || body.Message.Parts[0]["data"] == nil || r.Header.Get("A2A-Extensions") != sdk.ReceiptURI {
+		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Message.MessageID != f.task.Attempt || body.Message.Role != "ROLE_USER" || len(body.Message.Parts) != 1 || body.Message.Parts[0]["data"] == nil || r.Header.Get("A2A-Extensions") != sdk.ReceiptURI+", "+sdk.ResourcesURI+", "+sdk.UsageURI {
 			t.Error("send")
 		}
 		if mode == "lost" {
@@ -504,6 +542,7 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	case "GET " + api + "/tasks":
+		f.lookups.Add(1)
 		if r.Header.Get("Corgi-Message-Id") != b64.EncodeToString([]byte(f.task.Attempt)) || r.Header.Get("A2A-Extensions") != recovery {
 			t.Error("lookup")
 		}
@@ -514,6 +553,10 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Corgi-Lookup", "found")
+		if page, ok := strings.CutPrefix(mode, "page:"); ok {
+			w.Write([]byte(page))
+			return
+		}
 		ctx := "ctx"
 		if mode == "wrong-context" {
 			ctx = "foreign"
@@ -535,6 +578,9 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	}
 	state := "TASK_STATE_WORKING"
 	task := object{"id": "job", "contextId": "ctx"}
+	if mode == "no-context" {
+		delete(task, "contextId")
+	}
 	switch mode {
 	case "partial", "cancelled":
 		state = "TASK_STATE_CANCELED"
@@ -542,7 +588,7 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		state = "TASK_STATE_FAILED"
 	case "rejected":
 		state = "TASK_STATE_REJECTED"
-	case "completed", "tamper", "future", "foreign", "role", "signature":
+	case "completed", "keys-unavailable", "tamper", "future", "foreign", "role", "signature", "legacy", "missing":
 		state = "TASK_STATE_COMPLETED"
 		result := f.result
 		if mode == "role" {
@@ -552,7 +598,11 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		if mode == "future" {
 			issued = issued.Add(time.Hour)
 		}
-		receipt := object{"receiptId": "receipt", "taskId": "job", "nodeId": "node", "attemptId": "remote", "issuedAt": issued.UTC().Format(time.RFC3339Nano), "outputSha256": digest(result)}
+		receipt := object{"receiptId": "receipt", "taskId": "job", "agentId": "node", "attemptId": "remote", "issuedAt": issued.UTC().Format(time.RFC3339Nano), "outputSha256": digest(result)}
+		if mode == "legacy" {
+			receipt["nodeId"] = receipt["agentId"]
+			delete(receipt, "agentId")
+		}
 		if mode == "foreign" {
 			receipt["taskId"] = "other"
 		}
@@ -564,7 +614,9 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		if mode == "signature" {
 			receipt["jws"] = input + "." + f.sign("other")
 		}
-		task["metadata"] = object{sdk.ReceiptURI: receipt}
+		if mode != "missing" {
+			task["metadata"] = object{sdk.ReceiptURI: receipt}
+		}
 		task["artifacts"] = []object{{"parts": []object{{"data": result}}}}
 	}
 	task["status"] = object{"state": state}
@@ -572,6 +624,27 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		enc.Encode(object{"task": task})
 	} else {
 		enc.Encode(task)
+	}
+}
+
+func TestForeignCreateStaysUnconfirmed(t *testing.T) {
+	f := setup(t)
+	f.mode.Store("foreign-create")
+	if _, err := Open(t.Context(), f.cfg); !errors.Is(err, ErrUnknown) || f.creates.Load() != 1 {
+		t.Fatal("unconfirmed creation", err)
+	}
+	if _, err := Restore(f.cfg); err == nil {
+		t.Fatal("foreign binding")
+	}
+}
+
+func TestRecoverCreate(t *testing.T) {
+	f := setup(t)
+	f.mode.Store("recover-create")
+	g, err := Open(t.Context(), f.cfg)
+	must(t, err)
+	if g.ProjectID() != "child" || f.creates.Load() != 1 || f.sends.Load() != 0 {
+		t.Fatal("expected one recovered creation and no dispatch")
 	}
 }
 

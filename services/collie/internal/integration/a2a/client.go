@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -52,6 +53,7 @@ type Client struct {
 	cfg    Config
 	origin string
 	http   *http.Client
+	roots  *x509.CertPool
 }
 
 func New(c Config) (*Client, error) {
@@ -90,7 +92,7 @@ func New(c Config) (*Client, error) {
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		}}
-	return &Client{c, "https://" + u.Host, &http.Client{Transport: tr, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
+	return &Client{cfg: c, origin: "https://" + u.Host, http: &http.Client{Transport: tr, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 func (c *Client) formal() bool {
 	return c.cfg.Mode == "execution" && len(c.cfg.PublicKey) == ed25519.PublicKeySize && filepath.IsAbs(c.cfg.Dir) && c.cfg.VerifyEvidence != nil

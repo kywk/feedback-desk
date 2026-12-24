@@ -12,11 +12,11 @@ python3 -B tests/e2e/v1/r13/smoke.py --collie
 python3 -B tests/e2e/v1/r13/smoke.py
 ```
 
-只從 ~/workspace/corgi 匯出 `4d7acc01b36a30d582314e8d586b8b737e733935` 的追蹤檔，管理請求依該版 `contracts/openapi-v1.json`。以本機 ~/go/pkg/mod/cache/download 當唯讀 file proxy，依 go.sum 驗證，缺件即停止。每輪使用新的 smoke-* 目錄、Go 快取、隨機回環埠及 PG、Redis bind。Flyway 在 PG 網路命名空間執行 migrate、validate，從範本複製空庫。只編譯隔離副本的 Gateway 測試執行檔，主測試只選 TestR13。
+只從 ~/workspace/corgi 匯出 `df0f16328cf4b87452bf1d6907dce1f186fe3e79` 的追蹤檔，管理請求依該版 `contracts/openapi-v1.json`。以本機 ~/go/pkg/mod/cache/download 當唯讀 file proxy，依 go.sum 驗證，缺件即停止。每輪使用新的 smoke-* 目錄、Go 快取、隨機回環埠及 PG、Redis bind。Flyway 在 PG 網路命名空間執行 migrate、validate，從範本複製空庫。只編譯隔離副本的 Gateway 測試執行檔，主測試只選 TestR13。
 
 兩種模式都讀取 Agent 詳情，以 `publishableRevision` 送審並檢查 `requestedAt`。第二位管理員核准後，核對 `published` 和 `publicationRevision`，沒有新候選版本就不送審。SDK 基線另在首次送審前修改草稿，確認舊版送審回 409，重讀後才送新版。
 
-同一時間僅啟動一輪。先依專案建置說明預備 tools/mod 的 Go 下載快取。另見[工單生命週期與六項協定控制案例](lifecycle/README.md)。
+同一時間僅啟動一輪。Collie 模式從 HEAD 匯出程式，先確認候選變更已包含在該提交。以 AIREDALE_V1_GO_MODCACHE 指定含 Rudy v0.1.2 與官方 SDK v0.1.0 的離線快取，預設使用 r13/tools/mod。另見[工單生命週期與六項協定控制案例](lifecycle/README.md)。
 
 ## Collie adapter 跨庫開發驗證
 

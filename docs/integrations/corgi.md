@@ -2,12 +2,12 @@
 
 [R13 設計](../architecture/ai-integration.md) · [ADR 0020](../adr/0020-external-a2a-corgi-sdk.md) · [驗收](../tracking/acceptance-r13.md)
 
-Gateway 與探索契約採 Corgi `4d7acc01b36a30d582314e8d586b8b737e733935` 的 `contracts/openapi-v1.json`。Collie 使用 [Go SDK](../../contracts/agents/R13.md) 與 A2A。SDK 固定於 `872434964e2efabc7c05486f423a22094f1c5d24`，兩版的 `sdks/go` 子樹相同。只有 [R13 跨庫測試](../../tests/e2e/v1/r13/README.md) 呼叫 Corgi 管理 API 來準備合成 Agent 與雙人覆核。受信的 GetTask 停止證據另需[獨立觀測與對帳](../../services/collie/cmd/collie-worker/README.md)，不支援或缺證時留待查核。
+[Rudy 導入紀錄](../tracking/devlog/rudy.md) 的本機 Gateway 固定 df0f1632，正式 SDK 固定 v0.1.0，Rudy 固定 v0.1.2。子案查找與建立使用 Rudy，目錄與正式派工沿用 SDK，候選入口已通過本機驗收，待使用者決定切換。實站版本未確認。停止證據及回條的執行者欄位為 agentId，舊 nodeId 無效。Collie 本地獨立觀測的 NodeID 欄位維持原名。只有 [R13 跨庫測試](../../tests/e2e/v1/r13/README.md) 呼叫 Corgi 管理 API 來準備合成 Agent 與雙人覆核。受信的 GetTask 停止證據另需[獨立觀測與對帳](../../services/collie/cmd/collie-worker/README.md)，不支援或缺證時留待查核。
 
 | 步驟 | SDK 與必要核對 |
 | --- | --- |
 | 建立連線 | NewClient 使用可信 Gateway 基址，保留部署前綴，不重複加 /v1。管理員預先核發 Bearer 憑證，沒有消費端自助註冊或專用握手呼叫 |
-| 佈建 | ListSubprojects、CreateSubproject、GetSubproject。使用 /v1/projects/{parent}/subprojects、externalProjectId、name 及 Idempotency-Key。移除 /children 與 externalId 假設 |
+| 佈建 | Rudy EnsureSubproject 查找或建立，官方 SDK GetSubproject 另驗存取權與狀態。使用 /v1/projects/{parent}/subprojects、externalProjectId、name 及 Idempotency-Key。移除 /children 與 externalId 假設 |
 | 探索 | ListAgents 處理分頁與 304。即使清單未變，仍以 GetAgent 核對 alias、正式專案、status 與 cardUrl。只選 `available`，遇到 `paused` 保留別名，下次同步或派工前重新探索。另驗卡片簽章及受信介面，新目標不自動取得角色 |
 | 委派 | SendMessage 使用 A2A 1.0、唯一 messageId、ROLE_USER 與單一 data Part，承載[角色輸入](../../contracts/agents/input.schema.json)。確認所選目標支援業務契約。保存 task.id 和 contextId |
 | 復原 | 已知 ID 用 GetTask，取消用 CancelTask。遺失 ID 時依 SupportsRecovery、GetTaskByMessageID 查回同一 messageId。未支援、查無或拒權均不得視為未送達 |

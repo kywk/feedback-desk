@@ -2,7 +2,6 @@ package corgi
 
 import (
 	"bytes"
-	"crypto/ed25519"
 	"encoding/base64"
 	"encoding/json"
 	"reflect"
@@ -10,7 +9,7 @@ import (
 	"strings"
 
 	"collie/internal/agent"
-	sdk "github.com/whippet/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
 )
 
 var b64 = base64.RawURLEncoding.Strict()
@@ -46,7 +45,7 @@ func (g *Gateway) pinned(keys sdk.JWKS) (sdk.JWK, error) {
 
 // Fixed Gateway cards contain ASCII property names, strings, booleans,
 // arrays and objects. Restrict JCS to this subset, rejecting other values.
-func cardPayload(doc sdk.Object) ([]byte, error) {
+func validCardFields(doc sdk.Object) bool {
 	delete(doc, "signatures")
 	var valid func(any) bool
 	valid = func(v any) bool {
@@ -77,16 +76,7 @@ func cardPayload(doc sdk.Object) ([]byte, error) {
 		}
 		return true
 	}
-	if !valid(map[string]any(doc)) {
-		return nil, agent.ErrInvalid
-	}
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(doc); err != nil {
-		return nil, err
-	}
-	return bytes.TrimSuffix(buf.Bytes(), []byte("\n")), nil
+	return valid(map[string]any(doc))
 }
 
 func verifyCard(raw []byte, key sdk.JWK, a sdk.Agent) (Target, error) {
@@ -114,9 +104,8 @@ func verifyCard(raw []byte, key sdk.JWK, a sdk.Agent) (Target, error) {
 	sig := c.Signatures[0]
 	header := decode(sig["protected"])
 	var h sdk.Object
-	payload, err := cardPayload(doc)
-	if err != nil || !uniqueJSON(header) || json.Unmarshal(header, &h) != nil || len(h) != 3 || h["alg"] != "EdDSA" || h["kid"] != key.Kid || h["typ"] != "JOSE" ||
-		!ed25519.Verify(decode(key.X), []byte(sig["protected"]+"."+b64.EncodeToString(payload)), decode(sig["signature"])) {
+	if !validCardFields(doc) || !uniqueJSON(header) || json.Unmarshal(header, &h) != nil || len(h) != 3 || h["alg"] != "EdDSA" || h["kid"] != key.Kid || h["typ"] != "JOSE" ||
+		!sdk.VerifyCard(raw, sdk.JWKS{Keys: []sdk.JWK{key}}) {
 		return zero, agent.ErrDenied
 	}
 	// Only the pinned Gateway Bearer scheme is supported.

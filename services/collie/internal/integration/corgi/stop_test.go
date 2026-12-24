@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
-	sdk "github.com/whippet/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
 )
 
 func TestStopLookup(t *testing.T) {
@@ -25,7 +25,7 @@ func TestStopLookup(t *testing.T) {
 	tick := time.Now().UnixMilli() - 5000
 	expected := StopExpectation{AttemptID: "outbound", NodeID: "worker", DispatchedAtMs: tick - 1, EffectsRef: "checked-effects", SubtasksRef: "checked-children"}
 	response := func(change func(object)) {
-		stop := object{"taskId": "job", "attemptId": "outbound", "nodeId": "worker", "canceledAtMs": tick, "stoppedAtMs": tick + 1, "releasedAtMs": tick + 2}
+		stop := object{"taskId": "job", "attemptId": "outbound", "agentId": "worker", "canceledAtMs": tick, "stoppedAtMs": tick + 1, "releasedAtMs": tick + 2}
 		if change != nil {
 			change(stop)
 		}
@@ -56,7 +56,8 @@ func TestStopLookup(t *testing.T) {
 	for name, change := range map[string]func(object){
 		"wrong task":      func(s object) { s["taskId"] = "foreign" },
 		"local attempt":   func(s object) { s["attemptId"] = task.Attempt },
-		"wrong node":      func(s object) { s["nodeId"] = "other" },
+		"legacy node":     func(s object) { s["nodeId"] = s["agentId"]; delete(s, "agentId") },
+		"wrong agent":     func(s object) { s["agentId"] = "other" },
 		"exit only":       func(s object) { delete(s, "releasedAtMs") },
 		"release only":    func(s object) { delete(s, "stoppedAtMs") },
 		"reversed":        func(s object) { s["releasedAtMs"] = tick },

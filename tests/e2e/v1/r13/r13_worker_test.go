@@ -14,8 +14,8 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	corgi "github.com/kywk/corgi/sdks/go"
 	"github.com/whippet/corgi/internal/scheduler/outbound"
-	corgi "github.com/whippet/corgi/sdks/go"
 )
 
 var lostCancel = errors.New("injected response loss")
@@ -110,7 +110,7 @@ func observeStop(t *testing.T, client *corgi.Client, a corgi.Agent, req outbound
 			md, _ := task["metadata"].(map[string]any)
 			stop, _ := md[corgi.StopURI].(map[string]any)
 			status, _ := task["status"].(map[string]any)
-			if task["id"] != req.TaskID || status["state"] != "TASK_STATE_CANCELED" || stop["taskId"] != req.TaskID || stop["attemptId"] != req.AttemptID || stop["nodeId"] != agent {
+			if task["id"] != req.TaskID || status["state"] != "TASK_STATE_CANCELED" || stop["taskId"] != req.TaskID || stop["attemptId"] != req.AttemptID || stop["agentId"] != agent {
 				t.Fatalf("wrong %s execution", phase)
 			}
 			for _, key := range []string{"stoppedAtMs", "releasedAtMs"} {

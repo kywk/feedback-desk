@@ -162,32 +162,23 @@ process.stdout.write(JSON.stringify(versions));
 
 
 def build_inputs(release, source, go, env):
-    sdk = relative(release["sdkSource"])
     workspace = json.loads(output([go, "work", "edit", "-json"], source, env))
     modules = {relative(item["DiskPath"]) for item in workspace["Use"]}
-    require({sdk, Path("contracts/agents/routing"), Path("runtimes/agent-runtime"),
+    require({Path("contracts/agents/routing"), Path("runtimes/agent-runtime"),
              Path("services/collie")} <= modules, "Go workspace 缺少 AI 模組")
-    check = output([sys.executable, "-I", "-B", "contracts/agents/check-sdk.py"], source, env)
-    match = re.fullmatch(r"Corgi SDK ([0-9a-f]{40}) ([0-9a-f]{40})", check)
-    require(match, "SDK 版本驗證失敗")
-    version = re.search(r"(?m)^\s*github.com/whippet/corgi/sdks/go (v0\.0\.0-\d{14}-[a-f0-9]{12})$",
-                        (source / "services/collie/go.mod").read_text())
-    require(version and version[1].endswith(match[1][:12]), "SDK 模組與來源版本不符")
+    output([sys.executable, "-I", "-B", "contracts/agents/check-sdk.py", go], source, env)
     inputs = [Path("go.work"), Path("go.work.sum"), Path("pnpm-lock.yaml")]
     inputs.extend(module / "go.mod" for module in modules)
     inputs.extend(module / "go.sum" for module in modules if (source / module / "go.sum").is_file())
-    return {"corgi": {"commit": match[1], "tree": match[2], "version": version[1]},
+    return {"aiModules": release["aiModules"],
             "sha256": {str(path): sha256(source / path) for path in inputs},
             "workers": {name: release["artifacts"][name]["path"] for name in release["aiWorkers"]}}
 
 
 def copy_contracts(release, source, stage):
-    # The upstream SDK is a build input only. Do not redistribute its source.
-    sdk = relative(release["sdkSource"])
     for path in regular_files(source / relative(release["contracts"])):
         rel = path.relative_to(source)
-        if sdk not in rel.parents:
-            copy_file(path, stage / rel)
+        copy_file(path, stage / rel)
 
 
 def assemble(layout, sha, source, stage, go, env, images, inputs):

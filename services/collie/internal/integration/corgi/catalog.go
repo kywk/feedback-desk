@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"collie/internal/agent"
-	sdk "github.com/whippet/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
 )
 
 type Target struct {
@@ -38,17 +38,16 @@ func (g *Gateway) inspect(ctx context.Context, c *sdk.Client, tr *capture, a sdk
 		return zero, remoteError(err)
 	}
 	var d struct {
-		ProjectID, Status, AgentCardURL, A2AHTTPURL string
-		Available                                   *bool
-		BusinessContractSchema                      json.RawMessage
+		ProjectID string
+		Available *bool
 	}
-	if got != a || json.Unmarshal(tr.raw, &d) != nil || d.ProjectID != "" && d.ProjectID != g.project ||
-		d.AgentCardURL != a.CardURL || d.A2AHTTPURL != strings.TrimSuffix(a.CardURL, "/.well-known/agent-card.json")+"/http" ||
-		d.Status != "available" && d.Status != "paused" || d.Available != nil && *d.Available != (d.Status == "available") {
+	if got.Alias != a.Alias || got.CardURL != a.CardURL || json.Unmarshal(tr.raw, &d) != nil || d.ProjectID != "" && d.ProjectID != g.project ||
+		got.A2AHTTPURL != strings.TrimSuffix(a.CardURL, "/.well-known/agent-card.json")+"/http" ||
+		got.Status != "available" && got.Status != "paused" || d.Available != nil && *d.Available != (got.Status == "available") {
 		return zero, agent.ErrDenied
 	}
-	if d.Status == "paused" {
-		return Target{Alias: a.Alias, Status: d.Status}, nil
+	if got.Status == "paused" {
+		return Target{Alias: a.Alias, Status: got.Status}, nil
 	}
 	var target Target
 	tr.card = func(raw []byte) error {
@@ -60,7 +59,7 @@ func (g *Gateway) inspect(ctx context.Context, c *sdk.Client, tr *capture, a sdk
 	if err != nil {
 		return zero, remoteError(err)
 	}
-	target.Status, target.Recovery, target.BusinessContractSchema = d.Status, support, d.BusinessContractSchema
+	target.Status, target.Recovery, target.BusinessContractSchema = got.Status, support, got.BusinessContractSchema
 	return target, nil
 }
 
@@ -110,7 +109,7 @@ func (g *Gateway) Catalog(ctx context.Context) (Snapshot, error) {
 		}
 		pages[cursor] = p
 		for _, a := range p.Items {
-			if !segment.MatchString(a.Alias) || a != g.agent(a.Alias) || seen[a.Alias] {
+			if !segment.MatchString(a.Alias) || a.CardURL != g.agent(a.Alias).CardURL || seen[a.Alias] {
 				return zero, agent.ErrDenied
 			}
 			seen[a.Alias] = true

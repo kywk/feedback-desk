@@ -12,7 +12,7 @@ import (
 	"unicode/utf8"
 
 	"collie/internal/agent"
-	sdk "github.com/whippet/corgi/sdks/go"
+	sdk "github.com/kywk/corgi/sdks/go"
 )
 
 // Each operation owns its transport. In particular, recovery fetches the card

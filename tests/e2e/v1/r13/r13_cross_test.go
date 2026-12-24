@@ -16,8 +16,8 @@ import (
 	sdk "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	corgi "github.com/kywk/corgi/sdks/go"
 	"github.com/whippet/corgi/internal/scheduler/outbound"
-	corgi "github.com/whippet/corgi/sdks/go"
 )
 
 // Count actual HTTP sends, including any attempts hidden by remote deduplication.

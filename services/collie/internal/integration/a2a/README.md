@@ -1,5 +1,7 @@
 # R13-03 外部 A2A 裝配
 
+正式執行保留現有程式。自訂 urn:collie:external:execution:1 的訊息查回、冪等標頭、請求 metadata 與簽章由 Collie 維護，待第二個專案需要再提共用。諮詢沿用 Consult。候選 consultRudy 使用 v0.1.2 的指定 IP、原主機 TLS 與名片摘要，維持外部 2 MiB 限制。已驗證拒絕重複的協定欄位和 ROLE_USER。切換待使用者決定。候選流程用私有絕對目錄的 consult-send- 與 consult-task- 記錄意圖及意外收到的任務，重複操作鍵不重送。
+
 ## 05 與 06 的接點
 
 1. 05 依 routing.Resolve 分流，只把 external、a2a_1.0、連線 kind a2a 交給 New(Config)。每個核准端點對應一個助手。Instance 留空。不得從卡片、工單或助手回覆決定目的地、密鑰或權限。

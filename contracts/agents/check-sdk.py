@@ -1,35 +1,24 @@
-"""Verify the complete, unmodified Corgi SDK even without an upstream checkout."""
-from hashlib import sha1
+"""Check selected modules and pinned checksums in workspace and standalone builds."""
+import json
+import os
 from pathlib import Path
 from subprocess import check_output
 import sys
 
-COMMIT = "872434964e2efabc7c05486f423a22094f1c5d24"
-TREE = "51c592dae3144abf7e0edc851831dfa240321d9e"
-
-
-def git_object(kind, data):
-    return sha1(f"{kind} {len(data)}\0".encode() + data).digest()
-
-
-def tree(directory):
-    entries = bytearray()
-    for path in sorted(directory.iterdir()):
-        if path.is_symlink() or path.stat().st_mode & 0o111 and path.is_file():
-            raise SystemExit(f"unexpected SDK mode: {path}")
-        if path.is_dir():
-            mode, digest = "40000", tree(path)
-        else:
-            mode, digest = "100644", git_object("blob", path.read_bytes())
-        entries.extend(f"{mode} {path.name}\0".encode() + digest)
-    return git_object("tree", entries)
-
-
-if len(sys.argv) == 2:
-    upstream = check_output(["git", "-C", sys.argv[1], "rev-parse", COMMIT + ":sdks/go"])
-    if upstream.decode().strip() != TREE:
-        raise SystemExit("Corgi source tree mismatch")
-sdk = Path(__file__).parent / "corgi/sdks/go"
-if sdk.is_symlink() or tree(sdk).hex() != TREE:
-    raise SystemExit("packaged Corgi SDK mismatch")
-print("Corgi SDK", COMMIT, TREE)
+root = Path(__file__).resolve().parents[2]
+collie = root / "services/collie"
+go = sys.argv[1] if len(sys.argv) > 1 else "go"
+pins = json.loads((root / "deploy/v1/layout.json").read_text())["release"]["aiModules"]
+if set(pins) != {"github.com/kywk/rudy", "github.com/kywk/corgi/sdks/go"}:
+    raise SystemExit("unexpected AI dependencies")
+sums = (collie / "go.sum").read_text().splitlines()
+for work in ("off", str(root / "go.work")):
+    env = dict(os.environ, GOWORK=work)
+    for name, pin in pins.items():
+        selected = json.loads(check_output([go, "list", "-mod=readonly", "-m", "-json", name],
+                                           cwd=collie, env=env))
+        if ("Replace" in selected or selected.get("Version") != pin["version"]
+                or selected.get("Sum") != pin["sum"]
+                or f'{name} {pin["version"]} {pin["sum"]}' not in sums):
+            raise SystemExit(f"AI module mismatch: {name}")
+print("AI modules verified")

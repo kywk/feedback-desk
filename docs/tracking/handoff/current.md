@@ -1,5 +1,7 @@
 # Airedale｜R13 五波本機整合完成交接
 
+2026-12-24 [Rudy 導入紀錄](../devlog/rudy.md) 已升級 v0.1.2。重跑獨立 QA 原入口 7/7、候選 6/6，兩條入口均通過本機 Gateway df0f1632。Corgi 正式派工及外部諮詢保留原入口，待 Rudy PM 唯讀驗收及使用者決議。外部正式執行保留，代管模型最後處理。以下 R13 版本供追溯，不代表本分支已發布。
+
 五波已完成本機整合。Airedale 發行候選 `a612d65934ae55ee5c6a9b0f01a152ad1edec310`，Corgi `872434964e2efabc7c05486f423a22094f1c5d24`。各版獨立 QA 與分段回歸見[工程紀錄](../devlog/R13.md)及[逐項驗收](../acceptance-r13.md)。本機離線包位於 ~/workspace/tests/airedale/r13/pm/release/，未部署或推送。
 
 2026-12-23 已在 `8ac336da` 上以 Corgi `4d7acc01` 重驗 SDK 與 Collie 兩種跨庫模式，Go SDK 仍固定 `87243496`。切換前請依[接入說明](../../integrations/corgi.md)排空、對帳、重綁並重設預算。另有既存的 `TestWorkerFallbackPG` 測資與斷言落差，見[工程紀錄](../devlog/R13.md)。本次未更新發行包或切換實站。

@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	corgi "github.com/kywk/corgi/sdks/go"
 	"github.com/whippet/corgi/internal/artifact"
 	"github.com/whippet/corgi/internal/billing"
 	"github.com/whippet/corgi/internal/catalog"
@@ -26,7 +27,6 @@ import (
 	"github.com/whippet/corgi/internal/scheduler"
 	"github.com/whippet/corgi/internal/scheduler/dispatch"
 	"github.com/whippet/corgi/internal/scheduler/outbound"
-	corgi "github.com/whippet/corgi/sdks/go"
 )
 
 // Fixture wiring follows the pinned Corgi TestGatewaySeam2And3E2E.
@@ -60,7 +60,7 @@ func TestR13(t *testing.T) {
 	must(err)
 
 	for _, actor := range []string{"publisher", "reviewer"} {
-		must(ids.CreateAdmin(ctx, identity.AdminUser{ID: actor, Login: actor, Enabled: true}, ""))
+		must(ids.CreateAdmin(ctx, identity.AdminUser{ID: actor, Login: actor, Enabled: true}))
 		must(ids.SetRole(ctx, actor, identity.Assignment{Scope: identity.Scope{WorkspaceID: "w"}, Role: "workspace admin"}))
 	}
 
@@ -88,7 +88,7 @@ func TestR13(t *testing.T) {
 	dStore := dispatch.NewStore(db)
 	dSvc, err := dispatch.NewService(dispatch.Config{
 		Store: dStore, Engine: engine, Outbound: hub, Billing: bills,
-		Direct: newDirectRunner(kr, allow), Redis: rdb, TaskTimeout: time.Hour,
+		Direct: newDirectRunner(kr, allow, 0), Redis: rdb, TaskTimeout: time.Hour,
 	})
 	must(err)
 	hub.OnDispatchRoster = dSvc.HandleRoster
@@ -107,7 +107,7 @@ func TestR13(t *testing.T) {
 	_, statErr := os.Stat("adapter")
 	cross := statErr == nil
 	if cross {
-		t.Setenv("GATEWAY_SUBPROJECT_CREATORS", "c1")
+		g.cfg.SubprojectCreators = []string{"c1"}
 	}
 	h, err := g.handler(config.All)
 	must(err)
@@ -168,7 +168,7 @@ func TestR13(t *testing.T) {
 		publish(wrkAg, http.StatusConflict)
 	}
 	draft := detail()
-	rev := publish(draft, http.StatusOK)
+	rev := publish(draft, http.StatusCreated)
 	if rev == nil || rev["requestedAt"] == nil || rev["status"] != "pending" {
 		t.Fatal("expected a pending review for the current draft")
 	}
@@ -177,7 +177,7 @@ func TestR13(t *testing.T) {
 	if live["published"] != true || live["publicationRevision"] != draft["publishableRevision"] {
 		t.Fatal("approved revision is not live")
 	}
-	if publish(live, http.StatusOK) != nil {
+	if publish(live, http.StatusCreated) != nil {
 		t.Fatal("already approved content was submitted again")
 	}
 	wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "/v1/upstream/outbound/connect"

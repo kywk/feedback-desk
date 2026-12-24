@@ -1,6 +1,8 @@
 # R13-02｜Collie 的 Corgi 接入
 
-使用 [01 固定的 Go SDK](../../../../../contracts/agents/R13.md)。基準為 Airedale `c38a20599468557185dc9914117f0aa582318c7e` 與 Corgi `872434964e2efabc7c05486f423a22094f1c5d24`。套件提供串接介面，正式服務裝配和獨立實機驗收另追。
+Rudy 目錄與任務候選流程僅供測試。新版證據保留同次 Get 的成果位元組及回條，舊 Task 仍可離線重驗。已從 Get 讀取上下文與時間戳。v0.1.2 拒絕衝突的協定欄位。狀態不明且任務 ID 明確時保存任務紀錄，另驗查件權後直接 Get，不重送。清單與任務最外層不得有重複鍵。成果 RawOutput 由 Collie 重驗。回應上限 4 MiB。正式切換待使用者決定。查回以 taskId 識別，採用 Get 的上下文並比對本機既有紀錄，忽略訊息清單的上下文。
+
+使用 [固定模組](../../../../../contracts/agents/R13.md)。Rudy v0.1.2 負責未綁定時的子案查找與建立，已知子案以官方 SDK 複核。目錄及任務仍走官方 SDK，詳見[切換紀錄](../../../../../docs/tracking/devlog/rudy.md)。回條與停止證據都要求 agentId。建案回應遺失時可以立即查回，確認唯一對應且驗權成功才綁定。結果不明保留原鍵，禁止另建。
 
 ## 05 管理與派工裝配
 
@@ -9,7 +11,7 @@
 3. 啟用時呼叫 `Open(ctx, cfg) (*Gateway, error)`。持久化 `g.ExternalProjectID()`、`g.ProjectID()` 與提供者版本。重啟或輪替帶回 Config.Project。無紀錄才按外部 ID 列舉，明確空清單才使用穩定鍵建立。已知子案核對失敗不重建。停用時由 05 撤銷派工和目錄資格，保留對應與日誌。
 4. 啟用、手動及定時同步使用 `g.Catalog(ctx) (Snapshot, error)`。同一身分和版本可重用 Gateway，按頁保留 ETag。每次重驗 GetAgent 與可用目標卡片。Snapshot 含 ProjectID、SyncedAt、Targets。Target 提供 Alias、Name、Description、Version、Status、Capabilities、BusinessContractSchema、Recovery。暫停目標僅保留識別與狀態。05 合併同範圍同步，核對當前授權版本後整批替換，失敗須使舊候選失效。
 5. 指定 `Config.Approve func(context.Context, Target, string, []string) bool`。依正式子案、alias、發布版本、業務 Schema、角色及必要能力比對已核准的角色輸入與成果契約。簽章卡片只有技能標籤，無 Collie 角色授權。未注入一律拒送。既有 worker 仍須由 05 接入此核准流程。Discover 成功回傳受信 cardUrl，SDK 自行選路。
-6. Dispatch 提交後用 `g.Bind(task, check)`。Check 每次驗身分、租約、來源、工作區、授權、外送、目的與操作。Send 使用 Attempt 作唯一 messageId，先持久化意圖。結果未知進對帳，禁止重送與備援。切換前排空或人工隔離舊工作，保留舊資料，不提供雙送或舊格式讀取。
+6. Dispatch 提交後用 `g.Bind(task, check)`。Check 每次驗身分、租約、來源、工作區、授權、外送、目的與操作。Send 使用 Attempt 作唯一 messageId，先持久化意圖。結果未知進對帳，禁止重送與備援。切換前排空或人工隔離舊工作，保留舊資料，禁止雙送，保留舊證據重驗。
 
 ## 查回與證據
 

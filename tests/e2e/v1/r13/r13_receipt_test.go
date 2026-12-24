@@ -12,8 +12,8 @@ import (
 	sdk "github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
+	corgi "github.com/kywk/corgi/sdks/go"
 	"github.com/whippet/corgi/internal/scheduler/outbound"
-	corgi "github.com/whippet/corgi/sdks/go"
 )
 
 // Capture the very response decoded by the SDK, before data becomes a Go map.
@@ -84,7 +84,7 @@ func verifySuccess(t *testing.T, client *corgi.Client, a corgi.Agent, ws *websoc
 	}
 	original := raw.Artifacts[0].Parts[0].Data
 	receipt := task["metadata"].(map[string]any)[corgi.ReceiptURI].(map[string]any)
-	if string(original) != `{"result":"ok"}` || receipt["attemptId"] != req.AttemptID || receipt["nodeId"] != node || !corgi.VerifyReceipt(receipt, keys, id, original) {
+	if string(original) != `{"result":"ok"}` || receipt["attemptId"] != req.AttemptID || receipt["agentId"] != node || !corgi.VerifyReceipt(receipt, keys, id, original) {
 		t.Fatal("original receipt rejected")
 	}
 	// Same JSON value with different bytes must also fail.

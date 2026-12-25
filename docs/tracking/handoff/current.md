@@ -2,7 +2,7 @@
 
 2026-12-25 [Rudy v0.2.0](../devlog/rudy.md) 已接上 Collie 的 Corgi 目錄及正式派工，程式提交 b6a56aa 已通過隔離 Gateway 合成驗收。bb64b7c 已通過獨立驗收，SIT 由使用者安排。依 [SIT 手冊](../../deployment/rudy-sit.md)核對實站版號、在途數量及模型別名。回退使用同版 legacy，原紀錄繼續查回，禁止重送。外部 A2A 與代管模型維持原入口。
 
-選配 PostgreSQL 的代管派工、備援及租戶隔離回歸已通過。待辦為退回後審查歷史不可見，analysisapi/TestFresh 保留失敗，產品修正待另行核准。見[重現、影響及逐表核對](../devlog/collie-pg.md)。
+選配 PostgreSQL 的代管派工、備援及租戶隔離回歸已通過。失效方案的審查歷史已分開驗讀權與執行權，analysisapi/TestFresh 原斷言及四組選配 PostgreSQL 測試通過，待 PM 獨立驗收。見[重現、影響及逐表核對](../devlog/collie-pg.md)。
 
 以下 R13 版本供追溯，未含本次切換。
 

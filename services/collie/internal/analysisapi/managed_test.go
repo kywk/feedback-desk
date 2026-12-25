@@ -206,6 +206,7 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 			t.Setenv("COLLIE_REPOSITORY_ROOT", root)
 			must(json.Unmarshal(call("reviewer", "POST", path+"/actions", tag, string(body), 202).Body.Bytes(), &receipt))
 			call("reviewer", "GET", "/operations/"+receipt.OperationID, "", "", 200)
+			sentAtDecision := sent.Load()
 			history := func(active bool) {
 				t.Helper()
 				var view analysis.Analysis
@@ -215,7 +216,27 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 				}
 			}
 			history(decision == "approve")
+			hiddenHistory := func(reason string) {
+				t.Helper()
+				w := call("reviewer", "GET", path+"/analysis", "", "", 200)
+				var view analysis.Analysis
+				must(json.Unmarshal(w.Body.Bytes(), &view))
+				if len(view.History) != 0 || view.Rd != nil || view.Plan != nil {
+					t.Fatalf("%s: exposed restricted analysis", reason)
+				}
+				for _, private := range []string{a.Plan.Digest, second.RepositoryID, "src/main.go", review.Reason} {
+					if strings.Contains(w.Body.String(), private) {
+						t.Fatalf("%s: exposed %q", reason, private)
+					}
+				}
+			}
 			switch event {
+			case "reject":
+				checkHistoryAccess(t, s, pins, path, binding)
+				pins[refID] = "sha256:" + strings.Repeat("0", 64)
+				hiddenHistory("invalid evidence digest")
+				pins[refID] = pin
+				history(false)
 			case "supplement":
 				tag := call("reporter", "GET", path, "", "", 200).Header().Get("ETag")
 				call("reporter", "POST", path+"/messages", tag, `{"body":"new input","visibility":"public"}`, 202)
@@ -228,6 +249,7 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 					if !strings.Contains(call("developer", "GET", path, "", "", 200).Body.String(), `"control":"blocked"`) {
 						t.Fatal("revocation did not block immediately")
 					}
+					hiddenHistory("second repository grant revoked")
 					if grant() != second.Config.GrantID {
 						t.Fatal("grant identity changed")
 					}
@@ -297,6 +319,10 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 			if !strings.Contains(detail.Body.String(), `"control":"blocked"`) {
 				t.Fatal(detail.Body)
 			}
+			// A new request with the current ETag must not reuse the old decision.
+			call("reviewer", "POST", path+"/actions", detail.Header().Get("ETag"), string(body), 412)
+			checkStoppedPlan(t, s, pins, a)
+			history(false)
 			if event == "rules" {
 				cancel()
 				<-done
@@ -304,6 +330,11 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 				if !strings.Contains(call("developer", "GET", path, "", "", 200).Body.String(), `"inputRevision":"i2"`) {
 					t.Fatal("not resumed")
 				}
+				history(false)
+				checkStoppedPlan(t, s, pins, a)
+			}
+			if sent.Load() != sentAtDecision {
+				t.Fatal("dispatched again after review")
 			}
 			t.Log("T18 to T19", decision, "blocked", event)
 			return

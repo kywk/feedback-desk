@@ -12,6 +12,7 @@ import (
 
 	"collie/internal/analysis"
 	"collie/internal/analysisworker"
+	"collie/internal/policy"
 	"collie/internal/repository"
 	"collie/internal/ticket"
 	"github.com/jackc/pgx/v5"
@@ -47,6 +48,13 @@ func (pins Pins) inspect(ctx context.Context, tx pgx.Tx, r analysis.Run, t analy
 	if err != nil {
 		return "", false, err
 	}
+	// Even the secondary, read-only proofs of an execution must be active.
+	paths := func(target analysis.Target, branch string, write bool) (bool, error) {
+		if !modify {
+			return repository.HistoryPaths(ctx, tx, r.RunID, task, target, branch)
+		}
+		return repository.ReviewPaths(ctx, tx, r.RunID, task, target, branch, write)
+	}
 	var proof analysisworker.Proof
 	for _, id := range refs {
 		pin := pins[id]
@@ -72,7 +80,7 @@ func (pins Pins) inspect(ctx context.Context, tx pgx.Tx, r analysis.Run, t analy
 		}
 		if p.Repository != t.RepositoryID {
 			other := analysis.Target{RepositoryID: p.Repository, AllowedPaths: p.Paths, RuleVersion: p.RuleVersion}
-			if ok, err := repository.ReviewPaths(ctx, tx, r.RunID, task, other, p.Branch, false); err != nil || !ok {
+			if ok, err := paths(other, p.Branch, false); err != nil || !ok {
 				return "", false, err
 			}
 			continue
@@ -85,7 +93,7 @@ func (pins Pins) inspect(ctx context.Context, tx pgx.Tx, r analysis.Run, t analy
 	if proof.BaseCommit == "" {
 		return "", false, nil
 	}
-	ok, err := repository.ReviewPaths(ctx, tx, r.RunID, task, t, proof.Branch, modify)
+	ok, err := paths(t, proof.Branch, modify)
 	return proof.BaseCommit, ok, err
 }
 
@@ -93,27 +101,37 @@ func (pins Pins) visible(ctx context.Context, a ticket.AnalysisAccess, h analysi
 	if !a.Builtin || len(repos) == 0 {
 		return false, nil
 	}
-	r := analysis.Run{InputRevision: h.InputRevision}
+	// AnalysisHandler has locked the current reader and source. Rebuild the
+	// exact reviewed plan here, never the latest plan for a newer input.
+	r := analysis.Run{InputRevision: h.InputRevision, PolicyRevision: h.Review.PolicyRevision}
 	r.Job.Ticket = a.Ticket
-	rows, err := a.Tx.Query(ctx, `select w.id::text,w.version_id::text,w.policy_id::text,x.repo_id::text,x.rule_version,x.allowed_paths
+	p := analysis.Plan{PlanID: h.Review.PlanID, PlanRevision: h.Review.PlanRevision}
+	var risk string
+	rows, err := a.Tx.Query(ctx, `select w.id::text,w.version_id::text,w.policy_id::text,'R'||p.risk,p.scope,p.strategy,p.verification,p.acceptance,
+ x.repo_id::text,x.base_commit,x.allowed_paths,x.rule_version,x.deploy_order
  from repair_plans p join workflow_runs w on w.id=p.run_id join repair_targets x on x.plan_id=p.id
- where p.id=$1 and w.ticket_id=$2 order by x.deploy_order`, h.Review.PlanID, a.Ticket)
+ where p.id=$1 and w.ticket_id=$2 order by x.deploy_order`, p.PlanID, a.Ticket)
 	if err != nil {
 		return false, err
 	}
-	targets, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (analysis.Target, error) {
+	p.Targets, err = pgx.CollectRows(rows, func(row pgx.CollectableRow) (analysis.Target, error) {
 		var t analysis.Target
-		err := row.Scan(&r.RunID, &r.Job.Version, &r.PolicyID, &t.RepositoryID, &t.RuleVersion, &t.AllowedPaths)
+		err := row.Scan(&r.RunID, &r.Job.Version, &r.PolicyID, &risk, &p.Scope, &p.Strategy, &p.Verification, &p.Acceptance,
+			&t.RepositoryID, &t.BaseCommit, &t.AllowedPaths, &t.RuleVersion, &t.DeployOrder)
 		return t, err
 	})
-	if err != nil || len(targets) != len(repos) {
+	if err != nil || len(p.Targets) != len(repos) {
 		return false, err
 	}
-	for i, t := range targets {
+	digest, err := policy.Digest(r, risk, p)
+	if err != nil || digest != h.PlanDigest {
+		return false, err
+	}
+	for i, t := range p.Targets {
 		if t.RepositoryID != repos[i] {
 			return false, nil
 		}
-		if _, ok, err := pins.inspect(ctx, a.Tx, r, t, false); err != nil || !ok {
+		if base, ok, err := pins.inspect(ctx, a.Tx, r, t, false); err != nil || !ok || base != t.BaseCommit {
 			return false, err
 		}
 	}

@@ -19,20 +19,35 @@ func WithRepositoryRoute(ctx context.Context, r Route) context.Context {
 // tools and repository scope for a concrete RD selection.
 func RepositoryRoute(ctx context.Context, tx pgx.Tx, version string) (Route, []string, error) {
 	hint, pinned := ctx.Value(repositoryKey{}).(Route)
-	return repositoryRoute(ctx, tx, version, hint, pinned, 0)
+	return repositoryRoute(ctx, tx, version, hint, pinned, replay{})
 }
 
 // ReviewRepositoryRoute is only for the locked, completed attempt read by
 // repository.ReviewPaths. It does not issue a dispatch or tool permit.
 func ReviewRepositoryRoute(ctx context.Context, tx pgx.Tx, version string, saved Route) (Route, []string, error) {
+	return completedRoute(ctx, tx, version, saved, false)
+}
+
+// HistoryRepositoryRoute rechecks the same live authority for an older input.
+// Only the read-only history projection may use it.
+func HistoryRepositoryRoute(ctx context.Context, tx pgx.Tx, version string, saved Route) (Route, []string, error) {
+	return completedRoute(ctx, tx, version, saved, true)
+}
+
+type replay struct {
+	selectionVersion int64
+	history          bool
+}
+
+func completedRoute(ctx context.Context, tx pgx.Tx, version string, saved Route, history bool) (Route, []string, error) {
 	if saved.Pin.Rule == "" || saved.Pin.Connection == "" || saved.Pin.Reason == "manual_selection" && saved.Pin.SelectionVersion <= 0 {
 		return Route{}, nil, ErrDenied
 	}
-	return repositoryRoute(ctx, tx, version, saved, true, saved.Pin.SelectionVersion)
+	return repositoryRoute(ctx, tx, version, saved, true, replay{selectionVersion: saved.Pin.SelectionVersion, history: history})
 }
 
-func repositoryRoute(ctx context.Context, tx pgx.Tx, version string, hint Route, pinned bool, reviewVersion int64) (Route, []string, error) {
-	chain, err := candidates(ctx, tx, "rd", "analysis", version, nil, reviewVersion)
+func repositoryRoute(ctx context.Context, tx pgx.Tx, version string, hint Route, pinned bool, review replay) (Route, []string, error) {
+	chain, err := candidates(ctx, tx, "rd", "analysis", version, nil, review)
 	if err != nil {
 		return Route{}, nil, err
 	}

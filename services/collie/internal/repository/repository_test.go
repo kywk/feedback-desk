@@ -313,9 +313,10 @@ func TestFresh(t *testing.T) {
 	exec("update agent_tasks set state='completed' where id=$1", task)
 	exec(`insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,instance_id,message_id,dispatch_snapshot,lease_token,state,started_at,ended_at)
  values($1,$2,$3,$4,1,$5,$6,$1::uuid::text,$7,1,'completed',now(),now())`, id(), org, ws, task, def, inst, map[string]any{"route": manual})
+	target := analysis.Target{RepositoryID: a, RuleVersion: 1, AllowedPaths: []string{"src/x"}}
 	review := func(label string, want bool) {
 		t.Helper()
-		ok, err := ReviewPaths(ctx, tx, rid, task, analysis.Target{RepositoryID: a, RuleVersion: 1, AllowedPaths: []string{"src/x"}}, "main", true)
+		ok, err := ReviewPaths(ctx, tx, rid, task, target, "main", true)
 		if err != nil || ok != want {
 			t.Fatal(label, ok, err)
 		}
@@ -327,17 +328,38 @@ func TestFresh(t *testing.T) {
 	if _, _, err = agent.RepositoryRoute(agent.WithRepositoryRoute(ctx, manual), tx, vid); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatal("stale live selection", err)
 	}
-	for _, mutation := range []string{
-		"update tickets set control='manual_takeover'",
-		"update tickets set current_revision=2",
-		"update connection_grants set revoked_at=now()",
-		"update connections set health='unknown'",
-		"update agent_rules set enabled=enabled",
-		"update agent_tasks set state='pending'",
+	for _, mutation := range []struct {
+		sql     string
+		history bool
+	}{
+		{"update tickets set control='manual_takeover'", true},
+		{"update tickets set current_revision=2", true},
+		{"update workflow_runs set stopped_at=now()", true},
+		{"update workflow_runs set state='running'", true},
+		{"update tickets set phase='handoff'", true},
+		{"update connection_grants set revoked_at=now()", false},
+		{"update connections set health='unknown'", false},
+		{"update agent_rules set enabled=enabled", false},
+		{"update agent_tasks set state='pending'", false},
 	} {
 		exec("savepoint fence")
-		exec(mutation)
-		review(mutation, false)
+		exec(mutation.sql)
+		review(mutation.sql, false)
+		if mutation.sql == "update tickets set current_revision=2" {
+			if _, _, err := agent.ReviewRepositoryRoute(ctx, tx, vid, manual); !errors.Is(err, pgx.ErrNoRows) {
+				t.Fatal("prior input authorized for approval", err)
+			}
+			if _, err := agent.Candidates(ctx, tx, "rd", "analysis", vid, nil); !errors.Is(err, pgx.ErrNoRows) {
+				t.Fatal("prior input authorized for dispatch", err)
+			}
+		}
+		// Read-only secondary proofs in execution must use the same live gates.
+		if ok, err := ReviewPaths(ctx, tx, rid, task, target, "main", false); err != nil || ok {
+			t.Fatal("execution read", mutation.sql, ok, err)
+		}
+		if ok, err := HistoryPaths(ctx, tx, rid, task, target, "main"); err != nil || ok != mutation.history {
+			t.Fatal("history", mutation.sql, ok, err)
+		}
 		exec("rollback to fence")
 	}
 	exec("update tickets set phase='repair' where id=$1", tid)

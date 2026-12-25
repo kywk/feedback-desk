@@ -2,9 +2,9 @@
 
 第一輪基準 `bb64b7c`，測試修正 `6952e83`。Go 1.27.5、PostgreSQL 16.11、Flyway 13.13.0。使用隔離資料庫、合成資料及回環模型替身。該輪僅調整測試和文件。
 
-## 已補修，待複驗｜失效方案的審查歷史
+## 已驗收｜失效方案的審查歷史
 
-**首版 `5c1cb84` 通過原斷言，獨立驗收發現的兩項歷史遺漏已補修，待複驗。** [工作台規格第 3 節「人工審查歷史」](../../requirements/collie-workbench-spec.md)要求保留歷次核准及退回決定、有效性、審查人與原因。輸入或政策變更後舊核准須顯示失效。
+**`0f51ad8` 已通過 PM 獨立驗收並快轉合回本機 main。** PM 重跑 Collie 全套競態測試、vet 與四組 PostgreSQL，並確認六項反證均觸發失敗。 [工作台規格第 3 節「人工審查歷史」](../../requirements/collie-workbench-spec.md)要求保留歷次核准及退回決定、有效性、審查人與原因。輸入或政策變更後舊核准須顯示失效。
 
 1. 準備本機固定映像與離線 Go 相依，將快取、暫存及每次新建的 PostgreSQL 資料目錄隔離在專用測試區。從 `services/collie` 執行 `sh internal/analysisapi/test-postgres.sh`。本次另透過測試環境為 PostgreSQL 指定專用 bind mount，容器無外部網路。
 2. `analysisapi/TestFresh` 產生有兩個儲存庫的合成方案，授權審查人退回後再讀分析頁。`internal/analysisapi/managed_test.go:217` 在基準版的原斷言要求一筆失效紀錄，審查內容及方案摘要須完整相符。修正前實際收到空的 History 與 repositories 缺口。
@@ -35,6 +35,20 @@
 - 退回、補件、基底改變後可讀原決定且已失效。第二庫撤權期間隱藏整筆，重新授權後可讀且失效。移除角色或成員資格、切到同一人也有角色的另一工作區、停用來源、移除來源讀權、竄改證據摘要均看不到紀錄。以目前 ETag 重送原決定回 412，逐庫執行檢查拒絕，復工後舊核准仍無效。
 - 首版以 Go 編譯覆蓋檔分別略過歷史的逐庫讀權、強制退回有效、強制基底變動後的核准有效，均由 analysisapi/TestFresh 攔下。移除執行路徑的 active 限制，repository/TestFresh 在人工接手案例失敗。移除覆蓋檔後重跑通過。
 - 使用 Go 1.27.5 跑 Collie `go test -race -count=1 ./...` 和 `go vet ./...`。從根目錄跑 `make verify`、`make check-ai01`、`make test-contracts test-r6-contracts` 和 `python3 -B scripts/verify-r0.py`。上述檢查均通過。僅使用本機合成資料，未連實站、使用付費模型或部署。
+
+## AI 工具與儲存庫範圍回歸
+
+PM 在 `e9e91ef` 即確認此測試缺口。在 `0f51ad8` 以 Go 編譯覆蓋檔讓 `checkPath` 略過 `f.tools` 與 `f.allowed`，原有 repository/TestFresh 仍通過。這次只補測試與文件。
+
+[新增的 PostgreSQL 案例](../../../services/collie/internal/repository/repository_test.go)固定同一 Git grant、儲存庫、路徑與允許讀寫的庫規則。各案例重新解析 RD 選路並核對工具與庫清單，在租約內呼叫 `Check`，完成任務後用同一筆選路快照在核准階段呼叫 `ReviewPaths`。
+
+| RD 規則 | Check 和 ReviewPaths 讀取 | Check 和 ReviewPaths 修改 | HistoryPaths |
+| --- | --- | --- | --- |
+| 有 read、modify 且涵蓋目標庫 | 允許 | 允許 | 可讀 |
+| 只有 read 且涵蓋目標庫 | 允許 | 拒絕 | 可讀 |
+| 有 read、modify，但 RepositoryIds 只有另一庫 | 拒絕 | 拒絕 | 可讀 |
+
+只略過工具限制時兩個修改斷言失敗，只略過庫清單時四個讀寫斷言失敗，同時略過時六個斷言都失敗。移除覆蓋檔後，從 `services/collie` 執行 `sh internal/repository/test-postgres.sh` 通過。三組的人工歷史讀權均未變動。
 
 ## 第一輪測試修正紀錄
 

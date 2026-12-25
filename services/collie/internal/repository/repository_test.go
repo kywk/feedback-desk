@@ -291,14 +291,74 @@ func TestFresh(t *testing.T) {
 		t.Fatal("old connection pin", err)
 	}
 	exec("rollback to published")
-	// A completed manual RD remains verifiable after the ticket advances.
-	// This exception must not authorize another send or survive a live fence.
 	exec("savepoint manual_review")
 	exec("insert into agent_rule_sets(organization_id,workspace_id,role,phase,active_version) values($1,$2,'rd','analysis',1)", org, ws)
-	exec(`insert into agent_rules(id,organization_id,workspace_id,role,phase,priority,definition_id,enabled,data_level,tools,conditions,budget)
- values($1,$2,$3,'rd','analysis',0,$4,true,'development','{read,modify}','{"capabilities":["read","modify"]}','{"tokenLimit":10,"costLimit":1,"currency":"USD"}')`, id(), org, ws, def)
 	exec(`insert into repository_rules(id,organization_id,workspace_id,repo_id,version,action,path_pattern,effect,risk_floor,match_rules)
  select $1,organization_id,workspace_id,repo_id,version,'modify',path_pattern,effect,risk_floor,match_rules from repository_rules where repo_id=$2 and action='read'`, id(), a)
+	target := analysis.Target{RepositoryID: a, RuleVersion: 1, AllowedPaths: []string{"src/x"}}
+	completeRD := func(route agent.Route) {
+		t.Helper()
+		exec("update work_items set state='completed',lease_owner=null,lease_until=null where id=$1", work)
+		exec("update agent_tasks set state='completed' where id=$1", task)
+		exec(`insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,instance_id,message_id,dispatch_snapshot,lease_token,state,started_at,ended_at)
+ values($1,$2,$3,$4,1,$5,$6,$1::uuid::text,$7,1,'completed',now(),now())`, id(), org, ws, task, def, inst, map[string]any{"route": route})
+	}
+	// Keep the Git grant and both repository rules valid. Vary only the
+	// candidate's tools or repository scope, with a fresh pin in each case.
+	for _, tc := range []struct {
+		name         string
+		tools        []string
+		allowed      string
+		read, modify bool
+	}{
+		{"full access", []string{"read", "modify"}, a, true, true},
+		{"no modify tool", []string{"read"}, a, true, false},
+		{"outside repository scope", []string{"read", "modify"}, b, false, false},
+	} {
+		exec("savepoint candidate")
+		exec(`insert into agent_rules(id,organization_id,workspace_id,role,phase,priority,definition_id,enabled,data_level,tools,conditions,budget)
+ values($1,$2,$3,'rd','analysis',0,$4,true,'development',$5,$6,'{"tokenLimit":10,"costLimit":1,"currency":"USD"}')`, id(), org, ws, def, tc.tools,
+			map[string][]string{"capabilities": {"read", "modify"}, "repositoryIds": {tc.allowed}})
+		route, allowed, err := agent.RepositoryRoute(ctx, tx, vid)
+		must(err)
+		if !slices.Equal(route.Tools, tc.tools) || !slices.Equal(allowed, []string{tc.allowed}) || route.Instance != inst {
+			t.Fatalf("%s: unexpected route tools=%v repositories=%v instance=%s", tc.name, route.Tools, allowed, route.Instance)
+		}
+		pinned := agent.WithRepositoryRoute(ctx, route)
+		for _, action := range []string{"read", "modify"} {
+			want := tc.read
+			if action == "modify" {
+				want = tc.modify
+			}
+			_, err := Check(pinned, tx, r, a, inst, action, "src/x")
+			if want && err != nil || !want && !errors.Is(err, agent.ErrDenied) {
+				t.Errorf("%s: Check %s want allowed=%t, got %v", tc.name, action, want, err)
+			}
+		}
+		completeRD(route)
+		exec("update tickets set phase='approval' where id=$1", tid)
+		exec("update workflow_runs set state='paused' where id=$1", rid)
+		for _, modify := range []bool{false, true} {
+			want := tc.read
+			if modify {
+				want = tc.modify
+			}
+			ok, err := ReviewPaths(ctx, tx, rid, task, target, "main", modify)
+			if err != nil || ok != want {
+				t.Errorf("%s: ReviewPaths modify=%t want allowed=%t, got %t, %v", tc.name, modify, want, ok, err)
+			}
+		}
+		if ok, err := HistoryPaths(ctx, tx, rid, task, target, "main"); err != nil || !ok {
+			t.Errorf("%s: AI restrictions hid readable history: %t, %v", tc.name, ok, err)
+		}
+		exec("rollback to candidate")
+		exec("release candidate")
+	}
+
+	// A completed manual RD remains verifiable after the ticket advances.
+	// This exception must not authorize another send or survive a live fence.
+	exec(`insert into agent_rules(id,organization_id,workspace_id,role,phase,priority,definition_id,enabled,data_level,tools,conditions,budget)
+ values($1,$2,$3,'rd','analysis',0,$4,true,'development','{read,modify}','{"capabilities":["read","modify"]}','{"tokenLimit":10,"costLimit":1,"currency":"USD"}')`, id(), org, ws, def)
 	exec("update tickets set phase=phase where id=$1", tid)
 	choice := map[string]any{"Role": "rd", "Phase": "analysis", "Input": vid, "Version": 2, "Policy": 1, "Definition": def,
 		"Provider": map[string]any{"Organization": org, "Workspace": ws, "Provider": provider, "Connection": ai, "Grant": grant, "Gateway": "fake", "Resource": "fake", "Executor": "claim", "ProviderVersion": 1, "GrantVersion": 1, "ConnectionVersion": 1}}
@@ -309,11 +369,7 @@ func TestFresh(t *testing.T) {
 	if manual.Pin.SelectionVersion != 2 {
 		t.Fatal("missing selection version")
 	}
-	exec("update work_items set state='completed',lease_owner=null,lease_until=null where id=$1", work)
-	exec("update agent_tasks set state='completed' where id=$1", task)
-	exec(`insert into agent_attempts(id,organization_id,workspace_id,task_id,number,definition_id,instance_id,message_id,dispatch_snapshot,lease_token,state,started_at,ended_at)
- values($1,$2,$3,$4,1,$5,$6,$1::uuid::text,$7,1,'completed',now(),now())`, id(), org, ws, task, def, inst, map[string]any{"route": manual})
-	target := analysis.Target{RepositoryID: a, RuleVersion: 1, AllowedPaths: []string{"src/x"}}
+	completeRD(manual)
 	review := func(label string, want bool) {
 		t.Helper()
 		ok, err := ReviewPaths(ctx, tx, rid, task, target, "main", true)

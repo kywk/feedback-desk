@@ -50,7 +50,7 @@ python3 -I scripts/release/metrics.py stop "$run_id"
 | --- | --- |
 | management、worker、native、repair | `ORG_ID`、`WORKSPACE_ID`、`WORKER_USER`，逐服務指定授權身分 |
 | management、worker | `NATIVE_CONFIG`、`RESOLUTION_DIR`、`RESOLUTION_VERIFY_KEY` |
-| management、worker、repair | `REPOSITORY_ROOT` |
+| management、worker、repair | `REPOSITORY_ROOT`、`CORGI_DISPATCH`（省略預設 rudy，明填限 rudy 或 legacy，三者一致，見 [SIT 手冊](../../docs/deployment/rudy-sit.md)） |
 | management | `CONNECTION_ENDPOINTS`（逗號分隔的完整 HTTPS 位址，含埠及路徑，未設定全部拒絕）、`EXTERNAL_VERIFIER_KEY`（無填充 base64url Ed25519 公鑰，缺少時拒絕驗證）、`NATIVE_GRANTS` |
 | management | `OIDC_PROVIDER_ID`、`OIDC_ISSUER`、`OIDC_CLIENT_ID`、`OIDC_CLIENT_SECRET`、`OIDC_REDIRECT_URL` |
 | management | `SOURCE_VERIFY_KEY`、`AIREDALE_LOOKUPS`、`REVIEW_PROOFS`、`DEPLOYMENT_SOURCES`、`WHIPPET_ORIGIN` |

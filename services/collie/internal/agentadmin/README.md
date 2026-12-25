@@ -10,6 +10,8 @@ collie-management 可選設 COLLIE_AGENT_SERVICES，值為私有 JSON 檔的絕�
 
 試跑受現行工作區政策、並行額度、內建來源與連線授權限制。V1 外鍵需要工單版本及工作項目，因此另存已關閉且標記刪除的合成紀錄，不建立 workflow、正式工單操作或可由一般 Worker 領取的工作。以 agent_attempts.trial 區分用量。非終態、失權或結果不明時保留待核對紀錄，不自動重送。事件只顯示本機摘要，草稿不進入工單歷程。正式任務的選路和查回由 Worker 負責。
 
+Corgi 的 execution 試跑只允許同一嘗試送件及查件。每次都重驗原工作階段、管理權、read、cancel、授權版本、輸入和期限。具 Trial、PublicKey、Publications 的站台需填具管理權的 ScheduleUser，才能由管理程序查回已記錄的待核試跑。此查核不依賴目錄同步 Interval，也沒有重送權。原授權或期限失效後依 [SIT 手冊](../../../../docs/deployment/rudy-sit.md)人工核對。
+
 ## MCP 與 Bridge 合成試跑
 
 管理端和領件端要使用相同的 Site 核准設定。沿用上述固定連線、授權版本、目的地與 Trial 預算。限不另計費的實例，Cost 設為 0，Tokens 仍須符合政策。此路徑不呼叫 Site 端點。實例透過配對取得自己的憑證。

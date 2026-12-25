@@ -1,10 +1,12 @@
 # Airedale｜R13 五波本機整合完成交接
 
-2026-12-25 [Rudy](../devlog/rudy.md) 已升級 v0.2.0，程式與正式入口不變，原入口通過本機 Gateway df0f1632。前一版紀錄如下。2026-12-24 已升級 v0.1.2。重跑獨立 QA 原入口 7/7、候選 6/6，兩條入口均通過本機 Gateway df0f1632。Corgi 正式派工及外部諮詢保留原入口，待 Rudy PM 唯讀驗收及使用者決議。外部正式執行保留，代管模型最後處理。以下 R13 版本供追溯，不代表本分支已發布。
+2026-12-25 [Rudy v0.2.0](../devlog/rudy.md) 已接上 Collie 的 Corgi 目錄及正式派工，程式提交 b6a56aa 已通過隔離 Gateway 合成驗收。部署與獨立驗收待安排。依 [SIT 手冊](../../deployment/rudy-sit.md)核對實站版號、在途數量及模型別名。回退使用同版 legacy，原紀錄繼續查回，禁止重送。外部 A2A 與代管模型維持原入口。
+
+以下 R13 版本供追溯，未含本次切換。
 
 五波已完成本機整合。Airedale 發行候選 `a612d65934ae55ee5c6a9b0f01a152ad1edec310`，Corgi `872434964e2efabc7c05486f423a22094f1c5d24`。各版獨立 QA 與分段回歸見[工程紀錄](../devlog/R13.md)及[逐項驗收](../acceptance-r13.md)。本機離線包位於 ~/workspace/tests/airedale/r13/pm/release/，未部署或推送。
 
-2026-12-23 已在 `8ac336da` 上以 Corgi `4d7acc01` 重驗 SDK 與 Collie 兩種跨庫模式，Go SDK 仍固定 `87243496`。切換前請依[接入說明](../../integrations/corgi.md)排空、對帳、重綁並重設預算。另有既存的 `TestWorkerFallbackPG` 測資與斷言落差，見[工程紀錄](../devlog/R13.md)。本次未更新發行包或切換實站。
+2026-12-23 已在 `8ac336da` 上以 Corgi `4d7acc01` 重驗 SDK 與 Collie 兩種跨庫模式，Go SDK 仍固定 `87243496`。更換 Gateway 資料庫前請依[接入說明](../../integrations/corgi.md)排空、對帳及重綁。另有既存的 `TestWorkerFallbackPG` 測資與斷言落差，見[工程紀錄](../devlog/R13.md)。本次未更新發行包或切換實站。
 
 下一步依 AI01～AI12 補受控站台與同版復原演練。真 Gateway 與工單生命週期已分開驗證，不能當作同單全鏈路、真實 Git 交付或常駐 Worker 重啟證據。取得環境、帳號、資料、費用及停止條件前不得對外送件。V13、V14、V23、V24 與 V1.0 發行簽核暫緩。
 

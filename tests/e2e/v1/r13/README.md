@@ -20,7 +20,7 @@ python3 -B tests/e2e/v1/r13/smoke.py
 
 ## Collie adapter 跨庫開發驗證
 
-加上 `--collie` 時從當前 HEAD 匯出 Collie、契約及本機模組，將 adapter/main.go 複製到隔離副本內編譯，沿用 services/collie/go.mod 固定的 SDK。Collie 的 file proxy 讀取同批已備 tools/mod/cache/download。測試程序透過 stdin 傳遞短效合成設定，每次呼叫使用新程序與同一私有日誌。用報告的 adapter=collie 區分以下證據。
+加上 `--collie` 時從當前 HEAD 匯出 Collie、契約及本機模組，將 adapter/main.go 複製到隔離副本內編譯，沿用 services/collie/go.mod 固定的 SDK。Collie 的 file proxy 讀取同批已備 tools/mod/cache/download。測試程序透過 stdin 傳遞短效合成設定，每次呼叫使用新程序與同一私有日誌。以正式入口執行，核對同次 Get 的 Rudy 證據格式。報告應有 adapter=collie、dispatch=rudy、airedale 與 airedaleTree，並記錄 Corgi 提交和驗收程式摘要。
 
 1. Gateway 開放合成 Client 建立子案，在雙人發布前加入合成業務 Schema。Collie Open 綁定子案，Catalog 探索繼承目標，Bind、Send 使用 PM 契約範例。Gateway 受理首件後截斷回應。新程序重送須被本機日誌拒絕，Restore、Lookup 按 messageId 取回的任務和 context 必須吻合 Worker 領件。
 2. Collie Cancel 後分階段 Lookup，只有 Worker 退出且槽位釋放後才能 Authenticate 停止與釋放證明。ResolveStop 使用獨立 WebSocket 領件、節點與本地派工時間。子任務數取自隔離 Gateway 的測試查詢。合成程序只有管線回音，外部工具副作用預設為零。

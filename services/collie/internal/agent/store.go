@@ -311,14 +311,18 @@ func (s Store) Apply(ctx context.Context, scope platform.Scope, id string, e Eve
 		if t.Attempt != e.Attempt || t.Route.Instance != e.Instance || t.Lease != e.Lease {
 			return ErrConflict
 		}
-		g, err := s.Auth.Authorize(ctx, tx, scope, t, e)
+		authEvent := e
+		if e.Action == "unaccepted" {
+			authEvent = Event{Action: "recover"}
+		}
+		g, err := s.Auth.Authorize(ctx, tx, scope, t, authEvent)
 		if err != nil {
 			return err
 		}
-		if !g.Workspace || (!g.Source && !(g.Recovery && (e.Action == "cancel" || e.Action == "cancelled"))) {
+		if !g.Workspace || (!g.Source && !(g.Recovery && (e.Action == "cancel" || e.Action == "cancelled" || e.Action == "unaccepted"))) {
 			return ErrDenied
 		}
-		if e.Action != "cancel" && e.Action != "cancelled" {
+		if e.Action != "cancel" && e.Action != "cancelled" && e.Action != "unaccepted" {
 			var live bool
 			err = tx.QueryRow(ctx, `select state='leased' and lease_token=$2 and writer_epoch=$3 and lease_until>clock_timestamp() from work_items where id=$1 for share`, t.Work, t.WorkLease, t.WriterEpoch).Scan(&live)
 			if err != nil {
@@ -338,7 +342,7 @@ func (s Store) Apply(ctx context.Context, scope platform.Scope, id string, e Eve
 			}
 		}
 		switch e.Action {
-		case "usage", "started", "found", "found_completed", "found_failed", "completed", "failed", "cancelled":
+		case "unaccepted", "usage", "started", "found", "found_completed", "found_failed", "completed", "failed", "cancelled":
 			if err = s.Auth.Verify(ctx, tx, t, e); err != nil {
 				return err
 			}

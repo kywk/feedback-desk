@@ -227,10 +227,13 @@ func (d Delivery) CleanupReview(ctx context.Context, j queue.Job) error {
 		return errors.Join(err, ErrStopped)
 	}
 	ev, err := d.Executor.Cancel(ctx, t.Handle())
-	if err != nil || ev.Action != "cancelled" {
+	if err != nil || ev.Action != "cancelled" && ev.Action != "unaccepted" {
 		return errors.Join(err, ErrStopped)
 	}
 	t, err = d.Agents.Apply(ctx, d.scope(), t.Task, ev)
+	if err == nil && t.State == "failed" && t.Reason == "unaccepted" && t.Proof != "" {
+		return nil
+	}
 	if err != nil || t.State != "cancelled" || t.Stop == "" || t.Release == "" {
 		return errors.Join(err, ErrStopped)
 	}

@@ -340,6 +340,9 @@ func (w Worker) stopTask(ctx context.Context, s platform.Scope, store applier, t
 	case "completed":
 		return nil
 	case "failed", "cancelled":
+		if t.State == "failed" && t.Reason == "unaccepted" && t.Proof != "" {
+			return nil
+		}
 		if t.Stop != "" && t.Release != "" {
 			return nil
 		}
@@ -359,10 +362,13 @@ func (w Worker) stopTask(ctx context.Context, s platform.Scope, store applier, t
 		return ErrPending
 	}
 	e, err := exec.Cancel(ctx, t.Handle())
-	if err != nil || e.Action != "cancelled" {
+	if err != nil || e.Action != "cancelled" && e.Action != "unaccepted" {
 		return errors.Join(err, ErrPending)
 	}
 	t, err = store.Apply(ctx, s, t.Task, e)
+	if err == nil && t.State == "failed" && t.Reason == "unaccepted" && t.Proof != "" {
+		return nil
+	}
 	if err != nil || t.State != "cancelled" || t.Stop == "" || t.Release == "" {
 		return errors.Join(err, ErrPending)
 	}

@@ -357,7 +357,7 @@ func TestRudyDefiniteRejection(t *testing.T) {
 	task := f.task
 	task.State = "reconciling"
 	x = &rudyExecutor{f.bind(t, task)}
-	if _, err := x.Lookup(t.Context(), task.Handle()); !errors.Is(err, agent.ErrConflict) || f.lookups.Load() != 0 || f.reads.Load() != 0 || f.sends.Load() != 1 {
+	if event, err := x.Lookup(t.Context(), task.Handle()); err != nil || event.Action != "unaccepted" || event.Proof == "" || f.lookups.Load() != 0 || f.reads.Load() != 0 || f.sends.Load() != 1 {
 		t.Fatal("recovered rejected request", err)
 	}
 }
@@ -415,8 +415,10 @@ func TestCorgiEnvelope(t *testing.T) {
 				bind := func(task agent.Task) agent.Executor {
 					x := f.bind(t, task)
 					if candidate {
-						return &rudyExecutor{x}
+						t.Setenv("COLLIE_CORGI_DISPATCH", "rudy")
+						return x
 					}
+					t.Setenv("COLLIE_CORGI_DISPATCH", "legacy")
 					return x
 				}
 				task := f.task

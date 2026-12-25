@@ -25,6 +25,9 @@ func eventSummary(t Task) map[string]any {
 		"completed":     {"成果已通過驗證", "檢視成果", ""},
 		"failed":        {"已確認執行失敗", "檢查備援條件或交由人工處理", ""},
 	}[t.State]
+	if t.State == "failed" && t.Reason == "unaccepted" {
+		labels = [3]string{"服務未受理派工", "檢查設定並交由人工處理", ""}
+	}
 	return map[string]any{"summary": labels[0], "nextAction": labels[1], "waitReason": labels[2], "stopVerified": t.Stop != "", "releaseVerified": t.Release != ""}
 }
 

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"time"
 
 	"collie/internal/agent"
@@ -112,6 +113,10 @@ func main() {
 		case "send":
 			must(err, "send")
 			check(event.Action == "started", "not started")
+
+			raw, err := os.ReadFile(filepath.Join(c.Dir, "proof-"+event.Proof))
+			must(err, "read dispatch evidence")
+			check(bytes.HasPrefix(raw, []byte("collie-corgi/get/v1\n")), "expected Rudy Get evidence")
 		}
 	case "cancel":
 		_, err = x.Cancel(ctx, t.Handle())

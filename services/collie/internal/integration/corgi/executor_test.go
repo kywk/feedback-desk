@@ -28,7 +28,7 @@ type fixture struct {
 	signer                                 ed25519.PrivateKey
 	mode                                   atomic.Value
 	creates, cached, sends, cancels, reads atomic.Int32
-	cards, lookups                         atomic.Int32
+	preflight, cards, lookups              atomic.Int32
 }
 
 func must(t *testing.T, err error) {
@@ -94,7 +94,8 @@ func TestAuthorization(t *testing.T) {
 		t.Fatal("unauthorized send")
 	}
 }
-func TestPausedTargetCanBeRediscovered(t *testing.T) {
+func TestLegacyPausedTargetCanBeRediscovered(t *testing.T) {
+	t.Setenv("COLLIE_CORGI_DISPATCH", "legacy")
 	ctx, f := t.Context(), setup(t)
 	x := f.bind(t, f.task)
 	f.mode.Store("disabled")
@@ -115,7 +116,8 @@ func TestPausedTargetCanBeRediscovered(t *testing.T) {
 	}
 }
 
-func TestBudgetRejectionDoesNotResend(t *testing.T) {
+func TestLegacyBudgetRejectionDoesNotResend(t *testing.T) {
+	t.Setenv("COLLIE_CORGI_DISPATCH", "legacy")
 	ctx, f := t.Context(), setup(t)
 	f.mode.Store("rejected")
 	if _, err := f.bind(t, f.task).Send(ctx, f.task.Assignment()); !errors.Is(err, ErrUnknown) {
@@ -151,7 +153,8 @@ func TestUnknown(t *testing.T) {
 	}
 }
 
-func TestUnknownMessageRecovery(t *testing.T) {
+func TestLegacyUnknownMessageRecovery(t *testing.T) {
+	t.Setenv("COLLIE_CORGI_DISPATCH", "legacy")
 	for _, state := range []string{"reconciling", "cancelling"} {
 		t.Run(state, func(t *testing.T) {
 			ctx, f := t.Context(), setup(t)
@@ -265,6 +268,7 @@ func TestReceipts(t *testing.T) {
 }
 
 func TestRestart(t *testing.T) {
+	t.Setenv("COLLIE_CORGI_DISPATCH", "rudy")
 	if phase := os.Getenv("T16_CHILD"); phase != "" {
 		var task agent.Task
 		must(t, json.Unmarshal([]byte(os.Getenv("T16_TASK")), &task))
@@ -324,12 +328,13 @@ func TestRestart(t *testing.T) {
 	}
 	f.mode.Store("cancelled")
 	restart("cancelled")
-	if f.sends.Load() != 1 || f.cancels.Load() != 1 || f.reads.Load() != 3 {
+	if f.sends.Load() != 1 || f.cancels.Load() != 1 || f.reads.Load() != 4 {
 		t.Fatal("unexpected remote calls")
 	}
 }
 
-func TestRecoveryIsolation(t *testing.T) {
+func TestLegacyRecoveryIsolation(t *testing.T) {
+	t.Setenv("COLLIE_CORGI_DISPATCH", "legacy")
 	f := setup(t)
 	ctx := t.Context()
 	x := f.bind(t, f.task)
@@ -405,6 +410,9 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, api) && r.Header.Get("A2A-Version") != "1.0" {
 		t.Error("version")
+	}
+	if f.cards.Load() >= 1 && (r.URL.Path == alias || r.URL.Path == "/edge/v1/.well-known/jwks.json" || r.URL.Path == alias+"/.well-known/agent-card.json") {
+		f.preflight.Add(1)
 	}
 	switch r.Method + " " + r.URL.Path {
 	case "GET /edge/v1/projects/root/agents":
@@ -567,6 +575,10 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		f.reads.Add(1)
 	case "POST " + api + "/tasks/job:cancel":
 		f.cancels.Add(1)
+		if mode == "lost-cancel" {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
 	default:
 		t.Error("unexpected path", r.URL.Path)
 		w.WriteHeader(404)
@@ -648,7 +660,8 @@ func TestRecoverCreate(t *testing.T) {
 	}
 }
 
-func TestActivationAndCatalog(t *testing.T) {
+func TestLegacyActivationAndCatalog(t *testing.T) {
+	t.Setenv("COLLIE_CORGI_DISPATCH", "legacy")
 	f := setup(t)
 	ctx := t.Context()
 	f.mode.Store("lost-create")

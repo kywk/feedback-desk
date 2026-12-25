@@ -112,3 +112,36 @@ func TestRemoteSignedFailure(t *testing.T) {
 		t.Fatal("stale grant")
 	}
 }
+
+type remoteAttempt struct {
+	calls []string
+}
+
+func (a *remoteAttempt) Send(context.Context, agent.Assignment) (agent.Event, error) {
+	a.calls = append(a.calls, "send")
+	return agent.Event{}, corgi.ErrUnknown
+}
+func (a *remoteAttempt) Lookup(context.Context, agent.Handle) (agent.Event, error) {
+	a.calls = append(a.calls, "get")
+	if len(a.calls) == 4 {
+		return agent.Event{Action: "cancelled", Proof: "get"}, nil
+	}
+	return agent.Event{}, corgi.ErrUnknown
+}
+func (a *remoteAttempt) Cancel(context.Context, agent.Handle) (agent.Event, error) {
+	a.calls = append(a.calls, "cancel")
+	return agent.Event{Action: "cancelled", Proof: "cancel"}, nil
+}
+func TestCorgiWorkerSeparatesRecovery(t *testing.T) {
+	a := new(remoteAttempt)
+	task := agent.Task{State: "dispatched", Attempt: "attempt", Lease: 2}
+	e, err := (corgiWorker{a, task}).Send(t.Context(), task.Assignment())
+	if err != nil || e.Action != "unknown" || e.Attempt != task.Attempt || e.Lease != 2 || len(a.calls) != 1 {
+		t.Fatal("dispatch grant reused", e, err)
+	}
+	task.State = "cancelling"
+	e, err = (corgiWorker{a, task}).Cancel(t.Context(), task.Handle())
+	if err != nil || e.Proof != "get" || strings.Join(a.calls, ",") != "send,get,cancel,get" {
+		t.Fatal("missing Get confirmation", e, err)
+	}
+}

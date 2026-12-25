@@ -3,6 +3,7 @@ package corgi
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -63,8 +64,15 @@ func (g *Gateway) inspect(ctx context.Context, c *sdk.Client, tr *capture, a sdk
 	return target, nil
 }
 
-// Catalog rechecks details and signatures even when a list page returns 304.
+// Catalog and new sends use the same deployment switch.
 func (g *Gateway) Catalog(ctx context.Context) (Snapshot, error) {
+	switch os.Getenv("COLLIE_CORGI_DISPATCH") {
+	case "", "rudy":
+		return g.rudyCatalog(ctx)
+	case "legacy":
+	default:
+		return Snapshot{}, agent.ErrDenied
+	}
 	var zero Snapshot
 	if g.recovery {
 		return zero, agent.ErrDenied
@@ -154,11 +162,13 @@ func Probe(ctx context.Context, c Config) (Snapshot, error) {
 		return Snapshot{}, err
 	}
 	g.project = c.Parent
+	// Probe has no persisted binding. Pin its credential for this operation
+	// before the first Rudy client is created, even for a parent-only probe.
+	client, _, err := g.client(ctx)
+	if err != nil {
+		return Snapshot{}, err
+	}
 	if c.Project != "" {
-		client, _, err := g.client(ctx)
-		if err != nil {
-			return Snapshot{}, err
-		}
 		obj, err := client.GetSubproject(ctx, c.Parent, c.Project)
 		if err != nil {
 			return Snapshot{}, remoteError(err)

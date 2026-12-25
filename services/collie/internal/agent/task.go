@@ -161,6 +161,18 @@ func (t *Task) advance(now time.Time, e Event, g Grant) error {
 	if t.terminal() || e.Attempt != t.Attempt || e.Instance != t.Route.Instance || e.Lease != t.Lease {
 		return ErrConflict
 	}
+	if e.Action == "unaccepted" {
+		// A recovery service can close a verified refusal even after expiry,
+		// but cannot grant a retry or invent remote stop/release evidence.
+		if !g.Workspace || !g.Recovery || t.Route.Source != "corgi" || t.Route.Protocol != "a2a_1.0" ||
+			!slices.Contains([]string{"dispatched", "reconciling", "cancelling"}, t.State) ||
+			t.External != "" || t.Context != "" || t.Proof != "" || !text(e.Proof) || e.OperationKey != t.Attempt ||
+			e.External != "" || e.Context != "" || e.Stop != "" || e.Release != "" || len(e.Result) != 0 || e.Cost != t.Cost || e.Tokens != t.Tokens {
+			return ErrInvalid
+		}
+		t.State, t.Reason, t.Proof = "failed", "unaccepted", e.Proof
+		return nil
+	}
 	if e.Action == "cancel" {
 		if t.State != "cancelling" {
 			t.cancel("requested")

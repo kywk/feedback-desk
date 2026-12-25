@@ -58,6 +58,13 @@ func (x *Executor) beforeSend(ctx context.Context, a agent.Assignment) (string, 
 }
 
 func (x *Executor) Send(ctx context.Context, a agent.Assignment) (agent.Event, error) {
+	switch os.Getenv("COLLIE_CORGI_DISPATCH") {
+	case "", "rudy":
+		return (&rudyExecutor{x}).Send(ctx, a)
+	case "legacy":
+	default:
+		return agent.Event{}, agent.ErrDenied
+	}
 	role, err := x.beforeSend(ctx, a)
 	if err != nil {
 		return agent.Event{}, err
@@ -118,6 +125,11 @@ func (x *Executor) read(ctx context.Context, h agent.Handle, cancel bool) (agent
 	path, err := os.ReadFile(filepath.Join(g.cfg.Dir, "send-"+id(t.Attempt)))
 	if err != nil {
 		return agent.Event{}, ErrUnknown
+	}
+	// Read with the writer of this intent, irrespective of today's dispatch
+	// setting. Neither route is a fallback for malformed data.
+	if json.Valid(path) {
+		return (&rudyExecutor{x}).read(ctx, h, cancel)
 	}
 	record, base, ok := strings.Cut(string(path), " ")
 	a := g.agent(t.Route.Target)

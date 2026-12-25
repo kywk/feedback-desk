@@ -121,6 +121,9 @@ def exercise(run, stack):
     report.update(corgi=PIN, airedale=output("git", "rev-parse", "HEAD"),
                   harness={p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                            for p in [Path(__file__), *HERE.glob("*_test.go"), HERE / "adapter/main.go"]})
+    if sys.argv[1:]:
+        report["dispatch"] = "rudy"  # adapter receives TMPDIR only and verifies the evidence prefix
+        report["airedaleTree"] = output("git", "rev-parse", "HEAD^{tree}")
     return report
 
 

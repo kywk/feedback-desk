@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"time"
@@ -13,7 +14,6 @@ import (
 	"github.com/kywk/rudy"
 )
 
-// Not exposed by Bind until the ambiguous protocol field tests pass.
 type rudyExecutor struct{ *Executor }
 
 var _ agent.Executor = (*rudyExecutor)(nil)
@@ -89,10 +89,7 @@ func (x *rudyExecutor) saveResult(op string, r rudy.Result) error {
 			}
 		}
 	}
-	b, err := json.Marshal(struct {
-		Status rudy.Status
-		Task   *rudy.TaskRecord
-	}{r.Status, r.Task})
+	b, err := json.Marshal(outcome{r.Status, r.Task})
 	if err != nil {
 		return err
 	}
@@ -159,25 +156,49 @@ func (x *rudyExecutor) Send(ctx context.Context, a agent.Assignment) (agent.Even
 	if err = g.publish("send-"+id(t.Attempt), b, false); err != nil {
 		return agent.Event{}, err
 	}
-	if err = x.check(ctx, t, "send"); err != nil {
-		return agent.Event{}, err
+	// Rudy v0.2.0 opens a new HTTP/1 connection for each request, including
+	// its internal resolution. Cancel before dialing. Pass the untraced
+	// context to the grant check, which may itself use HTTP.
+	sendCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	validate := func() {
+		if sendCtx.Err() != nil {
+			return
+		}
+		if err := x.check(sendCtx, t, "send"); err != nil {
+			stop(err)
+			return
+		}
+		if !time.Now().Before(until) {
+			stop(context.DeadlineExceeded)
+		}
 	}
-	if ctx.Err() != nil || !time.Now().Before(until) {
-		return agent.Event{}, agent.ErrConflict
+	validate()
+	result := rudy.Result{Status: rudy.StatusNotSent}
+	var callErr error
+	if sendCtx.Err() == nil {
+		traced := httptrace.WithClientTrace(sendCtx, &httptrace.ClientTrace{GetConn: func(string) { validate() }})
+		result, callErr = c.Send(traced, rudy.Request{RequestID: t.Task, MessageID: t.Attempt, Input: rudy.Input{JSON: t.Input}})
 	}
-	result, callErr := c.Send(ctx, rudy.Request{RequestID: t.Task, MessageID: t.Attempt, Input: rudy.Input{JSON: t.Input}})
 	if err = x.saveResult("send", result); err != nil {
 		return agent.Event{}, err
 	}
 	switch result.Status {
 	case rudy.StatusNotSent, rudy.StatusRejected:
+		event, err := x.unaccepted(result.Status)
+		if err != nil {
+			return agent.Event{}, err
+		}
+		if cause := context.Cause(sendCtx); cause != nil && result.Status == rudy.StatusNotSent {
+			return event, cause
+		}
 		if callErr == nil {
-			return agent.Event{}, agent.ErrDenied
+			return event, agent.ErrDenied
 		}
 		if e := rudyError(callErr); e != ErrUnknown {
-			return agent.Event{}, e
+			return event, e
 		}
-		return agent.Event{}, agent.ErrConflict
+		return event, agent.ErrConflict
 	case rudy.StatusAccepted, rudy.StatusCompleted:
 		if callErr != nil || result.TaskID == "" {
 			return agent.Event{}, ErrUnknown
@@ -244,7 +265,7 @@ func (x *rudyExecutor) read(ctx context.Context, h agent.Handle, cancel bool) (a
 			return agent.Event{}, ErrUnknown
 		}
 		if saved.Status == rudy.StatusRejected || saved.Status == rudy.StatusNotSent {
-			return agent.Event{}, agent.ErrConflict
+			return x.unaccepted(saved.Status)
 		}
 	} else if !os.IsNotExist(err) {
 		return agent.Event{}, ErrUnknown
@@ -294,10 +315,22 @@ func (x *rudyExecutor) read(ctx context.Context, h agent.Handle, cancel bool) (a
 		if err != nil || json.Unmarshal(saved, &handle) != nil || handle.External != rec.TaskID || handle.Attempt != t.Attempt || !segment.MatchString(handle.Context) || h.External != "" && h != handle {
 			return agent.Event{}, ErrUnknown
 		}
-		if err = g.publish("cancel-"+x.record(), saved, false); err != nil {
+		if ctx.Err() != nil {
+			return agent.Event{}, ctx.Err()
+		}
+		// Reserve exclusively before I/O. Release only our own reservation
+		// when Rudy proves the request never left. A crash or lost response
+		// leaves the fence in place: subsequent workers may only query.
+		name := "cancel-" + x.record()
+		if err = g.publish(name, saved, false); err != nil {
 			return agent.Event{}, ErrUnknown
 		}
-		result, _ := c.Cancel(ctx, rec)
+		result, cancelErr := c.Cancel(ctx, rec)
+		if cancelErr != nil && !errors.Is(cancelErr, rudy.UnknownOutcome) && result.Task != nil && result.Task.Stop.CancelAccepted == nil {
+			if err := os.Remove(filepath.Join(g.cfg.Dir, name)); err != nil {
+				return agent.Event{}, ErrUnknown
+			}
+		}
 		if err = x.saveResult("cancel", result); err != nil {
 			return agent.Event{}, err
 		}

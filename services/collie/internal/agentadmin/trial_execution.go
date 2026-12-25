@@ -2,6 +2,7 @@ package agentadmin
 
 import (
 	"context"
+	"reflect"
 
 	rt "agent-runtime"
 	"collie-contracts/routing"
@@ -36,12 +37,7 @@ func (v Site) execute(ctx context.Context, r sampleRun, check func(context.Conte
 	if err := check(ctx); err != nil {
 		return out, err
 	}
-	guard := func(ctx context.Context, task agent.Task, op string) error {
-		if op != "send" || task.Attempt != t.Attempt {
-			return agent.ErrDenied
-		}
-		return check(ctx)
-	}
+	guard := r.guard(check)
 	var executor agent.Executor
 	switch r.Provider.Executor {
 	case routing.Managed:
@@ -93,7 +89,7 @@ func (v Site) execute(ctx context.Context, r sampleRun, check func(context.Conte
 		return out, agent.ErrDenied
 	}
 	event, err := executor.Send(ctx, t.Assignment())
-	if err != nil {
+	if err != nil && event.Action != "unaccepted" {
 		return out, err
 	}
 	out.event = event
@@ -115,10 +111,10 @@ func (h *Integration) finish(ctx context.Context, r sampleRun, out trialResult) 
 		live := s.admin() == nil
 		if live {
 			p, mode, err := s.check(r.role, Candidate{Definition: r.Definition, Level: t.Route.Pin.Level, Repos: []string{}})
-			live = err == nil && p.DiscoveryRequest == r.Provider && mode == r.Mode
+			live = err == nil && p.DiscoveryRequest == r.Provider && mode == r.Mode && (p.Executor != routing.Corgi || p.Read && p.Cancel && mode == "execution")
 		}
 		var current bool
-		if err := s.row(`select exists(select from policies p join source_bindings b on b.id=$2 where p.id=$1 and p.enabled and b.enabled_at is not null and b.writer_epoch=$3 and 'read'=any(b.allowed_actions)) and lease_until>clock_timestamp() from agent_attempts where id=$4 and trial and state='dispatched' for update`, t.Policy, r.binding, t.WriterEpoch, t.Attempt).Scan(&current); err != nil {
+		if err := s.row(`select exists(select from policies p join source_bindings b on b.id=$2 where p.id=$1 and p.enabled and b.enabled_at is not null and b.writer_epoch=$3 and 'read'=any(b.allowed_actions)) and coalesce(lease_until>clock_timestamp(),false) from agent_attempts where id=$4 and trial and state=$5 and task_id=$6 and receipt_id=$7 and lease_token=$8 and ended_at is null for update`, t.Policy, r.binding, t.WriterEpoch, t.Attempt, t.State, t.Task, r.Operation, t.Lease).Scan(&current); err != nil {
 			return err
 		}
 		live = live && current
@@ -126,16 +122,22 @@ func (h *Integration) finish(ctx context.Context, r sampleRun, out trialResult) 
 		if out.verify != nil && e.Proof == "" {
 			live = false
 		}
+		unaccepted := false
 		if out.verify != nil && e.Proof != "" {
 			receipt, err := out.verify(ctx, tx, t, e.Proof)
 			if err != nil || receipt.Attempt != t.Attempt || receipt.External != e.External || receipt.Context != e.Context || out.complete && receipt.Status != "completed" {
 				live = false
+			} else if r.Provider.Executor == routing.Corgi {
+				unaccepted = receipt.Status == "unaccepted" && e.Action == "unaccepted" && e.Attempt == t.Attempt && receipt.Proof == e.Proof
 			} else if r.Provider.Executor == routing.ExternalA2A {
 				out.tokens, out.cost, out.measured = receipt.Tokens, receipt.Cost, true
 			}
 		}
 		state, label := "reconciling", "試跑待核對，禁止重送"
-		if live && out.complete {
+		if unaccepted {
+			state, label = "failed", "服務未受理試跑"
+			out.output = nil
+		} else if live && out.complete {
 			state, label = "completed", "合成試跑完成，結果僅供人工確認"
 		} else {
 			out.output = nil
@@ -146,8 +148,8 @@ func (h *Integration) finish(ctx context.Context, r sampleRun, out trialResult) 
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `update agent_attempts set state=$2,output=$3,external_ref=nullif($4,''),context_ref=nullif($5,''),ended_at=case when $2='completed' then now() end,lease_until=null,
- tokens=case when $6 then $7::bigint end,cost=case when $6 then $8::bigint/100000000::numeric end,currency=case when $6 then $9::text end where id=$1`, t.Attempt, state, out.output, e.External, e.Context, out.measured, out.tokens, out.cost, t.Currency)
+		_, err := tx.Exec(ctx, `update agent_attempts set state=$2,output=$3,external_ref=nullif($4,''),context_ref=nullif($5,''),ended_at=case when $2 in ('completed','failed') then now() end,lease_until=case when $2='reconciling' and $10 then lease_until end,
+ tokens=case when $6 then $7::bigint end,cost=case when $6 then $8::bigint/100000000::numeric end,currency=case when $6 then $9::text end where id=$1`, t.Attempt, state, out.output, e.External, e.Context, out.measured, out.tokens, out.cost, t.Currency, r.Provider.Executor == routing.Corgi)
 		if err != nil {
 			return err
 		}
@@ -157,7 +159,18 @@ func (h *Integration) finish(ctx context.Context, r sampleRun, out trialResult) 
 		if _, err = tx.Exec(ctx, "update work_items set state=$2 where id=$1", t.Work, state); err != nil {
 			return err
 		}
-		_, err = tx.Exec(ctx, `insert into agent_attempt_events(id,organization_id,workspace_id,attempt_id,event_key,kind,summary,evidence_ref) values($1,$2,$3,$4,'trial',$5,$6,$7)`, id(), r.Organization, r.Workspace, t.Attempt, state, object{"summary": label}, first(e.Proof, r.Operation))
+		_, err = tx.Exec(ctx, `insert into agent_attempt_events(id,organization_id,workspace_id,attempt_id,event_key,kind,summary,evidence_ref) values($1,$2,$3,$4,$8,$5,$6,$7)`, id(), r.Organization, r.Workspace, t.Attempt, state, object{"summary": label}, first(e.Proof, r.Operation), "trial/"+t.State)
 		return err
 	})
+}
+
+func (r sampleRun) guard(check func(context.Context) error) func(context.Context, agent.Task, string) error {
+	t := r.task
+	return func(ctx context.Context, task agent.Task, op string) error {
+		lookup := op == "lookup" && r.Provider.Executor == routing.Corgi && r.Mode == "execution"
+		if (!lookup && (op != "send" || t.State != "dispatched")) || !reflect.DeepEqual(task, t) {
+			return agent.ErrDenied
+		}
+		return check(ctx)
+	}
 }

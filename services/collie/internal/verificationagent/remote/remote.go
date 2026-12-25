@@ -136,7 +136,11 @@ func (c Config) Bind(ctx context.Context, t agent.Task, send bool, check Check) 
 		if err != nil {
 			return nil, err
 		}
-		return g.Bind(t, check)
+		x, err := g.Bind(t, check)
+		if err != nil {
+			return nil, err
+		}
+		return corgiWorker{x, t}, nil
 	}
 	return nil, agent.ErrDenied
 }

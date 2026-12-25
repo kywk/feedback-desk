@@ -204,12 +204,15 @@ func (s Store) Cleanup(ctx context.Context, j queue.Job) error {
 		return err
 	}
 	ev, err := s.Executor.Cancel(ctx, t.Handle())
-	if err != nil || ev.Action != "cancelled" {
+	if err != nil || ev.Action != "cancelled" && ev.Action != "unaccepted" {
 		return ErrStopped
 	}
 	t, err = s.Agents.Apply(ctx, s.scope(), t.Task, ev)
 	if err != nil {
 		return err
+	}
+	if t.State == "failed" && t.Reason == "unaccepted" && t.Proof != "" {
+		return nil
 	}
 	if t.State != "cancelled" || t.Stop == "" || t.Release == "" {
 		return ErrStopped

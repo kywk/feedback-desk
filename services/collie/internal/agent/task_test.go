@@ -199,3 +199,36 @@ func TestStopRequiresIndependentEvidence(t *testing.T) {
 		}
 	}
 }
+
+func TestUnacceptedRequiresRecoveryAndNoRemoteTask(t *testing.T) {
+	a, g, _ := fixture(t, "pm")
+	a.Route = Route{Source: "corgi", Protocol: "a2a_1.0"}
+	a.State = "reconciling"
+	e := Event{Action: "unaccepted", Proof: "proof", OperationKey: a.Attempt, Attempt: a.Attempt, Lease: a.Lease}
+	now := time.Unix(400, 0)
+	if b := a; b.advance(now, e, g) == nil {
+		t.Fatal("no recovery grant")
+	}
+	g = Grant{Workspace: true, Recovery: true}
+	for _, state := range []string{"reconciling", "cancelling", "dispatched"} {
+		b := a
+		b.State = state
+		if b.advance(now, e, g) != nil || b.State != "failed" || b.Reason != "unaccepted" || b.Stop != "" || b.Release != "" || b.Proof != e.Proof {
+			t.Fatal("not settled", state)
+		}
+	}
+	for _, bad := range []func(*Task, *Event){
+		func(t *Task, e *Event) { t.External = "remote" },
+		func(t *Task, e *Event) { e.Stop = "stop" },
+		func(t *Task, e *Event) { e.Result = []byte("{}") },
+		func(t *Task, e *Event) { e.Cost++ },
+		func(t *Task, e *Event) { t.Route.Source = "external" },
+		func(t *Task, e *Event) { e.Proof = "" },
+	} {
+		b, v := a, e
+		bad(&b, &v)
+		if b.advance(now, v, g) == nil {
+			t.Fatal("invalid disposition accepted")
+		}
+	}
+}

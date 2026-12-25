@@ -12,6 +12,7 @@ import (
 	"collie/internal/agent/authority"
 	"github.com/jackc/pgx/v5"
 	sdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy"
 )
 
 type remoteTask struct {
@@ -109,6 +110,12 @@ var _ authority.Authenticate = (*Gateway)(nil).Authenticate
 func (g *Gateway) Authenticate(ctx context.Context, tx pgx.Tx, t agent.Task, ref string) (authority.Receipt, error) {
 	if len(ref) != 64 || !segment.MatchString(ref) {
 		return authority.Receipt{}, agent.ErrInvalid
+	}
+	x := rudyExecutor{&Executor{gateway: g, task: t}}
+	for _, status := range []rudy.Status{rudy.StatusNotSent, rudy.StatusRejected} {
+		if ref == x.dispositionRef(status) {
+			return x.disposition(status)
+		}
 	}
 	if t.State == "cancelling" {
 		return g.authenticateStop(ctx, tx, t, ref)

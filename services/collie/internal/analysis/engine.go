@@ -135,7 +135,7 @@ func (e Engine) process(ctx context.Context, j queue.Job) (bool, error) {
 	}
 	for {
 		task, err = e.execute(ctx, j, task)
-		if err != nil || task.State != "failed" || !task.AllowFallback || task.Number >= int64(len(task.Route.Pin.Candidates)) {
+		if err != nil || task.State != "failed" || task.Reason == "unaccepted" || !task.AllowFallback || task.Number >= int64(len(task.Route.Pin.Candidates)) {
 			break
 		}
 		err = e.Queue.Within(ctx, func(tx pgx.Tx) error {

@@ -85,6 +85,19 @@ class ScopeTest(unittest.TestCase):
                     else:
                         self.assertNotIn("METRICS_ADDR", values)
 
+    def test_corgi_dispatch_switch(self):
+        key = "COLLIE_CORGI_DISPATCH"
+        for service in ("collie-management", "collie-worker", "collie-repair", "collie-native", "airedale-api"):
+            path = self.run_config.env / (service + ".env")
+            for mode in ("legacy", "rudy"):
+                render.write_env(path, {key: mode})
+                for _ in range(2):
+                    values, _ = self.application(service)
+                    self.assertEqual(values.get(key), None if service in ("collie-native", "airedale-api") else mode)
+        render.write_env(self.run_config.env / "collie-worker.env", {key: "typo"})
+        with self.assertRaises(render.RenderError):
+            self.application("collie-worker")
+
     def test_ai_scope(self):
         r = self.run_config
         inputs = {"COLLIE_AI_PROBE_CIDRS": "192.0.2.1/32"}

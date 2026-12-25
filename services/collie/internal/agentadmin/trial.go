@@ -91,8 +91,8 @@ func (h *Integration) start(ctx context.Context, t Trial, execute runSample) (st
 
 func (h *Integration) authorized(ctx context.Context, r *sampleRun, create bool) error {
 	v, err := h.site(r.Provider)
-	if err != nil {
-		return err
+	if err != nil || v.Trial == nil {
+		return agent.ErrDenied
 	}
 	l := v.Trial
 	return pgx.BeginFunc(ctx, h.pool, func(tx pgx.Tx) error {
@@ -107,11 +107,15 @@ func (h *Integration) authorized(ctx context.Context, r *sampleRun, create bool)
 		if _, err := tx.Exec(ctx, "select pg_advisory_xact_lock(hashtextextended($1,0))", r.Workspace); err != nil {
 			return err
 		}
+		receiptState := "pending"
+		if r.task.State == "reconciling" {
+			receiptState = "recorded"
+		}
 		var role, instruction, revision, alias, card string
 		err := s.row(`select d.role,i.id::text,i.version::text,d.target,coalesce(d.params->>'card_digest','')
  from agent_definitions d join instructions i on i.id=d.instruction_id and i.role=d.role
- join operation_receipts o on o.id=$3 and o.actor_ref=$4 and o.action='agent.trial' and o.state='pending'
- where d.id=$1 and d.version=$2 for share of o`, r.Definition, r.revision, r.Operation, r.Actor).Scan(&role, &instruction, &revision, &alias, &card)
+ join operation_receipts o on o.id=$3 and o.actor_ref=$4 and o.action='agent.trial' and o.state=$5
+ where d.id=$1 and d.version=$2 for share of o`, r.Definition, r.revision, r.Operation, r.Actor, receiptState).Scan(&role, &instruction, &revision, &alias, &card)
 		if err != nil {
 			return err
 		}
@@ -146,8 +150,8 @@ func (h *Integration) authorized(ctx context.Context, r *sampleRun, create bool)
 			}
 			var ok bool
 			return s.row(`select true from agent_attempts a join agent_tasks t on t.id=a.task_id
- where a.id=$1 and a.trial and a.state='dispatched' and a.lease_until>clock_timestamp() and t.state='dispatched'
- and t.authorization_digest=$2 and a.receipt_id=$3 and t.input=$4::jsonb for share of a,t`, t.Attempt, t.Authorization, r.Operation, t.Input).Scan(&ok)
+ where a.id=$1 and a.trial and a.state=$5 and a.lease_until>clock_timestamp() and t.state=a.state and a.lease_token=$6 and a.task_id=$7 and a.ended_at is null
+ and t.authorization_digest=$2 and a.receipt_id=$3 and t.input=$4::jsonb for share of a,t`, t.Attempt, t.Authorization, r.Operation, t.Input, t.State, t.Lease, t.Task).Scan(&ok)
 		}
 		r.role, r.binding, r.policyRevision, r.instructionRevision = role, binding, rev, revision
 		t.Task, t.Attempt, t.Version, t.Work, t.Policy, t.Key = id(), id(), id(), id(), policy, "trial/"+r.Operation
@@ -205,7 +209,7 @@ func (s *request) persistTrial(r *sampleRun, ticket string) error {
 	// V1 requires ticket_versions and work_items FKs. The synthetic anchor is
 	// born deleted and closed. No workflow, outbox or claimable job is created.
 	snapshot := object{"route": t.Route, "sample": r.Sample, "mode": r.Mode, "authorizationDigest": t.Authorization, "inputDigest": digest(string(t.Input)), "policyRevision": r.policyRevision, "tokenLimit": t.MaxTokens, "costLimit": t.MaxCost, "currency": t.Currency}
-	if t.Route.Claim() {
+	if t.Route.Claim() || r.Provider.Executor == routing.Corgi {
 		snapshot["sessionRef"] = r.credential
 	}
 	b := &pgx.Batch{}

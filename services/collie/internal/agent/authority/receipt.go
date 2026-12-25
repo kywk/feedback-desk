@@ -29,6 +29,10 @@ func (a *Authority) Verify(ctx context.Context, tx pgx.Tx, t agent.Task, e agent
 	}
 	status := strings.TrimPrefix(e.Action, "found_")
 	switch e.Action {
+	case "unaccepted":
+		if t.Route.Source != "corgi" || e.External != "" || e.Context != "" || e.Stop != "" || e.Release != "" || e.OperationKey != key {
+			return agent.ErrInvalid
+		}
 	case "started", "found", "usage":
 		status = "running"
 		if t.Question != "" {
@@ -48,7 +52,7 @@ func (a *Authority) Verify(ctx context.Context, tx pgx.Tx, t agent.Task, e agent
 	if e.Action == "usage" && e.External == "" && e.Context == "" {
 		e.External, e.Context = t.External, t.Context
 	}
-	if strings.TrimSpace(e.External) == "" || strings.TrimSpace(e.Context) == "" || t.External != "" && (e.External != t.External || e.Context != t.Context) {
+	if e.Action != "unaccepted" && (strings.TrimSpace(e.External) == "" || strings.TrimSpace(e.Context) == "") || t.External != "" && (e.External != t.External || e.Context != t.Context) {
 		return agent.ErrInvalid
 	}
 	r, err := a.authenticate(ctx, tx, t, e.Proof)

@@ -256,6 +256,9 @@ func (h *Integration) Discover(ctx context.Context, q DiscoveryRequest) (Snapsho
 
 func (h *Integration) Schedule(ctx context.Context, failed func()) {
 	for _, site := range h.sites {
+		if site.Trial != nil && len(site.PublicKey) == 32 && len(site.Publications) > 0 && valid(site.ScheduleUser) {
+			go h.watchTrials(ctx, site, failed)
+		}
 		if site.interval == 0 {
 			continue
 		}

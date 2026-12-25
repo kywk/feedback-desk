@@ -147,12 +147,15 @@ func (e Engine) cancel(ctx context.Context, t agent.Task) error {
 	if err != nil {
 		return err
 	}
-	if ev.Action != "cancelled" {
+	if ev.Action != "cancelled" && ev.Action != "unaccepted" {
 		return agent.ErrConflict
 	}
 	t, err = e.Agents.Apply(ctx, e.Scope, t.Task, ev)
 	if err != nil {
 		return err
+	}
+	if t.State == "failed" && t.Reason == "unaccepted" && t.Proof != "" {
+		return nil
 	}
 	if t.State != "cancelled" || t.Stop == "" || t.Release == "" {
 		return agent.ErrConflict

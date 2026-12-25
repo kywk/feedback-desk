@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"collie/internal/agent"
+	"collie/internal/agent/authority"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -316,8 +318,8 @@ func TestAdminPG(t *testing.T) {
 	call(422, "POST", base+"agent-trials", strings.Replace(trial, "true", "false", 1), "trial", tag)
 	call(503, "POST", base+"agent-trials", trial, "trial", tag)
 	gateway, gid := id(), id()
-	exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health,secret_id) values($1,$2,'corgi','gateway','synthetic','gateway',true,'healthy',$3)", gateway, org, ref)
-	exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'parent','{invoke,discover,create_subproject}')", gid, org, ws, gateway)
+	exec("insert into connections(id,organization_id,kind,name,endpoint,instance_key,enabled,health,secret_id) values($1,$2,'corgi','gateway','https://192.0.2.1','gateway',true,'healthy',$3)", gateway, org, ref)
+	exec("insert into connection_grants(id,organization_id,workspace_id,connection_id,resource_ref,actions) values($1,$2,$3,$4,'parent','{invoke,discover,create_subproject,read,cancel}')", gid, org, ws, gateway)
 	reg := fmt.Sprintf(`{"kind":"corgi","protocol":"a2a_1.0","grantId":"%s"}`, gid)
 	pid := call(200, "POST", providers, reg, "gateway", "")["resourceId"].(string)
 	pathGateway := providers + "/" + pid
@@ -352,6 +354,43 @@ func TestAdminPG(t *testing.T) {
 	if !strings.Contains(fmt.Sprint(page), "definitionId") {
 		t.Fatal("catalog definition")
 	}
+	t.Run("Corgi trial recovery", func(t *testing.T) {
+		original := mux
+		defer func() { mux = original }()
+		exec("update policies set max_parallel=3 where id=$1", policy)
+		v := Site{Organization: org, Workspace: ws, Provider: pid, Connection: gateway, Grant: gid, GrantVersion: 1, ConnectionVersion: 1, Resource: "parent", Address: netip.MustParseAddr("192.0.2.1"), Endpoint: "https://192.0.2.1", SecretRef: ref, ScheduleUser: user, Trial: &Limits{Tokens: 4096, Currency: "USD"}}
+		t.Setenv("COLLIE_CONNECTION_ENDPOINTS", v.Endpoint)
+		h := &Integration{pool: pool, sites: map[string]Site{pid: v}}
+		runner := sampleRunner{h, func(_ Site, ctx context.Context, r sampleRun, check func(context.Context) error) (trialResult, error) {
+			if err := r.guard(check)(ctx, r.task, "lookup"); err != nil {
+				t.Fatal(err)
+			}
+			return trialResult{}, nil
+		}}
+		mux = http.NewServeMux()
+		RegisterServices(mux, pool, Services{Trials: runner})
+		call(200, "POST", base+"agent-trials", strings.Replace(trial, def, aliasID, 1), "corgi", tag)
+		pending, err := h.pendingTrials(ctx, v)
+		if err != nil || len(pending) != 1 {
+			t.Fatal("missing pending trial", len(pending), err)
+		}
+		r := pending[0]
+		check := r.guard(func(ctx context.Context) error { return h.authorized(ctx, &r, false) })
+		if check(ctx, r.task, "send") == nil || check(ctx, r.task, "lookup") != nil {
+			t.Fatal("invalid recovery rights")
+		}
+		e := agent.Event{Action: "unaccepted", Attempt: r.task.Attempt, Proof: "local"}
+		err = h.finish(ctx, r, trialResult{event: e, verify: func(context.Context, pgx.Tx, agent.Task, string) (authority.Receipt, error) {
+			return authority.Receipt{Status: e.Action, Attempt: e.Attempt, Proof: e.Proof}, nil
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ended bool
+		if err := db.QueryRow(ctx, "select state='failed' and ended_at is not null and output is null from agent_attempts where id=$1", e.Attempt).Scan(&ended); err != nil || !ended || check(ctx, r.task, "lookup") == nil {
+			t.Fatal("negative trial did not close", err)
+		}
+	})
 	schedule := Site{Organization: org, Workspace: ws, Provider: pid, ScheduleUser: user}
 	if err := scheduledSync(ctx, pool, discovery, schedule); err != nil || discovery.calls != 2 {
 		t.Fatal("scheduled sync", err)

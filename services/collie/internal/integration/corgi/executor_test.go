@@ -371,8 +371,8 @@ func TestLegacyRecoveryIsolation(t *testing.T) {
 	}
 	f.mode.Store("cancelled")
 	e, err := x.Cancel(ctx, task.Handle())
-	if !errors.Is(err, ErrUnknown) || e.Action != "" || f.cancels.Load() != 2 || f.sends.Load() != 1 {
-		t.Fatal("cancel retry")
+	if !errors.Is(err, ErrUnknown) || e.Action != "" || f.cancels.Load() != 1 || f.sends.Load() != 1 {
+		t.Fatal("duplicate cancellation")
 	}
 }
 

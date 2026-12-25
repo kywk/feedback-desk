@@ -3,11 +3,13 @@ package corgi
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"collie/internal/agent"
@@ -174,7 +176,23 @@ func (x *Executor) read(ctx context.Context, h agent.Handle, cancel bool) (agent
 		return agent.Event{}, err
 	}
 	if cancel {
-		_, err = c.CancelTask(ctx, a, saved.External)
+		if ctx.Err() != nil {
+			return agent.Event{}, ctx.Err()
+		}
+		name := "cancel-" + x.record()
+		if err = g.publish(name, b, false); err != nil {
+			return agent.Event{}, ErrUnknown
+		}
+		// The legacy SDK has no delivery status. Only observe whether the
+		// transport acquired a connection. Never interrupt a connected call.
+		var connected atomic.Bool
+		trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
+		_, err = c.CancelTask(httptrace.WithClientTrace(ctx, trace), a, saved.External)
+		if err != nil && !connected.Load() {
+			if removeErr := os.Remove(filepath.Join(g.cfg.Dir, name)); removeErr != nil {
+				return agent.Event{}, ErrUnknown
+			}
+		}
 	} else {
 		_, err = c.GetTask(ctx, a, saved.External)
 	}

@@ -50,28 +50,34 @@ func TestRevokeAfterEachRudyRequest(t *testing.T) {
 	}
 }
 func TestCancelInterruptedBeforeDial(t *testing.T) {
-	f := setup(t)
-	x := &rudyExecutor{f.bind(t, f.task)}
-	e, err := x.Send(t.Context(), f.task.Assignment())
-	must(t, err)
-	task := f.task
-	task.State, task.External, task.Context = "cancelling", e.External, e.Context
-	x = &rudyExecutor{f.bind(t, task)}
-	ctx, stop := context.WithCancel(t.Context())
-	defer stop()
-	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GetConn: func(string) { stop() }})
-	_, _ = x.Cancel(ctx, task.Handle())
-	if f.cancels.Load() != 0 {
-		t.Fatal("first cancel sent")
-	}
-	y := &rudyExecutor{f.bind(t, task)}
-	f.mode.Store("lost-cancel")
-	_, _ = y.Cancel(t.Context(), task.Handle())
-	_, _ = (&rudyExecutor{f.bind(t, task)}).Cancel(t.Context(), task.Handle())
-	if f.cancels.Load() != 1 {
-		t.Fatal("expected one cancel across pre-dial interruption and ambiguous response")
+	for _, mode := range []string{"rudy", "legacy"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Setenv("COLLIE_CORGI_DISPATCH", mode)
+			f := setup(t)
+			x := f.bind(t, f.task)
+			e, err := x.Send(t.Context(), f.task.Assignment())
+			must(t, err)
+			task := f.task
+			task.State, task.External, task.Context = "cancelling", e.External, e.Context
+			x = f.bind(t, task)
+			ctx, stop := context.WithCancel(t.Context())
+			defer stop()
+			ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GetConn: func(string) { stop() }})
+			_, _ = x.Cancel(ctx, task.Handle())
+			if f.cancels.Load() != 0 {
+				t.Fatal("first cancel sent")
+			}
+			y := f.bind(t, task)
+			f.mode.Store("lost-cancel")
+			_, _ = y.Cancel(t.Context(), task.Handle())
+			_, _ = f.bind(t, task).Cancel(t.Context(), task.Handle())
+			if f.cancels.Load() != 1 {
+				t.Fatal("expected one cancel across pre-dial interruption and ambiguous response")
+			}
+		})
 	}
 }
+
 func TestDispatchRollbackAndGrant(t *testing.T) {
 	for _, mode := range []string{"legacy", "rudy"} {
 		t.Run(mode, func(t *testing.T) {

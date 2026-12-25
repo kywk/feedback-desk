@@ -31,7 +31,7 @@ func TestManagedAuthority(t *testing.T) {
 	for _, mode := range []string{"retry", "revoked", "revoked_unknown"} {
 		t.Run(mode, func(t *testing.T) {
 			ctx := t.Context()
-			db, scope, r, route := hostedSeed(t)
+			db, scope, r, route := hostedSeed(t, "responses")
 			r.Required = []string{"text"}
 			j := Journal(t.TempDir())
 			auth, err := authority.New(func(context.Context, pgx.Tx, platform.Scope, agent.Task, agent.Event) (authority.Decision, error) {
@@ -53,6 +53,15 @@ func TestManagedAuthority(t *testing.T) {
 			})
 			if err != nil {
 				t.Fatal(err)
+			}
+			wrong := route
+			wrong.Protocol = "chat_completions"
+			err = platform.WithScope(ctx, db, scope, func(tx pgx.Tx) error {
+				_, err := auth.Plan(ctx, tx, scope, r, wrong, 1)
+				return err
+			})
+			if !errors.Is(err, agent.ErrDenied) {
+				t.Fatal("plan accepted mismatched protocol", err)
 			}
 			s := agent.Store{DB: db, Auth: auth}
 			dispatch := func(number int64, prior string) agent.Task {

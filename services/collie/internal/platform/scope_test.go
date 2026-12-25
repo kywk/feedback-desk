@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -53,12 +54,16 @@ func TestScopeIsolation(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	checkTenantTables(t, conn)
+	if t.Failed() {
+		t.FailNow() // Never seed an improperly isolated fixture.
+	}
 	var ok bool
 	check(conn.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM organizations)
         AND NOT has_database_privilege(current_database(),'CREATE,TEMP')
         AND NOT has_schema_privilege('public','CREATE')
         AND (SELECT count(*)=1 AND bool_and(version='1' AND success AND type='SQL') FROM flyway_schema_history)
-        AND (SELECT count(*)=63 AND count(*) FILTER(WHERE relrowsecurity AND relforcerowsecurity)=57
+        AND (SELECT count(*)=69 AND count(*) FILTER(WHERE relrowsecurity AND relforcerowsecurity)=63
              AND bool_and(relowner='collie_migrator'::regrole)
              FROM pg_class WHERE relnamespace='public'::regnamespace AND relkind='r' AND relname <> 'flyway_schema_history')`).Scan(&ok))
 	if !ok {
@@ -138,5 +143,55 @@ func TestScopeIsolation(t *testing.T) {
         AND scope_id('app.workspace_id') IS NULL`).Scan(&ok))
 	if !ok {
 		t.Fatal("transaction settings escaped")
+	}
+}
+
+// Check the tenant columns independently of the V1 totals. A new table must
+// stay isolated even if the table counts are updated in the same migration.
+func checkTenantTables(t *testing.T, conn *pgx.Conn) {
+	t.Helper()
+	var exposed []string
+	err := conn.QueryRow(t.Context(), `SELECT ARRAY(
+ SELECT c.relname::text FROM pg_class c
+ WHERE c.relnamespace='public'::regnamespace AND c.relkind IN ('r','p')
+ AND EXISTS (SELECT FROM pg_attribute a WHERE a.attrelid=c.oid AND NOT a.attisdropped
+             AND a.attname IN ('organization_id','workspace_id'))
+ AND NOT (c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid))
+ ORDER BY c.relname)`).Scan(&exposed)
+	if err != nil || len(exposed) != 0 {
+		t.Fatalf("tenant tables without enforced RLS: %v (%v)", exposed, err)
+	}
+
+	// pg_get_expr renders the V1 predicate in the pinned PostgreSQL 16 fixture.
+	const predicate = `((organization_id = scope_id('app.organization_id'::text)) AND (scope_id('app.user_id'::text) IS NOT NULL) AND (workspace_id = scope_id('app.workspace_id'::text)))`
+	for table, want := range map[string][]string{
+		"agent_rule_sets":      {"active_version", "draft_version"},
+		"agent_rules":          {"enabled"},
+		"ai_bindings":          {"provider_id", "state", "subproject_ref"},
+		"ai_catalogs":          {"etag", "last_success_at", "state", "targets"},
+		"agent_attempt_events": {},
+		"agent_usage":          {"amount", "currency", "quality"},
+	} {
+		t.Run(table, func(t *testing.T) {
+			var policy, grants bool
+			var updates []string
+			err := conn.QueryRow(t.Context(), `SELECT
+ c.relrowsecurity AND c.relforcerowsecurity AND row_security_active(c.oid)
+ AND (SELECT count(*)=1 AND bool_and(polname='tenant_scope' AND polcmd='*' AND polpermissive
+      AND polroles=ARRAY['collie_app'::regrole::oid] AND pg_get_expr(polqual,c.oid)=$2
+      AND pg_get_expr(polwithcheck,c.oid)=$2) FROM pg_policy WHERE polrelid=c.oid),
+ c.relowner='collie_migrator'::regrole AND current_user='collie_app'
+ AND (SELECT count(*)=2 AND bool_and(grantee='collie_app'::regrole AND NOT is_grantable
+      AND privilege_type IN ('SELECT','INSERT')) FROM aclexplode(c.relacl) WHERE grantee<>c.relowner)
+ AND has_table_privilege(c.oid,'SELECT') AND has_table_privilege(c.oid,'INSERT'),
+ ARRAY(SELECT CASE WHEN x.grantee='collie_app'::regrole AND x.privilege_type='UPDATE'
+           AND NOT x.is_grantable THEN a.attname::text ELSE 'unexpected grant' END
+       FROM pg_attribute a CROSS JOIN LATERAL aclexplode(a.attacl) x
+       WHERE a.attrelid=c.oid AND NOT a.attisdropped ORDER BY a.attname)
+ FROM pg_class c WHERE c.relnamespace='public'::regnamespace AND c.relkind='r' AND c.relname=$1`, table, predicate).Scan(&policy, &grants, &updates)
+			if err != nil || !policy || !grants || !slices.Equal(updates, want) {
+				t.Fatalf("tenant policy=%t grants=%t update=%v want=%v err=%v", policy, grants, updates, want, err)
+			}
+		})
 	}
 }

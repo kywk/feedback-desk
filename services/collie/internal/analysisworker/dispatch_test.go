@@ -5,6 +5,7 @@ import (
 	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -92,7 +93,7 @@ func TestWorkerFallbackPG(t *testing.T) {
 		seed("connection_grants", "id,connection_id,resource_ref,actions", "$3,$4,$5,'{invoke,read,cancel,discover}'", grant, conn, resource)
 		seed("ai_providers", "id,grant_id,kind,enabled,endpoint_mode,config", "$3,$4,$5,true,$6,'{}'", d.Provider, grant, src, d.Protocol)
 		seed("agent_definitions", "id,provider_id,role,name,version,target,capabilities,params,instruction_id", "$3,$4,'pm',$5,1,$6,'{text}',$7,$8", d.Definition, d.Provider, kind, d.Target, params, d.Instruction)
-		seed("agent_rules", "id,role,phase,priority,definition_id,enabled,budget,fallback", `$3,'pm','triage',$4,$5,true,'{"currency":"USD","tokenLimit":10,"costLimit":100}',$6`, id(), index, d.Definition, index == 0)
+		seed("agent_rules", "id,role,phase,priority,definition_id,enabled,conditions,budget,fallback", `$3,'pm','triage',$4,$5,true,'{"capabilities":["text"]}','{"currency":"USD","tokenLimit":10,"costLimit":100}',$6`, id(), index, d.Definition, index == 0)
 		if index > 0 {
 			seed("ai_catalogs", "id,provider_id,provider_version,connection_version,grant_version,scope_ref,targets,state,last_success_at", "$3,$4,1,1,1,$5,$6,'ready',now()", id(), d.Provider, resource, []map[string]any{{"alias": d.Target, "cardDigest": d.Remote.Card, "roles": []string{"pm"}, "capabilities": []string{"text"}, "state": "available", "mode": "execution"}})
 		}
@@ -140,8 +141,8 @@ func TestWorkerFallbackPG(t *testing.T) {
 	if err != nil {
 		t.Fatal("primary", err)
 	}
-	if _, err = dispatch(alt, "external", first.Attempt, 2); err == nil {
-		t.Fatal("unconfirmed retry")
+	if _, err = dispatch(alt, "external", first.Attempt, 2); !errors.Is(err, agent.ErrConflict) {
+		t.Fatal("unconfirmed retry", err)
 	}
 	ev := agent.Event{Attempt: first.Attempt, Lease: first.Lease, Action: "failed", External: "synthetic", Context: first.Task, Stop: "stop", Release: "release", Cost: 2, Tokens: 3}
 	raw, _ := json.Marshal(openai.Evidence{Provider: c.Provider, Version: 1, Protocol: c.Protocol, Model: c.Target, Event: ev})
@@ -156,7 +157,12 @@ func TestWorkerFallbackPG(t *testing.T) {
 	if err != nil {
 		t.Fatal("fallback", err)
 	}
-	if second.Route.Pin.Reason != "fallback" || second.Assignment().RemainingTokens != 7 || second.Assignment().RemainingCost != 98 || second.Route.Claim() {
+	// The reason identifies the candidate in the ordered rule chain.
+	if second.Route.Pin.Reason != "fallback_before_send" || second.Route.Definition != alt.Definition ||
+		second.Route.Source != "external" || second.Number != 2 || second.Attempt == first.Attempt {
+		t.Fatal("fallback route", second.Route.Pin.Reason, second.Route.Source, second.Number)
+	}
+	if second.BaseTokens != 3 || second.BaseCost != 2 || second.Assignment().RemainingTokens != 7 || second.Assignment().RemainingCost != 98 || second.Route.Claim() {
 		t.Fatal("retry snapshot")
 	}
 	x := executor{Worker: w}

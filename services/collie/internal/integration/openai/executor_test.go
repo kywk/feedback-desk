@@ -3,6 +3,7 @@ package openai
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -73,7 +74,18 @@ func TestHosted(t *testing.T) {
 		t.Run(mode, func(t *testing.T) { hosted(t, mode) })
 	}
 }
-func hostedSeed(t *testing.T) (*pgx.Conn, platform.Scope, agent.Request, agent.Route) {
+
+// Both managed protocols are valid, but only the registered one may dispatch.
+func TestHostedProtocolMismatch(t *testing.T) {
+	db, scope, r, route := hostedSeed(t, "responses")
+	route.Protocol = "chat_completions"
+	s := agent.Store{DB: db, Auth: synthetic{Journal(t.TempDir())}}
+	if _, err := s.Dispatch(t.Context(), scope, r, route, ""); !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, agent.ErrDenied) {
+		t.Fatal("mismatched provider protocol", err)
+	}
+}
+
+func hostedSeed(t *testing.T, protocol string) (*pgx.Conn, platform.Scope, agent.Request, agent.Route) {
 	db := database(t)
 	ctx := context.Background()
 	id := func() string { return uuid.Must(uuid.NewV7()).String() }
@@ -105,7 +117,10 @@ func hostedSeed(t *testing.T) (*pgx.Conn, platform.Scope, agent.Request, agent.R
 		t.Fatal(err)
 	}
 	seed("connection_grants", "connection_id,resource_ref,actions", grant+"|'"+connection+"','test','{invoke}'")
-	seed("ai_providers", "grant_id,kind,enabled,config", provider+"|'"+grant+"','managed',true,'{}'")
+	if _, err = db.Exec(ctx, `insert into ai_providers(id,organization_id,workspace_id,grant_id,kind,enabled,endpoint_mode,config)
+ values($1,$2,$3,$4,'managed',true,$5,'{}')`, provider, org, ws, grant, protocol); err != nil {
+		t.Fatal(err)
+	}
 	seed("agent_definitions", "provider_id,role,name,version,target,capabilities,params,instruction_id", def+"|'"+provider+"','pm','test',1,'test','{text,read}','{}','"+instruction+"'")
 	seed("role_routes", "role,priority,definition_id,enabled", id()+"|'pm',0,'"+def+"',true")
 	run, member, wm := id(), id(), id()
@@ -124,19 +139,20 @@ func hostedSeed(t *testing.T) (*pgx.Conn, platform.Scope, agent.Request, agent.R
 	}
 	r := agent.Request{WriterEpoch: 1, WorkLease: 1, Task: task, Work: work, Version: version, Policy: policy, Key: "key", Authorization: "digest", Phase: "triage", Required: []string{"text", "read"}, Deadline: time.Now().Add(time.Minute), MaxTokens: 10, MaxCost: 12, Currency: "USD"}
 	r.Input = []byte(fmt.Sprintf(`{"schema_version":"1.0","role":"pm","ticket_ref":"%s","input_revision":"42","summary":"test","evidence_refs":[],"task_ref":"%s","attempt_ref":"%s","policy_revision":"1","instruction_revision":"1"}`, ticket, task, attempt))
-	route := agent.Route{Source: "managed", Protocol: "responses", Definition: def}
+	route := agent.Route{Source: "managed", Protocol: protocol, Definition: def}
 	return db, scope, r, route
 }
 func hosted(t *testing.T, mode string) {
-	db, scope, r, route := hostedSeed(t)
+	protocol := "responses"
+	chat := mode == "chat_completions"
+	if chat {
+		protocol = mode
+	}
+	db, scope, r, route := hostedSeed(t, protocol)
 	ctx := context.Background()
 	task, work := r.Task, r.Work
 	j := Journal(t.TempDir())
 	s := agent.Store{DB: db, Auth: synthetic{j}}
-	chat := mode == "chat_completions"
-	if chat {
-		route.Protocol = mode
-	}
 	if mode == "budget" {
 		r.MaxCost = 6
 	}

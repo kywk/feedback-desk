@@ -133,7 +133,7 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 						if missing.Load() {
 							proofs[ref] = "sha256:" + strings.Repeat("0", 64)
 						}
-						_, err := tx.Exec(ctx, `insert into evidence(id,organization_id,workspace_id,ticket_id,kind,source_ref,revision,digest,visibility,expires_at) values($1,$2,$3,$4,'repository_inspection',$5,$6,$7,'internal',now()+interval '1 hour')`, ref, s.Org, s.Workspace, receipt.ResourceID, string(b), rev, pin)
+						_, err := tx.Exec(ctx, `insert into evidence(id,organization_id,workspace_id,ticket_id,kind,source_ref,revision,digest,visibility,expires_at) values($1,$2,$3,$4,'repository_inspection',$5,$6,$7,'internal',clock_timestamp()+interval '30 minutes')`, ref, s.Org, s.Workspace, receipt.ResourceID, string(b), rev, pin)
 						return err
 					}))
 				}
@@ -204,6 +204,9 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 			t.Setenv("COLLIE_REPOSITORY_ROOT", "")
 			call("reviewer", "POST", path+"/actions", tag, string(body), 403)
 			t.Setenv("COLLIE_REPOSITORY_ROOT", root)
+			if event == "base" {
+				checkExpiredApproval(t, s, pins, a, review)
+			}
 			must(json.Unmarshal(call("reviewer", "POST", path+"/actions", tag, string(body), 202).Body.Bytes(), &receipt))
 			call("reviewer", "GET", "/operations/"+receipt.OperationID, "", "", 200)
 			sentAtDecision := sent.Load()
@@ -233,6 +236,24 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 			switch event {
 			case "reject":
 				checkHistoryAccess(t, s, pins, path, binding)
+				// A new or removed file does not change read permission.
+				file := dir + "/repo/src/main.go"
+				must(os.Mkdir(dir+"/repo/src", 0700))
+				history(false)
+				must(os.WriteFile(file, []byte("fixture"), 0600))
+				history(false)
+				must(os.Remove(file))
+				history(false)
+				must(os.Symlink(dir+"/outside", file))
+				hiddenHistory("symbolic link")
+				must(os.Remove(file))
+				must(os.Rename(dir+"/repo", dir+"/moved"))
+				hiddenHistory("missing checkout")
+				must(os.Rename(dir+"/moved", dir+"/repo"))
+				must(os.Rename(dir+"/repo/.git/HEAD", dir+"/HEAD"))
+				hiddenHistory("invalid checkout")
+				must(os.Rename(dir+"/HEAD", dir+"/repo/.git/HEAD"))
+				history(false)
 				pins[refID] = "sha256:" + strings.Repeat("0", 64)
 				hiddenHistory("invalid evidence digest")
 				pins[refID] = pin
@@ -242,6 +263,10 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 				call("reporter", "POST", path+"/messages", tag, `{"body":"new input","visibility":"public"}`, 202)
 				history(false)
 			case "grant", "base":
+				if event == "base" {
+					checkHistoryFences(t, s, pins, a, connection, rd)
+					history(true)
+				}
 				if event == "grant" {
 					gp := "/connection-grants/" + second.Config.GrantID
 					etag := call("admin", "GET", gp, "", "", 200).Header().Get("ETag")
@@ -332,6 +357,19 @@ func testManagedPM(t *testing.T, pins workflow.Pins, s source.Scope, call func(s
 				}
 				history(false)
 				checkStoppedPlan(t, s, pins, a)
+				restricted := repo.Config
+				restricted.Rules = append([]analysis.Rule(nil), restricted.Rules...)
+				for i := range restricted.Rules {
+					if restricted.Rules[i].Action == "read" {
+						restricted.Rules[i].PathPattern = "other/**"
+					}
+				}
+				rp := "/repositories/" + repo.RepositoryID
+				etag := call("admin", "GET", rp, "", "", 200).Header().Get("ETag")
+				input, err := json.Marshal(restricted)
+				must(err)
+				call("admin", "PUT", rp, etag, string(input), 200)
+				hiddenHistory("local path excluded")
 			}
 			if sent.Load() != sentAtDecision {
 				t.Fatal("dispatched again after review")

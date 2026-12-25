@@ -65,12 +65,12 @@ func (c Candidate) matches(issue string, repos []string) bool {
 // Candidates returns the ordered chain permitted before any outbound call.
 // A draft or an invalid explicit choice must never uncover a projection.
 func Candidates(ctx context.Context, tx pgx.Tx, role, phase, version string, repos []string) ([]Candidate, error) {
-	return candidates(ctx, tx, role, phase, version, repos, replay{})
+	return candidates(ctx, tx, role, phase, version, repos, 0)
 }
 
 // Only a completed RD review can supply the immutable selection version.
 // Planning and in-flight checks always compare against the live ticket.
-func candidates(ctx context.Context, tx pgx.Tx, role, phase, version string, repos []string, review replay) ([]Candidate, error) {
+func candidates(ctx context.Context, tx pgx.Tx, role, phase, version string, repos []string, reviewVersion int64) ([]Candidate, error) {
 	var active int64
 	err := tx.QueryRow(ctx, `select coalesce(active_version,0) from agent_rule_sets where role=$1 and phase=$2 for share`, role, phase).Scan(&active)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -89,7 +89,7 @@ func candidates(ctx context.Context, tx pgx.Tx, role, phase, version string, rep
 	}
 	var issue, ticket string
 	var rowVersion int64
-	if err = tx.QueryRow(ctx, "select coalesce(v.issue_type,''),v.ticket_id::text,t.row_version from ticket_versions v join tickets t on t.id=v.ticket_id and (t.current_revision=v.revision or $2) where v.id=$1 for share of t", version, review.history).Scan(&issue, &ticket, &rowVersion); err != nil {
+	if err = tx.QueryRow(ctx, "select coalesce(v.issue_type,''),v.ticket_id::text,t.row_version from ticket_versions v join tickets t on t.id=v.ticket_id and t.current_revision=v.revision where v.id=$1 for share of t", version).Scan(&issue, &ticket, &rowVersion); err != nil {
 		return nil, err
 	}
 	var choice selection
@@ -98,11 +98,11 @@ func candidates(ctx context.Context, tx pgx.Tx, role, phase, version string, rep
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	if review.selectionVersion > 0 {
-		if !manual || review.selectionVersion > rowVersion {
+	if reviewVersion > 0 {
+		if !manual || reviewVersion > rowVersion {
 			return nil, nil
 		}
-		rowVersion = review.selectionVersion
+		rowVersion = reviewVersion
 	}
 	if manual && (choice.Version != rowVersion || choice.Input != version || choice.Policy != active) {
 		return nil, nil

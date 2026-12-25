@@ -46,12 +46,12 @@ func reviewPaths(ctx context.Context, tx pgx.Tx, run, task string, target analys
  join agent_tasks q on q.work_id=j.id and q.input_version_id=v.id and q.policy_id=p.id
  join agent_attempts a on a.task_id=q.id and a.state='completed' and not a.trial and a.message_id=a.id::text and a.dispatch_snapshot ? 'route'
  where w.id=$1 and q.id=$2 and b.kind='builtin' and b.enabled_at is not null and not b.filters?'_deleted'
- and t.deleted_at is null and p.enabled
+ and t.deleted_at is null
  and j.state='completed' and q.role='rd' and q.state='completed' and q.cancelled_at is null
  and a.lease_token=j.lease_token and a.number=(select max(number) from agent_attempts where task_id=q.id)
  and 'read'=any(b.allowed_actions) and q.input->'repositories' ? $3
 `
-	const active = ` and t.current_revision=v.revision and t.control='active' and t.closed_at is null
+	const active = ` and t.current_revision=v.revision and t.control='active' and t.closed_at is null and p.enabled
  and t.status not in ('closed','resolved','cancelled') and w.stopped_at is null
  and ((t.phase='analysis' and w.state='running') or (t.phase in ('approval','repair') and w.state='paused'))
 `
@@ -60,13 +60,15 @@ func reviewPaths(ctx context.Context, tx pgx.Tx, run, task string, target analys
 		query += active
 	}
 	err := tx.QueryRow(ctx, query+` order by a.number desc limit 1 for share of a,b,j,q,p,t,w`, run, task, target.RepositoryID).Scan(&f.binding, &f.body, &f.modules, &f.risk, &definition, &instance, &version, &pinned, &reviewing)
-	if err == nil && (reviewing || check == historyRead) {
+	if err == nil && check == historyRead {
+		// The original input supplies rule selectors. The external binding
+		// must still match the actual instance of this completed attempt.
+		f.instance = instance
+		return historyPaths(ctx, tx, f, target, branch)
+	}
+	if err == nil && reviewing {
 		var r agent.Route
-		resolve := agent.ReviewRepositoryRoute
-		if check == historyRead {
-			resolve = agent.HistoryRepositoryRoute
-		}
-		r, f.allowed, err = resolve(ctx, tx, version, pinned)
+		r, f.allowed, err = agent.ReviewRepositoryRoute(ctx, tx, version, pinned)
 		f.definition, f.instance, f.tools = r.Definition, r.Instance, r.Tools
 	} else if err == nil {
 		f, err = route(agent.WithRepositoryRoute(ctx, pinned), tx, f, version)
@@ -88,6 +90,31 @@ func reviewPaths(ctx context.Context, tx pgx.Tx, run, task string, target analys
 			return false, nil
 		}
 		if err != nil || modify && p.RuleVersion != target.RuleVersion || p.BaseBranch != branch {
+			return false, err
+		}
+	}
+	return true, nil
+}
+
+// History uses the current workspace risk limit even after the original
+// policy was superseded. No AI candidate, tool or dispatch is resolved.
+func historyPaths(ctx context.Context, tx pgx.Tx, f facts, target analysis.Target, branch string) (bool, error) {
+	if len(target.AllowedPaths) == 0 {
+		return false, nil
+	}
+	err := tx.QueryRow(ctx, `select max_risk from policies order by version desc limit 1 for share`).Scan(&f.risk)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	for _, file := range target.AllowedPaths {
+		p, err := authorizePath(ctx, tx, target.RepositoryID, "read", file, f.repositoryPermission)
+		if errors.Is(err, agent.ErrDenied) {
+			return false, nil
+		}
+		if err != nil || p.BaseBranch != branch {
 			return false, err
 		}
 	}

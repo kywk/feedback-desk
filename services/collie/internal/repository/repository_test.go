@@ -241,7 +241,7 @@ func TestFresh(t *testing.T) {
 	exec("insert into workflow_runs(id,organization_id,workspace_id,ticket_id,version_id,policy_id,round,trigger_ref,state) values($1,$2,$3,$4,$5,$6,1,'test','running')", rid, org, ws, tid, vid, pid)
 	work, task := id(), id()
 	exec("insert into work_items(id,organization_id,workspace_id,run_id,stage,dedup_key,state,priority,available_at,attempts,lease_token,writer_epoch,lease_owner,lease_until) values($1,$2,$3,$4,'analysis',$5,'leased',1,now(),1,1,1,'worker',now()+interval '2 minutes')", work, org, ws, rid, "ticket:"+vid+":analysis")
-	exec("insert into agent_tasks(id,organization_id,workspace_id,work_id,role,input_version_id,policy_id,operation_key,authorization_digest,input,state,deadline) values($1,$2,$3,$4,'rd',$5,$6,'test','digest',$7,'pending',now()+interval '1 minute')", task, org, ws, work, vid, pid, map[string][]string{"repositories": {remoteRepo.RepositoryID}})
+	exec("insert into agent_tasks(id,organization_id,workspace_id,work_id,role,input_version_id,policy_id,operation_key,authorization_digest,input,state,deadline) values($1,$2,$3,$4,'rd',$5,$6,'test','digest',$7,'pending',now()+interval '1 minute')", task, org, ws, work, vid, pid, map[string][]string{"repositories": {remoteRepo.RepositoryID, localRepo.RepositoryID, externalRepo.RepositoryID}})
 	commit()
 	begin()
 	r := analysis.Run{RunID: rid, PolicyID: pid, InputRevision: "i1", PolicyRevision: "1"}
@@ -338,8 +338,8 @@ func TestFresh(t *testing.T) {
 		{"update workflow_runs set state='running'", true},
 		{"update tickets set phase='handoff'", true},
 		{"update connection_grants set revoked_at=now()", false},
-		{"update connections set health='unknown'", false},
-		{"update agent_rules set enabled=enabled", false},
+		{"update connections set health='unhealthy'", true},
+		{"update agent_rules set enabled=enabled", true},
 		{"update agent_tasks set state='pending'", false},
 	} {
 		exec("savepoint fence")
@@ -358,9 +358,73 @@ func TestFresh(t *testing.T) {
 			t.Fatal("execution read", mutation.sql, ok, err)
 		}
 		if ok, err := HistoryPaths(ctx, tx, rid, task, target, "main"); err != nil || ok != mutation.history {
-			t.Fatal("history", mutation.sql, ok, err)
+			t.Error("history", mutation.sql, ok, err)
 		}
 		exec("rollback to fence")
+	}
+	history := func(label, repo string, want bool) {
+		t.Helper()
+		probe := target
+		probe.RepositoryID = repo
+		if ok, err := HistoryPaths(ctx, tx, rid, task, probe, "main"); err != nil || ok != want {
+			t.Errorf("%s: history=%t want=%t err=%v", label, ok, want, err)
+		}
+	}
+	history("remote", a, true)
+	history("local", b, true)
+	history("external", d, true)
+	exec("savepoint authority")
+	exec("update connections set health='unhealthy',checked_at=now() where id=$1", ai)
+	history("external health", d, true)
+	history("remote after AI test", a, true)
+	exec("rollback to authority")
+	exec("update connection_grants set revoked_at=now() where id=$1", grant)
+	history("AI grant independent of Git", a, true)
+	history("AI grant independent of local", b, true)
+	history("external channel grant", d, false)
+	exec("rollback to authority")
+	exec("update connection_grants set revoked_at=now() where id=$1", git)
+	history("Git grant", a, false)
+	history("Git grant independent of external", d, true)
+	exec("rollback to authority")
+	exec("update connections set enabled=false where id=$1", ai)
+	history("disabled channel", d, false)
+	exec("rollback to authority")
+	exec("update agent_instances set revoked_at=now() where id=$1", inst)
+	history("revoked instance", d, false)
+	exec("rollback to authority")
+	exec("insert into agent_instances(id,organization_id,workspace_id,definition_id,name,credential_hash) values($1,$2,$3,$4,'other','paired')", otherInstance, org, ws, def)
+	exec("update repositories set instance_id=$1 where id=$2", otherInstance, d)
+	history("rebound instance", d, false)
+	exec("rollback to authority")
+	exec("update agent_rules set enabled=false where role='rd'")
+	exec("update agent_rule_sets set draft_version=2, active_version=2 where role='rd'")
+	exec(`insert into agent_rules(id,organization_id,workspace_id,role,phase,policy_version,priority,definition_id,enabled,data_level,tools,conditions,budget)
+ select $1,organization_id,workspace_id,role,phase,2,priority,definition_id,true,data_level,'{}',conditions,budget from agent_rules where role='rd' and policy_version=1`, id())
+	history("published RD version", a, true)
+	review("published RD version", false)
+	exec("rollback to authority")
+	exec("update policies set enabled=false")
+	exec("insert into policies(id,organization_id,workspace_id,version,max_risk,max_parallel,enabled,token_budget) values($1,$2,$3,2,1,1,true,10)", id(), org, ws)
+	history("superseded policy", a, true)
+	review("superseded policy", false)
+	exec("update policies set enabled=false where enabled")
+	exec("insert into policies(id,organization_id,workspace_id,version,max_risk,max_parallel,enabled,token_budget) values($1,$2,$3,3,0,1,true,10)", id(), org, ws)
+	history("lower current risk limit", a, false)
+	exec("rollback to authority")
+	for _, rule := range []struct {
+		label, pattern, effect, source string
+		floor                          int
+	}{
+		{"outside path", "other/**", "allow", binding, 1},
+		{"deny", "src/**", "deny", binding, 1},
+		{"different source", "src/**", "allow", id(), 1},
+		{"excess risk", "src/**", "allow", binding, 2},
+	} {
+		exec(`insert into repository_rules(id,organization_id,workspace_id,repo_id,version,action,path_pattern,effect,risk_floor,match_rules)
+ values($1,$2,$3,$4,2,'read',$5,$6,$7,$8)`, id(), org, ws, a, rule.pattern, rule.effect, rule.floor, map[string][]string{"sources": {rule.source}, "modules": {}, "keywords": {}})
+		history(rule.label, a, false)
+		exec("rollback to authority")
 	}
 	exec("update tickets set phase='repair' where id=$1", tid)
 	review("approved", true)

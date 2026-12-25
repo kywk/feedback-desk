@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"collie/internal/analysis"
 	"collie/internal/analysisworker"
@@ -26,11 +27,11 @@ var commitID = regexp.MustCompile("^([0-9a-f]{40}|[0-9a-f]{64})$")
 
 func (pins Pins) Reviews() Reviews {
 	return Reviews{Inspect: func(ctx context.Context, tx pgx.Tx, r analysis.Run, t analysis.Target) (string, bool, error) {
-		return pins.inspect(ctx, tx, r, t, true)
+		return pins.inspect(ctx, tx, r, t, nil)
 	}, Visible: pins.visible}
 }
 
-func (pins Pins) inspect(ctx context.Context, tx pgx.Tx, r analysis.Run, t analysis.Target, modify bool) (string, bool, error) {
+func (pins Pins) inspect(ctx context.Context, tx pgx.Tx, r analysis.Run, t analysis.Target, decidedAt *time.Time) (string, bool, error) {
 	var task string
 	var refs, cited []string
 	err := tx.QueryRow(ctx, `select q.id::text,array(select jsonb_array_elements_text(q.input->'evidence_refs')),
@@ -50,7 +51,7 @@ func (pins Pins) inspect(ctx context.Context, tx pgx.Tx, r analysis.Run, t analy
 	}
 	// Even the secondary, read-only proofs of an execution must be active.
 	paths := func(target analysis.Target, branch string, write bool) (bool, error) {
-		if !modify {
+		if decidedAt != nil {
 			return repository.HistoryPaths(ctx, tx, r.RunID, task, target, branch)
 		}
 		return repository.ReviewPaths(ctx, tx, r.RunID, task, target, branch, write)
@@ -63,7 +64,9 @@ func (pins Pins) inspect(ctx context.Context, tx pgx.Tx, r analysis.Run, t analy
 		}
 		var raw string
 		err = tx.QueryRow(ctx, `select source_ref from evidence where id::text=$1 and ticket_id=$2 and revision=$3
- and kind='repository_inspection' and digest=$4 and object_id is null and expires_at>clock_timestamp()`, id, r.Job.Ticket, r.InputRevision, pin).Scan(&raw)
+ and kind='repository_inspection' and digest=$4 and object_id is null
+ and ($5::timestamptz is null or created_at <= $5)
+ and expires_at > coalesce($5, clock_timestamp())`, id, r.Job.Ticket, r.InputRevision, pin, decidedAt).Scan(&raw)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "", false, nil
 		}
@@ -93,12 +96,18 @@ func (pins Pins) inspect(ctx context.Context, tx pgx.Tx, r analysis.Run, t analy
 	if proof.BaseCommit == "" {
 		return "", false, nil
 	}
-	ok, err := paths(t, proof.Branch, modify)
+	ok, err := paths(t, proof.Branch, true)
 	return proof.BaseCommit, ok, err
 }
 
 func (pins Pins) visible(ctx context.Context, a ticket.AnalysisAccess, h analysis.Approval, repos []string) (bool, error) {
 	if !a.Builtin || len(repos) == 0 {
+		return false, nil
+	}
+	// Only persisted decisions may use the original proof lifetime.
+	// Approval and execution pass nil and always use the database clock.
+	decidedAt, err := time.Parse(time.RFC3339Nano, h.DecidedAt)
+	if err != nil {
 		return false, nil
 	}
 	// AnalysisHandler has locked the current reader and source. Rebuild the
@@ -131,7 +140,7 @@ func (pins Pins) visible(ctx context.Context, a ticket.AnalysisAccess, h analysi
 		if t.RepositoryID != repos[i] {
 			return false, nil
 		}
-		if base, ok, err := pins.inspect(ctx, a.Tx, r, t, false); err != nil || !ok || base != t.BaseCommit {
+		if base, ok, err := pins.inspect(ctx, a.Tx, r, t, &decidedAt); err != nil || !ok || base != t.BaseCommit {
 			return false, err
 		}
 	}

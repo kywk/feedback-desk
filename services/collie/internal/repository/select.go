@@ -67,8 +67,17 @@ type Permission struct {
 }
 
 func (f facts) permission(v analysis.Repository, action string) (Permission, bool) {
+	if len(f.allowed) > 0 && !slices.Contains(f.allowed, v.RepositoryID) || !slices.Contains(f.tools, action) {
+		return Permission{RuleVersion: v.RuleVersion, BaseBranch: v.Config.BaseBranch}, false
+	}
+	return f.repositoryPermission(v, action)
+}
+
+// The repository's rules and external binding apply to human readers too.
+// Candidate restrictions and tool capabilities belong to the agent only.
+func (f facts) repositoryPermission(v analysis.Repository, action string) (Permission, bool) {
 	p := Permission{RuleVersion: v.RuleVersion, BaseBranch: v.Config.BaseBranch}
-	if len(f.allowed) > 0 && !slices.Contains(f.allowed, v.RepositoryID) || !slices.Contains(f.tools, action) || v.Config.Mode == "external" && (f.instance == "" || v.Config.InstanceID != f.instance) {
+	if v.Config.Mode == "external" && (f.instance == "" || v.Config.InstanceID != f.instance) {
 		return p, false
 	}
 	for _, r := range v.Config.Rules {
@@ -185,6 +194,10 @@ func Check(ctx context.Context, tx pgx.Tx, run analysis.Run, repo, instance, act
 }
 
 func checkPath(ctx context.Context, tx pgx.Tx, f facts, repo, action, file string) (Permission, error) {
+	return authorizePath(ctx, tx, repo, action, file, f.permission)
+}
+
+func authorizePath(ctx context.Context, tx pgx.Tx, repo, action, file string, permission func(analysis.Repository, string) (Permission, bool)) (Permission, error) {
 	var zero Permission
 	if !relative(file) || strings.ContainsAny(file, "*?[]") || slices.ContainsFunc(strings.Split(file, "/"), func(s string) bool { return strings.EqualFold(s, ".git") }) {
 		return zero, agent.ErrDenied
@@ -214,11 +227,11 @@ func checkPath(ctx context.Context, tx pgx.Tx, f facts, repo, action, file strin
 	if c.Mode == "local" && !local(c.Locator, file) {
 		return zero, agent.ErrDenied
 	}
-	read, ok := f.permission(v, "read")
+	read, ok := permission(v, "read")
 	if !ok || !covers(read.patterns, file) {
 		return zero, agent.ErrDenied
 	}
-	p, ok := f.permission(v, action)
+	p, ok := permission(v, action)
 	if !ok || !covers(p.patterns, file) {
 		return zero, agent.ErrDenied
 	}

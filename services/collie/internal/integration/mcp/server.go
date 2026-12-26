@@ -13,6 +13,7 @@ import (
 
 	"collie/internal/agent"
 	"collie/internal/platform"
+
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
@@ -223,7 +224,6 @@ func (s Server) call(ctx context.Context, name string, f fields) (Object, error)
 		e.Command = args.Command
 		e.OperationKey = key
 		e.ArgumentsDigest = digest(f["arguments"])
-		ctx = context.WithValue(ctx, argumentsKey{}, f["arguments"])
 	default:
 		return nil, agent.ErrInvalid
 	}
@@ -256,13 +256,6 @@ func (s Server) call(ctx context.Context, name string, f fields) (Object, error)
 		}
 	}
 	return nil, agent.ErrConflict
-}
-
-type argumentsKey struct{}
-
-func Arguments(ctx context.Context) json.RawMessage {
-	v, _ := ctx.Value(argumentsKey{}).(json.RawMessage)
-	return v
 }
 
 func (s Server) runTool(ctx context.Context, t agent.Task, e agent.Event, args json.RawMessage) (Object, error) {

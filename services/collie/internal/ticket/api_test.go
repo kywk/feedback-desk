@@ -173,6 +173,9 @@ func TestFreshV09(t *testing.T) {
 	path := "/tickets/" + str(first, "resourceId")
 	op := "/operations/" + str(first, "operationId")
 	d := get(path)
+	if files, ok := d["attachmentIds"].([]any); !ok || len(files) != 1 || files[0] != aid {
+		t.Fatal("detail lost attachment")
+	}
 	get(op)
 	actor = cli
 	get(path)
@@ -242,8 +245,14 @@ func TestFreshV09(t *testing.T) {
 	f.hidden = true
 	call("GET", ep, "", "", "", 404)
 	call("POST", "/tickets", ext, "ext", "", 404)
-	if len(get("/tickets?label=test")["items"].([]any)) != 1 {
+	summaries := get("/tickets?label=test&keyword=BODY")["items"].([]any)
+	if len(summaries) != 1 {
 		t.Fatal("filtered list")
+	}
+	for _, key := range []string{"attachmentIds", "reporterRef", "description", "environment"} {
+		if _, present := summaries[0].(obj)[key]; present {
+			t.Fatalf("unexpected summary field %s", key)
+		}
 	}
 	f.hidden = false
 	call("POST", ep+"/actions", `{"action":"takeover"}`, "take-external", str(get(ep), "etag"), 202)

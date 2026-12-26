@@ -46,6 +46,7 @@ type Config struct {
 type request struct {
 	context.Context
 	reviewer bool
+	query    url.Values
 	Config
 	pool                                                                             *pgxpool.Pool
 	tx                                                                               pgx.Tx
@@ -266,6 +267,7 @@ func (s *request) run(p *pgxpool.Pool, a identity.Principal) (obj, error) {
 			return nil, bad
 		}
 	}
+	s.query = q
 	tx, e := p.Begin(s)
 	if e != nil {
 		return nil, e

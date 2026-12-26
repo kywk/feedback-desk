@@ -117,10 +117,10 @@ func (s *request) load(id string) error {
  'sourceRevision',v.source_revision,'inputRevision','i'||t.current_revision,'updatedAt',t.updated_at,
  'assigneeId',om.user_id,'allowedActions','[]'::jsonb,'issueType',v.issue_type,'priority',v.priority,'labels',v.labels,
  'component',v.snapshot->'component','environment',v.snapshot->'environment',
- 'attachmentIds',array(select a.id from ticket_attachments a join objects o on o.id=a.object_id where a.ticket_id=t.id and a.comment_id is null and a.withdrawn_at is null and (a.visibility='public' or $2) and o.state='available' order by a.id)))
+ 'attachmentIds',case when $3 then array(select a.id from ticket_attachments a join objects o on o.id=a.object_id where a.ticket_id=t.id and a.comment_id is null and a.withdrawn_at is null and (a.visibility='public' or $2) and o.state='available' order by a.id) end))
  from tickets t join ticket_versions v on v.ticket_id=t.id and v.revision=t.current_revision
  left join workspace_members w on w.id=t.assignee_id left join organization_members om on om.id=w.member_id
- where t.id=$1 and t.deleted_at is null for share of t`, id, s.team).Scan(&ext, &instance, &d)
+ where t.id=$1 and t.deleted_at is null for share of t`, id, s.team, s.action != "listTickets").Scan(&ext, &instance, &d)
 	if e != nil {
 		return e
 	}
@@ -188,7 +188,7 @@ func (s *request) tickets() (obj, error) {
 	return s.page(items, "ticketId")
 }
 func (s *request) matches(d obj) bool {
-	for k, vs := range s.r.URL.Query() {
+	for k, vs := range s.query {
 		v := vs[0]
 		switch k {
 		case "cursor", "limit":

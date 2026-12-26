@@ -4,46 +4,11 @@
 
 使用 `gh`，每次操作都明確指定 `kywk/feedback-desk`（origin）。禁止向 upstream 發布。每次工作階段首次建立 Issue 前，執行 `gh repo view kywk/feedback-desk --json nameWithOwner,hasIssuesEnabled` 核對目的地。
 
-## Pull requests as a triage surface
+## 處理順序
 
-**PRs as a request surface: no.**
-
-## 發布與查詢
-
-取得當次發布授權後，先查重，再建立 GitHub Issue。多行本文可用 `--body-file`。分類依[標籤對照表](triage-labels.md)。查詢指定任務時讀取本文、標籤、指派及留言。
-
-```sh
-repo=kywk/feedback-desk
-gh issue list --repo "$repo" --state open --json number,title,body,labels,comments
-gh issue create --repo "$repo" --title "$title" --body-file "$spec" --label ready-for-agent
-gh issue view "$number" --repo "$repo" --json number,title,body,labels,assignees,comments,blockedBy
-gh issue edit "$number" --repo "$repo" --add-label "$new_label" --remove-label "$old_label"
-```
-
-## 父子任務與阻擋關係
-
-優先使用 GitHub 原生子議題與相依關係。父子關係表示工作拆分，阻擋關係決定開工順序。所有前置 Issue 都已關閉才解除阻擋。以下命令使用 GitHub Issue 編號。
-
-```sh
-repo=kywk/feedback-desk
-gh issue create --repo "$repo" --title "$title" --body-file "$body" --parent "$parent" --blocked-by "$blocker"
-gh issue edit "$parent" --repo "$repo" --add-sub-issue "$child"
-gh issue edit "$child" --repo "$repo" --add-blocked-by "$blocker"
-gh api "repos/$repo/issues/$child" --jq '.issue_dependencies_summary.blocked_by'
-```
-
-無法使用原生關聯時，母 Issue 以任務清單記錄子項，子項開頭寫 `Part of #123` 與適用的 `Blocked by: #456, #789`。查詢時逐項核對前置狀態。
-
-## 領取、回覆與結案
-
-領取時先指派實際執行者。結案前先留言記錄結果、受測版本、去敏證據及剩餘限制，再關閉 Issue。
-
-```sh
-repo=kywk/feedback-desk
-gh issue edit "$number" --repo "$repo" --add-assignee @me
-gh issue comment "$number" --repo "$repo" --body-file "$report"
-gh issue close "$number" --repo "$repo"
-```
+- 需求用 Issue 追蹤，PR 用於審查。查詢時讀本文、標籤、指派與留言。取得發布授權後先查重，再依[分類表](triage-labels.md)標記。
+- 用原生子議題拆工作、阻擋關係排先後，所有前置關閉才開工。無原生關聯時，母 Issue 列子項，子項註明 `Part of #123` 與適用的 `Blocked by: #456`。
+- 領取時指派執行者。結案前留言記錄結果、受測版本、去敏證據與限制。
 
 ## Wayfinder
 

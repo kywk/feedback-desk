@@ -2,7 +2,7 @@
 
 Airedale 讓報案人在原單補件、溝通與驗收。Collie 將內建報案、Airedale、Jira 和 GitLab 工單集中到工作區，讓工程師接單、分析與審查修復。兩站可獨立部署，未設定 AI 也能人工處理。
 
-[產品規格](docs/requirements/product.md) · [文件索引](docs/README.md) · [開發規則](AGENTS.md) · [目前進度與待驗項目](docs/tracking/handoff/current.md)
+[重建規格](SPECS.md) · [介面設計](DESIGN.md) · [產品規格](docs/requirements/product.md) · [文件索引](docs/README.md) · [開發規則](AGENTS.md) · [目前進度與待驗項目](docs/tracking/handoff/current.md)
 
 ## 本機建置
 
@@ -16,7 +16,7 @@ node apps/airedale-cli/dist/index.js --help
 node apps/collie-cli/dist/index.js --help
 ```
 
-單站建置用 `make build-airedale-web` 或 `make build-collie-web`。修改[契約](contracts/README.md)後執行 `make generate`，核對差異並執行 `make check-generated`。整合檢查用 `make verify`。詳見[建置與目錄分工](docs/architecture/monorepo.md)。
+單站建置用 `make build-airedale-web` 或 `make build-collie-web`。修改[契約](contracts/README.md)後執行 `make generate`，核對差異並執行 `make check-generated`。建置完成後再執行 `make verify`，避免同時重建 CLI 產物。另跑 `python3 -B scripts/verify-r0.py` 和[雙引擎介面回歸](tests/e2e/README.md#雙引擎介面回歸)。詳見[建置與目錄分工](docs/architecture/monorepo.md)。
 
 ## 驗收與部署
 

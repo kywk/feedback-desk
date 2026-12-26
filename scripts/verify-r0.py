@@ -47,7 +47,7 @@ for n in range(12):
 
 roots = ["docs", "contracts", ".agent-rules", "services/collie"]
 files = [p for directory in roots for p in Path(directory).rglob("*.md")]
-files += [Path(name) for name in ("README.md", "GLOSSARY.md", "AGENTS.md")]
+files += [Path(name) for name in ("README.md", "GLOSSARY.md", "AGENTS.md", "SPECS.md", "DESIGN.md")]
 links = diagrams = 0
 for p in files:
     text = read(p)

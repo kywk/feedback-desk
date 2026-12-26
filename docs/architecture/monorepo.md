@@ -33,7 +33,7 @@ docs/                    跨服務架構、需求與決策
 ## 建置與執行
 
 - 根目錄用 pnpm Workspace 管理 TypeScript 專案，Go Workspace 整合各 Go module。各服務的 Go 入口位於自身的 `cmd/`。
-- 兩個 Vue 3 前端分別建置與部署，可共用反向代理。採 TypeScript、Vite、Pinia、Vue Router、Tailwind CSS、Vitest 及 Playwright。共用 UI 元件及由 OpenAPI 產生的型別與用戶端，路由與產品流程由各前端維護。
+- 兩個 Vue 3 前端分別建置與部署，可共用反向代理。使用 TypeScript、Vue 渲染函式、響應式狀態、CSS 與 Vite。單元測試使用 Node 內建測試器，瀏覽器驗證使用 Playwright。共用 UI 元件及由 OpenAPI 產生的型別與用戶端，路由與產品流程由各前端維護。
 - Collie 採模組化單體。管理 API 由 `collie-management` 提供，背景工作與排程由 `collie-worker`、`collie-native` 承接。修復程式碼的執行環境由 repair-runner 隔離。
 - Airedale、Collie 與 Webhook Receiver 各自維護 `db/migrations/V1__init.sql`、`db/manifest.json` 與權限。服務間依契約交換資料，禁止直接讀寫他庫。
 
@@ -53,7 +53,7 @@ docs/                    跨服務架構、需求與決策
 
 ## 文件歸屬
 
-根目錄 `docs/` 統一管理 adr、architecture、requirements、workflows、deployment、integrations、testing 及 tracking。過往規格和完成的計畫移至 history，修正引用並保留追溯關係。各專案保留專屬技術及操作指南。重寫 AGENTS.md 與 .agent-rules，讓新里程碑、任務卡及驗收依據一致。
+根目錄 `docs/` 統一管理 adr、architecture、requirements、workflows、deployment、integrations、testing 及 tracking。過往規格和完成的計畫移至 history，修正引用並保留追溯關係。各專案保留專屬技術及操作指南。開發規則由 [AGENTS.md](../../AGENTS.md) 導讀。
 
 ## 拆分驗收條件（待整合驗證）
 

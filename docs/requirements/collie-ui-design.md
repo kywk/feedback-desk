@@ -123,7 +123,7 @@ flowchart LR
 
 | 斷點 | 行為 |
 | --- | --- |
-| `≥ 1280px`（寬桌機） | 預設展開左側欄、4 欄看板、工單表格無橫向捲動、工單詳情採左主欄＋右側 `352px` Sticky Inspector 雙欄 |
+| `≥ 1280px`（寬桌機） | 預設展開左側欄、4 欄看板（人工模式 3 欄）、工單表格無橫向捲動、工單詳情採左主欄＋右側 `352px` Sticky Inspector 雙欄 |
 | `961px ～ 1279px`（中平板） | 側欄預設收合，1152px 以下看板自動收斂為 2 欄；工單詳情於 `≤ 68rem` 轉為單欄垂直流 |
 | `≤ 960px`（小平板／手機 375px） | 左側欄收為頂部漢堡按鈕滑出抽屜；工單表透過 `@container (width < 680px)` 自動轉為帶欄位標籤的堆疊卡片；看板轉為單欄 |
 
@@ -133,4 +133,4 @@ flowchart LR
 
 - **響應式資料表**：採標準 `<table>`、`<thead>`、`<tbody>`、`<th scope>` 語義與外層 `.table-wrapper`（`tabindex="0"`、`role="region"`、`container-type: inline-size`）。
 - **原生對話框**：所有確認動作（看板跨欄移動、核准／退回方案、人工接手、取消任務等）一律使用原生 `<dialog>` 搭配 `showModal()`，並強制套用 `dialog:modal { overscroll-behavior: contain }` 與 `dialog::backdrop { overflow: hidden; overscroll-behavior: contain }` 防止背景捲動穿透。
-- **焦點與鍵盤**：全站統一 `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }`；「更多功能」與「工作區設定」浮出選單不使用全頁遮罩。點選單外的欄位一次即可關閉選單並聚焦欄位，按 `Esc` 或點空白處則回焦開啟按鈕。行動版抽屜開啟時保留遮罩並停用背景操作。看板除滑鼠拖放外，每張卡片皆提供原生 `<select>`「移動至…」以確保鍵盤與行動裝置完全可操作。
+- **焦點與鍵盤**：全站統一 `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }`；「更多功能」與「工作區設定」浮出選單不使用全頁遮罩。點選單外的欄位一次即可關閉選單並聚焦欄位，按 `Esc` 或點空白處則回焦開啟按鈕。行動版抽屜開啟時保留遮罩並停用背景操作。看板除滑鼠拖放外，僅有移動權限的角色在卡片上看到原生 `<select>`「移動至…」以確保鍵盤與行動裝置完全可操作。

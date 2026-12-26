@@ -1,6 +1,6 @@
 # Airedale × Collie｜V1.0 文件入口
 
-從零實作先讀[產品規格](requirements/product.md)，接續開發先看[目前交接](tracking/handoff/current.md)。[歷史封存](history/README.md)只供追溯。
+從零實作先讀[重建規格](../SPECS.md)與[畫面設計](../DESIGN.md)，接續開發先看[目前交接](tracking/handoff/current.md)。[歷史封存](history/README.md)只供追溯。
 
 | 想了解 | 相關文件 |
 | --- | --- |

@@ -211,3 +211,9 @@ dd { margin: 0; user-select: all }
   .quick-report { display: none }
   .list .subject { display: grid; grid-template-columns: minmax(90px, auto) 1fr; gap: 12px }
 }
+
+.page-summary { color: var(--mute); margin-right: auto; scroll-margin-top: 16px }
+.case-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 10px; margin-block: 16px }
+@media (max-width: 480px) {
+  .page-summary { flex-basis: 100%; text-align: center }
+}

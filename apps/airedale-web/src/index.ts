@@ -1,6 +1,7 @@
 import { computed, createApp, h, nextTick, ref, shallowRef, watch } from 'vue'
-import { album, ApiError, login, readTicket, submission, uuid, type Project, type Row, type Ticket } from './api'
+import { album, ApiError, login, readTicket, submission, uuid, type Project, type Ticket } from './api'
 import { button, collection, date, detail, type View } from './tickets'
+import { useTicketPages } from './ticket-pages'
 import { picker, RowAlbum } from './media'
 import { openThread, thread } from './thread'
 import { choices, workflow } from './workflow'
@@ -50,7 +51,9 @@ createApp({
     const projects = shallowRef<Project[]>([])
     const project = ref('')
     const projectSelect = ref<HTMLSelectElement>()
-    const rows = shallowRef<Row[]>([])
+    const ticketPages = useTicketPages(cursor => auth.value!.ticketPage(project.value, cursor))
+    const { rows } = ticketPages
+    const pageSummary = ref<HTMLElement>()
     const board = ref(false)
     const view = ref<View>('詳情')
     const selected = shallowRef<Awaited<ReturnType<typeof readTicket>>>()
@@ -86,7 +89,7 @@ createApp({
           if (detailOpen) await load(updated)
           else updateRow(updated.data)
         } catch (e) {
-          rows.value = []
+          ticketPages.clear()
           throw e
         }
       }, ticket => {
@@ -150,7 +153,7 @@ createApp({
       auth.value = undefined
       projects.value = []
       project.value = ''
-      rows.value = []
+      ticketPages.clear()
       board.value = false
       busy.value = false
       navigate('登入')
@@ -161,7 +164,7 @@ createApp({
       notice.value = ''
       conversation.value = undefined
       selected.value = undefined
-      rows.value = []
+      ticketPages.clear()
       pending = undefined
       if (auth.value && status === 401) clearSession()
       if (result.value?.receipt) {
@@ -223,12 +226,12 @@ createApp({
     }
 
     async function refresh() {
-      rows.value = []
+      ticketPages.clear()
       const account = auth.value!
       projects.value = await account.projects()
       if (!projects.value.some(p => p.workspaceId === project.value))
         project.value = projects.value[0]?.workspaceId ?? ''
-      if (project.value) rows.value = await account.list(project.value)
+      if (project.value) await ticketPages.first()
     }
 
     async function load(current: Awaited<ReturnType<typeof readTicket>>, previous?: string[], mark = false) {
@@ -398,7 +401,27 @@ createApp({
       ])
     }
 
+    async function turnPage(move: () => Promise<void>) {
+      await run(move)
+      await nextTick()
+      const target = error.value ? document.querySelector<HTMLElement>('main .error') : pageSummary.value
+      target?.focus()
+      target?.scrollIntoView({ block: 'start' })
+    }
+
     function cases() {
+      const previous = ticketPages.number.value > 1
+      const paginated = previous || ticketPages.hasNext.value
+      const label = '第 ' + ticketPages.number.value + ' 頁'
+      function pager(top: boolean) {
+        return h('div', { class: 'case-pager', role: 'group', 'aria-label': top ? '案件分頁上方' : '案件分頁下方' }, [
+          top && h('p', { ref: pageSummary, class: 'page-summary', tabindex: -1 },
+            label + ' · 本頁 ' + rows.value.length + ' 筆' + (board.value ? ' · 各欄僅計本頁' : '')),
+          previous && button('上一頁', () => turnPage(ticketPages.previous)),
+          !top && h('span', label),
+          ticketPages.hasNext.value && button('下一頁', () => turnPage(ticketPages.next)),
+        ])
+      }
       return [
         h('div', { class: 'tools' }, [
           h('h1', '我的案件'), projects.value.length > 0 && h('select', {
@@ -417,12 +440,14 @@ createApp({
           }, isBoard ? '看板' : '清單')),
           button('重新整理', () => run(refresh)),
         ]),
+        paginated && pager(true),
         (rows.value.length > 0 || (!busy.value && !error.value)) && (!project.value ? h('p', { class: 'empty' }, '尚無可用專案。') :
           collection(rows.value, board.value, (id, trigger) => open(id, undefined, trigger), row => [actions.controls(row), row.attachmentCount > 0 && selected.value?.data.ticketId !== row.ticketId && h(RowAlbum, {
             key: project.value + row.ticketId + row.version,
             load: () => album(project.value, row.ticketId, auth.value!.token, team()),
             fail: mediaError,
           })])),
+        paginated && rows.value.length > 0 && pager(false),
       ]
     }
 
@@ -447,7 +472,7 @@ createApp({
     window.addEventListener('pageshow', event => { if (event.persisted) location.reload() })
 
     return () => {
-      const alert = error.value ? h('p', { class: 'error', role: 'alert' }, error.value) :
+      const alert = error.value ? h('p', { class: 'error', role: 'alert', tabindex: -1 }, error.value) :
         (busy.value || notice.value) && h('p', { class: busy.value ? 'notice' : 'success-toast', role: 'status' }, busy.value ? '處理中…' : notice.value)
       const single = selected.value && view.value === '單頁'
       if (screen.value === '登入') return h('fieldset', { disabled: busy.value }, [

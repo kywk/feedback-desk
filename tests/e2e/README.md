@@ -22,9 +22,9 @@ Go API 以獨立程序在 PG 容器內使用 airedale_app，通過 readyz 後，
 unset GOROOT
 make build-airedale-web build-collie-web
 node tests/e2e/ui-alignment.cjs
-node --test apps/airedale-web/focus.test.cjs apps/airedale-web/albums.test.cjs
+node --test apps/airedale-web/focus.test.cjs apps/airedale-web/albums.test.cjs apps/airedale-web/pagination.test.cjs
 node --test apps/collie-web/src/monitoring/records.test.mjs
 (cd apps/collie-web && for f in test/*.browser.mjs; do node "$f" || exit 1; done)
 ```
 
-可設定 UI_SCREENS 為測試目錄下的絕對路徑保存畫面。對齊測試涵蓋兩站入口、登入、工作區與導覽。另驗 Airedale 焦點、刪單、長清單相簿及跨專案失權，Collie 角色、鍵盤分頁、看板衝突、代理、驗證與保存。這些命令獨立於 make verify 和 make e2e。
+可設定 UI_SCREENS 為測試目錄下的絕對路徑保存畫面。對齊測試涵蓋兩站入口、登入、工作區與導覽。另驗 Airedale 焦點、刪單、長清單相簿、游標翻頁、失敗重試及跨專案失權，Collie 角色、鍵盤分頁、看板衝突、代理、驗證與保存。這些命令獨立於 make verify 和 make e2e。

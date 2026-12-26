@@ -461,3 +461,72 @@ test('瀏覽器沒有可視範圍觀察器時仍會載入相簿', async () => {
   stop()
   assert.equal(calls, 1)
 })
+
+test('案件單頁查詢不預讀下一頁，游標只編碼一次', async t => {
+  const calls = mock(t, [
+    [200, { accessToken: 'synthetic' }], [200, {}],
+    [200, { items: [row], nextCursor: 'a+b&c' }], page(row),
+  ])
+  const account = await login({ login: 'qa', password: crypto.randomUUID() })
+  const first = await account.ticketPage(project)
+  assert.equal(calls.length, 3)
+  assert.deepEqual(first.items, [row])
+  assert.equal((await account.ticketPage(project, first.nextCursor)).nextCursor, null)
+  assert.equal(calls[3].url, root + '/tickets?cursor=a%2Bb%26c')
+  assert.equal(calls[3].bearer, 'Bearer synthetic')
+})
+
+test('翻頁只替換目前頁，重試保留位置，返回重查並更新後續游標', async () => {
+  const { useTicketPages } = await import('./src/ticket-pages.ts')
+  const cursors = []
+  const replies = [
+    { items: [row], nextCursor: 'second' }, Error('offline'),
+    { items: [{ ticketId: 'two' }], nextCursor: 'third' },
+    { items: [], nextCursor: null },
+    { items: [{ ticketId: 'changed' }], nextCursor: 'new' },
+    { items: [row], nextCursor: null },
+  ]
+  const pages = useTicketPages(async cursor => {
+    cursors.push(cursor)
+    const reply = replies.shift()
+    if (reply instanceof Error) throw reply
+    return reply
+  })
+  await pages.first()
+  await assert.rejects(pages.next(), /offline/)
+  assert.equal(pages.number.value, 1)
+  assert.deepEqual(pages.rows.value, [row])
+  await pages.next()
+  assert.deepEqual(pages.rows.value, [{ ticketId: 'two' }])
+  await pages.next()
+  assert.equal(pages.number.value, 3)
+  assert.deepEqual(pages.rows.value, [])
+  assert.equal(pages.hasNext.value, false)
+  await pages.previous()
+  assert.equal(pages.number.value, 2)
+  assert.equal(pages.rows.value[0].ticketId, 'changed')
+  await pages.next()
+  assert.deepEqual(cursors, [null, 'second', 'second', 'third', 'second', 'new'])
+})
+
+test('拒絕循環游標，清空後丟棄未完成的舊頁回應', async () => {
+  const { useTicketPages } = await import('./src/ticket-pages.ts')
+  const delayed = Promise.withResolvers()
+  const replies = [
+    { items: [row], nextCursor: 'a' }, { items: [], nextCursor: 'b' },
+    { items: [], nextCursor: 'a' }, { items: [], nextCursor: '' }, delayed.promise,
+  ]
+  const pages = useTicketPages(async () => replies.shift())
+  await pages.first()
+  await pages.next()
+  await assert.rejects(pages.next(), { status: 503 })
+  await assert.rejects(pages.next(), { status: 503 })
+  assert.equal(pages.number.value, 2)
+  const loading = pages.next()
+  pages.clear()
+  delayed.resolve({ items: [row], nextCursor: 'late' })
+  await loading
+  assert.deepEqual(pages.rows.value, [])
+  assert.equal(pages.number.value, 1)
+  assert.equal(pages.hasNext.value, false)
+})

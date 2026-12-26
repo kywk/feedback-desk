@@ -6,6 +6,7 @@ export type Decision = operations['acceptTicket']['requestBody']['content']['app
 export type Member = Schema['Member']
 export type Project = Schema['Project']
 export type Row = Schema['TicketRow']
+export type TicketPage = Schema['TicketRowPage']
 export type Ticket = operations['readTicket']['responses'][200]['content']['application/json']
 export type Receipt = Schema['PublicReceipt']
 export type Report = CreateTicket & Schema['Report']
@@ -45,14 +46,19 @@ async function request<T>(path: string, token = '', method = 'GET', body?: unkno
   return { data: (download ? await response.blob() : await response.json()) as T, etag: response.headers.get('ETag') ?? '' }
 }
 
+type Page<T> = { items: T[], nextCursor: string | null }
+
+async function readPage<T>(path: string, token: string, cursor: string | null) {
+  const query = cursor ? '?' + new URLSearchParams({ cursor }) : ''
+  return (await request<Page<T>>(path + query, token)).data
+}
+
 async function pages<T>(path: string, token: string) {
   const items: T[] = []
   const seen = new Set<string>()
   let cursor: string | null = null
   do {
-    const page: { items: T[], nextCursor: string | null } = (await request<typeof page>(
-      path + (cursor ? '?' + new URLSearchParams({ cursor }) : ''), token,
-    )).data
+    const page: Page<T> = await readPage<T>(path, token, cursor)
     items.push(...page.items)
     cursor = page.nextCursor
     if (cursor === null) break
@@ -71,6 +77,8 @@ export async function login(body: Schema['Login']) {
   return {
     session, token,
     projects: async () => (await pages<Project>('/workspaces', token)).filter(p => p.state === 'active'),
+    ticketPage: (project: string, cursor: string | null = null): Promise<TicketPage> =>
+      readPage<Row>(workspace(project) + '/tickets', token, cursor),
     list: (project: string) => pages<Row>(workspace(project) + '/tickets', token),
     logout: () => request<Schema['Receipt']>('/auth/session', token, 'DELETE', undefined, undefined, etag),
   }

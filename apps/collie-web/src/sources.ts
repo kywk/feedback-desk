@@ -1,6 +1,7 @@
 import { defineComponent, h, onMounted, ref, shallowRef } from 'vue'
 import type { Client, Schema } from './api.ts'
 import { field, form, select, submissionKey, useTask, value } from './forms.ts'
+import { date, health } from './workbench/presentation.ts'
 import { icon } from './icons.ts'
 
 type Update = Schema['SourceUpdate']
@@ -18,7 +19,6 @@ const levels = { read: '唯讀', comment: '公開留言', update: '指定欄位'
 const modeLabels: Record<string, string> = { hybrid: '混合（API + Webhook）', api: '僅 API 輪詢', webhook: '僅 Webhook' }
 const triggerLabels: Record<string, string> = { label: '標籤觸發', command: '留言指令', manual: '手動觸發', automatic: '自動觸發' }
 const ingressLabels: Record<string, string> = { direct: '直接接收', receiver: 'DMZ Receiver' }
-const health = { ready: '正常', disabled: '已停用', unavailable: '無法使用', degraded: '部分異常', unknown: '未知' }
 const healthTone = (hState: string) => hState === 'ready' ? 'ok' : hState === 'degraded' ? 'warn' : hState === 'disabled' ? 'neutral' : 'danger'
 
 export function sourceTrigger(deployment: Deployment | '', selected: string) {
@@ -247,7 +247,7 @@ export const SourceSettings = defineComponent((props: Props) => {
               s.native?.ingress && h('dt', '通知入口'),
               s.native?.ingress && h('dd', ingressLabels[s.native.ingress] ?? s.native.ingress),
               h('dt', '最後同步'),
-              h('dd', s.lastSyncAt ? new Date(s.lastSyncAt).toLocaleString('zh-TW', { dateStyle: 'short', timeStyle: 'short' }) : '尚未同步'),
+              h('dd', s.lastSyncAt ? date(s.lastSyncAt) : '尚未同步'),
             ]),
 
             h('div', { class: 'source-card-foot' }, [

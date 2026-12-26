@@ -42,12 +42,14 @@ test('清單與看板共用工單資料，唯讀角色不會顯示移動控制�
     pendingMove: ref(), engineer: false, source: () => '來源' })
   const page = { items: [{ ticketId: 't', displayKey: 'T1', summary: '測試', status: 'open',
     control: 'active', sourceKind: 'builtin', updatedAt: '2026-01-02T00:00:00Z' }] }
-  assert.match(await renderToString(list({ items: [] })), /目前沒有符合條件/)
+  const empty = await renderToString(list({ items: [] }))
+  assert.match(empty, /目前沒有符合條件/)
+  assert.doesNotMatch(empty, /直接報案/)
   assert.match(await renderToString(list(page)), /<table.*T1.*測試.*來源/)
   viewMode.value = 'board'
   const html = await renderToString(list(page))
   assert.match(html, /工單看板.*T1/)
-  assert.doesNotMatch(html, /kanban-move-select|<table/)
+  assert.doesNotMatch(html, /kanban-move-select|<table|拖曳工單/)
 })
 
 test('人工工作區保留進行中工單，清單與看板不提供 AI 移動', async () => {
@@ -82,4 +84,11 @@ test('更多功能沿用工作區和組織各自的管理權限，預覽排除�
   assert.match(manager, /來源連線設定.*AI 代理與政策.*AI 執行監控.*保存與合規/)
   assert.doesNotMatch(manager, /組織與授權/)
   assert.doesNotMatch(await render('workspace_admin', true, true), /AI 執行監控|保存與合規/)
+})
+
+test('清單與看板使用本機短日期，無效時間不阻斷其餘工單', async () => {
+  const { date } = await import('../src/workbench/presentation.ts')
+  for (const iso of ['invalid', '2026-12-26T16:01:00Z']) {
+    assert.equal(date(iso), new Date(iso).toLocaleString('zh-TW', { dateStyle: 'short', timeStyle: 'short' }))
+  }
 })

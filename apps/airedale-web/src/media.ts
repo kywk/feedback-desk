@@ -1,4 +1,5 @@
-import { defineComponent, h, onMounted, onUnmounted, ref, shallowRef, type PropType } from 'vue'
+import { defineComponent, h, onBeforeUnmount, onMounted, onUnmounted, ref, shallowRef, type PropType } from 'vue'
+import { observeAlbum } from './album-visibility.ts'
 import type { album, Attachment } from './api'
 
 export type Album = Awaited<ReturnType<typeof album>>
@@ -135,6 +136,8 @@ export function gallery(album: Album, fail: Failure, source: (a: Attachment) => 
   return { tiles, lightbox }
 }
 
+const watchAlbum = observeAlbum(globalThis.IntersectionObserver)
+
 export const RowAlbum = defineComponent({
   props: {
     load: { type: Function as PropType<() => Promise<Album>>, required: true },
@@ -142,14 +145,30 @@ export const RowAlbum = defineComponent({
   },
   setup(props) {
     const loaded = shallowRef<ReturnType<typeof gallery>>()
+    const placeholder = shallowRef<HTMLElement>()
+    const failed = ref(false)
     let active = true
-    onUnmounted(() => { active = false })
-    onMounted(async () => {
+    let stop: (() => void) | undefined
+
+    async function load() {
       try {
         const result = await props.load()
         if (active) loaded.value = gallery(result, props.fail)
-      } catch (e) { if (active) props.fail(e) }
+      } catch (e) {
+        if (!active) return
+        failed.value = true
+        props.fail(e)
+      }
+    }
+    onMounted(() => { stop = watchAlbum(placeholder.value!, load) })
+    onBeforeUnmount(() => {
+      active = false
+      stop?.()
     })
-    return () => loaded.value && [loaded.value.tiles(undefined, true), loaded.value.lightbox()]
+    return () => {
+      if (failed.value) return null
+      if (!loaded.value) return h('div', { ref: placeholder, class: 'compact album-placeholder', 'aria-hidden': true })
+      return [loaded.value.tiles(undefined, true), loaded.value.lightbox()]
+    }
   },
 })

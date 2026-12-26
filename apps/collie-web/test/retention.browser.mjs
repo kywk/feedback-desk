@@ -74,7 +74,7 @@ for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromiu
       const click = name => page.getByRole('button', { name, exact: true }).click()
       const see = text => panel.getByText(text).first().waitFor()
       async function workspace(index) {
-        if (width < 832) await page.click('.mobile-menu-btn')
+        if (width <= 960) await page.click('.mobile-menu-btn')
         await page.locator('.workspace-nav-item').nth(index).click()
         if (!index) {
           await page.click('.ws-settings-btn')

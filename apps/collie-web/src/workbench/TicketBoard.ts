@@ -111,8 +111,10 @@ export function useTicketBoard(queue: TicketSession['queue']) {
   }
 
   function renderKanban(items: Ticket[]) {
+    const groups: Record<BoardColumnId, Ticket[]> = { triage: [], ai: [], human: [], done: [] }
+    for (const ticket of items) groups[columnOf(ticket, queue.board?.value?.aiConfigured)].push(ticket)
     return h('div', { class: ['kanban-board', { 'manual-board': queue.board?.value?.aiConfigured === false }], role: 'region', 'aria-label': '工單看板' }, columns().map(col => {
-      const colTickets = items.filter(t => columnOf(t, queue.board?.value?.aiConfigured) === col.id)
+      const colTickets = groups[col.id]
       const isTarget = dragOverCol.value === col.id
 
       return h('section', {
@@ -145,7 +147,7 @@ export function useTicketBoard(queue: TicketSession['queue']) {
         ]),
         h('div', { class: 'kanban-cards' }, colTickets.length
           ? colTickets.map(ticket => card(ticket, col.id))
-          : [h('p', { class: 'kanban-empty' }, '拖曳工單卡片至此列表')]),
+          : [h('p', { class: 'kanban-empty' }, engineer ? '拖曳工單卡片至此列表，或使用卡片的移動選單。' : '此欄目前沒有工單。')]),
       ])
     }))
   }

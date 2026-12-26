@@ -109,7 +109,10 @@ async function verify(browser, product, width, height) {
   await page.locator(air ? '.case' : '.ticket-row').first().waitFor()
   await shot('home')
   if (air) {
+    assert.equal(await button('清單').getAttribute('aria-pressed'), 'true')
     await button('看板').click()
+    assert.equal(await button('看板').getAttribute('aria-pressed'), 'true')
+    assert.equal(await button('清單').getAttribute('aria-pressed'), 'false')
     await page.locator('.board').waitFor()
     await shot('board')
     await button('清單').click()

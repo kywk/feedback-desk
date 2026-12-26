@@ -67,7 +67,7 @@ for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromiu
         await input('login').fill('demo')
         await input('password').fill('synthetic')
         await click('本機登入')
-        if (width < 832) await page.click('.mobile-menu-btn')
+        if (width <= 960) await page.click('.mobile-menu-btn')
         await page.click('.workspace-nav-item')
         await page.click('.ws-settings-btn')
         await page.getByRole('menuitem', { name: 'AI 代理與政策' }).click()
@@ -120,7 +120,7 @@ for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromiu
         await page.getByText('已儲存。').waitFor()
         assert.equal(writes.at(-1).body.rules[0].pathPattern, 'src/test/**')
         await check()
-        if (width < 832) await page.click('.mobile-menu-btn')
+        if (width <= 960) await page.click('.mobile-menu-btn')
         await page.click('.workspace-nav-item')
         await page.click('.ticket-link')
         for (const [action, label] of [['approve', '核准方案'], ['reject', '退回方案']]) {

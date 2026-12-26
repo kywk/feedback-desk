@@ -1,5 +1,5 @@
 import { h, nextTick, ref, shallowRef } from 'vue'
-import type { Case, Draft, Message } from './api'
+import type { Attachment, Case, Draft, Message } from './api'
 import { gallery, picker } from './media.ts'
 import { button, date, type View } from './tickets.ts'
 
@@ -17,12 +17,33 @@ export async function openThread(current: Case, build: (ticket: Case) => ReturnT
   return { current: updated, value: await build(updated) }
 }
 
+// Keep album order and the original objects required by download authorization.
+function entryFiles(entries: (Draft | Message)[], files: Attachment[]) {
+  const groups = new Map<Draft | Message, Attachment[]>()
+  const targets = new Map<string, Attachment[][]>()
+  for (const entry of entries) {
+    const group: Attachment[] = []
+    groups.set(entry, group)
+    for (const id of new Set(entry.attachmentIds)) {
+      const buckets = targets.get(id)
+      if (buckets) buckets.push(group)
+      else targets.set(id, [group])
+    }
+  }
+  for (const file of files) {
+    for (const group of targets.get(file.attachmentId) ?? []) group.push(file)
+  }
+  return groups
+}
+
 export async function thread(current: Case, team: boolean, viewer: string, run: Run,
   reload: () => Promise<void>, fail: (error: unknown) => void, previous: string[]) {
   const { messages, drafts } = await current.conversation(team)
   const album = await current.files(team)
   const ids = album.items.map(a => a.attachmentId)
-  const fresh = ref(ids.some(id => !previous.includes(id)))
+  const known = new Set(previous)
+  const fresh = ref(ids.some(id => !known.has(id)))
+  const files = entryFiles([...messages, ...drafts], album.items)
   const media = gallery(album, fail, file => {
     const parent = file.draftId ? drafts.find(d => d.draftId === file.draftId) :
       messages.find(m => m.commentId === file.commentId)
@@ -84,7 +105,7 @@ export async function thread(current: Case, team: boolean, viewer: string, run: 
       h('strong', item.authorName), h('time', ' · ' + date(item.occurredAt)),
       !draft && item.visibility === 'internal' && h('small', '內部討論'),
       h('p', { class: 'original' }, item.body),
-      media.tiles(album.items.filter(a => item.attachmentIds.includes(a.attachmentId)), false, true),
+      media.tiles(files.get(item) ?? [], false, true),
       manage && h('div', { class: 'tools' }, [
         button('編輯', () => compose(item)),
         draft ? [
@@ -96,11 +117,11 @@ export async function thread(current: Case, team: boolean, viewer: string, run: 
   }
   function render(view: View) {
     const panel = view === '面板'
-    const albumView = [h('h2', '相簿（' + ids.length + '）'), media.tiles(album.items, false, panel)]
+    const albumView = () => [h('h2', '相簿（' + ids.length + '）'), media.tiles(album.items, false, panel)]
     const item = editing.value
     return [
-      panel && albumPage.value ? albumView : [
-        !panel && ids.length > 0 && albumView,
+      panel && albumPage.value ? albumView() : [
+        !panel && ids.length > 0 && albumView(),
         h('div', { class: 'tools' }, [h('h2', '對話'), button('更新對話', () => {
           if (body.value || input.files.value.length) ask('放棄未儲存的內容並更新對話', async () => {})
           else run(reload)

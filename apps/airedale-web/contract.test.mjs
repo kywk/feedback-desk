@@ -4,6 +4,7 @@ import { login, readTicket, submission } from './src/api.ts'
 
 import { choices, workflow } from './src/workflow.ts'
 import { collection, detail } from './src/tickets.ts'
+import { h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 
 const project = crypto.randomUUID()
@@ -82,7 +83,6 @@ test('拒絕路徑注入、跨單回應與失權，不顯示伺服器原文', as
 })
 
 test('清單、看板、詳情、單頁與面板共用編號及未讀，原文只當文字顯示', async () => {
-  const { renderToString } = await import('vue/server-renderer')
   const { collection, detail } = await import('./src/tickets.ts')
   const ticket = {
     ...row, displayKey: 'TEST-42', status: 'open', summary: '<script>測試</script>',
@@ -111,9 +111,7 @@ const message = { commentId, authorKind: 'reporter', authorName: '合成報案�
 const attachment = { attachmentId, visibility: 'public', name: 'sample.png', mediaType: 'image/png' }
 
 test('限單只讀公開對話與附件，非本人不顯示操作，收回後重新下載遭拒', async t => {
-  const { renderToString } = await import('vue/server-renderer')
   const { thread } = await import('./src/thread.ts')
-  const { h } = await import('vue')
   const calls = mock(t, [
     [200, row], page(message, { ...message, visibility: 'internal', body: '私密' },
       { ...message, authorKind: 'system', body: '狀態紀錄' }),
@@ -195,9 +193,7 @@ test('限單補件拒絕認領隔離檔案', async t => {
 })
 
 test('團隊相簿與草稿共用面板，公開留言重試沿用操作鍵', async t => {
-  const { renderToString } = await import('vue/server-renderer')
   const { thread } = await import('./src/thread.ts')
-  const { h } = await import('vue')
   const calls = mock(t, [
     [200, row], page({ ...message, authorKind: 'team', authorName: '合成客服' }),
     page({ draftId, body: '待審', attachmentIds: [attachmentId] }),
@@ -408,4 +404,60 @@ test('僅專案管理員確認後可刪單，失敗保留確認窗及重試鍵�
   assert.equal(calls[1].key, calls[2].key)
   assert.deepEqual(calls.slice(1).map(c => [c.method, c.url, c.version, c.body]),
     Array(2).fill(['DELETE', root + '/tickets/' + ticketId, '"7"', undefined]))
+})
+
+test('日期保留本機時區、缺值與無效輸入的呈現', async () => {
+  const { date } = await import('./src/tickets.ts')
+  assert.equal(date(), '—')
+  for (const value of ['invalid', '2026-12-26T16:01:00Z']) {
+    assert.equal(date(value), new Date(value).toLocaleString('zh-TW', {
+      month: 'numeric', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+    }))
+  }
+})
+
+test('對話依相簿順序顯示已授權附件，忽略缺漏及重複引用', async () => {
+  const { thread } = await import('./src/thread.ts')
+  const items = ['a', 'b', 'c'].map(id => ({ ...attachment, attachmentId: id, name: id + '.png' }))
+  const ui = await thread({
+    conversation: async () => ({ messages: [{ ...message, attachmentIds: ['c', 'missing', 'a', 'a'] }], drafts: [] }),
+    files: async () => ({ items }),
+  }, false, 'viewer', assert.fail, assert.fail, assert.fail, ['a', 'b', 'c'])
+  const html = await renderToString(h('div', ui.render('面板')))
+  assert.deepEqual([...html.matchAll(/aria-label="開啟 (.*?)"/g)].map(m => m[1]), ['a.png', 'c.png'])
+  assert.doesNotMatch(await renderToString(ui.albumButton()), /新附件/)
+})
+
+test('相簿共用觀察器，接近畫面只載入一次，移除後忽略已排程的通知', async () => {
+  const { observeAlbum } = await import('./src/album-visibility.ts')
+  const first = {}, last = {}
+  const watching = new Set()
+  let notify
+  const calls = []
+  class Observer {
+    constructor(callback) { assert.equal(notify, undefined); notify = callback }
+    observe(target) { watching.add(target) }
+    unobserve(target) { watching.delete(target) }
+  }
+  const watch = observeAlbum(Observer)
+  const stop = watch(first, () => calls.push('first'))
+  const cancel = watch(last, () => calls.push('last'))
+  assert.equal(watching.size, 2)
+  notify([{ target: first, isIntersecting: false }])
+  assert.deepEqual(calls, [])
+  cancel()
+  const entries = [first, last].map(target => ({ target, isIntersecting: true }))
+  notify(entries)
+  notify(entries)
+  stop()
+  assert.equal(watching.size, 0)
+  assert.deepEqual(calls, ['first'])
+})
+
+test('瀏覽器沒有可視範圍觀察器時仍會載入相簿', async () => {
+  const { observeAlbum } = await import('./src/album-visibility.ts')
+  let calls = 0
+  const stop = observeAlbum(undefined)({}, () => calls++)
+  stop()
+  assert.equal(calls, 1)
 })

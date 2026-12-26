@@ -1,4 +1,4 @@
-import { createApp, h, nextTick, ref, shallowRef, watch } from 'vue'
+import { computed, createApp, h, nextTick, ref, shallowRef, watch } from 'vue'
 import { album, ApiError, login, readTicket, submission, uuid, type Project, type Row, type Ticket } from './api'
 import { button, collection, date, detail, type View } from './tickets'
 import { picker, RowAlbum } from './media'
@@ -58,13 +58,14 @@ createApp({
     let pending: ReturnType<typeof submission> | undefined
     const attachments = picker(() => { pending = undefined })
     const conversation = shallowRef<Awaited<ReturnType<typeof thread>>>()
-    const team = () => !!projects.value.find(p => p.workspaceId === project.value)?.roles?.some(r => r !== 'reporter')
+    const currentProject = computed(() => projects.value.find(p => p.workspaceId === project.value))
+    const team = () => !!currentProject.value?.roles?.some(r => r !== 'reporter')
     let expiry: number | undefined
     let opener: HTMLElement | undefined
 
     const notice = ref('')
     const actions = workflow(run,
-      ticket => choices(ticket, projects.value.find(p => p.workspaceId === project.value)?.roles ?? [], !auth.value, auth.value?.session.userId),
+      ticket => choices(ticket, currentProject.value?.roles ?? [], !auth.value, auth.value?.session.userId),
       async ticket => {
         if (selected.value?.data === ticket) return selected.value
         if (!auth.value || !rows.value.some(row => row === ticket)) throw new ApiError(403)
@@ -350,7 +351,7 @@ createApp({
         h('h1', signingIn ? '登入 Airedale' : mode),
         h('p', signingIn ? '使用本機帳號查看授權專案與案件。' : lookup ?
           '請輸入受理時取得的三項資料，僅能查看該案。' :
-          auth.value ? projects.value.find(p => p.workspaceId === project.value)?.name :
+          auth.value ? currentProject.value?.name :
           '無須登入。送出後請保存限單憑證，方便日後查詢。'),
         signingIn ? [
           field('帳號', 'login', { autocomplete: 'username', pattern: '.*\\S.*' }),
@@ -410,8 +411,10 @@ createApp({
           project.value && h('div', { class: 'quick-report' }, [button('新增報案', () => navigate('新增報案'), true)]),
         ]),
         h('div', { class: 'tools view-tabs', role: 'group', 'aria-label': '案件檢視' }, [
-          button('清單', () => board.value = false, !board.value),
-          button('看板', () => board.value = true, board.value),
+          ...[false, true].map(isBoard => h('button', {
+            type: 'button', class: board.value === isBoard ? 'primary' : '',
+            'aria-pressed': board.value === isBoard, onClick: () => { board.value = isBoard },
+          }, isBoard ? '看板' : '清單')),
           button('重新整理', () => run(refresh)),
         ]),
         (rows.value.length > 0 || (!busy.value && !error.value)) && (!project.value ? h('p', { class: 'empty' }, '尚無可用專案。') :

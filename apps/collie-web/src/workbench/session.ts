@@ -225,7 +225,7 @@ export function useTicketSession(props: Props) {
 
   const common = { busy, run, read, space, engineer, action, source, filters, load }
   return {
-    queue: { ...common, board, sources, viewMode, pendingMove, requestMove, submitMove },
+    queue: { ...common, board, mayReport, sources, viewMode, pendingMove, requestMove, submitMove },
     inspector: { ...common, denied: props.denied, client, id, internal, analysis, control, resolution, messages, tracking, supplementDraft, supplement, apply },
     board, detail, page, busy, notice, run, message, activeSection, manager, mayReport, reporting, managing,
     start, report, action, viewMode, client, id, space,

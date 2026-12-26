@@ -23,4 +23,8 @@ export const statusTone = (status?: string) => {
   if (status === 'cancelled') return 'neutral'
   return 'neutral'
 }
-export const date = (iso: string) => new Date(iso).toLocaleString('zh-TW', { dateStyle: 'short', timeStyle: 'short' })
+const timestamp = new Intl.DateTimeFormat('zh-TW', { dateStyle: 'short', timeStyle: 'short' })
+export function date(iso: string) {
+  const time = Date.parse(iso)
+  return Number.isNaN(time) ? 'Invalid Date' : timestamp.format(time)
+}

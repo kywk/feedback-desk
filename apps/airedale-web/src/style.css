@@ -180,8 +180,9 @@ dd { margin: 0; user-select: all }
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical;
   overflow: hidden; white-space: normal; overflow-wrap: anywhere; line-height: 1.4;
 }
-.compact { margin: 4px 12px 12px; gap: 4px }
-.compact button { width: 44px; height: 40px; padding: 2px; border-radius: 8px }
+.compact { --thumbnail-height: 40px; margin: 4px 12px 12px; gap: 4px }
+.album-placeholder { height: var(--thumbnail-height) }
+.compact button { width: 44px; height: var(--thumbnail-height); padding: 2px; border-radius: 8px }
 .compact .tile > :first-child { height: 38px }
 .lightbox { max-width: 980px; padding: 14px; text-align: center }
 .lightbox video, .lightbox img {

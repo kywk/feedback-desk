@@ -53,7 +53,7 @@ for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromiu
         await input('login').fill('demo')
         await input('password').fill('synthetic')
         await click('本機登入')
-        if (width < 832) await page.click('.mobile-menu-btn')
+        if (width <= 960) await page.click('.mobile-menu-btn')
         await page.click('.workspace-nav-item')
         await page.click('.ticket-link')
         await page.getByRole('heading', { name: ticket.summary }).waitFor()

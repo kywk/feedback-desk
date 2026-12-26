@@ -10,10 +10,14 @@ const states = {
   waiting: '等待回覆', resolved: '已解決', closed: '已結案',
 } satisfies Record<Row['status'], string>
 
+const timestamp = new Intl.DateTimeFormat('zh-TW', {
+  month: 'numeric', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
+})
+
 export function date(value?: string) {
-  return value ? new Date(value).toLocaleString('zh-TW', {
-    month: 'numeric', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false,
-  }) : '—'
+  if (!value) return '—'
+  const time = Date.parse(value)
+  return Number.isNaN(time) ? 'Invalid Date' : timestamp.format(time)
 }
 
 function heading(ticket: Ticket) {

@@ -7,6 +7,27 @@ import { controlLabels, date, health, kinds, statuses, statusTone } from './pres
 import type { TicketSession } from './session.ts'
 import { useTicketBoard } from './TicketBoard.ts'
 
+const categories: [QueueTab, string][] = [
+  ['all', '全部工單'],
+  ['hitl', '待人工介入'],
+  ['ai', 'AI 協作中'],
+  ['manual', '人工接手／暫停'],
+  ['resolved', '已解決／結案'],
+]
+
+function navigateTabs(event: KeyboardEvent) {
+  const tab = event.currentTarget as HTMLButtonElement
+  const group = tab.parentElement!
+  const target = event.key === 'ArrowRight' ? tab.nextElementSibling ?? group.firstElementChild
+    : event.key === 'ArrowLeft' ? tab.previousElementSibling ?? group.lastElementChild
+    : event.key === 'Home' ? group.firstElementChild
+    : event.key === 'End' ? group.lastElementChild : null
+  if (!(target instanceof HTMLButtonElement)) return
+  event.preventDefault()
+  target.focus()
+  target.click()
+}
+
 export function useTicketList(queue: TicketSession['queue']) {
   const { filters, viewMode, sources, busy, run, load, read, source, action } = queue
   const { renderKanban, moveDialog } = useTicketBoard(queue)
@@ -66,7 +87,9 @@ export function useTicketList(queue: TicketSession['queue']) {
       ]) : h('div', { class: 'empty-state' }, [
         icon('inbox', 24),
         h('p', '目前沒有符合條件的工單。'),
-        h('small', '調整來源或狀態篩選條件，或點擊上方「直接報案」建立內建工單。'),
+        h('small', queue.mayReport && queue.board.value?.capabilities.includes('report')
+          ? '調整篩選條件，或選擇「直接報案」建立內建工單。'
+          : '試著切換分類，或調整來源、狀態與關鍵字。'),
       ])
   }
 
@@ -75,21 +98,11 @@ export function useTicketList(queue: TicketSession['queue']) {
     const allItems = result.items as Ticket[]
     const manualOnly = queue.board?.value?.aiConfigured === false
     const selected = manualOnly && queueTab.value === 'ai' ? 'all' : queueTab.value
-    const filtered = viewMode.value === 'board' ? allItems : allItems.filter(t => matchesQueue(t, selected))
-    const counts: Record<QueueTab, number> = {
-      all: allItems.length,
-      hitl: allItems.filter(t => matchesQueue(t, 'hitl')).length,
-      ai: allItems.filter(t => matchesQueue(t, 'ai')).length,
-      manual: allItems.filter(t => matchesQueue(t, 'manual')).length,
-      resolved: allItems.filter(t => matchesQueue(t, 'resolved')).length,
-    }
-    const tabs: [QueueTab, string][] = [
-      ['all', '全部工單'],
-      ['hitl', '待人工介入'],
-      ['ai', 'AI 協作中'],
-      ['manual', '人工接手／暫停'],
-      ['resolved', '已解決／結案'],
-    ]
+    const tabs = viewMode.value === 'list'
+      ? categories.filter(([key]) => !manualOnly || key !== 'ai').map(([key, label]) => ({
+          key, label, items: key === 'all' ? allItems : allItems.filter(ticket => matchesQueue(ticket, key)),
+        }))
+      : []
 
     return h('div', { class: 'queue-shell' }, [
       sources.value.length > 0 && h('div', { class: 'source-health-strip', 'aria-label': '來源連線狀態' },
@@ -102,16 +115,19 @@ export function useTicketList(queue: TicketSession['queue']) {
       ),
 
       h('section', { class: 'panel queue-panel' }, [
-        viewMode.value === 'list' && h('div', { class: 'segmented-tabs', role: 'tablist', 'aria-label': '工單佇列分類' }, tabs.filter(([key]) => !manualOnly || key !== 'ai').map(([keyTab, label]) =>
+        viewMode.value === 'list' && h('div', { class: 'segmented-tabs', role: 'tablist', 'aria-label': '工單佇列分類' }, tabs.map(({ key: keyTab, label, items }) =>
           h('button', {
             type: 'button',
-            role: 'tab',
+            role: 'tab', key: keyTab, id: 'queue-' + keyTab,
+            tabindex: selected === keyTab ? 0 : -1,
+            'aria-controls': 'queue-results',
+            onKeydown: navigateTabs,
             'aria-selected': selected === keyTab,
             class: 'tab-btn' + (selected === keyTab ? ' is-active' : ''),
             onClick: () => { queueTab.value = keyTab },
           }, [
             label,
-            h('span', { class: 'tab-count' }, String(counts[keyTab])),
+            h('span', { class: 'tab-count' }, String(items.length)),
           ]),
         )),
 
@@ -128,8 +144,10 @@ export function useTicketList(queue: TicketSession['queue']) {
         ]),
 
         viewMode.value === 'board'
-          ? renderKanban(filtered)
-          : table(filtered),
+          ? renderKanban(allItems)
+          : h('div', { role: 'tabpanel', id: 'queue-results', 'aria-labelledby': 'queue-' + selected }, [
+              table(tabs.find(tab => tab.key === selected)!.items),
+            ]),
 
         (query.cursor || result.nextCursor) && h('div', { class: 'row pager-row' }, [
           query.cursor && action('回第一頁', () => run(() => load({ ...query, cursor: undefined }))),

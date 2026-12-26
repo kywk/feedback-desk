@@ -112,9 +112,9 @@ createApp({
     })
 
     const menu = ref<'pages' | 'account'>()
-    function dismiss() {
+    function dismiss(restoreFocus = true) {
       if (!menu.value) return
-      document.querySelector<HTMLElement>('header [aria-expanded=true]')?.focus()
+      if (restoreFocus) document.querySelector<HTMLElement>('header [aria-expanded=true]')?.focus()
       menu.value = undefined
     }
     function toggle(kind: 'pages' | 'account') {
@@ -123,9 +123,11 @@ createApp({
       nextTick(() => document.querySelector<HTMLElement>('header .open button')?.focus())
     }
     document.addEventListener('click', event => {
-      if (event.target instanceof Element && !event.target.closest('header .open, header [aria-expanded]')) dismiss()
+      if (event.target instanceof Element && !event.target.closest('header .open, header [aria-expanded]')) {
+        dismiss(document.activeElement === document.body || !!document.activeElement?.closest('header .open'))
+      }
     }, true)
-    matchMedia('(max-width: 800px)').addEventListener('change', dismiss)
+    matchMedia('(max-width: 800px)').addEventListener('change', () => dismiss())
 
     function navigate(target: Screen) {
       dismiss()

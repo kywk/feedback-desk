@@ -53,9 +53,9 @@ export function useNavigation() {
     nextTick(() => document.querySelector<HTMLElement>('[role=menu] button:enabled')?.focus())
   }
 
-  function closePopup() {
+  function closePopup(restoreFocus = true) {
     accountMenuOpen.value = wsMenuOpen.value = false
-    opener?.focus()
+    if (restoreFocus) opener?.focus()
     opener = undefined
   }
 
@@ -75,7 +75,9 @@ export function useNavigation() {
     mobile.addEventListener('change', resize)
     wide.addEventListener('change', resize)
     document.addEventListener('click', event => {
-      if (opener && event.target instanceof Element && !opener.parentElement?.contains(event.target)) closePopup()
+      if (opener && event.target instanceof Element && !opener.parentElement?.contains(event.target)) {
+        closePopup(document.activeElement === document.body || !!document.activeElement?.closest('[role=menu]'))
+      }
     }, true)
     document.addEventListener('keydown', event => {
       if (event.key === 'Escape') {

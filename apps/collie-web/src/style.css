@@ -767,12 +767,6 @@ fieldset {
   color: var(--muted);
 }
 
-.menu-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 15;
-}
-
 /* ---------- Workspace Frame & Topbar ---------- */
 .workspace-frame {
   display: flex;

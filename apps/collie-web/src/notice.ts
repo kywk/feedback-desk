@@ -18,8 +18,8 @@ const Confirmation = defineComponent({
   },
 })
 
-export function statusNotice(text: string, className?: string) {
+export function statusNotice(text: string, className?: string, key: string | number = text) {
   return confirmations.has(text)
-    ? h(Confirmation, { key: text, text })
+    ? h(Confirmation, { key, text })
     : h('div', { role: 'status', class: className }, text)
 }

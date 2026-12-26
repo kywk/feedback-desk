@@ -14,6 +14,7 @@ interface ShellProps extends SidebarProps {
   org: string
   client: Client
   statusMsg: string
+  confirmationId?: number
   denied: (status: number) => void
   granted: () => void
   created: (id: string) => void
@@ -24,7 +25,7 @@ function content(props: ShellProps) {
   const { navigation: { nav }, org, current, client, busy, statusMsg, showOrgAdmin, denied, granted, created } = props
   const isWsAdmin = workspacePermissions(current).manager
   return h('main', { class: 'desk-content' }, [
-    statusMsg && statusNotice(statusMsg, 'status-banner'),
+    statusMsg && statusNotice(statusMsg, 'status-banner', props.confirmationId),
 
     !current && h('section', { class: 'panel empty-state' }, [
       icon('layers', 24),
@@ -66,17 +67,14 @@ function content(props: ShellProps) {
 
 export function appShell(props: ShellProps) {
   const { navigation, current, busy, isDemo, exitDemo } = props
-  const { sidebarCollapsed, mobileNavOpen, accountMenuOpen, wsMenuOpen, dismissMenus } = navigation
+  const { sidebarCollapsed, mobileNavOpen, dismissMenus } = navigation
   return h('div', {
     class: 'app-shell' +
       (sidebarCollapsed.value ? ' is-collapsed' : '') +
       (mobileNavOpen.value ? ' nav-open' : ''),
   }, [
     sidebar(props),
-    (mobileNavOpen.value || accountMenuOpen.value || wsMenuOpen.value) && h('div', {
-      class: mobileNavOpen.value ? 'sidebar-scrim' : 'menu-backdrop',
-      onClick: dismissMenus,
-    }),
+    mobileNavOpen.value && h('div', { class: 'sidebar-scrim', onClick: dismissMenus }),
 
     h('div', { class: 'workspace-frame', inert: mobileNavOpen.value }, [
       isDemo && h('div', { class: 'demo-banner', role: 'note' }, [

@@ -133,4 +133,4 @@ flowchart LR
 
 - **響應式資料表**：採標準 `<table>`、`<thead>`、`<tbody>`、`<th scope>` 語義與外層 `.table-wrapper`（`tabindex="0"`、`role="region"`、`container-type: inline-size`）。
 - **原生對話框**：所有確認動作（看板跨欄移動、核准／退回方案、人工接手、取消任務等）一律使用原生 `<dialog>` 搭配 `showModal()`，並強制套用 `dialog:modal { overscroll-behavior: contain }` 與 `dialog::backdrop { overflow: hidden; overscroll-behavior: contain }` 防止背景捲動穿透。
-- **焦點與鍵盤**：全站統一 `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }`；浮出選單支援 `Esc` 與點擊外部關閉；看板除滑鼠拖放外，每張卡片皆提供原生 `<select>`「移動至…」以確保鍵盤與行動裝置完全可操作。
+- **焦點與鍵盤**：全站統一 `:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }`；「更多功能」與「工作區設定」浮出選單不使用全頁遮罩。點選單外的欄位一次即可關閉選單並聚焦欄位，按 `Esc` 或點空白處則回焦開啟按鈕。行動版抽屜開啟時保留遮罩並停用背景操作。看板除滑鼠拖放外，每張卡片皆提供原生 `<select>`「移動至…」以確保鍵盤與行動裝置完全可操作。

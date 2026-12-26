@@ -26,7 +26,13 @@ export function mountCollieApp(initialDemo = false) {
     org: demoOrganizations[0].organizationId,
     workspace: demoWorkspaces[0] as Schema['Workspace'] | undefined,
     message: '',
+    confirmationId: 0,
   })
+
+  function confirmDemo(message: string) {
+    demo.message = message
+    demo.confirmationId++
+  }
 
   function enterDemo() {
     demo.client = createDemoClient()
@@ -170,7 +176,7 @@ export function mountCollieApp(initialDemo = false) {
 
     const refresh = () => {
       navigation.dismissMenus()
-      if (isDemo) demo.message = '已重新整理預覽權限（合成範例）。'
+      if (isDemo) confirmDemo('已重新整理預覽權限（合成範例）。')
       else { nav.value = 'tickets'; access.refresh() }
     }
     const denied = (status: number) => {
@@ -180,7 +186,7 @@ export function mountCollieApp(initialDemo = false) {
     async function created(id: string) {
       if (isDemo) {
         demo.workspace = demoWorkspaces.find(w => w.workspaceId === id) ?? demo.workspace
-        demo.message = '工作區已建立（預覽）。'
+        confirmDemo('工作區已建立（預覽）。')
         return
       }
       await access.selectOrg(org)
@@ -189,7 +195,7 @@ export function mountCollieApp(initialDemo = false) {
     }
     async function granted() {
       if (isDemo) {
-        demo.message = '已更新連線設定（預覽）。'
+        confirmDemo('已更新連線設定（預覽）。')
         return
       }
       await access.refresh()
@@ -201,6 +207,7 @@ export function mountCollieApp(initialDemo = false) {
 
     return appShell({
       org, client, statusMsg, denied, granted, created, exitDemo,
+      confirmationId: isDemo ? demo.confirmationId : undefined,
       navigation, user, current, currentOrg, orgs, busy, isDemo, showOrgAdmin, orgSpaces,
       loaded: id => !!workspacesByOrg[id], selectOrg: access.selectOrg, switchWorkspace, refresh,
       logout: isDemo ? exitDemo : access.logout,

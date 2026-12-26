@@ -43,6 +43,15 @@ async function verify(browser, product, width, height) {
     return route.fulfill({ json: data[name] ?? { items: [], nextCursor: null }, headers: { etag: '"v1"' } })
   })
   const button = name => page.getByRole('button', { name, exact: true })
+  const more = button('更多功能')
+  const drawer = button('切換導覽選單')
+  const popup = page.locator(air ? '.account .open' : '.account-popover')
+  async function clickOutsideField(field) {
+    await popup.waitFor()
+    await field.click()
+    await popup.waitFor({ state: 'hidden' })
+    await field.and(page.locator(':focus')).waitFor()
+  }
   async function shot(scene) {
     assert.doesNotMatch(await page.locator('body').innerText(), /undefined|Invalid Date/)
     await page.evaluate(() => Promise.all([...document.images].map(i => i.decode())))
@@ -58,14 +67,28 @@ async function verify(browser, product, width, height) {
   if (air) {
     await page.locator('form').waitFor()
     await shot('public')
-    if (width <= 800) await button('切換導覽選單').click()
+    if (width <= 800) await drawer.click()
     await button('限單查詢').click()
     await page.locator('[name=token]').waitFor()
-    if (width <= 800) await button('切換導覽選單').click()
+    if (width <= 800) await drawer.click()
     await page.locator('nav').getByText('登入').click()
   }
   await page.locator('[name=login]').waitFor()
   await shot('login')
+  if (!air && width === 1280) {
+    await button('進入互動預覽').click()
+    const toast = page.locator('.success-toast').filter({ hasText: '已重新整理預覽權限（合成範例）。' })
+    async function refreshPreview() {
+      await more.click()
+      await page.getByRole('menuitem', { name: '重新整理權限' }).click()
+      await toast.waitFor()
+    }
+    await refreshPreview()
+    await toast.waitFor({ state: 'hidden' })
+    await refreshPreview()
+    await more.click()
+    await page.getByRole('menuitem', { name: '離開預覽返回登入' }).click()
+  }
   for (const fail of [true, false]) {
     rejectLogin = fail
     await page.fill('[name=login]', 'demo')
@@ -77,7 +100,6 @@ async function verify(browser, product, width, height) {
     }
   }
   const mobile = width <= 960
-  const drawer = button('切換導覽選單')
   if (!air) {
     await page.locator('.app-shell').waitFor()
     if (mobile) await drawer.click()
@@ -95,6 +117,10 @@ async function verify(browser, product, width, height) {
     await page.locator('header nav').getByText('新增報案').click()
     await page.locator('form [name=summary]').waitFor()
     await shot('new')
+    if (width === 1280) {
+      await more.click()
+      await clickOutsideField(page.locator('form [name=summary]'))
+    }
     await button('返回案件').click()
     await page.locator('.case').first().waitFor()
   }
@@ -104,9 +130,9 @@ async function verify(browser, product, width, height) {
       await shot('drawer')
     } else {
       assert.equal(await page.locator('.sidebar').evaluate(el => el.offsetWidth), 248)
-      await button('更多功能').click()
+      await more.click()
       await shot('expanded')
-      await escape(button('更多功能'))
+      await clickOutsideField(page.locator('[name=keyword]'))
       await button('收合左側欄').click()
       await shot('rail')
       assert.equal(await page.evaluate(() => localStorage.getItem('collie.sidebar.collapsed')), 'true')
@@ -117,14 +143,13 @@ async function verify(browser, product, width, height) {
       assert.equal(await page.locator('.sidebar').evaluate(el => el.offsetWidth), 68)
     }
   }
-  const more = button('更多功能')
   await more.click()
   await button('登出').or(page.getByRole('menuitem', { name: '登出' })).waitFor()
   await shot('menu')
   await escape(more)
   await more.click()
   await page.mouse.click(5, 10)
-  await page.locator(air ? '.account .open' : '.account-popover').waitFor({ state: 'hidden' })
+  await popup.waitFor({ state: 'hidden' })
   await more.and(page.locator(':focus')).waitFor()
   if (!air && mobile) await escape(drawer)
   if (!air) {

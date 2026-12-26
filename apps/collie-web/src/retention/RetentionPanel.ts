@@ -1,3 +1,4 @@
+import { statusNotice } from '../notice.ts'
 import { defineComponent, h, onBeforeUnmount, ref, shallowRef, watch } from 'vue'
 import { AccessError } from '../api.ts'
 import { retentionApi, uuid, type Item, type Policy, type Preview, type Summary } from './api.ts'
@@ -214,7 +215,7 @@ export default defineComponent({
       h('summary', '資料保存與清理'),
       opened.value && h('section', { class: 'sources-shell' }, [
         h('div', { class: 'row heading' }, [h('h2', '工作區用量'), button('重新整理用量', refresh)]),
-        h('div', { role: 'status' }, busy.value ? '處理中…' : message.value),
+        statusNotice(busy.value ? '處理中…' : message.value),
         cleaned.value && items('實際清理', cleaned.value),
         summary.value && content(summary.value),
       ]),

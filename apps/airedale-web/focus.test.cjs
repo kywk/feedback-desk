@@ -40,8 +40,12 @@ for (const engine of [chromium, webkit]) {
       }
       const button = name => page.getByRole('button', { name, exact: true })
       await page.goto('https://airedale.invalid/')
-      await page.locator('nav').waitFor()
+      await page.locator('nav').waitFor({ state: 'attached' })
       await page.keyboard.press('Tab')
+      if (width <= 800) {
+        await checkFocus(button('切換導覽選單'))
+        await page.keyboard.press('Enter')
+      }
       await checkFocus(button('公開報案'))
       await page.keyboard.press('Alt+Tab')
       await checkFocus(button('限單查詢'))

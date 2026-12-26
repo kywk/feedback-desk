@@ -4,6 +4,8 @@
 
 ## 開發與驗證
 
+前端開工前讀取 [DESIGN.md](DESIGN.md)，確認設計版本、導覽版型、產品例外及聯動回歸範圍。
+
 - 固定基準、契約與修改範圍。依[技術](.agent-rules/tech-stack.md)、[結構](.agent-rules/project-structure.md)及[驗證規則](.agent-rules/verification.md)執行，分列模擬、本機整合與實機缺口。預覽只用合成資料。
 - 本機專用說明與腳本放未版控的 `local/`。測試環境、產物與 Docker 暫存掛載放執行主機的 `~/workspace/`，維持同步設定原狀。
 - 每次獲授權提交前載入 `smart-commit`，完成候選與暫存雙掃描，只暫存本卡檔案。未另行授權不推送、部署、發布 Issue 或對外送件。

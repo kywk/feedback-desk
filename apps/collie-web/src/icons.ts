@@ -1,13 +1,14 @@
 import { h } from 'vue'
 
 type IconName =
-  | 'inbox' | 'sources' | 'agents' | 'retention' | 'admin'
+  | 'more' | 'inbox' | 'sources' | 'agents' | 'retention' | 'admin'
   | 'plus' | 'refresh' | 'logout' | 'back' | 'check' | 'close'
   | 'bot' | 'human' | 'shield' | 'alert' | 'search' | 'menu'
   | 'external' | 'clock' | 'layers' | 'branch' | 'activity' | 'spark'
   | 'list' | 'board' | 'sidebarToggle' | 'chevrons' | 'building' | 'settings'
 
 const paths: Record<IconName, string[]> = {
+  more: ['M5 12h.1M12 12h.1M19 12h.1'],
   inbox: ['M3 13h5l2 3h4l2-3h5', 'M5 5h14l2 8v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-6z'],
   sources: ['M4 6h16', 'M4 12h16', 'M4 18h16', 'M8 4v4', 'M16 10v4', 'M10 16v4'],
   agents: ['M12 3v3', 'M6 9a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2z', 'M9 12h.01', 'M15 12h.01', 'M9 15h6'],

@@ -1,3 +1,4 @@
+import { statusNotice } from '../notice.ts'
 import { h } from 'vue'
 import type { Client } from '../api.ts'
 import { sidebar, type SidebarProps } from './Sidebar.ts'
@@ -23,7 +24,7 @@ function content(props: ShellProps) {
   const { navigation: { nav }, org, current, client, busy, statusMsg, showOrgAdmin, denied, granted, created } = props
   const isWsAdmin = workspacePermissions(current).manager
   return h('main', { class: 'desk-content' }, [
-    statusMsg && h('div', { role: 'status', class: 'status-banner' }, statusMsg),
+    statusMsg && statusNotice(statusMsg, 'status-banner'),
 
     !current && h('section', { class: 'panel empty-state' }, [
       icon('layers', 24),
@@ -53,7 +54,7 @@ function content(props: ShellProps) {
 
     (nav.value === 'tickets' || (isWsAdmin && (nav.value === 'sources' || nav.value === 'agents'))) &&
       current && current.roles.length > 0 && !busy && h(Workbench, {
-        key: current.workspaceId,
+        key: current.workspaceId + '/' + props.navigation.homeRevision.value,
         client,
         space: current,
         denied,
@@ -77,7 +78,7 @@ export function appShell(props: ShellProps) {
       onClick: dismissMenus,
     }),
 
-    h('div', { class: 'workspace-frame' }, [
+    h('div', { class: 'workspace-frame', inert: mobileNavOpen.value }, [
       isDemo && h('div', { class: 'demo-banner', role: 'note' }, [
         h('div', { class: 'row compact' }, [
           icon('spark', 15),

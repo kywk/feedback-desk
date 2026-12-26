@@ -4,9 +4,28 @@ import { button, collection, date, detail, type View } from './tickets'
 import { picker, RowAlbum } from './media'
 import { openThread, thread } from './thread'
 import { choices, workflow } from './workflow'
+import { loginPoster } from '@airedale/ui'
+import '@airedale/ui/style.css'
+import mark from './brand/mark.svg'
+import art from './brand/login-art.png'
 import './style.css'
 
 const entries = ['公開報案', '限單查詢', '登入'] as const
+const paths = {
+  公開報案: 'M12 5v14M5 12h14',
+  限單查詢: 'M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
+  登入: 'M14 4h6v16h-6M3 12h12M10 7l5 5-5 5',
+  案件: 'M4 5h16v14H4zM8 10h8M8 14h5',
+  新增報案: 'M12 5v14M5 12h14',
+}
+
+function icon(d: string) {
+  return h('svg', {
+    width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+    'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true,
+  }, [h('path', { d })])
+}
+
 type Screen = typeof entries[number] | '案件' | '新增報案' | '已受理'
 
 function field(label: string, name: string, attrs: Record<string, unknown> = {}) {
@@ -86,7 +105,30 @@ createApp({
         { ...row, ...data, assigneeId: data.assigneeId, assigneeName: data.assigneeName } : row)
     }
 
+    watch([notice, busy], ([value, working], _, cleanup) => {
+      if (!value || working) return
+      const timer = setTimeout(() => { notice.value = '' }, 3000)
+      cleanup(() => clearTimeout(timer))
+    })
+
+    const menu = ref<'pages' | 'account'>()
+    function dismiss() {
+      if (!menu.value) return
+      document.querySelector<HTMLElement>('header [aria-expanded=true]')?.focus()
+      menu.value = undefined
+    }
+    function toggle(kind: 'pages' | 'account') {
+      if (menu.value === kind) return dismiss()
+      menu.value = kind
+      nextTick(() => document.querySelector<HTMLElement>('header .open button')?.focus())
+    }
+    document.addEventListener('click', event => {
+      if (event.target instanceof Element && !event.target.closest('header .open, header [aria-expanded]')) dismiss()
+    }, true)
+    matchMedia('(max-width: 800px)').addEventListener('change', dismiss)
+
     function navigate(target: Screen) {
+      dismiss()
       if (busy.value) return
       if (!auth.value) clearTimeout(expiry)
       actions.clear()
@@ -302,8 +344,8 @@ createApp({
       const lookup = mode === '限單查詢'
       const signingIn = mode === '登入'
       const action = signingIn ? '登入' : lookup ? '查詢案件' : '送出報案'
-      return h('form', { class: 'sheet', key: mode, onSubmit: submit, onInput: () => { pending = undefined } }, [
-        h('h1', mode),
+      return h('form', { class: signingIn ? 'login-form' : 'sheet', key: mode, onSubmit: submit, onInput: () => { pending = undefined } }, [
+        h('h1', signingIn ? '登入 Airedale' : mode),
         h('p', signingIn ? '使用本機帳號查看授權專案與案件。' : lookup ?
           '請輸入受理時取得的三項資料，僅能查看該案。' :
           auth.value ? projects.value.find(p => p.workspaceId === project.value)?.name :
@@ -356,16 +398,16 @@ createApp({
     function cases() {
       return [
         h('div', { class: 'tools' }, [
-          h('h1', '案件'), projects.value.length > 0 && h('select', {
+          h('h1', '我的案件'), projects.value.length > 0 && h('select', {
             ref: projectSelect, value: project.value, 'aria-label': '專案',
             onChange: (event: Event) => {
               project.value = (event.target as HTMLSelectElement).value
               run(refresh)
             },
           }, projects.value.map(p => h('option', { value: p.workspaceId }, p.name))),
-          project.value && button('新增報案', () => navigate('新增報案'), true),
+          project.value && h('div', { class: 'quick-report' }, [button('新增報案', () => navigate('新增報案'), true)]),
         ]),
-        h('div', { class: 'tools' }, [
+        h('div', { class: 'tools view-tabs', role: 'group', 'aria-label': '案件檢視' }, [
           button('清單', () => board.value = false, !board.value),
           button('看板', () => board.value = true, board.value),
           button('重新整理', () => run(refresh)),
@@ -380,6 +422,7 @@ createApp({
     }
 
     window.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && menu.value) return dismiss()
       if (event.key === 'Tab' && !event.defaultPrevented && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
         // WebKit can skip buttons when focus starts on the dialog itself.
         const target = event.target
@@ -387,7 +430,8 @@ createApp({
         if (target instanceof HTMLDialogElement && target.open)
           first = target.querySelector('button:enabled, input:enabled, select:enabled, textarea:enabled')
         else if (target === document.body && !document.querySelector('dialog[open]'))
-          first = document.querySelector('nav button:enabled')
+          first = document.querySelector('header .pages-toggle:enabled')?.getClientRects().length
+            ? document.querySelector('header .pages-toggle') : document.querySelector('header nav button:enabled')
         if (first) {
           event.preventDefault()
           first.focus()
@@ -399,21 +443,61 @@ createApp({
 
     return () => {
       const alert = error.value ? h('p', { class: 'error', role: 'alert' }, error.value) :
-        (busy.value || notice.value) && h('p', { class: 'notice', role: 'status' }, busy.value ? '處理中…' : notice.value)
+        (busy.value || notice.value) && h('p', { class: busy.value ? 'notice' : 'success-toast', role: 'status' }, busy.value ? '處理中…' : notice.value)
       const single = selected.value && view.value === '單頁'
+      if (screen.value === '登入') return h('fieldset', { disabled: busy.value }, [
+        h('main', { class: 'login-shell' }, [
+          loginPoster('Airedale', '報案與案件追蹤', art),
+          h('section', { class: 'login-card' }, [
+            alert, entry(),
+            h('nav', { 'aria-label': '其他入口' }, [
+              button('公開報案', () => navigate('公開報案')),
+              button('限單查詢', () => navigate('限單查詢')),
+            ]),
+          ]),
+        ]),
+      ])
+      const signedIn = !!auth.value
+      const pages: readonly (keyof typeof paths)[] = !signedIn ? entries :
+        project.value ? ['案件', '新增報案'] : ['案件']
+      const home = () => {
+        if (single) close()
+        else if (screen.value === (signedIn ? '案件' : '公開報案')) dismiss()
+        else if (signedIn) back()
+        else navigate('公開報案')
+      }
       return h('fieldset', { disabled: busy.value }, [
         h('header', [
-          h('div', { class: 'brand' }, [h('i', { 'aria-hidden': true }, 'A'), 'Airedale']),
-          !single && h('nav', auth.value ? [
-            h('span', auth.value.session.displayName),
-            button('登出', () => run(async () => {
-              const account = auth.value!
-              clearSession()
-              busy.value = true
-              try { await account.logout() }
-              catch { error.value = '已清除本頁資料，但無法確認伺服器是否已登出。' }
-            })),
-          ] : entries.map(mode => button(mode, () => navigate(mode), screen.value === mode))),
+          !single && h('button', {
+            class: 'pages-toggle', 'aria-label': '切換導覽選單', 'aria-expanded': menu.value === 'pages',
+            onClick: () => toggle('pages'),
+          }, [icon('M3 6h18M3 12h18M3 18h18')]),
+          h('button', { class: 'brand', onClick: home }, [h('img', { src: mark, alt: '' }), 'Airedale']),
+          !single && h('nav', { class: menu.value === 'pages' ? 'open' : '', 'aria-label': '主導覽' },
+            pages.map(mode => h('button', {
+              'aria-current': screen.value === mode ? 'page' : undefined,
+              onClick: () => {
+                if (screen.value === mode) dismiss()
+                else if (mode === '案件') home()
+                else navigate(mode)
+              },
+            }, [icon(paths[mode]), mode]))),
+          !single && auth.value && h('div', { class: 'account' }, [
+            h('button', { 'aria-label': '更多功能', 'aria-expanded': menu.value === 'account',
+              onClick: () => toggle('account') }, [
+              h('span', auth.value.session.displayName), icon('M6 9l6 6 6-6'),
+            ]),
+            menu.value === 'account' && h('div', { class: 'open' }, [
+              h('strong', '個人'),
+              button('登出', () => run(async () => {
+                const account = auth.value!
+                clearSession()
+                busy.value = true
+                try { await account.logout() }
+                catch { error.value = '已清除本頁資料，但無法確認伺服器是否已登出。' }
+              })),
+            ]),
+          ]),
         ]),
         h('main', [
           !selected.value && alert,

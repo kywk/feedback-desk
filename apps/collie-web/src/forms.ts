@@ -1,3 +1,4 @@
+import { statusNotice } from './notice.ts'
 import { h, onBeforeUnmount, ref, type VNodeChild } from 'vue'
 import { AccessError } from './api.ts'
 
@@ -37,7 +38,7 @@ export function useTask(deny: (status: number) => void) {
       busy.value = false
     }
   }
-  const notice = () => h('div', { role: 'status' }, busy.value ? '載入中…' : message.value)
+  const notice = () => statusNotice(busy.value ? '載入中…' : message.value)
   return { busy, message, run, notice, active: () => active }
 }
 

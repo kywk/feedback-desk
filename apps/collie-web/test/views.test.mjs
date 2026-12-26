@@ -62,3 +62,24 @@ test('人工工作區保留進行中工單，清單與看板不提供 AI 移動'
     assert.doesNotMatch(html, /AI 協作|value="ai"/)
   }
 })
+
+test('更多功能沿用工作區和組織各自的管理權限，預覽排除正式服務', async () => {
+  const navigation = useNavigation()
+  navigation.accountMenuOpen.value = true
+  const render = (role, showOrgAdmin, isDemo = false) => renderToString(sidebar({
+    navigation, user: { displayName: '測試' }, current: { roles: [role] },
+    orgs: [], showOrgAdmin, isDemo,
+  }))
+  for (const role of ['developer', 'viewer', 'reviewer', 'reporter']) {
+    const html = await render(role, false)
+    assert.match(html, /工單佇列.*重新整理權限.*登出/)
+    assert.doesNotMatch(html, /來源連線設定|AI 代理與政策|AI 執行監控|保存與合規|組織與授權/)
+  }
+  const org = await render('viewer', true)
+  assert.match(org, /組織與授權/)
+  assert.doesNotMatch(org, /來源連線設定|AI 代理與政策|AI 執行監控|保存與合規/)
+  const manager = await render('workspace_admin', false)
+  assert.match(manager, /來源連線設定.*AI 代理與政策.*AI 執行監控.*保存與合規/)
+  assert.doesNotMatch(manager, /組織與授權/)
+  assert.doesNotMatch(await render('workspace_admin', true, true), /AI 執行監控|保存與合規/)
+})

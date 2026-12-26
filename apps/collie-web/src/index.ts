@@ -5,6 +5,8 @@ import { createAccess } from './access.ts'
 import { createDemoClient, demoOrganizations, demoPrincipal, demoWorkspaces } from './demo-client.ts'
 import { useNavigation } from './shell/navigation.ts'
 import { appShell } from './shell/AppShell.ts'
+import { loginPoster } from '@airedale/ui'
+import art from './brand/login-art.png'
 import '@airedale/ui/style.css'
 import './style.css'
 
@@ -14,7 +16,8 @@ const provider = import.meta.env.VITE_COLLIE_OIDC_PROVIDER_ID
 
 export function mountCollieApp(initialDemo = false) {
   const navigation = useNavigation()
-  const { nav, mobileNavOpen, accountMenuOpen, wsMenuOpen } = navigation
+  navigation.connect()
+  const { nav } = navigation
   const workspacesByOrg = reactive<Record<string, Schema['WorkspaceSummary'][]>>({})
 
   const demo = reactive({
@@ -32,14 +35,14 @@ export function mountCollieApp(initialDemo = false) {
     demo.message = ''
     demo.active = true
     nav.value = 'tickets'
-    accountMenuOpen.value = false
+    navigation.dismissMenus()
   }
 
   function exitDemo() {
     demo.active = false
     demo.client = undefined
     nav.value = 'tickets'
-    accountMenuOpen.value = false
+    navigation.dismissMenus()
   }
 
   async function preloadOrgWorkspaces() {
@@ -77,13 +80,6 @@ export function mountCollieApp(initialDemo = false) {
     if (organizations.length) preloadOrgWorkspaces()
   })
 
-  window.addEventListener('keydown', event => {
-    if (event.key === 'Escape') {
-      accountMenuOpen.value = false
-      wsMenuOpen.value = false
-    }
-  })
-
   function checkCallback() {
     if (demo.active) return
     const query = new URLSearchParams(location.search)
@@ -106,14 +102,9 @@ export function mountCollieApp(initialDemo = false) {
 
   function loginPanel() {
     return h('div', { class: 'login-shell' }, [
+      loginPoster('Collie', '派工與協作工作台', art),
       h('section', { class: 'login-card' }, [
-        h('div', { class: 'login-brand' }, [
-          h('span', { class: 'brand-mark', 'aria-hidden': 'true' }),
-          h('div', [
-            h('h1', 'Collie 工作區'),
-            h('p', '多來源工單收件、AI 協作分析與 Human-in-the-Loop 修復審查後台'),
-          ]),
-        ]),
+        h('h1', '登入 Collie'),
         h('div', { role: 'status', class: 'status-banner' }, view.busy ? '處理中…' : view.message),
         h('form', { class: 'auth-form', onSubmit: submit }, [
           h('label', ['帳號', h('input', { name: 'login', autocomplete: 'username', required: true, placeholder: '輸入本機管理員或團隊帳號' })]),
@@ -163,8 +154,7 @@ export function mountCollieApp(initialDemo = false) {
     }
 
     async function switchWorkspace(orgId: string, workspaceId: string) {
-      mobileNavOpen.value = false
-      accountMenuOpen.value = false
+      navigation.dismissMenus()
       if (isDemo) {
         demo.org = orgId
         demo.workspace = demoWorkspaces.find(w => w.workspaceId === workspaceId)
@@ -179,7 +169,7 @@ export function mountCollieApp(initialDemo = false) {
     }
 
     const refresh = () => {
-      accountMenuOpen.value = false
+      navigation.dismissMenus()
       if (isDemo) demo.message = '已重新整理預覽權限（合成範例）。'
       else { nav.value = 'tickets'; access.refresh() }
     }

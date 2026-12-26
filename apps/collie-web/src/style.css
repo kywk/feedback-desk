@@ -1,16 +1,19 @@
 :root {
-  --bg: #f4f6f6;
-  --surface: #ffffff;
-  --surface-subtle: #edf2f1;
-  --surface-muted: #f7f9f9;
-  --ink: #12282a;
-  --ink-secondary: #3b5356;
-  --muted: #5b7174;
-  --line: #d6e0df;
-  --line-strong: #b4c5c4;
-  --accent: #0b635b;
-  --accent-hover: #084d47;
-  --accent-soft: #e3f2ef;
+  --color-brand-primary: #38734a;
+  --color-brand-hover: #295a39;
+  --color-brand-subtle: #eef5f0;
+  --bg: var(--color-background);
+  --surface: var(--color-surface);
+  --surface-subtle: var(--color-brand-subtle);
+  --surface-muted: #f7f9fb;
+  --ink: var(--color-text-primary);
+  --ink-secondary: #3a4c61;
+  --muted: var(--color-text-secondary);
+  --line: var(--color-border);
+  --line-strong: #7f8b9b;
+  --accent: var(--color-brand-primary);
+  --accent-hover: var(--color-brand-hover);
+  --accent-soft: var(--color-brand-subtle);
   --ok: #157347;
   --ok-soft: #e6f5ec;
   --warn: #9a4d09;
@@ -18,17 +21,11 @@
   --danger: #b42318;
   --danger-soft: #fdecea;
 
-  /* 嚴格三階圓角系統（零例外、零散落硬編碼） */
-  --radius-xs: 4px;   /* 所有徽章、來源標籤、角色標籤、計數角標 */
-  --radius-sm: 6px;   /* 所有按鈕、輸入框、下拉、分頁、狀態條、導覽項 */
-  --radius-md: 8px;   /* 所有面板、卡片、表格、看板欄、浮出選單、對話框 */
-
-  /* 嚴格高度階梯 */
-  --h-control: 38px; /* 38px：所有主要按鈕、輸入框、下拉、模式切換器 */
-  --h-compact: 32px;     /* 32px：所有小型按鈕與卡片內下拉 */
-  --h-tag: 22px;     /* 22px：所有標籤、徽章、計數角標 */
-
-  --font-sans: "Inter", "Noto Sans TC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --radius-xs: 4px;
+  --h-control: 40px;
+  --h-button: 36px;
+  --h-compact: 32px;
+  --h-tag: 22px;
   --font-mono: "JetBrains Mono", "SFMono-Regular", ui-monospace, Menlo, monospace;
 }
 
@@ -43,7 +40,7 @@ html, body {
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font-sans);
-  font-size: 15px;
+  font-size: var(--font-size-body);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
 }
@@ -72,14 +69,14 @@ h1, h2, h3, h4, p {
 }
 
 h1 {
-  font-size: 1.25rem;
+  font-size: 24px;
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: 1.25;
 }
 
 h2 {
-  font-size: 1.12rem;
+  font-size: 18px;
   font-weight: 650;
   letter-spacing: -0.015em;
   line-height: 1.3;
@@ -143,7 +140,7 @@ button {
   align-items: center;
   justify-content: center;
   gap: 0.45rem;
-  height: var(--h-control);
+  height: var(--h-button);
   padding: 0 0.85rem;
   font-size: 0.87rem;
   font-weight: 600;
@@ -454,44 +451,9 @@ fieldset {
 }
 
 /* ---------- Login Screen ---------- */
-.login-shell {
-  min-height: 100dvh;
-  display: grid;
-  place-items: center;
-  padding: 1.5rem;
-  background: var(--bg);
-}
-
-.login-card {
-  width: min(28rem, 100%);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  padding: 1.75rem;
-  display: grid;
-  gap: 1.15rem;
-}
-
-.login-brand {
-  display: flex;
-  align-items: flex-start;
-  gap: 0.85rem;
-}
-
-.login-brand p {
-  margin-top: 0.25rem;
-  font-size: 0.87rem;
-  color: var(--muted);
-}
-
-.brand-mark {
-  width: 1.85rem;
-  height: 1.85rem;
-  border: 0.48rem solid var(--accent);
-  border-radius: 50% 50% 50% 14%;
-  flex: none;
-}
-
+.login-card .status-banner:empty { display: none }
+.login-card input { font-size: 16px }
+.demo-callout { flex-wrap: wrap }
 .auth-form {
   display: grid;
   gap: 0.85rem;
@@ -531,19 +493,18 @@ fieldset {
 /* ---------- App Shell & Collapsible Sidebar ---------- */
 .app-shell {
   display: grid;
-  grid-template-columns: 15.5rem minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100dvh;
   transition: grid-template-columns 180ms ease;
 }
 
 .app-shell.is-collapsed {
-  grid-template-columns: 4.25rem minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-collapsed-width) minmax(0, 1fr);
 }
 
 .sidebar {
-  background: var(--surface-subtle);
-  border-right: 1px solid var(--line);
-  padding: 0.85rem 0.7rem;
+  background: var(--color-navigation);
+  padding: 0 14px 14px;
   display: flex;
   flex-direction: column;
   gap: 0.9rem;
@@ -557,35 +518,46 @@ fieldset {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.4rem;
-  min-height: 2.35rem;
+  height: 72px;
+  flex: none;
 }
-
-.app-shell.is-collapsed .sidebar-head {
-  flex-direction: column;
-  gap: 0.6rem;
+.sidebar-brand { height: 48px; gap: 10px; padding: 0 10px; font-size: 21px; letter-spacing: -.6px }
+.sidebar-brand img { width: 38px }
+.sidebar :is(.sidebar-brand, .icon-btn, .nav-item, .account-trigger) {
+  background: transparent;
+  color: white;
+  border: 0;
 }
-
-.sidebar-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0 0.2rem;
+.sidebar :is(.sidebar-brand, .icon-btn, .nav-item, .account-trigger):is(:hover:enabled, .is-active, .is-selected, .is-open) {
+  background: #ffffff24;
+  color: white;
 }
-
-.sidebar-brand strong {
-  display: block;
-  font-size: 1.02rem;
-  letter-spacing: -0.02em;
-  color: var(--ink);
+.sidebar :is(.sidebar-brand, .icon-btn, .nav-item, .account-trigger):focus-visible {
+  outline: 2px solid white;
+  outline-offset: -2px;
 }
-
-.sidebar-nav {
-  display: grid;
-  gap: 0.25rem;
+.is-collapsed .sidebar { padding-inline: 10px }
+.is-collapsed .sidebar-brand { padding: 0; width: 100% }
+.is-collapsed .sidebar-scroll { overflow: visible }
+.is-collapsed :is(.nav-item, .account-trigger, .sidebar-brand) { position: relative }
+.is-collapsed :is(.nav-item, .account-trigger:not(.is-open), .sidebar-brand):is(:focus-visible, :hover)::after {
+  position: absolute;
+  left: calc(100% + 16px);
+  content: attr(title);
+  color: white;
+  background: var(--color-navigation);
+  border-radius: var(--radius-sm);
+  padding: 6px 10px;
+  font-size: 14px;
+  pointer-events: none;
 }
-
+.is-collapsed .account-popover { left: calc(100% + 16px); bottom: 0 }
+.account-popover .popover-item { justify-content: flex-start; gap: 10px }
+.account-popover .popover-section-label { font-size: 12px; margin-top: 6px }
+.sidebar .account-trigger { font-size: 15px }
+.account-trigger strong { margin-right: auto }
 .sidebar-scroll {
+  overflow-wrap: anywhere;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -601,7 +573,7 @@ fieldset {
 
 .sidebar-admin-section {
   padding-top: 0.85rem;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid #ffffff30;
 }
 
 .sidebar-org-group {
@@ -614,9 +586,9 @@ fieldset {
   align-items: center;
   gap: 0.38rem;
   padding: 0.15rem 0.45rem;
-  font-size: 0.74rem;
+  font-size: 12px;
   font-weight: 650;
-  color: var(--muted);
+  color: #c4d5ce;
 }
 
 .workspace-nav-text {
@@ -625,34 +597,12 @@ fieldset {
   white-space: nowrap;
 }
 
-.nav-item.is-selected {
-  color: var(--ink);
-  font-weight: 650;
-}
-
-.ws-mini-badge {
-  width: 1.5rem;
-  height: 1.5rem;
-  border-radius: var(--radius-xs);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  font-size: 0.76rem;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.nav-item.is-active .ws-mini-badge {
-  background: var(--accent-soft);
-  border-color: #b7dfd7;
-  color: var(--accent);
-}
-
 .nav-item {
   width: 100%;
   justify-content: flex-start;
-  height: 2.3rem;
+  height: 40px;
+  font-size: 15px;
+  gap: 12px;
   padding: 0 0.7rem;
   border: 1px solid transparent;
   background: transparent;
@@ -666,24 +616,11 @@ fieldset {
   padding: 0;
 }
 
-.nav-item:hover:enabled {
-  background: #e1ecea;
-  border-color: transparent;
-  color: var(--ink);
-}
-
-.nav-item.is-active {
-  background: var(--surface);
-  border-color: var(--line);
-  color: var(--accent);
-  font-weight: 650;
-}
-
 /* ---------- Bottom Account & Flattened Workspace Menu ---------- */
 .sidebar-footer {
   margin-top: auto;
   padding-top: 0.75rem;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid #ffffff30;
 }
 
 .account-menu-wrap {
@@ -708,52 +645,13 @@ fieldset {
   padding: 0.4rem;
 }
 
-.account-trigger.is-open {
-  border-color: var(--accent);
-}
-
-.avatar-badge {
-  width: 1.85rem;
-  height: 1.85rem;
-  border-radius: var(--radius-xs);
-  background: var(--accent);
-  color: #ffffff;
-  font-size: 0.82rem;
-  font-weight: 700;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-}
-
-.account-trigger-meta {
-  flex: 1;
-  min-width: 0;
-  display: grid;
-  line-height: 1.25;
-}
-
-.account-trigger-meta strong {
-  font-size: 0.83rem;
-  color: var(--ink);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.account-trigger-meta small {
-  font-size: 0.74rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .account-popover {
   position: absolute;
   bottom: calc(100% + 0.5rem);
   left: 0;
-  width: 17.5rem;
-  max-height: min(72dvh, 28rem);
+  width: min(288px, 100vw - 32px);
+  max-height: calc(100dvh - 88px);
+  overflow-wrap: anywhere;
   overflow-y: auto;
   background: var(--surface);
   border: 1px solid var(--line-strong);
@@ -905,7 +803,7 @@ fieldset {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
-  min-height: 3.4rem;
+  min-height: var(--header-height);
   padding: 0.55rem 1.35rem;
   background: var(--surface);
   border-bottom: 1px solid var(--line);
@@ -954,7 +852,7 @@ fieldset {
 }
 
 .desk-content {
-  padding: 1.25rem 1.35rem 3rem;
+  padding: 24px 24px 48px;
   display: grid;
   gap: 1rem;
   max-width: 96rem;
@@ -1132,7 +1030,7 @@ fieldset {
   background: transparent;
   text-align: left;
   white-space: normal;
-  font-size: 0.89rem;
+  font-size: var(--font-size-body);
   font-weight: 600;
   line-height: 1.42;
   color: var(--ink);
@@ -1199,7 +1097,7 @@ fieldset {
   border-collapse: separate;
   border-spacing: 0;
   text-align: left;
-  font-size: 0.89rem;
+  font-size: var(--font-size-body);
 }
 
 .ticket-table thead th {
@@ -1225,9 +1123,9 @@ fieldset {
 }
 
 .ticket-row th, .ticket-row td {
-  padding: 0.85rem;
+  padding: 9px 12px;
   border-bottom: 1px solid var(--line);
-  vertical-align: top;
+  vertical-align: middle;
 }
 
 .ticket-row:last-child th, .ticket-row:last-child td {
@@ -1732,7 +1630,7 @@ dialog::backdrop {
   }
 }
 
-@media (max-width: 52rem) {
+@media (max-width: 960px) {
   .app-shell, .app-shell.is-collapsed {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1746,10 +1644,10 @@ dialog::backdrop {
     position: fixed;
     inset-block: 0;
     inset-inline-start: 0;
-    width: 17rem;
+    width: min(var(--sidebar-width), 90vw);
     z-index: 30;
     transform: translateX(-105%);
-    transition: transform 200ms ease;
+    transition: transform 180ms ease;
     box-shadow: 0 12px 32px rgba(18, 40, 42, 0.18);
   }
   .app-shell.nav-open .sidebar {
@@ -1767,4 +1665,14 @@ dialog::backdrop {
   .kanban-board {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.topbar > .row { flex-wrap: nowrap }
+.topbar > .row:last-child, .topbar .icon-btn { flex: none }
+.topbar-title { overflow-wrap: anywhere }
+@media (max-width: 600px) {
+  .topbar { padding: 10px 14px }
+  .topbar h1 { font-size: 18px }
+  .topbar-title code { font-size: 12px }
+  .ws-settings-btn { padding: 8px }
 }

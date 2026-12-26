@@ -1,57 +1,110 @@
+body {
+  font: var(--font-size-body)/1.6 var(--font-sans);
+  color: var(--color-text-primary);
+  background: var(--color-background);
+}
 :root {
-  font: 16px/1.6 "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
-  color: #193039;
-  background: #f3f6f5;
-  --ink: #075d55;
-  --line: #d7e1df;
-  --mute: #526970;
+  --color-brand-primary: #147566;
+  --color-brand-hover: #105e52;
+  --color-brand-subtle: #ecf4f3;
+  --ink: var(--color-brand-primary);
+  --line: var(--color-border);
+  --mute: var(--color-text-secondary);
 }
 * { box-sizing: border-box }
 body, fieldset { margin: 0; border: 0; padding: 0; min-width: 0; overflow-wrap: anywhere }
 header, nav, .tools, .brand, .pair, .status, h2 { display: flex; align-items: center; gap: .6rem }
 header {
+  position: relative;
+  background: var(--color-navigation);
+  color: white;
+  height: var(--header-height);
+  padding: 0 40px;
+  gap: 6px;
+}
+header button, header button:hover {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: transparent;
+  border: 0;
+  color: white;
+  font-size: 15px;
+  height: 40px;
+}
+header button:is(:hover, [aria-current], [aria-expanded=true]) { background: #ffffff24 }
+header button:focus-visible { outline-color: white }
+header .brand { font: bold 21px var(--font-sans); letter-spacing: -.6px; padding: 0; margin-right: 26px }
+.brand img { width: 38px }
+.pages-toggle { display: none }
+.account { margin-left: auto; position: relative; min-width: 0 }
+.account span { overflow: hidden; text-overflow: ellipsis; max-width: 24vw }
+.account svg { flex: none }
+.account .open {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 200px;
   background: white;
-  padding: 1rem max(5vw, (100vw - 1180px)/2);
-  border-bottom: 1px solid var(--line);
-  justify-content: space-between;
-  flex-wrap: wrap;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  box-shadow: 0 10px 24px #10203420;
+  padding: 12px;
+  z-index: 5;
 }
-.brand { font: bold 1.4rem Georgia, serif; letter-spacing: -.035em }
-i {
-  color: white; background: var(--ink); width: 34px; text-align: center;
-  line-height: 34px; border-radius: 12px 4px; box-shadow: inset 0 -4px #f2b458;
+.account .open strong { color: var(--mute); font-size: 12px }
+.account .open button { color: #ad251c; width: 100% }
+.account .open button:hover { background: #fff0ee }
+.account .open button:focus-visible { outline-color: var(--ink) }
+.login-card nav { justify-content: center; color: var(--ink) }
+.login-form .tools { margin: 0 }
+main { margin: 24px auto; width: min(100% - 48px, 1180px) }
+@media (max-width: 800px) {
+  header { padding-inline: 12px }
+  header .brand { margin-right: 0 }
+  header .pages-toggle { display: flex; padding: 8px }
+  header nav { display: none }
+  header nav.open {
+    display: grid;
+    position: absolute;
+    inset: 100% 0 auto;
+    background: var(--color-navigation);
+    padding: 12px;
+    z-index: 5;
+  }
+  main { width: calc(100% - 28px); margin-block: 16px }
 }
-main { margin: clamp(20px, 4vw, 56px) auto; width: min(90%, 1180px) }
 .sheet, dialog, .list, .board button {
-  background: white; border: 1px solid var(--line); border-radius: 16px;
+  background: white; border: 1px solid var(--line); border-radius: var(--radius-lg);
   box-shadow: 0 8px 24px #153e3910;
 }
 .sheet, dialog {
-  padding: clamp(20px, 4vw, 42px); margin: auto; max-width: 690px;
-  border-top: 4px solid var(--ink); color: inherit;
+  padding: clamp(16px, 3vw, 32px); margin: auto; max-width: 690px;
+  color: inherit;
 }
 dialog { width: 94%; max-height: 90dvh; overscroll-behavior: contain }
 dialog.panel { margin: auto 1rem 1rem auto; max-width: min(430px, 92vw); padding: 22px }
 dialog::backdrop { background: #112e37a6 }
 h1, h2, p { margin: 0 }
-h1 { font-size: 1.65rem; line-height: 1.35; letter-spacing: .01em }
-h2 { font-size: 1rem; margin-bottom: 12px }
+h1 { font-size: 24px; line-height: 1.35; letter-spacing: .01em }
+h2 { font-size: 18px; margin-bottom: 12px }
 p { color: var(--mute); margin: .6rem 0 1.4rem }
 button, select, input, textarea {
-  background: #fff; color: inherit; border-radius: 8px; border: 1px solid #b8cbc8;
-  font: inherit; padding: 0 14px; height: 44px; max-width: 100%;
+  background: #fff; color: inherit; border-radius: 8px; border: 1px solid #7f8b9b;
+  font: inherit; padding: 0 14px; height: 40px; max-width: 100%;
 }
-button, select { font-weight: 600; font-size: .94rem; cursor: pointer; white-space: nowrap }
-button:hover, select:hover { background: #edf7f5; color: var(--ink); border-color: var(--ink) }
+button { height: 36px }
+button, select { font-weight: 600; font-size: var(--font-size-body); cursor: pointer; white-space: nowrap }
+button:hover, select:hover { background: var(--color-brand-subtle); color: var(--ink); border-color: var(--ink) }
 button.primary { color: white; background: var(--ink); border-color: var(--ink) }
-button.primary:hover { background: #04443e }
+button.primary:hover { background: var(--color-brand-hover) }
 nav button { border-color: transparent }
 :focus-visible { outline: 3px solid #c17310; outline-offset: 2px }
 :disabled { cursor: wait }
 label { display: block; font-weight: 600; margin-bottom: 18px; min-width: 0; flex: 1 }
 input, textarea { display: block; width: 100%; margin-top: 6px; font-weight: 400 }
 textarea { height: auto; resize: vertical; padding-block: 10px }
-::placeholder { color: #687b80 }
+::placeholder { color: var(--mute) }
 .pair { gap: 16px }
 .tools { flex-wrap: wrap; margin-bottom: 18px }
 .sheet > .tools:last-child { margin: 10px 0 0; justify-content: end }
@@ -67,7 +120,7 @@ button.case {
 .subject, .key { display: block }
 .key { color: var(--ink); font: 600 .88rem/1.8 ui-monospace, monospace }
 .dot { display: inline-block; margin-right: 7px; background: #2164d8; border-radius: 50%; width: 9px; height: 9px }
-strong { font-size: 1rem; color: #193039; white-space: pre-wrap }
+strong { font-size: 1rem; color: var(--color-text-primary); white-space: pre-wrap }
 h1 strong { font-size: inherit }
 .case:hover strong { text-decoration: underline }
 .status { flex-wrap: wrap; font-size: .84rem }
@@ -91,7 +144,7 @@ dd { margin: 0; user-select: all }
   .columns { display: none }
 }
 @media (max-width: 620px) {
-  header { gap: 15px }
+
   nav { max-width: 100%; gap: 4px }
   button, select { padding-inline: 10px }
   .pair { display: block }
@@ -128,7 +181,7 @@ dd { margin: 0; user-select: all }
   overflow: hidden; white-space: normal; overflow-wrap: anywhere; line-height: 1.4;
 }
 .compact { margin: 4px 12px 12px; gap: 4px }
-.compact button { width: 44px; height: 44px; padding: 2px; border-radius: 8px }
+.compact button { width: 44px; height: 40px; padding: 2px; border-radius: 8px }
 .compact .tile > :first-child { height: 38px }
 .lightbox { max-width: 980px; padding: 14px; text-align: center }
 .lightbox video, .lightbox img {
@@ -142,10 +195,18 @@ dd { margin: 0; user-select: all }
   .lightbox button, .panel > .tools button { padding-inline: 7px }
 }
 
-.workflow { display: flex; gap: 6px; margin-bottom: 18px; overflow-x: auto; padding: 5px; scroll-padding: 5px }
+.workflow { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 18px; overflow-x: auto; padding: 5px; scroll-padding: 5px }
 .workflow button { flex: none; padding-inline: 10px; font-size: .88rem; border-radius: 8px; box-shadow: none }
 .board .workflow { margin: 8px 0 18px }
-.list .workflow { padding-inline: 18px }
+.list .workflow { padding-inline: 18px; margin-bottom: 10px }
 .workflow-dialog { max-width: 480px }
 .workflow-dialog select { display: block; width: 100%; margin-top: 6px }
 .workflow-dialog .tools { margin: 0 }
+
+.view-tabs { border-bottom: 1px solid var(--line); padding-bottom: 12px }
+.view-tabs button:not(:last-child) { background: transparent; color: var(--mute); border-color: transparent }
+.view-tabs button.primary, .view-tabs button:not(:last-child):hover { color: var(--ink); background: var(--color-brand-subtle); border-color: var(--ink) }
+@media (min-width: 801px) {
+  .quick-report { display: none }
+  .list .subject { display: grid; grid-template-columns: minmax(90px, auto) 1fr; gap: 12px }
+}

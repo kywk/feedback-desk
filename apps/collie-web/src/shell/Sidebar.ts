@@ -1,6 +1,7 @@
 import { h } from 'vue'
 import type { Schema } from '../api.ts'
 import { icon } from '../icons.ts'
+import { settingsItems } from './WorkspaceHeader.ts'
 import type { Navigation } from './navigation.ts'
 
 const roles: Record<Schema['Workspace']['roles'][number], string> = {
@@ -31,7 +32,8 @@ export interface SidebarProps {
 function accountMenu(props: SidebarProps) {
   const { user, current, currentOrg, busy, isDemo, refresh, logout } = props
   const { accountMenuOpen, sidebarCollapsed } = props.navigation
-  const userInitial = (user.displayName.trim()[0] || 'U').toUpperCase()
+  const settings = settingsItems(current, isDemo)
+  const { selectNav } = props.navigation
   return h('div', { class: 'sidebar-footer' }, [
     h('div', { class: 'account-menu-wrap' }, [
       accountMenuOpen.value && h('div', {
@@ -49,23 +51,36 @@ function accountMenu(props: SidebarProps) {
           ),
         ]),
         h('div', { class: 'popover-actions' }, [
+          current && [
+            h('div', { class: 'popover-section-label' }, '工作區'),
+            h('button', { class: 'popover-item', role: 'menuitem', onClick: () => selectNav('tickets') },
+              [icon('inbox', 20), '工單佇列']),
+          ],
+          (settings.length > 0 || props.showOrgAdmin) && h('div', { class: 'popover-section-label' }, '管理'),
+          ...settings.map(item => h('button', {
+            role: 'menuitem', class: 'popover-item', disabled: busy, onClick: () => selectNav(item.id),
+          }, [icon(item.iconName, 20), item.label])),
+          props.showOrgAdmin && h('button', {
+            role: 'menuitem', class: 'popover-item', onClick: () => selectNav('admin'),
+          }, [icon('admin', 20), '組織與授權']),
+          h('div', { class: 'popover-section-label' }, '個人'),
           h('button', {
             type: 'button',
             role: 'menuitem',
             class: 'popover-item',
             disabled: busy,
             onClick: refresh,
-          }, [icon('refresh', 15), h('span', '重新整理權限')]),
+          }, [icon('refresh', 20), h('span', '重新整理權限')]),
           h('button', {
             type: 'button',
             role: 'menuitem',
             class: 'popover-item popover-danger',
             disabled: busy,
             onClick: () => {
-              accountMenuOpen.value = false
+              props.navigation.dismissMenus()
               logout()
             },
-          }, [icon('logout', 15), h('span', isDemo ? '離開預覽返回登入' : '登出')]),
+          }, [icon('logout', 20), h('span', isDemo ? '離開預覽返回登入' : '登出')]),
         ]),
       ]),
 
@@ -74,14 +89,11 @@ function accountMenu(props: SidebarProps) {
         class: 'account-trigger' + (accountMenuOpen.value ? ' is-open' : ''),
         'aria-haspopup': 'menu',
         'aria-expanded': accountMenuOpen.value,
-        title: user.displayName,
-        onClick: () => { accountMenuOpen.value = !accountMenuOpen.value },
+        title: '更多功能', 'aria-label': '更多功能',
+        onClick: (e: MouseEvent) => props.navigation.toggleMenu('account', e),
       }, [
-        h('span', { class: 'avatar-badge', 'aria-hidden': 'true' }, userInitial),
-        !sidebarCollapsed.value && h('span', { class: 'account-trigger-meta' }, [
-          h('strong', user.displayName),
-          h('small', user.platformAdmin ? '平台管理員' : '團隊成員'),
-        ]),
+        icon('more', 22),
+        !sidebarCollapsed.value && h('strong', '更多功能'),
         !sidebarCollapsed.value && icon('chevrons', 15),
       ]),
     ]),
@@ -92,17 +104,22 @@ function workspaceLinks(props: SidebarProps) {
   const { current, orgs, orgSpaces, loaded, busy, isDemo, showOrgAdmin, selectOrg, switchWorkspace } = props
   const { sidebarCollapsed, nav, selectNav } = props.navigation
   return h('div', { class: 'sidebar-scroll' }, [
+    sidebarCollapsed.value ? h('button', {
+      class: 'nav-item', title: '組織與工作區', 'aria-label': '組織與工作區',
+      onClick: props.navigation.toggleSidebar,
+    }, [icon('layers', 22)]) :
     h('nav', { class: 'sidebar-section', 'aria-label': '組織與工作區工單' }, [
       ...orgs.map(o => {
         const spaces = orgSpaces(o.organizationId)
         return h('div', { class: 'sidebar-org-group', key: o.organizationId }, [
-          !sidebarCollapsed.value && h('div', { class: 'sidebar-org-label' }, [
+          h('div', { class: 'sidebar-org-label' }, [
             icon('building', 13),
             h('span', o.name),
           ]),
           !isDemo && !spaces.length && loaded(o.organizationId) && h('button', {
             class: 'nav-item', disabled: busy, title: o.name,
             onClick: async () => {
+              props.navigation.dismissMenus()
               await selectOrg(o.organizationId)
               nav.value = 'tickets'
             },
@@ -119,12 +136,8 @@ function workspaceLinks(props: SidebarProps) {
               'aria-current': isActiveTickets ? 'page' : undefined,
               onClick: () => switchWorkspace(o.organizationId, w.workspaceId),
             }, [
-              sidebarCollapsed.value
-                ? h('span', { class: 'ws-mini-badge', 'aria-hidden': 'true' }, w.name.slice(0, 1))
-                : [
-                    icon('inbox', 16),
-                    h('span', { class: 'workspace-nav-text' }, w.name),
-                  ],
+              icon('inbox', 20),
+              h('span', { class: 'workspace-nav-text' }, w.name),
             ])
           }),
         ])
@@ -135,12 +148,12 @@ function workspaceLinks(props: SidebarProps) {
       !sidebarCollapsed.value && h('div', { class: 'sidebar-section-label' }, '組織管理'),
       h('button', {
         type: 'button',
-        title: '組織與授權',
+        title: '組織與授權', 'aria-label': '組織與授權',
         class: 'nav-item' + (nav.value === 'admin' ? ' is-active' : ''),
         'aria-current': nav.value === 'admin' ? 'page' : undefined,
         onClick: () => selectNav('admin'),
       }, [
-        icon('admin', 16),
+        icon('admin', 20),
         !sidebarCollapsed.value && h('span', '組織與授權'),
       ]),
     ]),
@@ -148,24 +161,19 @@ function workspaceLinks(props: SidebarProps) {
 }
 
 export function sidebar(props: SidebarProps) {
-  const { sidebarCollapsed } = props.navigation
-  return h('aside', { class: 'sidebar', 'aria-label': '主導覽' }, [
+  const { sidebarCollapsed, mobileNavOpen, narrow, selectNav, dismissMenus } = props.navigation
+  return h('aside', { class: 'sidebar', 'aria-label': '主導覽', inert: narrow.value && !mobileNavOpen.value }, [
     h('div', { class: 'sidebar-head' }, [
-      h('div', { class: 'sidebar-brand' }, [
-        h('span', { class: 'brand-mark', 'aria-hidden': 'true' }),
-        !sidebarCollapsed.value && h('div', [
-          h('strong', 'Collie'),
-          h('small', 'Issue & AI Ops'),
-        ]),
-      ]),
       h('button', {
-        type: 'button',
-        class: 'icon-btn sidebar-toggle-btn',
-        title: sidebarCollapsed.value ? '展開左側欄' : '收合左側欄',
-        'aria-label': sidebarCollapsed.value ? '展開左側欄' : '收合左側欄',
-        'aria-expanded': !sidebarCollapsed.value,
-        onClick: () => { sidebarCollapsed.value = !sidebarCollapsed.value },
-      }, [icon('sidebarToggle', 16)]),
+        class: 'sidebar-brand', 'aria-label': 'Collie 工作區首頁', title: 'Collie 工作區首頁',
+        onClick: () => selectNav('tickets'),
+      }, [
+        h('img', { src: new URL('../brand/mark.svg', import.meta.url).href, alt: '' }),
+        !sidebarCollapsed.value && h('strong', 'Collie'),
+      ]),
+      narrow.value && h('button', {
+        class: 'icon-btn', 'aria-label': '關閉導覽選單', onClick: dismissMenus,
+      }, [icon('close', 20)]),
     ]),
     workspaceLinks(props),
     accountMenu(props),

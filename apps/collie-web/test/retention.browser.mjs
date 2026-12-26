@@ -84,7 +84,7 @@ for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromiu
       async function check() {
         assert.equal(await panel.evaluate(el => document.documentElement.scrollWidth <= innerWidth &&
           [...el.querySelectorAll('button,input,select')].filter(b => b.offsetHeight).every(b =>
-            b.scrollWidth <= b.clientWidth + 1 && [32, 38].includes(b.offsetHeight))), true)
+            b.scrollWidth <= b.clientWidth + 1 && (b.tagName === "BUTTON" ? [32, 36] : [32, 40]).includes(b.offsetHeight))), true)
         assert.doesNotMatch(await page.content(), /session-only|preview-only|hidden-value/)
         assert.equal(await page.evaluate(() => localStorage.length + sessionStorage.length), 0)
         assert.deepEqual(errors, [])

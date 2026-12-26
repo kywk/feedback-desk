@@ -68,7 +68,7 @@ for (const engine of process.argv.length > 2 ? process.argv.slice(2) : ['chromiu
       await page.getByText(/reconciling/).waitFor()
       assert.deepEqual(writes[0].body, Link[2])
       assert.equal(await input('steps').count(), 0)
-      await page.locator('summary').focus()
+      await page.locator('summary').filter({ hasText: '登錄人工實測' }).focus()
       await page.keyboard.press('Enter')
       const { manual } = Verify[2]
       await input('executedAt').fill(manual.executedAt.slice(0, 16))

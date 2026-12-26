@@ -4,8 +4,7 @@ import { icon } from '../icons.ts'
 import { workspacePermissions } from '../workbench/permissions.ts'
 import type { Navigation, NavTab } from './navigation.ts'
 
-export function workspaceHeader(navigation: Navigation, current: Schema['Workspace'] | undefined, busy: boolean, isDemo: boolean) {
-  const { nav, mobileNavOpen, wsMenuOpen, selectNav } = navigation
+export function settingsItems(current: Schema['Workspace'] | undefined, isDemo: boolean) {
   const isWsAdmin = workspacePermissions(current).manager
   const wsSettingsItems: { id: NavTab, label: string, iconName: 'sources' | 'agents' | 'retention', show: boolean }[] = [
     { id: 'sources', label: '來源連線設定', iconName: 'sources', show: isWsAdmin },
@@ -13,17 +12,24 @@ export function workspaceHeader(navigation: Navigation, current: Schema['Workspa
     { id: 'monitoring', label: 'AI 執行監控', iconName: 'agents', show: isWsAdmin && !isDemo },
     { id: 'retention', label: '保存與合規', iconName: 'retention', show: isWsAdmin && !isDemo },
   ]
-  const visibleWsSettings = wsSettingsItems.filter(item => item.show)
+  return wsSettingsItems.filter(item => item.show)
+}
+
+export function workspaceHeader(navigation: Navigation, current: Schema['Workspace'] | undefined, busy: boolean, isDemo: boolean) {
+  const { nav, mobileNavOpen, wsMenuOpen, selectNav, narrow, sidebarCollapsed } = navigation
+  const visibleWsSettings = settingsItems(current, isDemo)
+  const label = narrow.value ? '切換導覽選單' : sidebarCollapsed.value ? '展開左側欄' : '收合左側欄'
   const inWsSetting = visibleWsSettings.some(item => item.id === nav.value)
   return h('header', { class: 'topbar' }, [
     h('div', { class: 'row compact' }, [
       h('button', {
         type: 'button',
-        class: 'icon-btn mobile-menu-btn',
-        'aria-label': '切換導覽選單',
-        'aria-expanded': mobileNavOpen.value,
-        onClick: () => { mobileNavOpen.value = !mobileNavOpen.value },
-      }, [icon('menu', 18)]),
+        class: narrow.value ? 'icon-btn mobile-menu-btn' : 'icon-btn sidebar-toggle-btn',
+        title: label,
+        'aria-label': label,
+        'aria-expanded': narrow.value ? mobileNavOpen.value : !sidebarCollapsed.value,
+        onClick: navigation.toggleSidebar,
+      }, [icon(narrow.value ? 'menu' : 'sidebarToggle', 20)]),
       h('div', { class: 'topbar-title' }, [
         h('h1', current ? current.name : '選擇工作區'),
         current && h('code', current.slug),
@@ -37,7 +43,7 @@ export function workspaceHeader(navigation: Navigation, current: Schema['Workspa
           disabled: busy,
           'aria-haspopup': 'menu',
           'aria-expanded': wsMenuOpen.value,
-          onClick: () => { wsMenuOpen.value = !wsMenuOpen.value },
+          onClick: (e: MouseEvent) => navigation.toggleMenu('settings', e),
         }, [
           icon('settings', 15),
           h('span', '工作區設定'),

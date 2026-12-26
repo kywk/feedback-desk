@@ -3,13 +3,14 @@ package corgi
 import (
 	"context"
 	"encoding/json"
-	"os"
-	"slices"
+	"errors"
 	"strings"
 	"time"
 
 	"collie/internal/agent"
 	sdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy"
+	rc "github.com/kywk/rudy/corgi"
 )
 
 type Target struct {
@@ -23,135 +24,117 @@ type Snapshot struct {
 	SyncedAt  time.Time
 	Targets   []Target
 }
-type page struct {
-	Items            []sdk.Agent
-	NextCursor, ETag string
-}
 
 func (g *Gateway) agent(alias string) sdk.Agent {
 	return sdk.Agent{Alias: alias, CardURL: g.cfg.Origin + "/v1/projects/" + g.project + "/agents/" + alias + "/.well-known/agent-card.json"}
 }
 
-func (g *Gateway) inspect(ctx context.Context, c *sdk.Client, tr *capture, a sdk.Agent, key sdk.JWK) (Target, error) {
-	var zero Target
-	got, err := c.GetAgent(ctx, g.project, a.Alias)
-	if err != nil {
-		return zero, remoteError(err)
+// The signed header selects a key ID, never the public key material.
+func (g *Gateway) fixedKey(protected string) (sdk.JWK, error) {
+	var h struct{ Kid string }
+	raw := decode(protected)
+	if !uniqueJSON(raw) || json.Unmarshal(raw, &h) != nil || strings.TrimSpace(h.Kid) == "" {
+		return sdk.JWK{}, agent.ErrDenied
 	}
-	var d struct {
+	return sdk.JWK{Kid: h.Kid, Kty: "OKP", Crv: "Ed25519", Alg: "EdDSA", Use: "sig", X: b64.EncodeToString(g.cfg.PublicKey)}, nil
+}
+
+func (g *Gateway) target(alias string) rudy.Target {
+	return rudy.Target{Kind: rudy.SourceCorgi, Protocol: rudy.A2AHTTPJSON, Gateway: g.cfg.Origin, ProjectID: g.project, Alias: alias,
+		Endpoint: strings.TrimSuffix(g.agent(alias).CardURL, "/.well-known/agent-card.json") + "/http/v1"}
+}
+
+func (g *Gateway) forAlias(ctx context.Context, alias string) (*rc.Client, error) {
+	if !segment.MatchString(alias) || !segment.MatchString(g.project) {
+		return nil, agent.ErrDenied
+	}
+	return g.rudyClient(ctx, rudy.CorgiConfig{ProjectID: g.project, Alias: alias})
+}
+
+func (g *Gateway) resolve(ctx context.Context, c *rc.Client, alias string) (Target, rudy.Target, error) {
+	// The management response also carries projectId and availability.
+	// These scope assertions are not projected into Rudy's Agent.
+	management, tr, err := g.client(ctx)
+	if err != nil {
+		return Target{}, rudy.Target{}, err
+	}
+	got, err := management.GetAgent(ctx, g.project, alias)
+	if err != nil {
+		return Target{}, rudy.Target{}, remoteError(err)
+	}
+	var scope struct {
 		ProjectID string
 		Available *bool
 	}
-	if got.Alias != a.Alias || got.CardURL != a.CardURL || json.Unmarshal(tr.raw, &d) != nil || d.ProjectID != "" && d.ProjectID != g.project ||
-		got.A2AHTTPURL != strings.TrimSuffix(a.CardURL, "/.well-known/agent-card.json")+"/http" ||
-		got.Status != "available" && got.Status != "paused" || d.Available != nil && *d.Available != (got.Status == "available") {
-		return zero, agent.ErrDenied
+	if json.Unmarshal(tr.raw, &scope) != nil || scope.ProjectID != "" && scope.ProjectID != g.project ||
+		scope.Available != nil && !*scope.Available || got.Alias != alias || got.Status != "available" ||
+		got.CardURL != g.agent(alias).CardURL || got.A2AHTTPURL != strings.TrimSuffix(g.target(alias).Endpoint, "/v1") {
+		return Target{}, rudy.Target{}, agent.ErrDenied
 	}
-	if got.Status == "paused" {
-		return Target{Alias: a.Alias, Status: got.Status}, nil
+	r, err := c.Resolve(ctx)
+	if errors.Is(err, rudy.UnsupportedCapability) || errors.Is(err, rudy.InvalidResponse) {
+		return Target{}, rudy.Target{}, agent.ErrDenied
 	}
-	var target Target
-	tr.card = func(raw []byte) error {
-		var e error
-		target, e = verifyCard(raw, key, a)
-		return e
-	}
-	support, err := c.SupportsRecovery(ctx, a)
 	if err != nil {
-		return zero, remoteError(err)
+		return Target{}, rudy.Target{}, rudyError(err)
 	}
-	target.Status, target.Recovery, target.BusinessContractSchema = got.Status, support, got.BusinessContractSchema
-	return target, nil
+	var doc struct{ Signatures []struct{ Protected string } }
+	raw := r.Card.Raw
+	if r.Target != g.target(alias) || r.Agent.Alias != alias || r.Agent.Status != "available" || !uniqueJSON(raw) || json.Unmarshal(raw, &doc) != nil || len(doc.Signatures) != 1 {
+		return Target{}, rudy.Target{}, agent.ErrDenied
+	}
+	k, err := g.fixedKey(doc.Signatures[0].Protected)
+	if err != nil {
+		return Target{}, rudy.Target{}, err
+	}
+	v, err := verifyCard(raw, k, g.agent(alias))
+	if err != nil {
+		return Target{}, rudy.Target{}, err
+	}
+	v.Status, v.Recovery, v.BusinessContractSchema = r.Agent.Status, r.Card.Recovery, r.Agent.InputSchema
+	return v, r.Target, nil
 }
 
-// Catalog and new sends use the same deployment switch.
+// Catalog resolves every available alias. Paused aliases remain visible but unusable.
 func (g *Gateway) Catalog(ctx context.Context) (Snapshot, error) {
-	switch os.Getenv("COLLIE_CORGI_DISPATCH") {
-	case "", "rudy":
-		return g.rudyCatalog(ctx)
-	case "legacy":
-	default:
+	if g.recovery {
 		return Snapshot{}, agent.ErrDenied
 	}
-	var zero Snapshot
-	if g.recovery {
-		return zero, agent.ErrDenied
-	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	old := g.pages
-	g.pages = nil
-	c, tr, err := g.client(ctx)
+	c, err := g.forAlias(ctx, "directory")
 	if err != nil {
-		return zero, err
+		return Snapshot{}, err
 	}
-	keys, err := c.FetchJWKS(ctx)
+	d, err := c.Discover(ctx)
 	if err != nil {
-		return zero, remoteError(err)
+		return Snapshot{}, rudyError(err)
 	}
-	key, err := g.pinned(keys)
-	if err != nil {
-		return zero, err
+	if d.ProjectID != g.project {
+		return Snapshot{}, agent.ErrDenied
 	}
-	pages := map[string]page{}
-	seen := map[string]bool{}
 	out := Snapshot{ProjectID: g.project, Targets: []Target{}}
-	for cursor := ""; ; {
-		if _, ok := pages[cursor]; ok || len(pages) >= 100 {
-			return zero, agent.ErrConflict
+	for _, a := range d.Agents {
+		if !segment.MatchString(a.Alias) {
+			return Snapshot{}, agent.ErrDenied
 		}
-		p := old[cursor]
-		result, err := c.ListAgents(ctx, g.project, p.ETag, cursor)
-		if err != nil {
-			return zero, remoteError(err)
-		}
-		if result.NotModified {
-			if p.ETag == "" || result.ETag != "" && result.ETag != p.ETag {
-				return zero, agent.ErrDenied
-			}
-		} else {
-			if result.Data == nil || result.Data.Items == nil {
-				return zero, agent.ErrInvalid
-			}
-			p = page{result.Data.Items, result.Data.NextCursor, result.ETag}
-		}
-		pages[cursor] = p
-		for _, a := range p.Items {
-			if !segment.MatchString(a.Alias) || a.CardURL != g.agent(a.Alias).CardURL || seen[a.Alias] {
-				return zero, agent.ErrDenied
-			}
-			seen[a.Alias] = true
-			target, err := g.inspect(ctx, c, tr, a, key)
+		target := Target{Alias: a.Alias, Status: a.Status}
+		switch a.Status {
+		case "paused":
+		case "available":
+			client, err := g.forAlias(ctx, a.Alias)
 			if err != nil {
-				return zero, err
+				return Snapshot{}, err
 			}
-			out.Targets = append(out.Targets, target)
+			target, _, err = g.resolve(ctx, client, a.Alias)
+			if err != nil {
+				return Snapshot{}, err
+			}
+		default:
+			return Snapshot{}, agent.ErrDenied
 		}
-		cursor = p.NextCursor
-		if cursor == "" {
-			break
-		}
+		out.Targets = append(out.Targets, target)
 	}
-	g.pages = pages
 	out.SyncedAt = time.Now().UTC()
 	return out, nil
-}
-
-func (g *Gateway) Discover(ctx context.Context, alias, role string, required []string) (string, error) {
-	if !segment.MatchString(alias) || !slices.Contains([]string{"pm", "rd", "qa", "reviewer"}, role) {
-		return "", agent.ErrInvalid
-	}
-	snapshot, err := g.Catalog(ctx)
-	if err != nil {
-		return "", err
-	}
-	for _, t := range snapshot.Targets {
-		if t.Alias == alias && t.Status == "available" && len(t.BusinessContractSchema) > 0 && t.BusinessContractSchema[0] == '{' &&
-			g.cfg.Approve != nil && g.cfg.Approve(ctx, t, role, slices.Clone(required)) {
-			return g.agent(alias).CardURL, nil
-		}
-	}
-	return "", agent.ErrDenied
 }
 
 // Probe checks discovery only. It never creates a child, sends a message,

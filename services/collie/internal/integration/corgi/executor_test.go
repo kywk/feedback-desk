@@ -22,13 +22,13 @@ import (
 
 type object = map[string]any
 type fixture struct {
-	cfg                                    Config
-	task                                   agent.Task
-	result                                 json.RawMessage
-	signer                                 ed25519.PrivateKey
-	mode                                   atomic.Value
-	creates, cached, sends, cancels, reads atomic.Int32
-	preflight, cards, lookups              atomic.Int32
+	cfg                            Config
+	task                           agent.Task
+	result                         json.RawMessage
+	signer                         ed25519.PrivateKey
+	mode                           atomic.Value
+	creates, sends, cancels, reads atomic.Int32
+	preflight, cards, lookups      atomic.Int32
 }
 
 func must(t *testing.T, err error) {
@@ -94,30 +94,7 @@ func TestAuthorization(t *testing.T) {
 		t.Fatal("unauthorized send")
 	}
 }
-func TestLegacyPausedTargetCanBeRediscovered(t *testing.T) {
-	t.Setenv("COLLIE_CORGI_DISPATCH", "legacy")
-	ctx, f := t.Context(), setup(t)
-	x := f.bind(t, f.task)
-	f.mode.Store("disabled")
-	snapshot, err := x.gateway.Catalog(ctx)
-	must(t, err)
-	if len(snapshot.Targets) != 1 || snapshot.Targets[0].Alias != f.task.Route.Target || snapshot.Targets[0].Status != "paused" {
-		t.Fatal("paused target disappeared from the catalog")
-	}
-	if _, err := x.Send(ctx, f.task.Assignment()); !errors.Is(err, agent.ErrDenied) || f.sends.Load() != 0 {
-		t.Fatal("paused target accepted a dispatch")
-	}
-	// A cached list must not hide a change in the individual agent's status.
-	f.mode.Store("")
-	event, err := x.Send(ctx, f.task.Assignment())
-	must(t, err)
-	if event.Action != "started" || f.cached.Load() == 0 || f.sends.Load() != 1 {
-		t.Fatal("available target was not rediscovered")
-	}
-}
-
-func TestLegacyBudgetRejectionDoesNotResend(t *testing.T) {
-	t.Setenv("COLLIE_CORGI_DISPATCH", "legacy")
+func TestRejectionDoesNotResend(t *testing.T) {
 	ctx, f := t.Context(), setup(t)
 	f.mode.Store("rejected")
 	if _, err := f.bind(t, f.task).Send(ctx, f.task.Assignment()); !errors.Is(err, ErrUnknown) {
@@ -129,7 +106,7 @@ func TestLegacyBudgetRejectionDoesNotResend(t *testing.T) {
 	must(t, err)
 	x, err := g.Bind(task, allow)
 	must(t, err)
-	if event, err := x.Lookup(ctx, task.Handle()); !errors.Is(err, ErrUnknown) || event.Action != "" || f.reads.Load() != 1 {
+	if event, err := x.Lookup(ctx, task.Handle()); !errors.Is(err, ErrUnknown) || event.Action != "" || f.lookups.Load() != 1 || f.reads.Load() == 0 {
 		t.Fatal("rejected task must stay pending reconciliation", err)
 	}
 	if _, err := f.bind(t, f.task).Send(ctx, f.task.Assignment()); !errors.Is(err, agent.ErrConflict) || f.sends.Load() != 1 {
@@ -153,8 +130,7 @@ func TestUnknown(t *testing.T) {
 	}
 }
 
-func TestLegacyUnknownMessageRecovery(t *testing.T) {
-	t.Setenv("COLLIE_CORGI_DISPATCH", "legacy")
+func TestUnknownMessageRecovery(t *testing.T) {
 	for _, state := range []string{"reconciling", "cancelling"} {
 		t.Run(state, func(t *testing.T) {
 			ctx, f := t.Context(), setup(t)
@@ -168,7 +144,7 @@ func TestLegacyUnknownMessageRecovery(t *testing.T) {
 			must(t, err)
 			recovering, err := g.Bind(task, allow)
 			must(t, err)
-			for _, mode := range []string{"unsupported", "unknown", "denied", "signature-card", "wrong-context"} {
+			for _, mode := range []string{"unknown", "denied"} {
 				f.mode.Store(mode)
 				if _, err := recovering.Lookup(ctx, task.Handle()); err == nil {
 					t.Fatal(mode)
@@ -237,7 +213,7 @@ func TestReceipts(t *testing.T) {
 	if _, err = stranger.Lookup(ctx, task.Handle()); !errors.Is(err, agent.ErrDenied) {
 		t.Fatal("other principal", err)
 	}
-	for _, mode := range []string{"foreign", "future", "signature", "tamper", "role", "legacy", "missing", "denied"} {
+	for _, mode := range []string{"foreign", "future", "signature", "tamper", "role", "node-id", "missing", "denied"} {
 		f.mode.Store(mode)
 		if _, err = x.Lookup(ctx, task.Handle()); err == nil {
 			t.Fatal(mode)
@@ -268,7 +244,6 @@ func TestReceipts(t *testing.T) {
 }
 
 func TestRestart(t *testing.T) {
-	t.Setenv("COLLIE_CORGI_DISPATCH", "rudy")
 	if phase := os.Getenv("T16_CHILD"); phase != "" {
 		var task agent.Task
 		must(t, json.Unmarshal([]byte(os.Getenv("T16_TASK")), &task))
@@ -333,8 +308,7 @@ func TestRestart(t *testing.T) {
 	}
 }
 
-func TestLegacyRecoveryIsolation(t *testing.T) {
-	t.Setenv("COLLIE_CORGI_DISPATCH", "legacy")
+func TestRecoveryIsolation(t *testing.T) {
 	f := setup(t)
 	ctx := t.Context()
 	x := f.bind(t, f.task)
@@ -359,7 +333,8 @@ func TestLegacyRecoveryIsolation(t *testing.T) {
 	}
 	h := f.task.Handle()
 	h.External = "other"
-	if _, err = x.Lookup(ctx, h); err == nil || f.reads.Load() != 0 {
+	reads := f.reads.Load()
+	if _, err = x.Lookup(ctx, h); err == nil || f.reads.Load() != reads {
 		t.Fatal("foreign handle")
 	}
 	task := f.task
@@ -460,15 +435,8 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		return
 	case "GET " + agents:
 		cursor := r.URL.Query().Get("cursor")
-		tag := "\"page" + cursor + "\""
 		if mode == "removed" {
 			enc.Encode(object{"items": []object{}})
-			return
-		}
-		w.Header().Set("ETag", tag)
-		if r.Header.Get("If-None-Match") == tag {
-			f.cached.Add(1)
-			w.WriteHeader(304)
 			return
 		}
 		if cursor == "" {
@@ -600,7 +568,7 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 		state = "TASK_STATE_FAILED"
 	case "rejected":
 		state = "TASK_STATE_REJECTED"
-	case "completed", "keys-unavailable", "tamper", "future", "foreign", "role", "signature", "legacy", "missing":
+	case "completed", "keys-unavailable", "tamper", "future", "foreign", "role", "signature", "node-id", "missing":
 		state = "TASK_STATE_COMPLETED"
 		result := f.result
 		if mode == "role" {
@@ -611,7 +579,7 @@ func (f *fixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 			issued = issued.Add(time.Hour)
 		}
 		receipt := object{"receiptId": "receipt", "taskId": "job", "agentId": "node", "attemptId": "remote", "issuedAt": issued.UTC().Format(time.RFC3339Nano), "outputSha256": digest(result)}
-		if mode == "legacy" {
+		if mode == "node-id" {
 			receipt["nodeId"] = receipt["agentId"]
 			delete(receipt, "agentId")
 		}
@@ -660,8 +628,7 @@ func TestRecoverCreate(t *testing.T) {
 	}
 }
 
-func TestLegacyActivationAndCatalog(t *testing.T) {
-	t.Setenv("COLLIE_CORGI_DISPATCH", "legacy")
+func TestActivationAndCatalog(t *testing.T) {
 	f := setup(t)
 	ctx := t.Context()
 	f.mode.Store("lost-create")
@@ -687,11 +654,13 @@ func TestLegacyActivationAndCatalog(t *testing.T) {
 			t.Fatal("snapshot")
 		}
 	}
-	if f.cached.Load() != 2 || f.creates.Load() != 1 || f.sends.Load() != 0 {
+	if f.creates.Load() != 1 || f.sends.Load() != 0 {
 		t.Fatal("unexpected counts")
 	}
 	f.mode.Store("removed")
-	if _, err = g.Discover(ctx, "triage", "pm", []string{"text"}); err == nil {
+	snapshot, err := g.Catalog(ctx)
+	must(t, err)
+	if len(snapshot.Targets) != 0 {
 		t.Fatal("stale")
 	}
 }
@@ -723,7 +692,11 @@ func TestProbeAndRotation(t *testing.T) {
 	cfg.Approve = nil
 	g, err := Open(ctx, cfg)
 	must(t, err)
-	if _, err = g.Discover(ctx, "triage", "pm", []string{"text"}); !errors.Is(err, agent.ErrDenied) {
+	task := f.task
+	task.Route.ProviderVersion = cfg.Version
+	x, err := g.Bind(task, allow)
+	must(t, err)
+	if _, err = x.Send(ctx, task.Assignment()); !errors.Is(err, agent.ErrDenied) || f.sends.Load() != 0 {
 		t.Fatal("implicit role")
 	}
 	if g.ProjectID() != "child" || f.creates.Load() != 1 {

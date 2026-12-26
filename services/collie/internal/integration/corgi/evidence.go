@@ -12,8 +12,8 @@ import (
 	"github.com/kywk/rudy"
 )
 
-// A non-JSON prefix keeps older Task files unambiguous. []byte uses base64:
-// marshaling json.RawMessage would change the signed bytes.
+// The prefix names the evidence format. []byte uses base64: marshaling
+// json.RawMessage would change the signed bytes.
 const evidencePrefix = "collie-corgi/get/v1\n"
 
 type observation struct {
@@ -33,56 +33,13 @@ func readObservation(raw []byte) (observation, error) {
 			return observation{}, agent.ErrInvalid
 		}
 	}
-	return o, nil
-}
-
-// Decode the fields needed for local verification without re-encoding output.
-func decodeTask(raw []byte, t *remoteTask) error {
-	if !bytes.HasPrefix(raw, []byte(evidencePrefix)) {
-		if !uniqueJSON(raw) {
-			return agent.ErrInvalid
-		}
-		return json.Unmarshal(raw, t)
-	}
-	o, err := readObservation(raw)
-	if err != nil {
-		return err
-	}
-	t.ID, t.ContextID, t.Status.State = o.ID, o.ContextID, o.State
 	if o.Receipt != nil {
 		var proof sdk.Object
 		if json.Unmarshal(o.Receipt, &proof) != nil || proof == nil {
-			return agent.ErrInvalid
+			return observation{}, agent.ErrInvalid
 		}
-		t.Metadata = map[string]sdk.Object{sdk.ReceiptURI: proof}
 	}
-	if o.Output != nil {
-		t.Artifacts = []artifact{{Parts: []map[string]json.RawMessage{{"data": o.Output}}}}
-	}
-	return nil
-}
-
-func stopFields(raw []byte) (sdk.Object, []byte, *time.Time, error) {
-	if bytes.HasPrefix(raw, []byte(evidencePrefix)) {
-		o, err := readObservation(raw)
-		var stop map[string]any
-		if err != nil || o.Output != nil || o.Receipt != nil || json.Unmarshal(o.Stop, &stop) != nil {
-			return nil, nil, nil, ErrUnknown
-		}
-		// ConfirmedStop accepts a decoded object. Keep o.Stop for exact integers.
-		task := sdk.Object{"id": o.ID, "contextId": o.ContextID, "status": map[string]any{"state": o.State}, "metadata": map[string]any{sdk.StopURI: stop}}
-		return task, o.Stop, o.Timestamp, nil
-	}
-	var task sdk.Object
-	var exact struct {
-		Metadata  map[string]json.RawMessage
-		Status    struct{ Timestamp *time.Time }
-		Artifacts []json.RawMessage
-	}
-	if !uniqueJSON(raw) || json.Unmarshal(raw, &task) != nil || json.Unmarshal(raw, &exact) != nil || len(exact.Artifacts) != 0 || exact.Metadata[sdk.ReceiptURI] != nil {
-		return nil, nil, nil, ErrUnknown
-	}
-	return task, exact.Metadata[sdk.StopURI], exact.Status.Timestamp, nil
+	return o, nil
 }
 
 // Only Get supplies evidence. Never infer missing fields from a previous task or Cancel.

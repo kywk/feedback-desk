@@ -37,7 +37,7 @@ PROMETHEUS_ADDR = "127.0.0.1:9090"
 OBSERVABILITY_ENV = "AIREDALE_V1_OBSERVABILITY"
 WORKSPACE_FIELDS = {"COLLIE_ORG_ID", "COLLIE_WORKSPACE_ID", "COLLIE_WORKER_USER"}
 REVIEW_FIELDS = WORKSPACE_FIELDS | {
-    "COLLIE_NATIVE_CONFIG", "COLLIE_REPOSITORY_ROOT", "COLLIE_CORGI_DISPATCH",
+    "COLLIE_NATIVE_CONFIG", "COLLIE_REPOSITORY_ROOT",
     "COLLIE_RESOLUTION_DIR", "COLLIE_RESOLUTION_VERIFY_KEY",
 }
 SCOPE_FIELDS = {
@@ -54,7 +54,7 @@ SCOPE_FIELDS = {
     "collie-worker": REVIEW_FIELDS | {"COLLIE_BINDING_ID", "COLLIE_ANALYSIS_CONFIG"},
     "collie-native": WORKSPACE_FIELDS,
     "collie-repair": WORKSPACE_FIELDS | {
-        "COLLIE_CORGI_DISPATCH", "COLLIE_REPOSITORY_ROOT", "COLLIE_REPOSITORY_MIRRORS", "COLLIE_REPAIR_MODE", "COLLIE_REPAIR_CONFIG",
+        "COLLIE_REPOSITORY_ROOT", "COLLIE_REPOSITORY_MIRRORS", "COLLIE_REPAIR_MODE", "COLLIE_REPAIR_CONFIG",
     },
     "receiver": {
         "RECEIVER_RETENTION_ADDR", "RECEIVER_RETENTION_CA",
@@ -697,8 +697,6 @@ class Run:
         database_url = f"postgresql://{login}:{secret}@{db}-db:5432/{db}?sslmode=disable"
         path = self.env / f"{name}.env"
         scope = scoped_env(path, name)
-        require(scope.get("COLLIE_CORGI_DISPATCH", "rudy") in ("rudy", "legacy"),
-                "invalid Corgi dispatch mode")
         require(not scope.get("COLLIE_TRIAL_PULL") or scope.get("COLLIE_AGENT_SERVICES"),
                 "trial pull requires agent services")
         ai_files = {

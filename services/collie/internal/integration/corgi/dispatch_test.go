@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -21,9 +20,9 @@ import (
 
 func TestRudyDispatch(t *testing.T) {
 	f := setup(t)
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	ctx := t.Context()
-	snapshot, err := x.gateway.rudyCatalog(ctx)
+	snapshot, err := x.gateway.Catalog(ctx)
 	must(t, err)
 	if len(snapshot.Targets) != 1 || snapshot.Targets[0].Alias != "triage" || !snapshot.Targets[0].Recovery || f.sends.Load() != 0 {
 		t.Fatal("discovery")
@@ -48,7 +47,7 @@ func TestRudyDispatch(t *testing.T) {
 
 func TestRudyNoDetailsNoAdoption(t *testing.T) {
 	f := setup(t)
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	f.mode.Store("no-context")
 	if e, err := x.Send(t.Context(), f.task.Assignment()); !errors.Is(err, ErrUnknown) || e.Proof != "" || f.sends.Load() != 1 {
 		t.Fatal("missing context adopted", err)
@@ -63,7 +62,7 @@ func TestRudyNoDetailsNoAdoption(t *testing.T) {
 func TestRudyRecovery(t *testing.T) {
 	f := setup(t)
 	f.mode.Store("lost")
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	ctx := t.Context()
 	if _, err := x.Send(ctx, f.task.Assignment()); !errors.Is(err, ErrUnknown) {
 		t.Fatal(err)
@@ -81,7 +80,7 @@ func TestRudyRecovery(t *testing.T) {
 	must(t, err)
 	bound, err := g.Bind(task, allow)
 	must(t, err)
-	x = &rudyExecutor{bound}
+	x = bound
 	cards := f.cards.Load()
 	f.mode.Store("unknown")
 	if _, err = x.Lookup(ctx, task.Handle()); !errors.Is(err, ErrUnknown) {
@@ -106,7 +105,7 @@ func TestRudyPreflight(t *testing.T) {
 			if mode == "expire" {
 				task.Until = time.Now().Add(500 * time.Millisecond)
 			}
-			x := &rudyExecutor{f.bind(t, task)}
+			x := f.bind(t, task)
 			f.mode.Store(mode)
 			switch mode {
 			case "pin":
@@ -117,7 +116,7 @@ func TestRudyPreflight(t *testing.T) {
 				cfg.PublicKey = other
 				g, err := Open(t.Context(), cfg)
 				must(t, err)
-				x.Executor, err = g.Bind(task, allow)
+				x, err = g.Bind(task, allow)
 				must(t, err)
 			case "revoked":
 				calls := 0
@@ -147,14 +146,14 @@ func TestRudyPreflight(t *testing.T) {
 
 func TestRudyEvidence(t *testing.T) {
 	f := setup(t)
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	ctx := t.Context()
 	e, err := x.Send(ctx, f.task.Assignment())
 	must(t, err)
 	task := f.task
 	task.State, task.External, task.Context = "running", e.External, e.Context
-	x = &rudyExecutor{f.bind(t, task)}
-	for _, mode := range []string{"tamper", "signature", "missing", "legacy", "foreign", "future", "role"} {
+	x = f.bind(t, task)
+	for _, mode := range []string{"tamper", "signature", "missing", "node-id", "foreign", "future", "role"} {
 		f.mode.Store(mode)
 		if event, err := x.Lookup(ctx, task.Handle()); err == nil || event.Proof != "" {
 			t.Fatal(mode)
@@ -209,12 +208,12 @@ func TestRudyStop(t *testing.T) {
 	f.cfg.ResolveStop = func(context.Context, pgx.Tx, StopScope) (StopExpectation, error) {
 		return StopExpectation{AttemptID: "remote", NodeID: "worker", DispatchedAtMs: tick - 1, EffectsRef: "effects", SubtasksRef: "children"}, nil
 	}
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	e, err := x.Send(ctx, f.task.Assignment())
 	must(t, err)
 	task := f.task
 	task.External, task.Context, task.State = e.External, e.Context, "cancelling"
-	x = &rudyExecutor{f.bind(t, task)}
+	x = f.bind(t, task)
 	stop := object{"taskId": "job", "attemptId": "remote", "agentId": "worker", "canceledAtMs": tick, "stoppedAtMs": tick + 1, "releasedAtMs": tick + 2}
 	reply := func() {
 		raw, err := json.Marshal(object{"id": "job", "contextId": "ctx", "status": object{"state": "TASK_STATE_CANCELED", "timestamp": stamp}, "metadata": object{sdk.StopURI: stop}})
@@ -266,7 +265,7 @@ func TestRudyStop(t *testing.T) {
 
 func TestRudySendOnlyThenSeparateLookup(t *testing.T) {
 	ctx, f := t.Context(), setup(t)
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	x.check = func(_ context.Context, _ agent.Task, op string) error {
 		if op != "send" {
 			return agent.ErrDenied
@@ -291,7 +290,7 @@ func TestRudySendOnlyThenSeparateLookup(t *testing.T) {
 		return nil
 	})
 	must(t, err)
-	e, err := (&rudyExecutor{bound}).Lookup(ctx, task.Handle())
+	e, err := bound.Lookup(ctx, task.Handle())
 	must(t, err)
 	if e.Action != "found" || f.reads.Load() != 1 || f.lookups.Load() != 0 || f.sends.Load() != 1 {
 		t.Fatal("wrong recovery operation")
@@ -301,7 +300,7 @@ func TestRudySendOnlyThenSeparateLookup(t *testing.T) {
 func TestRudyReceiptKeysUnavailable(t *testing.T) {
 	f := setup(t)
 	ctx := t.Context()
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	_, err := x.Send(ctx, f.task.Assignment())
 	must(t, err)
 	f.mode.Store("keys-unavailable")
@@ -316,47 +315,16 @@ func TestRudyReceiptKeysUnavailable(t *testing.T) {
 	}
 }
 
-func TestLegacyEvidenceAfterRudyUpgrade(t *testing.T) {
-	ctx, f := t.Context(), setup(t)
-	old := &rudyExecutor{f.bind(t, f.task)}
-	f.mode.Store("completed")
-	must(t, old.gateway.publish("send-"+id(f.task.Attempt), []byte(old.record()+" "+old.gateway.agent(f.task.Route.Target).CardURL), false))
-	req := httptest.NewRequest("GET", "/edge/v1/projects/child/agents/triage/http/v1/tasks/job", nil)
-	req.Header.Set("Authorization", "Bearer synthetic")
-	req.Header.Set("A2A-Version", "1.0")
-	w := httptest.NewRecorder()
-	f.serve(t, w, req)
-	original := w.Body.Bytes()
-	_, err := old.remember(original)
-	must(t, err)
-	ref := old.gateway.proof(f.task, original)
-	key, err := json.Marshal(sdk.JWK{Kid: "key", Kty: "OKP", Crv: "Ed25519", X: b64.EncodeToString(f.cfg.PublicKey)})
-	must(t, err)
-	must(t, old.gateway.publish("key-"+ref, key, false))
-	must(t, old.gateway.publish("proof-"+ref, original, false))
-	path := filepath.Join(f.cfg.Dir, "proof-"+ref)
-	g, err := Restore(f.cfg)
-	must(t, err)
-	f.mode.Store("denied")
-	receipt, err := g.Authenticate(ctx, nil, f.task, ref)
-	must(t, err)
-	after, err := os.ReadFile(path)
-	must(t, err)
-	if !bytes.Equal(after, original) || !bytes.Equal(receipt.Result, f.result) {
-		t.Fatal("legacy proof changed")
-	}
-}
-
 func TestRudyDefiniteRejection(t *testing.T) {
 	f := setup(t)
 	f.mode.Store("forbidden")
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	if _, err := x.Send(t.Context(), f.task.Assignment()); err == nil || errors.Is(err, ErrUnknown) {
 		t.Fatal("rejection", err)
 	}
 	task := f.task
 	task.State = "reconciling"
-	x = &rudyExecutor{f.bind(t, task)}
+	x = f.bind(t, task)
 	if event, err := x.Lookup(t.Context(), task.Handle()); err != nil || event.Action != "unaccepted" || event.Proof == "" || f.lookups.Load() != 0 || f.reads.Load() != 0 || f.sends.Load() != 1 {
 		t.Fatal("recovered rejected request", err)
 	}
@@ -364,12 +332,12 @@ func TestRudyDefiniteRejection(t *testing.T) {
 
 func TestRevokeDuringGet(t *testing.T) {
 	f := setup(t)
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	sent, err := x.Send(t.Context(), f.task.Assignment())
 	must(t, err)
 	task := f.task
 	task.State, task.External, task.Context = "reconciling", sent.External, sent.Context
-	x = &rudyExecutor{f.bind(t, task)}
+	x = f.bind(t, task)
 	before := f.reads.Load()
 	x.check = func(_ context.Context, _ agent.Task, op string) error {
 		if op != "lookup" || f.reads.Load() > before {
@@ -382,66 +350,24 @@ func TestRevokeDuringGet(t *testing.T) {
 	if !errors.Is(err, agent.ErrDenied) || e.Proof != "" || e.Result != nil || e.Action != "" || f.reads.Load() != before+1 {
 		t.Fatal("result after revocation", err)
 	}
-}
-
-func TestLegacyIntentUsesSavedID(t *testing.T) {
-	f := setup(t)
-	task := f.task
-	task.State = "reconciling"
-	x := &rudyExecutor{f.bind(t, task)}
-	g := x.gateway
-	must(t, g.publish("send-"+id(task.Attempt), []byte(x.record()+" "+g.agent(task.Route.Target).CardURL), false))
-	h := task.Handle()
-	h.External, h.Context = "job", "ctx"
-	b, err := json.Marshal(h)
+	g, err := Restore(f.cfg)
 	must(t, err)
-	must(t, g.publish("handle-"+x.record(), b, false))
-	f.mode.Store("disabled")
-	e, err := x.Lookup(t.Context(), task.Handle())
+	x, err = g.Bind(task, allow)
 	must(t, err)
-	if e.Action != "found" || e.External != "job" || e.Context != "ctx" || f.lookups.Load() != 0 || f.cards.Load() != 0 || f.sends.Load() != 0 {
-		t.Fatal("wrong recovery")
-	}
-}
-
-func TestCorgiEnvelope(t *testing.T) {
-	for name, body := range map[string]string{
-		"case":      `{"id":"job","contextId":"ctx","status":{"state":"TASK_STATE_CANCELED","STATE":"TASK_STATE_WORKING"}}`,
-		"duplicate": `{"id":"job","contextId":"ctx","status":{"state":"TASK_STATE_CANCELED","state":"TASK_STATE_WORKING"}}`,
-	} {
-		for _, candidate := range []bool{false, true} {
-			t.Run(fmt.Sprintf("%s-candidate-%v", name, candidate), func(t *testing.T) {
-				f := setup(t)
-				bind := func(task agent.Task) agent.Executor {
-					x := f.bind(t, task)
-					if candidate {
-						t.Setenv("COLLIE_CORGI_DISPATCH", "rudy")
-						return x
-					}
-					t.Setenv("COLLIE_CORGI_DISPATCH", "legacy")
-					return x
-				}
-				task := f.task
-				e, err := bind(task).Send(t.Context(), task.Assignment())
-				must(t, err)
-				task.State, task.External, task.Context = "reconciling", e.External, e.Context
-				f.mode.Store("stop:" + body)
-				if result, err := bind(task).Lookup(t.Context(), task.Handle()); err == nil || result.Proof != "" || result.Action != "" {
-					t.Fatal("accepted ambiguous state", err)
-				}
-			})
-		}
+	e, err = x.Lookup(t.Context(), task.Handle())
+	if err != nil || e.Action != "found_completed" || f.sends.Load() != 1 || f.lookups.Load() != 0 {
+		t.Fatal("recovery after the grant returned", err)
 	}
 }
 
 func TestRudyAmbiguousBusinessOutput(t *testing.T) {
 	f := setup(t)
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	e, err := x.Send(t.Context(), f.task.Assignment())
 	must(t, err)
 	task := f.task
 	task.State, task.External, task.Context = "running", e.External, e.Context
-	x = &rudyExecutor{f.bind(t, task)}
+	x = f.bind(t, task)
 	f.result = append(json.RawMessage(`{"extra":{"value":0,"VALUE":1},`), f.result[1:]...)
 	f.mode.Store("completed")
 	if event, err := x.Lookup(t.Context(), task.Handle()); err == nil || event.Proof != "" || event.Result != nil {
@@ -451,7 +377,7 @@ func TestRudyAmbiguousBusinessOutput(t *testing.T) {
 
 func TestRudyAmbiguousSendRetainsID(t *testing.T) {
 	ctx, f := t.Context(), setup(t)
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	f.mode.Store(`stop:{"task":{"id":"job","contextId":"ctx","status":{"state":"TASK_STATE_CANCELED","STATE":"TASK_STATE_WORKING"}}}`)
 	if e, err := x.Send(ctx, f.task.Assignment()); !errors.Is(err, ErrUnknown) || e.Proof != "" || e.Action != "" {
 		t.Fatal("ambiguous result adopted", err)
@@ -470,7 +396,7 @@ func TestRudyAmbiguousSendRetainsID(t *testing.T) {
 	bound, err := g.Bind(task, allow)
 	must(t, err)
 	f.mode.Store("disabled")
-	e, err := (&rudyExecutor{bound}).Lookup(ctx, task.Handle())
+	e, err := bound.Lookup(ctx, task.Handle())
 	must(t, err)
 	if e.Action != "found" || e.External != "job" || e.Context != "ctx" || f.reads.Load() != 1 || f.lookups.Load() != 0 || f.sends.Load() != 1 {
 		t.Fatal("expected one send and direct Get after restart")
@@ -479,14 +405,14 @@ func TestRudyAmbiguousSendRetainsID(t *testing.T) {
 
 func TestRudyRecoveryOnlyTrustsUnambiguousID(t *testing.T) {
 	ctx, f := t.Context(), setup(t)
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	f.mode.Store("lost")
 	if _, err := x.Send(ctx, f.task.Assignment()); !errors.Is(err, ErrUnknown) {
 		t.Fatal(err)
 	}
 	task := f.task
 	task.State = "reconciling"
-	x = &rudyExecutor{f.bind(t, task)}
+	x = f.bind(t, task)
 	for _, page := range []string{
 		`{"tasks":[{"id":"job"}],"TASKS":[{"id":"job"}]}`,
 		`{"tasks":[{"id":"other","id":"job"}]}`,
@@ -506,12 +432,12 @@ func TestRudyRecoveryOnlyTrustsUnambiguousID(t *testing.T) {
 
 func TestRudyGetResponseLimit(t *testing.T) {
 	ctx, f := t.Context(), setup(t)
-	x := &rudyExecutor{f.bind(t, f.task)}
+	x := f.bind(t, f.task)
 	e, err := x.Send(ctx, f.task.Assignment())
 	must(t, err)
 	task := f.task
 	task.State, task.External, task.Context = "reconciling", e.External, e.Context
-	x = &rudyExecutor{f.bind(t, task)}
+	x = f.bind(t, task)
 	const body = `{"id":"job","contextId":"ctx","status":{"state":"TASK_STATE_WORKING"}}`
 	padded := body + string(bytes.Repeat([]byte(" "), (4<<20)-len(body)))
 	f.mode.Store("stop:" + padded)
@@ -521,5 +447,71 @@ func TestRudyGetResponseLimit(t *testing.T) {
 	f.mode.Store("stop:" + padded + " ")
 	if event, err := x.Lookup(ctx, task.Handle()); err == nil || event.Proof != "" || f.sends.Load() != 1 {
 		t.Fatal("over limit accepted or resent")
+	}
+}
+
+func TestCorgiEnvelope(t *testing.T) {
+	for name, body := range map[string]string{
+		"case":      `{"id":"job","contextId":"ctx","status":{"state":"TASK_STATE_CANCELED","STATE":"TASK_STATE_WORKING"}}`,
+		"duplicate": `{"id":"job","contextId":"ctx","status":{"state":"TASK_STATE_CANCELED","state":"TASK_STATE_WORKING"}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := setup(t)
+			task := f.task
+			e, err := f.bind(t, task).Send(t.Context(), task.Assignment())
+			must(t, err)
+			task.State, task.External, task.Context = "reconciling", e.External, e.Context
+			f.mode.Store("stop:" + body)
+			if result, err := f.bind(t, task).Lookup(t.Context(), task.Handle()); err == nil || result.Proof != "" || result.Action != "" {
+				t.Fatal("accepted ambiguous state", err)
+			}
+		})
+	}
+}
+
+// Only the current intent and evidence formats are readable.
+func TestUnknownRecordFormats(t *testing.T) {
+	ctx, f := t.Context(), setup(t)
+	task := f.task
+	task.State = "reconciling"
+	x := f.bind(t, task)
+	must(t, x.gateway.publish("send-"+id(task.Attempt), []byte(x.record()+" "+x.gateway.agent(task.Route.Target).CardURL), false))
+	if e, err := x.Lookup(ctx, task.Handle()); !errors.Is(err, ErrUnknown) || e.Action != "" || f.lookups.Load()+f.reads.Load()+f.sends.Load() != 0 {
+		t.Fatal("plain intent accepted", err)
+	}
+	raw := []byte(`{"id":"job","contextId":"ctx","status":{"state":"TASK_STATE_WORKING"}}`)
+	ref := x.gateway.proof(task, raw)
+	must(t, x.gateway.publish("proof-"+ref, raw, false))
+	if _, err := x.gateway.Authenticate(ctx, nil, task, ref); !errors.Is(err, agent.ErrInvalid) {
+		t.Fatal("raw task accepted", err)
+	}
+}
+
+func TestIntentMustMatchTask(t *testing.T) {
+	ctx, f := t.Context(), setup(t)
+	_, err := f.bind(t, f.task).Send(ctx, f.task.Assignment())
+	must(t, err)
+	task := f.task
+	task.State = "reconciling"
+	var input object
+	must(t, json.Unmarshal(task.Input, &input))
+	input["extra"] = "changed"
+	task.Input, err = json.Marshal(input)
+	must(t, err)
+	reads := f.reads.Load()
+	if e, err := f.bind(t, task).Lookup(ctx, task.Handle()); !errors.Is(err, ErrUnknown) || e.Action != "" || f.reads.Load() != reads || f.lookups.Load() != 0 {
+		t.Fatal("intent of another input accepted", err)
+	}
+}
+
+func TestRestoredGatewayCannotSend(t *testing.T) {
+	ctx, f := t.Context(), setup(t)
+	f.bind(t, f.task)
+	g, err := Restore(f.cfg)
+	must(t, err)
+	x, err := g.Bind(f.task, allow)
+	must(t, err)
+	if _, err = x.Send(ctx, f.task.Assignment()); !errors.Is(err, agent.ErrConflict) || f.sends.Load() != 0 {
+		t.Fatal("recovery identity sent a new message", err)
 	}
 }

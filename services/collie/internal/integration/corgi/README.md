@@ -2,7 +2,7 @@
 
 [固定模組](../../../../../contracts/agents/R13.md)中的 Rudy v0.2.0 負責子案查找與建立、目錄及新派工。已知子案與管理欄位由官方 SDK 複核。回條及停止證據都要求 agentId。建案回應遺失後只查原鍵，確認唯一對應且驗權成功才綁定。
 
-依 [SIT 切換及回退手冊](../../../../../docs/deployment/rudy-sit.md)設定 `COLLIE_CORGI_DISPATCH`。預設 rudy，legacy 讓目錄與新派工回到 SDK。在途查回與取消依原 send- 意圖選路，舊平面紀錄交 SDK，JSON 交 Rudy。兩種證據都能離線重驗。缺檔或不符時不得改走另一入口重送。
+目錄、派工、查回與取消只有 Rudy 一條路徑，沒有切換設定，部署步驟見 [SIT 手冊](../../../../../docs/deployment/rudy-sit.md)。送件意圖為 JSON，證據以 `collie-corgi/get/v1` 開頭，可離線重驗。缺檔、不符或其他格式一律拒收，不重送。
 
 ## 05 管理與派工裝配
 
@@ -15,9 +15,9 @@
 
 ## 查回與證據
 
-- Restore 只載入已確認的原綁定。Bind 最新快照後 Lookup。有 taskId 用 Get，缺 ID 按原 messageId Recover。只取查回清單的任務 ID，以 Get 的 contextId 和時間戳為準，與既存 Handle 比對。舊任務走 GetTaskByMessageID 及 GetTask。不支援、查無、拒權或不一致均不能判定未送達。
+- Restore 只載入已確認的原綁定。Bind 最新快照後 Lookup。有 taskId 用 Get，缺 ID 按原 messageId Recover。只取查回清單的任務 ID，以 Get 的 contextId 和時間戳為準，與既存 Handle 比對。不支援、查無、拒權或不一致均不能判定未送達。
 - 明確 rejected 或 not_sent 需重驗本機送件意圖及原結果。無遠端紀錄且證據吻合才以 unaccepted 結束，禁止切換備援或自行補停止證據。
-- 單次操作獨立 Transport，限制回應為 4 MiB，限制逾時與重新導向。卡片驗證限定固定 Gateway 的 JCS 子集，僅 ASCII 欄名、物件、陣列、布林及字串，拒絕 U+2028、U+2029、替代字元和未知必要擴充。JWKS 必須與固定公鑰吻合。新版證據保存同次 Get 的 RawOutput 與回條，核對重複欄位。舊 Task 保存原始 JSON。Authenticate 在交易內僅讀本機原件和金鑰快照，重驗摘要及 SDK VerifyReceipt。Store.Apply 另驗完整角色 Schema、有效版本及引用。
+- 單次操作獨立 Transport，限制回應為 4 MiB，限制逾時與重新導向。卡片驗證限定固定 Gateway 的 JCS 子集，僅 ASCII 欄名、物件、陣列、布林及字串，拒絕 U+2028、U+2029、替代字元和未知必要擴充。JWKS 必須與固定公鑰吻合。證據保存同次 Get 的 RawOutput 與回條，核對重複欄位。Authenticate 在交易內僅讀本機原件和金鑰快照，重驗摘要及 SDK VerifyReceipt。Store.Apply 另驗完整角色 Schema、有效版本及引用。
 - receipt/v1 的 attemptId 是上游嘗試，與 Collie attempt_ref 分開核對。收據未簽署用量，保留既有累計值，監控應標示未知。執行中狀態僅供追蹤。失敗終態或取消缺證時保留 ErrUnknown，禁止寫回、重派及宣稱已回收。
 
 ## 02c 停止與回收裝配

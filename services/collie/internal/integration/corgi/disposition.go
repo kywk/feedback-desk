@@ -18,11 +18,11 @@ type outcome struct {
 
 // A definitive send disposition is local evidence. It cannot attest to
 // remote execution, stop, release, usage or an entitlement to retry.
-func (x *rudyExecutor) dispositionRef(status rudy.Status) string {
+func (x *Executor) dispositionRef(status rudy.Status) string {
 	return id("unaccepted", x.record(), inputDigest(x.task.Input), string(status))
 }
 
-func (x *rudyExecutor) disposition(status rudy.Status) (authority.Receipt, error) {
+func (x *Executor) disposition(status rudy.Status) (authority.Receipt, error) {
 	t, g := x.task, x.gateway
 	var zero authority.Receipt
 	if !g.matches(t) || t.External != "" || t.Context != "" || t.Proof != "" || t.State != "dispatched" && t.State != "reconciling" && t.State != "cancelling" {
@@ -56,7 +56,7 @@ func (x *rudyExecutor) disposition(status rudy.Status) (authority.Receipt, error
 	return authority.Receipt{Source: t.Route.Source, Provider: t.Route.Provider, Protocol: t.Route.Protocol, OperationKey: t.Attempt, Attempt: t.Attempt, Status: "unaccepted", Proof: x.dispositionRef(status), Tokens: t.Tokens, Cost: t.Cost}, nil
 }
 
-func (x *rudyExecutor) unaccepted(status rudy.Status) (agent.Event, error) {
+func (x *Executor) unaccepted(status rudy.Status) (agent.Event, error) {
 	r, err := x.disposition(status)
 	if err != nil {
 		return agent.Event{}, err

@@ -1,19 +1,20 @@
 package corgi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http/httptrace"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
-	"strings"
-	"sync/atomic"
 	"time"
 
 	"collie/internal/agent"
-	sdk "github.com/kywk/corgi/sdks/go"
+	"github.com/kywk/rudy"
 )
 
 // Check revalidates worker identity, live scope, lease and operation immediately before I/O.
@@ -59,52 +60,207 @@ func (x *Executor) beforeSend(ctx context.Context, a agent.Assignment) (string, 
 	return input.Role, nil
 }
 
-func (x *Executor) Send(ctx context.Context, a agent.Assignment) (agent.Event, error) {
-	switch os.Getenv("COLLIE_CORGI_DISPATCH") {
-	case "", "rudy":
-		return (&rudyExecutor{x}).Send(ctx, a)
-	case "legacy":
-	default:
-		return agent.Event{}, agent.ErrDenied
+func (x *Executor) initialRecord(target rudy.Target) rudy.TaskRecord {
+	t := x.task
+	return rudy.TaskRecord{RequestID: t.Task, MessageID: t.Attempt, SourceID: t.Route.Provider, SourceVersion: fmt.Sprint(t.Route.ProviderVersion), Target: target, Status: rudy.StatusUnknown}
+}
+
+func (x *Executor) approved(ctx context.Context, role string, v Target) bool {
+	return slices.Contains([]string{"pm", "rd", "qa", "reviewer"}, role) && v.Recovery &&
+		len(v.BusinessContractSchema) > 0 && v.BusinessContractSchema[0] == '{' && uniqueJSON(v.BusinessContractSchema) &&
+		x.gateway.cfg.Approve != nil && x.gateway.cfg.Approve(ctx, v, role, slices.Clone(x.task.Required))
+}
+
+type dispatchIntent struct {
+	Binding, InputDigest, OperationKey, Instruction, Currency string
+	Tools                                                     []string
+	Deadline                                                  time.Time
+	RemainingTokens, RemainingCost                            int64
+	Record                                                    rudy.TaskRecord
+}
+
+// PostgreSQL JSONB may reorder fields between Dispatch and Recover.
+// Normalize only the local input fingerprint, never signed output.
+func inputDigest(raw []byte) string {
+	var value any
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if dec.Decode(&value) != nil {
+		return ""
 	}
+	b, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	return digest(b)
+}
+
+func (x *Executor) matchesIntent(i dispatchIntent) bool {
+	return i.Binding == x.record() && i.OperationKey == x.task.Attempt &&
+		i.InputDigest != "" && i.InputDigest == inputDigest(x.task.Input) &&
+		i.Record == x.initialRecord(x.gateway.target(x.task.Route.Target))
+}
+
+func rudyError(err error) error {
+	switch {
+	case errors.Is(err, rudy.UnknownOutcome):
+		return ErrUnknown
+	case errors.Is(err, rudy.PermissionDenied), errors.Is(err, rudy.EndpointDenied), errors.Is(err, rudy.AuthenticationFailed), errors.Is(err, rudy.VerificationFailed):
+		return agent.ErrDenied
+	case errors.Is(err, rudy.InvalidRequest), errors.Is(err, rudy.InvalidConfig), errors.Is(err, rudy.UnsupportedCapability):
+		return agent.ErrInvalid
+	default:
+		return ErrUnknown
+	}
+}
+
+// Keep each returned record even on failure. The first known ID is immutable.
+func (x *Executor) saveResult(op string, r rudy.Result) error {
+	g := x.gateway
+	if r.Task != nil {
+		rec := *r.Task
+		target := rec.Target
+		target.AgentID = ""
+		expected := x.initialRecord(g.target(x.task.Route.Target))
+		if target != expected.Target || rec.SourceID != expected.SourceID || rec.SourceVersion != expected.SourceVersion ||
+			rec.MessageID != expected.MessageID || rec.RequestID != expected.RequestID || rec.TaskID != r.TaskID || rec.Status != r.Status {
+			return ErrUnknown
+		}
+		if rec.TaskID != "" {
+			if !segment.MatchString(rec.TaskID) || x.task.External != "" && rec.TaskID != x.task.External {
+				return ErrUnknown
+			}
+			if err := g.publish("remote-"+x.record(), []byte(rec.TaskID), true); err != nil {
+				return ErrUnknown
+			}
+		}
+	}
+	b, err := json.Marshal(outcome{r.Status, r.Task})
+	if err != nil {
+		return err
+	}
+	name := "result-" + id(x.record(), op, digest(b))
+	if op == "send" {
+		name = x.sendResultName()
+	}
+	if err = g.publish(name, b, true); err != nil {
+		return ErrUnknown
+	}
+	return nil
+}
+
+func (x *Executor) sendResultName() string {
+	return "result-" + id(x.record(), "send")
+}
+
+func (x *Executor) Send(ctx context.Context, a agent.Assignment) (agent.Event, error) {
 	role, err := x.beforeSend(ctx, a)
 	if err != nil {
 		return agent.Event{}, err
 	}
-	t := x.task
-	g := x.gateway
-	path, err := g.Discover(ctx, t.Route.Target, role, t.Required)
+	g, t := x.gateway, x.task
+	until := t.Until
+	if t.Deadline.Before(until) {
+		until = t.Deadline
+	}
+	ctx, cancel := context.WithDeadline(ctx, until)
+	defer cancel()
+	c, err := g.forAlias(ctx, t.Route.Target)
 	if err != nil {
 		return agent.Event{}, err
 	}
-	payload := sdk.Object{
-		"configuration": sdk.Object{"returnImmediately": true},
-		"message":       map[string]any{"messageId": t.Attempt, "role": "ROLE_USER", "parts": []any{map[string]any{"data": a.Input}}},
-		"metadata":      map[string]any{"operationKey": t.Attempt, "instructionId": a.Instruction, "tools": a.Tools, "deadline": a.Deadline, "remainingTokens": a.RemainingTokens, "remainingCost": a.RemainingCost, "currency": a.Currency},
+	directory, err := c.Discover(ctx)
+	if err != nil {
+		return agent.Event{}, rudyError(err)
 	}
-	client, tr, err := g.client(ctx)
+	listed := false
+	for _, entry := range directory.Agents {
+		if entry.Alias == t.Route.Target && entry.Status == "available" {
+			listed = true
+		}
+	}
+	if directory.ProjectID != g.project || !listed {
+		return agent.Event{}, agent.ErrDenied
+	}
+	v, target, err := g.resolve(ctx, c, t.Route.Target)
 	if err != nil {
 		return agent.Event{}, err
 	}
-	if err = g.publish("send-"+id(t.Attempt), []byte(x.record()+" "+path), false); err != nil {
-		return agent.Event{}, err
+	if !x.approved(ctx, role, v) {
+		return agent.Event{}, agent.ErrDenied
 	}
-	if err = x.check(ctx, t, "send"); err != nil {
-		return agent.Event{}, err
+	intent := dispatchIntent{
+		Binding: x.record(), InputDigest: inputDigest(t.Input), OperationKey: t.Attempt,
+		Instruction: a.Instruction, Tools: a.Tools, Deadline: a.Deadline,
+		RemainingTokens: a.RemainingTokens, RemainingCost: a.RemainingCost, Currency: a.Currency,
+		Record: x.initialRecord(target),
 	}
-	if !time.Now().Before(t.Until) || !time.Now().Before(t.Deadline) {
-		return agent.Event{}, agent.ErrConflict
-	}
-	_, err = client.SendMessage(ctx, g.agent(t.Route.Target), payload)
+	b, err := json.Marshal(intent)
 	if err != nil {
-		return agent.Event{}, remoteError(err)
+		return agent.Event{}, err
 	}
-	var env map[string]json.RawMessage
-	if json.Unmarshal(tr.raw, &env) != nil || env["task"] == nil || env["message"] != nil {
+	if err = g.publish("send-"+id(t.Attempt), b, false); err != nil {
+		return agent.Event{}, err
+	}
+	// Rudy v0.2.0 opens a new HTTP/1 connection for each request, including
+	// its internal resolution. Cancel before dialing. Pass the untraced
+	// context to the grant check, which may itself use HTTP.
+	sendCtx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
+	validate := func() {
+		if sendCtx.Err() != nil {
+			return
+		}
+		if err := x.check(sendCtx, t, "send"); err != nil {
+			stop(err)
+			return
+		}
+		if !time.Now().Before(until) {
+			stop(context.DeadlineExceeded)
+		}
+	}
+	validate()
+	result := rudy.Result{Status: rudy.StatusNotSent}
+	var callErr error
+	if sendCtx.Err() == nil {
+		traced := httptrace.WithClientTrace(sendCtx, &httptrace.ClientTrace{GetConn: func(string) { validate() }})
+		result, callErr = c.Send(traced, rudy.Request{RequestID: t.Task, MessageID: t.Attempt, Input: rudy.Input{JSON: t.Input}})
+	}
+	if err = x.saveResult("send", result); err != nil {
+		return agent.Event{}, err
+	}
+	switch result.Status {
+	case rudy.StatusNotSent, rudy.StatusRejected:
+		event, err := x.unaccepted(result.Status)
+		if err != nil {
+			return agent.Event{}, err
+		}
+		if cause := context.Cause(sendCtx); cause != nil && result.Status == rudy.StatusNotSent {
+			return event, cause
+		}
+		if callErr == nil {
+			return event, agent.ErrDenied
+		}
+		if e := rudyError(callErr); e != ErrUnknown {
+			return event, e
+		}
+		return event, agent.ErrConflict
+	case rudy.StatusAccepted, rudy.StatusCompleted:
+		if callErr != nil || result.TaskID == "" {
+			return agent.Event{}, ErrUnknown
+		}
+		// A dispatch-only binding cannot authorize a Get. Its separately
+		// authorized reconciliation worker resumes from the saved ID.
+		ev, err := x.Lookup(ctx, t.Handle())
+		if errors.Is(err, agent.ErrDenied) {
+			return agent.Event{}, ErrUnknown
+		}
+		return ev, err
+	default:
 		return agent.Event{}, ErrUnknown
 	}
-	return x.receive(ctx, env["task"])
 }
+
 func (x *Executor) Lookup(ctx context.Context, h agent.Handle) (agent.Event, error) {
 	return x.read(ctx, h, false)
 }
@@ -117,146 +273,124 @@ func (x *Executor) read(ctx context.Context, h agent.Handle, cancel bool) (agent
 	if h != t.Handle() || cancel && t.State != "cancelling" || t.State != "cancelling" && t.State != "running" && t.State != "reconciling" && t.State != "dispatched" {
 		return agent.Event{}, agent.ErrConflict
 	}
-	action := "lookup"
+	op := "lookup"
 	if cancel {
-		action = "cancel"
+		op = "cancel"
 	}
-	if err := x.check(ctx, t, action); err != nil {
+	if err := x.check(ctx, t, op); err != nil {
 		return agent.Event{}, err
 	}
-	path, err := os.ReadFile(filepath.Join(g.cfg.Dir, "send-"+id(t.Attempt)))
+	b, err := os.ReadFile(filepath.Join(g.cfg.Dir, "send-"+id(t.Attempt)))
+	var i dispatchIntent
 	if err != nil {
 		return agent.Event{}, ErrUnknown
 	}
-	// Read with the writer of this intent, irrespective of today's dispatch
-	// setting. Neither route is a fallback for malformed data.
-	if json.Valid(path) {
-		return (&rudyExecutor{x}).read(ctx, h, cancel)
+	if !uniqueJSON(b) || json.Unmarshal(b, &i) != nil || !x.matchesIntent(i) {
+		return agent.Event{}, ErrUnknown
 	}
-	record, base, ok := strings.Cut(string(path), " ")
-	a := g.agent(t.Route.Target)
-	if !ok || record != x.record() || base != a.CardURL {
+	// A crash before the result was saved is ambiguous. Only an explicit
+	// negative disposition rules out recovery by message ID.
+	outcome, err := os.ReadFile(filepath.Join(g.cfg.Dir, x.sendResultName()))
+	if err == nil {
+		var saved struct{ Status rudy.Status }
+		if !uniqueJSON(outcome) || json.Unmarshal(outcome, &saved) != nil || saved.Status == "" {
+			return agent.Event{}, ErrUnknown
+		}
+		if saved.Status == rudy.StatusRejected || saved.Status == rudy.StatusNotSent {
+			return x.unaccepted(saved.Status)
+		}
+	} else if !os.IsNotExist(err) {
+		return agent.Event{}, ErrUnknown
+	}
+	rec := i.Record
+	known, err := os.ReadFile(filepath.Join(g.cfg.Dir, "remote-"+x.record()))
+	if err == nil {
+		if rec.TaskID != "" && rec.TaskID != string(known) {
+			return agent.Event{}, agent.ErrDenied
+		}
+		rec.TaskID = string(known)
+		if !segment.MatchString(rec.TaskID) || h.External != "" && h.External != rec.TaskID {
+			return agent.Event{}, agent.ErrDenied
+		}
+	} else if !os.IsNotExist(err) {
+		return agent.Event{}, ErrUnknown
+	} else if h.External != "" && rec.TaskID != h.External {
 		return agent.Event{}, agent.ErrDenied
 	}
-	c, tr, err := g.client(ctx)
+	c, err := g.forAlias(ctx, t.Route.Target)
 	if err != nil {
 		return agent.Event{}, err
 	}
-	var saved agent.Handle
-	b, err := os.ReadFile(filepath.Join(g.cfg.Dir, "handle-"+x.record()))
-	switch {
-	case os.IsNotExist(err) && !cancel && (t.State == "reconciling" || t.State == "cancelling"):
-		if h.External != "" {
-			saved = h
-		} else {
-			keys, err := c.FetchJWKS(ctx)
-			if err != nil {
-				return agent.Event{}, ErrUnknown
-			}
-			key, err := g.pinned(keys)
-			if err != nil {
-				return agent.Event{}, ErrUnknown
-			}
-			tr.card = func(raw []byte) error { _, e := verifyCard(raw, key, a); return e }
-			obj, err := c.GetTaskByMessageID(ctx, a, t.Attempt)
-			if err != nil || obj == nil {
-				return agent.Event{}, ErrUnknown
-			}
-			saved.Attempt = t.Attempt
-			saved.External, _ = obj["id"].(string)
-			saved.Context, _ = obj["contextId"].(string)
+	if rec.TaskID == "" {
+		if cancel || t.State != "reconciling" && t.State != "cancelling" {
+			return agent.Event{}, ErrUnknown
 		}
-	case err != nil || json.Unmarshal(b, &saved) != nil:
-		return agent.Event{}, ErrUnknown
+		if err = x.check(ctx, t, op); err != nil {
+			return agent.Event{}, err
+		}
+		result, callErr := c.Recover(ctx, rec)
+		if err = x.saveResult("recover", result); err != nil || callErr != nil || result.TaskID == "" {
+			return agent.Event{}, ErrUnknown
+		}
+		if result.Status == rudy.StatusCompleted && result.Verification.Receipt.Status != rudy.Verified {
+			return agent.Event{}, ErrUnknown
+		}
+		rec.TaskID = result.TaskID
 	}
-	if saved.Attempt != t.Attempt || !segment.MatchString(saved.External) || !segment.MatchString(saved.Context) || (h.External != "" || h.Context != "") && saved != h {
-		return agent.Event{}, ErrUnknown
-	}
-	if err = x.check(ctx, t, action); err != nil {
+	rec.Status = rudy.StatusAccepted
+	if err = x.check(ctx, t, op); err != nil {
 		return agent.Event{}, err
 	}
 	if cancel {
+		saved, err := os.ReadFile(filepath.Join(g.cfg.Dir, "handle-"+x.record()))
+		var handle agent.Handle
+		if err != nil || json.Unmarshal(saved, &handle) != nil || handle.External != rec.TaskID || handle.Attempt != t.Attempt || !segment.MatchString(handle.Context) || h.External != "" && h != handle {
+			return agent.Event{}, ErrUnknown
+		}
 		if ctx.Err() != nil {
 			return agent.Event{}, ctx.Err()
 		}
+		// Reserve exclusively before I/O. Release only our own reservation
+		// when Rudy proves the request never left. A crash or lost response
+		// leaves the fence in place: subsequent workers may only query.
 		name := "cancel-" + x.record()
-		if err = g.publish(name, b, false); err != nil {
+		if err = g.publish(name, saved, false); err != nil {
 			return agent.Event{}, ErrUnknown
 		}
-		// The legacy SDK has no delivery status. Only observe whether the
-		// transport acquired a connection. Never interrupt a connected call.
-		var connected atomic.Bool
-		trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
-		_, err = c.CancelTask(httptrace.WithClientTrace(ctx, trace), a, saved.External)
-		if err != nil && !connected.Load() {
-			if removeErr := os.Remove(filepath.Join(g.cfg.Dir, name)); removeErr != nil {
+		result, cancelErr := c.Cancel(ctx, rec)
+		if cancelErr != nil && !errors.Is(cancelErr, rudy.UnknownOutcome) && result.Task != nil && result.Task.Stop.CancelAccepted == nil {
+			if err := os.Remove(filepath.Join(g.cfg.Dir, name)); err != nil {
 				return agent.Event{}, ErrUnknown
 			}
 		}
-	} else {
-		_, err = c.GetTask(ctx, a, saved.External)
-	}
-	if err != nil {
+		if err = x.saveResult("cancel", result); err != nil {
+			return agent.Event{}, err
+		}
 		return agent.Event{}, ErrUnknown
 	}
-	if err = x.check(ctx, t, action); err != nil {
+	result, callErr := c.Get(ctx, rec)
+	if err = x.saveResult("get", result); err != nil || callErr != nil || result.TaskID != rec.TaskID {
+		return agent.Event{}, ErrUnknown
+	}
+	// Keep the remote record for reconciliation, but never expose a result
+	// if the grant or lease changed while the GET was in flight.
+	if err = x.check(ctx, t, op); err != nil {
 		return agent.Event{}, err
 	}
-	copyX := *x
-	copyX.task.External, copyX.task.Context = saved.External, saved.Context
-	if !cancel && t.State == "cancelling" {
-		// Only GetTask can supply stop evidence. Even a complete CancelTask
-		// response must never enter this path.
-		return copyX.receiveLookup(ctx, tr.raw)
-	}
-	return copyX.receive(ctx, tr.raw)
+	return x.observeGet(ctx, result)
 }
 
-func (x *Executor) remember(raw []byte) (remoteTask, error) {
+func (x *Executor) remember(raw []byte) (observation, error) {
 	g, t := x.gateway, x.task
-	var task remoteTask
-	if decodeTask(raw, &task) != nil || !segment.MatchString(task.ID) || !segment.MatchString(task.ContextID) || t.External != "" && (t.External != task.ID || t.Context != task.ContextID) {
-		return remoteTask{}, agent.ErrInvalid
+	task, err := readObservation(raw)
+	if err != nil || t.External != "" && (t.External != task.ID || t.Context != task.ContextID) {
+		return observation{}, agent.ErrInvalid
 	}
 	h, _ := json.Marshal(agent.Handle{Attempt: t.Attempt, External: task.ID, Context: task.ContextID})
 	if err := g.publish("handle-"+x.record(), h, true); err != nil {
-		return remoteTask{}, err
+		return observation{}, err
 	}
 	return task, nil
-}
-
-func (x *Executor) receive(ctx context.Context, raw []byte) (agent.Event, error) {
-	g, t := x.gateway, x.task
-	task, err := x.remember(raw)
-	if err != nil {
-		return agent.Event{}, err
-	}
-	ref := g.proof(t, raw)
-	if err := g.publish("proof-"+ref, raw, true); err != nil {
-		return agent.Event{}, err
-	}
-	if t.State == "cancelling" || task.Status.State == "TASK_STATE_CANCELED" || task.Status.State == "TASK_STATE_FAILED" {
-		return agent.Event{}, ErrUnknown
-	}
-	if task.Status.State == "TASK_STATE_COMPLETED" {
-		c, _, err := g.client(ctx)
-		if err != nil {
-			return agent.Event{}, err
-		}
-		keys, err := c.FetchJWKS(ctx)
-		if err != nil {
-			return agent.Event{}, remoteError(err)
-		}
-		key, err := g.pinned(keys)
-		if err != nil {
-			return agent.Event{}, err
-		}
-		b, _ := json.Marshal(key)
-		if err = g.publish("key-"+ref, b, true); err != nil {
-			return agent.Event{}, err
-		}
-	}
-	return x.event(ctx, ref)
 }
 
 func (x *Executor) event(ctx context.Context, ref string) (agent.Event, error) {

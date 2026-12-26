@@ -15,12 +15,10 @@ import (
 	sdk "github.com/kywk/corgi/sdks/go"
 )
 
-// Each operation owns its transport. In particular, recovery fetches the card
-// again inside the SDK, so validate it before allowing the subsequent lookup.
+// Each operation owns its transport and keeps the raw management response.
 type capture struct {
 	http.Transport
-	raw  []byte
-	card func([]byte) error
+	raw []byte
 }
 
 func (c *capture) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -36,11 +34,6 @@ func (c *capture) RoundTrip(req *http.Request) (*http.Response, error) {
 	if res.StatusCode >= 200 && res.StatusCode < 300 {
 		if !uniqueJSON(raw) {
 			return nil, agent.ErrInvalid
-		}
-		if strings.HasSuffix(req.URL.Path, "/.well-known/agent-card.json") {
-			if c.card == nil || c.card(raw) != nil {
-				return nil, agent.ErrDenied
-			}
 		}
 	}
 	c.raw = raw

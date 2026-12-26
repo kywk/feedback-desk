@@ -17,7 +17,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -47,8 +46,6 @@ type Config struct {
 	ResolveStop StopResolver
 }
 type Gateway struct {
-	mu                sync.Mutex
-	pages             map[string]page
 	recovery          bool
 	principal         string
 	cfg               Config

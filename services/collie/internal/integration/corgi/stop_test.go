@@ -56,7 +56,7 @@ func TestStopLookup(t *testing.T) {
 	for name, change := range map[string]func(object){
 		"wrong task":      func(s object) { s["taskId"] = "foreign" },
 		"local attempt":   func(s object) { s["attemptId"] = task.Attempt },
-		"legacy node":     func(s object) { s["nodeId"] = s["agentId"]; delete(s, "agentId") },
+		"node ID only":    func(s object) { s["nodeId"] = s["agentId"]; delete(s, "agentId") },
 		"wrong agent":     func(s object) { s["agentId"] = "other" },
 		"exit only":       func(s object) { delete(s, "releasedAtMs") },
 		"release only":    func(s object) { delete(s, "stoppedAtMs") },
@@ -106,6 +106,11 @@ func TestStopLookup(t *testing.T) {
 	other.Context = "other"
 	if _, err = restored.Authenticate(ctx, nil, other, e.Proof); err == nil {
 		t.Fatal("foreign context")
+	}
+	other = task
+	other.Input = json.RawMessage(`{"extra":"changed"}`)
+	if _, err = restored.Authenticate(ctx, nil, other, e.Proof); err == nil {
+		t.Fatal("intent of another input")
 	}
 	path := filepath.Join(cfg.Dir, "get-stop-"+e.Proof)
 	data, err := os.ReadFile(path)

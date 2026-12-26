@@ -15,16 +15,6 @@ import (
 	"github.com/kywk/rudy"
 )
 
-type remoteTask struct {
-	ID, ContextID string
-	Status        struct{ State string }
-	Metadata      map[string]sdk.Object
-	Artifacts     []artifact
-}
-type artifact struct {
-	Parts []map[string]json.RawMessage
-}
-
 func (g *Gateway) matches(t agent.Task) bool {
 	return t.Route.Source == "corgi" && t.Route.Protocol == "a2a_1.0" && t.Route.Provider == g.cfg.Provider && t.Route.ProviderVersion == g.cfg.Version && segment.MatchString(t.Route.Target) && segment.MatchString(t.Attempt) && t.Route.Instance == ""
 }
@@ -34,8 +24,8 @@ func (g *Gateway) proof(t agent.Task, raw []byte) string {
 
 func (g *Gateway) verifyResponse(t agent.Task, raw []byte) (authority.Receipt, error) {
 	var zero authority.Receipt
-	var task remoteTask
-	if !g.matches(t) || decodeTask(raw, &task) != nil || !segment.MatchString(task.ID) || !segment.MatchString(task.ContextID) ||
+	task, err := readObservation(raw)
+	if err != nil || !g.matches(t) ||
 		(t.External != "" || t.Context != "") && (t.External != task.ID || t.Context != task.ContextID) {
 		return zero, agent.ErrInvalid
 	}
@@ -47,24 +37,18 @@ func (g *Gateway) verifyResponse(t agent.Task, raw []byte) (authority.Receipt, e
 	}
 	// receipt/v1 does not attest metering. Preserve the last trusted counters.
 	r := authority.Receipt{Source: "corgi", Provider: t.Route.Provider, Protocol: t.Route.Protocol, Attempt: t.Attempt, OperationKey: t.Attempt, External: task.ID, Context: task.ContextID, Proof: g.proof(t, raw), Tokens: t.Tokens, Cost: t.Cost}
-	proof := task.Metadata[sdk.ReceiptURI]
-	switch task.Status.State {
+	switch task.State {
 	case "TASK_STATE_SUBMITTED", "TASK_STATE_WORKING":
-		if len(task.Artifacts) != 0 || proof != nil {
+		if task.Output != nil || task.Receipt != nil {
 			return zero, agent.ErrInvalid
 		}
 		r.Status = "running"
 	case "TASK_STATE_COMPLETED":
-		if len(task.Artifacts) != 1 || len(task.Artifacts[0].Parts) != 1 {
+		var proof sdk.Object
+		if task.Output == nil || json.Unmarshal(task.Receipt, &proof) != nil {
 			return zero, agent.ErrInvalid
 		}
-		part := task.Artifacts[0].Parts[0]
-		for k := range part {
-			if k != "data" && k != "mediaType" && k != "metadata" {
-				return zero, agent.ErrInvalid
-			}
-		}
-		r.Result = part["data"]
+		r.Result = task.Output
 		b, err := os.ReadFile(filepath.Join(g.cfg.Dir, "key-"+r.Proof))
 		var key sdk.JWK
 		if err != nil || json.Unmarshal(b, &key) != nil {
@@ -111,7 +95,7 @@ func (g *Gateway) Authenticate(ctx context.Context, tx pgx.Tx, t agent.Task, ref
 	if len(ref) != 64 || !segment.MatchString(ref) {
 		return authority.Receipt{}, agent.ErrInvalid
 	}
-	x := rudyExecutor{&Executor{gateway: g, task: t}}
+	x := Executor{gateway: g, task: t}
 	for _, status := range []rudy.Status{rudy.StatusNotSent, rudy.StatusRejected} {
 		if ref == x.dispositionRef(status) {
 			return x.disposition(status)

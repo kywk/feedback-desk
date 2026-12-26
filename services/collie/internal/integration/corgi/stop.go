@@ -51,7 +51,7 @@ func (x *Executor) receiveLookup(ctx context.Context, raw []byte) (agent.Event, 
 	if err != nil {
 		return agent.Event{}, err
 	}
-	if task.Status.State != "TASK_STATE_CANCELED" {
+	if task.State != "TASK_STATE_CANCELED" {
 		return agent.Event{}, ErrUnknown
 	}
 	g, t := x.gateway, x.task
@@ -81,12 +81,13 @@ func (g *Gateway) expectedStop(ctx context.Context, tx pgx.Tx, t agent.Task, h a
 	}
 	x := Executor{gateway: g, task: t}
 	intent, err := os.ReadFile(filepath.Join(g.cfg.Dir, "send-"+id(t.Attempt)))
-	if err != nil || !x.validIntent(intent) {
+	var saved dispatchIntent
+	if err != nil || !uniqueJSON(intent) || json.Unmarshal(intent, &saved) != nil || !x.matchesIntent(saved) {
 		return zero, ErrUnknown
 	}
-	saved, err := os.ReadFile(filepath.Join(g.cfg.Dir, "handle-"+x.record()))
+	handle, err := os.ReadFile(filepath.Join(g.cfg.Dir, "handle-"+x.record()))
 	want, _ := json.Marshal(h)
-	if err != nil || string(saved) != string(want) {
+	if err != nil || string(handle) != string(want) {
 		return zero, ErrUnknown
 	}
 	scope := StopScope{Organization: g.cfg.Organization, Workspace: g.cfg.Workspace, Provider: g.cfg.Provider, Version: g.cfg.Version, Project: g.project, Alias: t.Route.Target,
@@ -105,15 +106,21 @@ func (g *Gateway) stopRef(data []byte) string {
 
 func (g *Gateway) verifyStop(t agent.Task, raw []byte, e StopExpectation, ref string) (authority.Receipt, error) {
 	var zero authority.Receipt
-	task, stop, stamp, err := stopFields(raw)
-	if err != nil || task["contextId"] != t.Context || !sdk.ConfirmedStop(task, t.External, e.AttemptID, e.NodeID) {
+	o, err := readObservation(raw)
+	var stop map[string]any
+	if err != nil || o.Output != nil || o.Receipt != nil || json.Unmarshal(o.Stop, &stop) != nil {
+		return zero, ErrUnknown
+	}
+	// ConfirmedStop accepts a decoded object. Keep o.Stop for exact integers.
+	task := sdk.Object{"id": o.ID, "contextId": o.ContextID, "status": map[string]any{"state": o.State}, "metadata": map[string]any{sdk.StopURI: stop}}
+	if o.ContextID != t.Context || !sdk.ConfirmedStop(task, t.External, e.AttemptID, e.NodeID) {
 		return zero, ErrUnknown
 	}
 	// The SDK checks float64 values. Decode original integer tokens too, so
 	// rounding cannot turn fractional or reversed observations into valid times.
 	var times struct{ CanceledAtMs, StoppedAtMs, ReleasedAtMs int64 }
-	if json.Unmarshal(stop, &times) != nil || times.CanceledAtMs < e.DispatchedAtMs ||
-		stamp != nil && stamp.UnixMilli() != times.CanceledAtMs {
+	if json.Unmarshal(o.Stop, &times) != nil || times.CanceledAtMs < e.DispatchedAtMs ||
+		o.Timestamp != nil && o.Timestamp.UnixMilli() != times.CanceledAtMs {
 		return zero, ErrUnknown
 	}
 	if times.StoppedAtMs < times.CanceledAtMs {
@@ -132,12 +139,15 @@ func (g *Gateway) authenticateStop(ctx context.Context, tx pgx.Tx, t agent.Task,
 	var zero authority.Receipt
 	data, err := os.ReadFile(filepath.Join(g.cfg.Dir, "get-stop-"+ref))
 	var rec stopRecord
-	var task remoteTask
 	if err != nil || g.stopRef(data) != ref || json.Unmarshal(data, &rec) != nil || len(rec.RawRef) != 64 || !segment.MatchString(rec.RawRef) {
 		return zero, ErrUnknown
 	}
 	raw, err := os.ReadFile(filepath.Join(g.cfg.Dir, "proof-"+rec.RawRef))
-	if err != nil || g.proof(t, raw) != rec.RawRef || decodeTask(raw, &task) != nil {
+	if err != nil || g.proof(t, raw) != rec.RawRef {
+		return zero, ErrUnknown
+	}
+	task, err := readObservation(raw)
+	if err != nil {
 		return zero, ErrUnknown
 	}
 	h := agent.Handle{Attempt: t.Attempt, External: task.ID, Context: task.ContextID}

@@ -23,6 +23,7 @@ node apps/collie-cli/dist/index.js --help
 V1.0 暫緩發行簽核。僅支援全新安裝及同版復工，驗庫失敗時停止並保留現場。
 
 - [三庫初始化](deploy/r2/README.md) · [帳號與權限](docs/deployment/accounts.md) · [報案站隔離驗收](deploy/acceptance/airedale/README.md) · [端到端測試](tests/e2e/README.md)
+- [獨立報案站建置、離線預檢與復工（Linux amd64）](deploy/standalone/README.md)
 - [發行建置](scripts/release/BUILD.md) · [映像與網路](deploy/v1/README.md) · [單站、DMZ 與整合環境](scripts/release/LOCAL.md) · [同版驗收](docs/testing/README.md)
 - [維運](docs/deployment/operations.md) · [診斷](docs/deployment/observability.md) · [保存與清理](docs/deployment/retention.md) · [備份與復原](docs/deployment/recovery.md)
 

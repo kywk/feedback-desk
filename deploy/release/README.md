@@ -32,7 +32,7 @@ shasum -a 256 "$rc_dir/rc.json"
 | --- | --- |
 | `sha`、`layoutVersion`、`layoutSha256`、`platform` | 指定 Git commit 及其部署 layout，Linux arm64 |
 | `manifestSha256`、`files`、`artifacts` | T24 原 manifest 及完整實檔摘要，核對白名單與模式、三份 V1 SQL 及指紋。網站限首頁及 Vite assets 內的網頁資產，CLI 限獨立 index.js，拒絕額外、連結、私有路徑及退役入口 |
-| `images`、`toolchain` | layout 鎖定的映像 ref／ID、Node 22.23.x、pnpm、Go 版本。逐 Go 產物驗 ELF arm64、GOOS、GOARCH、CGO、trimpath、編譯器及對應命令 |
+| `images`、`toolchain` | layout 鎖定的映像 ref／ID、同版 layout 指定的 Node、pnpm、Go 版本。逐 Go 產物驗 ELF arm64、GOOS、GOARCH、CGO、trimpath、編譯器及對應命令 |
 | `contractVersions` | 逐份契約與同 SHA 的 Git blob 比對，再解析 OpenAPI、schema 與 operations 版本 |
 | `dependencies` | 同 SHA 的建置入口、workspace package manifests、pnpm 與 Go workspace/module/sum 檔案摘要、套件版本與完整 lock package／integrity 清單、每個 Go 產物實際連結模組及 sum（本庫模組對應相對路徑） |
 

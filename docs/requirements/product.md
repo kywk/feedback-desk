@@ -1,6 +1,6 @@
 # Airedale 與 Collie V1.0｜從報案到可驗證的修復
 
-R0 · ready-for-agent · Q1～Q73 已確認 · 本文件描述交付目標
+本頁定義 V1.0 的交付目標。[目前交接](../tracking/handoff/current.md)分列已完成與待驗項目。
 
 ## Problem Statement
 
@@ -9,6 +9,18 @@ R0 · ready-for-agent · Q1～Q73 已確認 · 本文件描述交付目標
 ## Solution
 
 報案人留在原本的系統提交、補件與驗收。Collie 依工作區把問題交給適合的 Agent，先查證、再追問，向工程師呈現原因、證據缺口、影響與下一步。符合事前授權、風險及證據要求的案件，最多自動完成隔離修復、測試及建立合併請求。任何階段都可轉交人工。沒有 AI 時，人工報案與溝通仍可使用。
+
+## 從零實作的驗收情境
+
+[Q1～Q73](workspace-refactor.md)記錄產品決策。下表列出各入口必須能觀察到的結果。欄位、錯誤與事件依[公開契約](../../contracts/README.md)，部署邊界依[架構總覽](../architecture/overview.md)與[三庫設計](../architecture/database.md)。
+
+| 情境 | 預期結果 | 細部規格 |
+| --- | --- | --- |
+| 只安裝 Airedale | 報案人可連續送單、補件及驗收。團隊草稿和附件不出現在客戶畫面、回應或下載，收回後舊連結失效。 | [人工流程與介面回歸](acceptance.md) |
+| 只安裝 Collie，未設定 AI | 內建來源可直接報案。成員進入工作區即見授權工單，可切換列表與看板並人工處理。管理身分不自動取得原單讀權。 | [授權](workspace.md)、[工作台功能](collie-workbench-spec.md)、[介面設計](collie-ui-design.md) |
+| 接入外部原單 | 重送同一事件不重複派工，回寫不觸發自己。來源結案、撤權、人工接手或輸入更新後，舊結果不能回寫。 | [接單與同步](ticket-intake.md)、[生命週期](../workflows/ticket-lifecycle.md) |
+| 啟用 AI | 先查證再追問。缺權限轉人工，外部送件結果不明先對帳。停止要求立即封鎖寫入，未確認停止與回收前不得重派。 | [AI 接入](ai-integration.md)、[決策順序](ai-workflow.md) |
+| 修復與驗收 | 授權範圍內通過測試及必要審查才建 MR。人工合併與部署後，逐庫確認版本及驗證結果才邀驗。共用修復的各張原單分別驗收。 | [修復流程](../workflows/repair.md)、[完成標準](acceptance.md) |
 
 ## User Stories
 
@@ -87,7 +99,7 @@ R0 · ready-for-agent · Q1～Q73 已確認 · 本文件描述交付目標
 
 ## Out of Scope
 
-舊版升級、資料轉換、歷史介面相容、自動合併、自動部署、Jira 原生面板、JSM 專屬功能、GitHub Issues、Redmine、獨立 Feedback SDK、Kubernetes 正式套件及 SaaS 計費不列入 V1.0。
+舊版升級、資料轉換、歷史介面相容、自動合併、自動部署、Jira 原生面板、JSM 專屬功能、以 GitHub Issues 或 Redmine 作為產品工單來源、獨立 Feedback SDK、Kubernetes 正式套件及 SaaS 計費不列入 V1.0。
 
 ## Further Notes
 

@@ -2,7 +2,7 @@
 
 [需求與權限](../requirements/ai-integration.md) · [既有任務契約](../../contracts/agents/README.md) · [驗收](../tracking/acceptance-r13.md)
 
-以下為目標設計。R13-01 先核對既有 API、資料表和列舉值，再凍結新增契約。圖中的名稱為職責，不要求新增服務。
+[Corgi 接入](../integrations/corgi.md)統一透過 Rudy 建立或取回子案、探索、派工、查回與取消。官方 Go SDK 核對子案、Agent 詳情、回條與停止證據。圖中節點表示職責。
 
 ## 服務邊界
 
@@ -20,7 +20,7 @@ flowchart LR
   B[MCP 或 Bridge] -->|配對及領件| E
   G --> A[通用 A2A 呼叫端]
   A --> X[核准外部助手]
-  G --> K[Corgi Go SDK]
+  G --> K[Rudy 與 Corgi SDK]
   K --> H[Gateway 子專案]
   H --> N[已發布目標與 Worker]
   O & E & X & H --> V[成果與證據核驗]
@@ -63,7 +63,7 @@ sequenceDiagram
   actor Admin as 管理員
   participant C as Collie
   participant D as 持久紀錄
-  participant G as Corgi SDK 與 Gateway
+  participant G as Rudy、Corgi SDK 與 Gateway
   Admin->>C: 指定組織連線及母案
   C->>G: 使用已有身分檢查可探索範圍
   Admin->>C: 確認啟用工作區
@@ -71,15 +71,12 @@ sequenceDiagram
   alt 已有正式子案 ID
     C->>G: GetSubproject 核對原案
   else 首次或前次回應遺失
-    C->>G: ListSubprojects 依外部 ID 查回
-    opt 確認尚未建立且具有建立權
-      C->>G: CreateSubproject 沿用原鍵與內容
-    end
+    C->>G: Rudy EnsureSubproject 依外部 ID 查找或沿用原鍵建立
   end
   G-->>C: 回傳子案或拒絕
   alt 唯一且身分及母案吻合
     C->>D: 保存正式子案 ID
-    C->>G: ListAgents 和 GetAgent 核實目標
+    C->>G: Rudy Discover、Resolve 與 SDK GetAgent 核實目標
     C->>C: 核對來源、卡片簽章、介面與能力
     C-->>Admin: 顯示可見目標和已驗權限
   else 不可見或有衝突

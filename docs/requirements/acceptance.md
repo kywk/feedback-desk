@@ -1,6 +1,6 @@
 # V1.0 完成標準
 
-以 [V01～V24](../tracking/acceptance-matrix.md) 記錄受測版本及證據。R0 是設計與契約檢查，不能代替產品驗收。
+依[核心 V01～V24](../tracking/acceptance-matrix.md)、[工作台與工具鏈 V25～V28](../tracking/tasks/R12.md)及 [AI01～AI12](../tracking/acceptance-r13.md) 記錄受測版本及證據。R0 是設計與契約檢查，不能代替產品驗收。
 
 ## 主要驗收面
 

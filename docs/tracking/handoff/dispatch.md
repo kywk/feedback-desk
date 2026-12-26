@@ -5,7 +5,7 @@
 - 原分支 `main`。R0 規格 `b6e4f081800c2e349eb9713402a6eff1f5e491da`，追蹤設定及整合起點 `6bb783b8c8a44144d0793ec01a94d2a875171cf4`。R2～R11 曾以 `feature/airedale-v1` 整合。2026-12-21 起從 `main` 接續，開工時重新核對實際 HEAD。
 - 開始先看[目前交接](current.md)、[批次](../roadmap.md)、[功能票](tickets.md)及當批卡。查 Git 分支、HEAD、工作樹及 Herdr 現有子終端，核對已領取項目後再派。勿重建已存在的分支、工單或執行中的工作。
 - GitHub 固定 `kywk/feedback-desk`，公開內容限去敏需求及驗收條件。發布前依 to-tickets 核對使用者同意的切票及阻擋關係。以真實 Issue 編號建立原生相依，不以 T 編號代替。不得變更母 Issue 或 upstream。未授權不推送程式、部署或呼叫真實外部任務。
-- 本次使用者授權 PM 逐卡核對提交提案。每個實際建立 commit 的代理都要先讀 smart-commit，核對檔名、忽略規則、內容及完整訊息，候選掃描後只暫存該卡明確路徑，再跑 staged 掃描及差異檢查。遇風險停下，只回報位置。記錄 SHA 和實際作者模型。禁止略過 hooks、改寫歷史或夾帶他人異動。
+- 僅在當次取得提交授權後，由 PM 逐卡核對提交提案。每個實際建立 commit 的代理都要先讀 smart-commit，核對檔名、忽略規則、內容及完整訊息，候選掃描後只暫存該卡明確路徑，再跑 staged 掃描及差異檢查。遇風險停下，只回報位置。記錄 SHA 和實際作者模型。禁止略過 hooks、改寫歷史或夾帶他人異動。
 
 ## 派工順序
 
@@ -16,28 +16,7 @@
 
 ## Herdr 管理
 
-| 工作 | Codex 模型 | 推理強度 |
-| --- | --- | --- |
-| 一般命令、部署腳本、環境確認、獨立驗證 | gpt-6.2-sol | max |
-| 修改程式、修正缺陷、Sol 執行有誤後接手 | gpt-6.3-astra | medium |
-
-先載入 herdr-workflow、herdr-core。執行 `hc templates`、`hc ls --table`、`herdr-app ls` 及 `hc get <候選ID>`。以工作目錄、對話標題、目前主代理與審批模式交叉確認。環境變數可能指向舊 shell，本機亦曾出現 Space 預設目錄與實際終端不同。嚴禁沿用歷史 ID。核對目前 PM 的有效審批模式，無法查明時先停派。
-
-```bash
-# 以下變數必須由當次 PM 查證並設定。approval_mode 為當次工作階段設定。
-case "$approval_mode" in
-  auto_review) approval_args=(--approve-for-me) ;;
-  user) approval_args=(-a on-request -c 'approvals_reviewer="user"') ;;
-  *) exit 1 ;;
-esac
-hc run --bg --parent "$parent" --name "$task" --cwd "$worktree" -- \
-  codex --no-daemon "${approval_args[@]}" -m "$model" \
-  -c "model_reasoning_effort=\"$effort\"" "$prompt"
-```
-
-不加 herdr.space、herdr.tab 或獨立 pane。啟動後核對 hc get 的 parent、模型、審批與 cwd，確認首則任務送達。以 herdr-app ls 的 sub_agents 與私有暫存截圖確認 Agents 區展開及縮排。不得公開截圖。
-
-等待使用 `hc wait --children any "$parent"`，每次只等一個事件。收到狀態後以 `hc read <ID>` 取得結果，必要時 `hc send` 原代理精簡更正。不得替使用者批准。Sol 出錯時保留去敏錯誤與工作樹，Astra 接手前確認原代理已停寫。PM 查驗成果並保存去敏摘要後，逐一 `hc kill <ID>`、`hc rm <ID>`，已退出只需 rm。不要關閉父終端或無關分支。
+依 [派工規則](../../../.agent-rules/tracking.md)載入技能。核對實際父終端、工作目錄及審批模式，禁止沿用舊 ID、放寬審批或代為批准。交接前確認原代理已停寫，保留未合併成果。驗收後只回收本次子終端。
 
 ## 最小派工內容
 

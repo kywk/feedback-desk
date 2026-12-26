@@ -10,12 +10,12 @@
 
 ```mermaid
 flowchart TD
-    subgraph Browser["瀏覽器端｜apps/collie-web（Vue 3.5.48 + Vite 8.4.5 + TS 6.0.3）"]
-        Shell["App Shell（index.ts）\n左側攤平工作區 · 右上工作區設定 · 左下帳號選單"]
-        WB["Workbench（workbench.ts）\n列表 / 看板雙模式 · 跨欄移動 Dialog · 雙欄詳情"]
+    subgraph Browser["瀏覽器端｜apps/collie-web"]
+        Shell["App Shell（shell/）\n左側攤平工作區 · 右上工作區設定 · 左下帳號選單"]
+        WB["Workbench（workbench/）\n列表 / 看板雙模式 · 跨欄移動 Dialog · 雙欄詳情"]
         AI["AI 分析管線（analysis.ts）\nPM 分診 · RD 五維度評分 · 方案目標 · 審查歷史"]
         CTRL["HITL 控制與追蹤（control.ts / tracking.ts / resolution.ts）\n原生 Dialog · 強版本快照 · 收據與任務取消"]
-        CFG["工作區管理（sources.ts / agent-settings.ts / RetentionPanel.ts）"]
+        CFG["工作區管理（sources.ts / agents/ / retention/）"]
         ACC["身分與權限層（access.ts / api.ts / forms.ts）\n同源 Bearer · 強 ETag If-Match · Idempotency-Key"]
         DEMO["合成範例預覽（demo-client.ts）\n記憶體模擬，嚴格隔離真實網路"]
 
@@ -37,7 +37,8 @@ flowchart TD
     subgraph Backend["後端服務群｜Go 1.27.5 Workspace"]
         MGMT["collie-management\n工單、控制、來源、AI 政策、授權 API"]
         WORK["collie-worker\nAI 調度、PM/RD 分析、方案驗證、Outbox 傳送"]
-        NAT["collie-native + webhook-receiver\nJira / GitLab / Airedale 雙向同步與驗簽"]
+        NAT["collie-native\n原生來源同步"]
+        RECV["可選 DMZ Receiver\n驗簽與暫存通知"]
         VAULT["collie-vault\n獨立 collie_vault 帳號密鑰操作"]
         RUN["collie-repair / repair-runner\n隔離沙箱修復與 MR 交付"]
     end
@@ -54,6 +55,8 @@ flowchart TD
     WORK --> DB
     WORK --> S3
     NAT --> DB
+    NAT -->|取件| RECV
+    RECV --> RDB[("Receiver DB")]
     RUN --> S3
 ```
 
@@ -61,7 +64,7 @@ flowchart TD
 
 ## 2. 看板跨欄移動與強版本控制時序
 
-跨欄移動卡片時，前端**不會**直接使用列表快取版本送出寫入，而是於使用者在原生 `<dialog>` 填入必要資訊並確認後，即時向後端讀取該單最新強版本 `ETag`，再攜帶 `If-Match` 與 `Idempotency-Key` 送出控制指令，徹底杜絕過期寫入與重複送單。
+跨欄操作依[看板規則](../requirements/collie-workbench-spec.md)選擇動作。確認後重讀單筆資料，若來源、原欄或權限不再符合就停止。下圖的路徑相對於 `/api/v1`。
 
 ```mermaid
 sequenceDiagram
@@ -76,7 +79,12 @@ sequenceDiagram
     User->>Dlg: 選擇動作（如 takeover / close / reconcile）並填寫原因
     Dlg->>API: GET /workspaces/{id}/tickets/{tid}（取得最新強 ETag）
     API-->>Dlg: 200 OK + ETag: "vN"
-    Dlg->>API: POST /tickets/{tid}/actions\nIf-Match: "vN"\nIdempotency-Key: <uuid>
+    Note over Dlg,API: 使用最新強 ETag 作為 If-Match，附 Idempotency-Key
+    alt 本人驗收
+        Dlg->>API: POST /workspaces/{id}/tickets/{tid}/acceptance
+    else 工單控制
+        Dlg->>API: POST /workspaces/{id}/tickets/{tid}/actions
+    end
     alt 版本吻合且具權限
         API-->>Dlg: 202 Accepted（OperationReceipt）
         API->>Worker: 封鎖舊工作寫入／排程新狀態任務
@@ -123,13 +131,6 @@ stateDiagram-v2
 
 ---
 
-## 4. 前後端安全工具鏈基線（CVE 清零）
+## 4. 工具鏈與驗證
 
-| 層級 | 元件 | 升級後鎖定版本 | 安全查核狀態 |
-| --- | --- | --- | --- |
-| 前端執行期 | Node.js | **`26.15.1`**（`26.15.x`） | 修復 CVE-2026-143945（`JSON.parse()` UAF） |
-| 套件管理 | pnpm | **`12.30.1`** | `pnpm audit --prod=false`：`No known vulnerabilities found` |
-| 前端建置 | Vite / Vue / TypeScript | **`8.4.5`** / **`3.5.48`** / **`6.0.3`** | 修復 CVE-2026-140097（Vite 8 Dev Server） |
-| 型別與契約 | `@types/node` / `openapi-typescript` / `yaml` / `ajv` | **`26.6.12`** / **`7.13.0`** / **`2.9.1`** / **`8.20.0`** | 契約與邊界檢查全數通過 |
-| 後端語言 | Go Workspace Toolchain | **`1.27.5`** | 修復 CVE-2026-97053、CVE-2026-97044 等 6 項漏洞 |
-| 後端核心模組 | `aws-sdk-go-v2` `v1.51.1`、`go-oidc/v3` `v3.22.0`、`go-jose/v4` `v4.1.9`、`otel` `v1.48.0`、`x/crypto` `v0.62.0` 等 | 全部最新穩定版 | 7 個 Go Modules `govulncheck ./...` 全數 `No vulnerabilities found.` |
+依[本機建置](../../README.md#本機建置)與[鎖檔](../../pnpm-lock.yaml)取得版本。安全檢查依 [V25](../tracking/tasks/R12.md)執行，[R12 驗收紀錄](../tracking/devlog/R12.md)僅適用當時的受測版本。

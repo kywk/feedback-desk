@@ -10,7 +10,7 @@
 
 ## 發布與查詢
 
-Skill 要求發布規格或任務時，先查重，再建立 GitHub Issue。多行本文可用 `--body-file`。分類依[標籤對照表](triage-labels.md)。查詢指定任務時讀取本文、標籤、指派及留言。
+取得當次發布授權後，先查重，再建立 GitHub Issue。多行本文可用 `--body-file`。分類依[標籤對照表](triage-labels.md)。查詢指定任務時讀取本文、標籤、指派及留言。
 
 ```sh
 repo=kywk/feedback-desk

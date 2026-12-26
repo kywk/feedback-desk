@@ -1,6 +1,6 @@
 # Collie 憑證程序
 
-在 services/collie 使用 Go 1.27.4。部署先預建獨立 LOGIN collie_vault，禁止繼承角色、BYPASSRLS 及管理權，僅給 Collie 庫 CONNECT、public USAGE。完成 V1、驗庫與權限檢查後才啟動程序。驗庫清單由整合卡更新。
+在 services/collie 使用[根目錄指定的 Go 版本](../../../../README.md#本機建置)。部署先預建獨立 LOGIN collie_vault，禁止繼承角色、BYPASSRLS 及管理權，僅給 Collie 庫 CONNECT、public USAGE。完成 V1、驗庫與權限檢查後才啟動程序。驗庫清單由整合卡更新。
 
 - 僅憑證程序設定 COLLIE_VAULT_URL（collie_vault 直連）及 COLLIE_VAULT_CONFIG（受保護 JSON 檔的絕對路徑）。以獨立 OS 帳號執行，禁止記錄請求、SQL 參數與環境內容。
 - 兩端設定相同的 COLLIE_VAULT_SOCKET 絕對路徑。使用憑證程序擁有、API 群組只能穿越的專用目錄，socket 權限為 0660。停止後若留有 socket，先確認程序及檔案歸屬，啟動不自動清除。

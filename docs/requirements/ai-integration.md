@@ -1,6 +1,6 @@
 # R13｜AI 服務與助手規格
 
-2026-12-22 定案。以下 Q1～Q24 是 R13 訪談編號，與[產品決策 Q1～Q73](workspace-refactor.md) 分開。沿用[角色與修復門檻](ai-workflow.md)，外部 A2A 依 [ADR 0020](../adr/0020-external-a2a-corgi-sdk.md) 擴充。這是開發目標，進度見[驗收紀錄](../tracking/devlog/R13.md)。
+2026-12-22 定案。以下 Q1～Q24 是 R13 訪談編號，與[產品決策 Q1～Q73](workspace-refactor.md) 分開。沿用[角色與修復門檻](ai-workflow.md)，外部 A2A 依 [ADR 0020](../adr/0020-external-a2a-corgi-sdk.md) 擴充。Corgi 接入依[現行 Rudy 流程](../integrations/corgi.md)，進度見[交接](../tracking/handoff/current.md)。
 
 ## 第一輪範圍
 
@@ -27,7 +27,7 @@
 
 ## 第四輪交付決策
 
-- Q19　以開工核對的 Corgi 最新 Go SDK 固定版本、依賴及來源，乾淨建置不得依賴旁邊的 Corgi 工作樹。升級先比對協定及重跑相容性測試。
+- Q19　依[發行清單](../../deploy/v1/layout.json)固定 Rudy 與 Corgi Go SDK 版本、依賴及來源，乾淨建置不得依賴旁邊的 Corgi 工作樹。升級先比對協定及重跑相容性測試。
 - Q20　先查現有 SDK。可重現通用能力缺口時允許修改 Corgi 的 Gateway、SDK、測試及文件，另列該庫基準與驗收。Collie 角色和工單政策留在消費端。
 - Q21　新路徑通過契約驗證後同批移除舊自製 Client、舊協定假設和失真的替身，保留授權、紀錄及復原語意，不做雙送或相容層。
 - Q22　建置本機跨專案環境，真實 Gateway、PostgreSQL、Redis 與可中止的合成工作程序分別列證。代管模型、MCP、Bridge、通用 A2A 各有可控制結果的測試端。

@@ -1,5 +1,7 @@
 # Collie 需求
 
+> 本文為重構前封存。新實作請從[現行產品規格](../../../../requirements/product.md)開始。
+
 [開發期基準](../../docs/requirements/clean-baseline.md)適用所有入口。只支援空庫安裝及同版恢復。自動工作僅由 Collie 編排，未綁定來源時不領件。
 
 六輪確認的目標設計。參閱[產品範圍](PRODUCT.md)、[工單整合](docs/requirements/ticket-integrations.md)、[服務架構](docs/architecture/overview.md)與[執行流程](docs/workflows/lifecycle.md)。

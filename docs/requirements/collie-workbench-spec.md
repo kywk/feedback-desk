@@ -8,7 +8,7 @@
 
 ## 1. 核心使用情境與角色可見性矩陣
 
-目前 UI 設計階段以 **Super Admin** 完整權限進行檢視與驗證；正式進入權限收斂與驗收時，嚴格遵循下表可見性規則（同步列於 [完成標準](acceptance.md)）：
+依當前組織、工作區角色與逐單來源權限決定可見性。可兼任多個角色，平台或組織管理權不自動授予工作區操作權。驗收時分別登入各角色檢查入口與 API 拒權。
 
 | 功能模組 | 位置 | `platformAdmin` / `organization_admin` | `workspace_admin` | `developer` | `reviewer` | `viewer` | `reporter` |
 | --- | --- | :---: | :---: | :---: | :---: | :---: | :---: |
@@ -41,17 +41,22 @@
 - 表格欄位：編號（等寬字體可點選）、工單主旨與處理進度摘要、來源標籤、狀態與控制權雙徽章、最後更新時間。
 
 ### 2.3 看板模式（Kanban Board）與跨欄移動契約
-看板依 Collie 工單狀態（`status`）與控制權（`control`）自動分群為 4 個列表：
+依 `done` → `human` → `ai` → `triage` 順序取第一個符合的欄位。未設定 AI 時，處理中的單也不進入 AI 欄。
 
 | 欄位 ID | 標題 | 歸屬條件 |
 | --- | --- | --- |
-| `triage` | 新進／待分診 | `status ∈ {new, open}` 且非人工接手／暫停／封鎖 |
-| `ai` | AI 協作／分析中 | `status ∈ {in_progress, waiting}` 且 `control === 'active'` |
+| `triage` | 新進／待分診 | 其餘工單，包含新進與未啟用 AI 的一般處理中工單 |
+| `ai` | AI 協作／分析中 | `aiConfigured` 為真且 `status ∈ {in_progress, waiting}` 且 `control === 'active'` |
 | `human` | 人工接手／暫停 | `control ∈ {manual_takeover, paused, blocked}` 且未結案 |
 | `done` | 已解決／已結案 | `status ∈ {resolved, closed, cancelled}` |
 
 **跨欄移動強制彈窗（原生 `<dialog>`）規則**：
 無論透過拖曳卡片（Drag & Drop）或卡片底部「移動至…」下拉選單跨欄移動，系統**禁止靜默送出狀態變更**，必須彈出確認對話框要求必要資訊，送出前先重讀工單最新強版本 `ETag`（`If-Match`）並附帶 `Idempotency-Key`：
+
+下表列出候選動作。確認後重讀來源、原欄及操作權限，條件改變即停止。403 或 412 不自動重送。受理後依重讀結果分欄，對帳成功也可能留在原欄。
+
+- [controlTicket](../../contracts/collie/openapi.yaml) 的 `takeover`、`pause`、`return_ai`、`analyze` 只送 `action`。彈窗須明示這四項的文字僅供當次確認，不送出也不記入收據。`close`、`reopen`、`reconcile` 則須送 `reason`。
+- `accept_resolved` 是介面選項，限報案人本人待驗單，呼叫 `acceptTicket`，以 `outcome: resolved` 和 `comment` 送出驗收結果。
 
 | 移動目標欄位 | 來源條件 | 可選執行動作 | 必填欄位與行為說明 |
 | --- | --- | --- | --- |
@@ -59,7 +64,7 @@
 | → `ai`（AI 協作／分析中） | 全部 | `return_ai`（交回 AI）、`analyze`（啟動分析） | 備註選填；明確提示交回前將重新檢查來源、輸入與政策 |
 | → `done`（已解決／已結案） | `builtin` 內建單 | `close`（直接結案）、`accept_resolved`（報案人驗收通過） | **原因說明必填**；結案後停止自動化寫入 |
 | → `done`（已解決／已結案） | 外部來源（Airedale / Jira / GitLab） | 僅允許 `reconcile`（立即對帳） | **原因說明必填**；明示「外部來源工單無法由 Collie 直接結案，須以原單狀態為準」 |
-| → `triage`（新進／待分診） | 已結案內建單 / 其他 | `reopen`（重開）或 `reconcile` / `return_ai` | **原因說明必填**；記錄重開或狀態重整稽核軌跡 |
+| → `triage`（新進／待分診） | 已結案內建單 / 其他 | `reopen`（重開）或 `reconcile` / `return_ai` | **原因說明必填**，依所選動作決定是否送出 |
 
 ---
 
@@ -89,8 +94,9 @@
 - **卡片式總覽**：呈現已綁定之 Airedale、Jira Cloud／Data Center、GitLab.com／Self-Managed 來源卡片，每張包含健康狀態、啟用狀態、同步方式與輪詢秒數、觸發條件（自動／標籤／留言指令）、回寫權限、通知入口（直接接收／DMZ Receiver）、最後同步時間與連線參照。
 - **新增與編輯表單**：分為「連線與同步方式」「觸發條件與新單篩選」「回寫權限與啟用狀態」三區；保留既有契約約束（Airedale 預選自動觸發且省略原生欄位、切回 API 模式不帶入口與密鑰、降權清除欄位與轉換清單、移除綁定採危險操作獨立配置並使用強 ETag）。
 
-### 4.2 AI 代理與政策設定（`agent-settings.ts`）
-- 以統一 `.segmented-tabs` 切換「Agent 管理」「分析政策」「程式庫」，涵蓋提供者登記（僅引授權 ID 不輸入金鑰）、四角色定義、外部實例一次性配對碼管理、分析模式與預算政策、程式庫路徑規則。
+### 4.2 AI 服務與政策
+
+組織管理員管理連線、憑證及授權。工作區管理員從獲准目錄選助手、分配角色、設定備援、分析預算及程式庫範圍。依[服務管理設計](collie-ui-design.md#r13-ai-服務管理)顯示名稱與可用狀態，無須手填授權 ID。只有 MCP／Bridge 使用配對碼。連線檢查、儲存與試跑依[接入規格](ai-integration.md)分開。
 
 ### 4.3 保存與合規（`RetentionPanel.ts`）
 - 管理保存期限、案件法律保留與清理預覽。

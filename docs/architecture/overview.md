@@ -31,7 +31,8 @@ flowchart TB
     W -->|查證及回寫| A
     W -->|查證及回寫| J
     L --> G["LLM Gateway"]
-    W --> CG["Corgi A2A"]
+    W --> EXT["核准的外部 A2A"]
+    W --> CG["Rudy → Corgi A2A"]
     X --> Git["Git 平台"]
     W --> Q["Whippet"]
 ```

@@ -11,6 +11,12 @@ export type Command =
   | { kind: 'publish' | 'discard'; draft: Draft }
   | { kind: 'claim' | 'assign' | 'handoff' | 'takeover' | 'close' | 'reopen' | 'share' | 'request_confirmation' }
 
+export function draftBlocked(t: Ticket, draft: Draft) {
+  if (draft.origin === 'human') return false
+  return t.control !== 'active' || t.progress !== 'waiting_review'
+    || t.tasks.some(task => task.state === 'stopping' || task.state === 'reconciling')
+}
+
 export function permitted(t: Ticket, team: boolean, cmd: Command) {
   if (t.sourceKind !== 'builtin') return false
   const allowed = (action: Ticket['allowedActions'][number]) => t.allowedActions.includes(action)
@@ -23,9 +29,9 @@ export function permitted(t: Ticket, team: boolean, cmd: Command) {
         : cmd.message.visibility === 'public' && cmd.message.authorKind === 'reporter')
     case 'reply':
     case 'supplement': return allowed(cmd.kind)
-    case 'internal':
     case 'draft':
-    case 'publish':
+    case 'publish': return team && allowed('reply') && (!cmd.draft || !draftBlocked(t, cmd.draft))
+    case 'internal':
     case 'discard': return team && allowed('reply')
     default: return team && allowed(cmd.kind)
   }
@@ -93,11 +99,18 @@ export function prepare(request: WorkspaceRequest, ticket: Ticket, team: boolean
   const [suffix, options] = operation(cmd, input)
   const path = '/tickets/' + id(ticket.ticketId) + suffix
   const key = crypto.randomUUID()
-  return async () => {
+  const { inputRevision, sourceRevision, controlVersion, round } = ticket
+  function checkCurrent() {
     signal.throwIfAborted()
+    if (ticket.inputRevision !== inputRevision || ticket.sourceRevision !== sourceRevision
+      || ticket.controlVersion !== controlVersion || ticket.round !== round
+      || !permitted(ticket, team, cmd)) throw new ApiError(409)
+  }
+  return async () => {
+    checkCurrent()
     const { data } = await request<Schema['ReportingReceipt'] | Schema['ActionReceipt']>(path,
       { method: 'POST', ...options, match, key, signal })
-    signal.throwIfAborted()
+    checkCurrent()
     if ('ticketId' in data && data.ticketId !== ticket.ticketId) throw new ApiError(403)
     if (!uuid.test(data.operationId) || (options.expected === 202
       ? !('ticketId' in data) || !['accepted', 'stopping', 'reconciling'].includes(data.state)

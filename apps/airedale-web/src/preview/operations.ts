@@ -1,5 +1,5 @@
 import { h } from 'vue'
-import { button, select, taskLabels } from '../unified/controls.ts'
+import { button, select, origins, taskLabel } from '../unified/controls.ts'
 import {
   canResume,
   claim,
@@ -47,7 +47,7 @@ export function analysis(s: Space, t: Case) {
     !c
       ? '尚無分析結果'
       : [
-          h('strong', 'AI 產生 · 資訊不足 · ' + c.severity + ' · ' + c.priority),
+          h('strong', origins[c.origin] + ' · 資訊不足 · ' + c.severity + ' · ' + c.priority),
           h('details', [
             h('summary', '信心、風險與證據'),
             h('p', '信心 ' + c.confidence * 10 + '/10 · ' + c.rationale),
@@ -122,7 +122,7 @@ export function monitor(t: Case) {
     ...t.tasks.map((task) =>
       h('div', { class: 'row' }, [
         h('strong', task.taskId.slice(0, 8)),
-        taskLabels[task.state],
+        taskLabel(task),
         task.state === 'failed' && '測試環境無回應，尚無安全重派證明',
         'receiptId' in task && h('small', '收據 ' + task.receiptId),
         task.state === 'failed' && h('button', { disabled: true }, '重試'),

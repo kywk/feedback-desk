@@ -18,12 +18,12 @@ hooks.deregister()
 
 const ticketId = crypto.randomUUID()
 const ticket = {
-  ticketId, sourceKind: 'builtin', sourceState: 'open', displayKey: 'T1', summary: '合成報案',
+  ticketId, control: 'active', progress: 'waiting_review', sourceKind: 'builtin', sourceState: 'open', displayKey: 'T1', summary: '合成報案',
   allowedActions: ['reply', 'supplement', 'takeover', 'request_confirmation', 'resolved', 'handoff'],
   tasks: [], timeline: [], original: { summary: '標題', description: '原文' }, attachmentCount: 0,
 }
-const message = { commentId: crypto.randomUUID(), authorKind: 'team', visibility: 'internal', body: '內部內容' }
-const draft = { draftId: crypto.randomUUID(), state: 'draft', attachmentIds: [], body: '私人草稿' }
+const message = { origin: 'human', commentId: crypto.randomUUID(), authorKind: 'team', visibility: 'internal', body: '內部內容' }
+const draft = { origin: 'human', draftId: crypto.randomUUID(), state: 'draft', attachmentIds: [], body: '私人草稿' }
 const input = { body: '回覆', checked: true, attachmentIds: [crypto.randomUUID()], assigneeId: crypto.randomUUID() }
 const signal = new AbortController().signal
 const path = '/tickets/' + ticketId
@@ -233,4 +233,101 @@ test('跨單收據拒讀，取消後不可送出舊操作', async () => {
   controller.abort()
   await assert.rejects(send(), { name: 'AbortError' })
   assert.equal(calls, 1)
+})
+
+test('補件追問顯示四種來源，跨頁重複留言只呈現一次', t => {
+  const messages = ['ai_generated', 'ai_confirmed', 'ai_assisted', 'human'].map(origin => ({
+    ...message, origin, visibility: 'public', commentId: crypto.randomUUID(), body: '同一段文字',
+  }))
+  const view = mount(t, Thread, {
+    ticket: { ...ticket, progress: 'waiting_input' }, etag: '"v"', signal,
+    messages: [...messages, messages[0]], request: assert.fail,
+  })
+  assert.match(view.text(), /AI 產生.*AI 草擬・人工確認.*AI 輔助編輯.*人工回覆/)
+  assert.equal(view.text().match(/同一段文字/g).length, 4)
+  assert.match(view.text(), /針對追問補充資料/)
+})
+
+test('AI 草稿編修與人工確認分開，發布不重送，過期或失權清空', async t => {
+  globalThis.document = { activeElement: null }
+  t.after(() => delete globalThis.document)
+  for (const [origin, edit, status] of [
+    ['ai_generated', true, 200], ['ai_generated', false, 200], ['ai_assisted', false, 200],
+    ['ai_assisted', false, 409], ['ai_generated', false, 403],
+  ]) {
+    const writes = []
+    const events = []
+    const item = { ...draft, origin }
+    const view = mount(t, Thread, {
+      ticket, team: true, etag: '"v"', signal, messages: [],
+      onReload: () => events.push('reload'), onDenied: () => events.push('denied'),
+      async request(url, options) {
+        if (url.endsWith('/drafts')) return { data: { items: [item, item] } }
+        writes.push([url, options.method, options.body, options.match])
+        if (status !== 200) throw new ApiError(status)
+        return { data: { operationId: crypto.randomUUID(), state: 'recorded' } }
+      },
+    })
+    await settle()
+    assert.equal(view.text().match(/私人草稿/g).length, 1)
+    view.click(edit ? '編輯草稿' : '公開發布草稿')
+    await nextTick()
+    if (edit) {
+      assert.match(view.text(), /AI 輔助編輯.*仍須確認發布/)
+      view.node('textarea').props.onInput({ target: { value: '修訂' } })
+      await nextTick()
+    } else {
+      assert.match(view.text(), origin === 'ai_generated' ? /發布後 · AI 草擬・人工確認/ : /發布後 · AI 輔助編輯/)
+    }
+    const submit = () => view.node('form').props.onSubmit({ preventDefault() {} })
+    submit()
+    submit()
+    await settle()
+    const url = path + '/drafts/' + draft.draftId
+    assert.deepEqual(writes, [edit ? [url, 'PUT', { body: '修訂', attachmentIds: [] }, '"v"']
+      : [url + '/actions', 'POST', { action: 'publish' }, '"v"']])
+    assert.deepEqual(events, [status === 403 ? 'denied' : 'reload'])
+    assert.equal(view.text(), '')
+  }
+})
+
+test('接手、停止或輸入變動後阻擋 AI 草稿與舊重試，保留人工處理', async () => {
+  for (const state of [{ control: 'manual_takeover' }, { control: 'awaiting_human' }, { progress: 'received' }, { inputRevision: 'new' },
+    { tasks: [{ state: 'stopping' }] }, { tasks: [{ state: 'reconciling' }] }]) {
+    const current = { ...ticket }
+    const ai = { ...draft, origin: 'ai_assisted' }
+    const send = prepare(assert.fail, current, true, '"v"', { kind: 'publish', draft: ai }, input, signal)
+    Object.assign(current, state)
+    await assert.rejects(send(), { status: 409 })
+    if (!state.inputRevision) assert.equal(permitted(current, true, { kind: 'draft', draft: ai }), false)
+    assert.ok(permitted(current, true, { kind: 'discard', draft: ai }))
+    assert.ok(permitted(current, true, { kind: 'publish', draft }))
+    assert.ok(permitted(current, true, { kind: 'reply' }))
+  }
+})
+
+test('撤權後忽略晚到的草稿發布收據，不呈現成功或重新載入', async t => {
+  globalThis.document = { activeElement: null }
+  t.after(() => delete globalThis.document)
+  const controller = new AbortController()
+  const receipt = Promise.withResolvers()
+  const events = []
+  const view = mount(t, Thread, {
+    ticket, team: true, etag: '"v"', signal: controller.signal, messages: [message],
+    onReload: () => events.push('reload'),
+    async request(url) {
+      if (url.endsWith('/drafts')) return { data: { items: [{ ...draft, origin: 'ai_generated' }] } }
+      events.push(url)
+      return receipt.promise
+    },
+  })
+  await settle()
+  view.click('公開發布草稿')
+  await nextTick()
+  view.node('form').props.onSubmit({ preventDefault() {} })
+  controller.abort()
+  receipt.resolve({ data: { operationId: crypto.randomUUID(), state: 'recorded' } })
+  await settle()
+  assert.equal(view.text(), '')
+  assert.deepEqual(events, [path + '/drafts/' + draft.draftId + '/actions'])
 })

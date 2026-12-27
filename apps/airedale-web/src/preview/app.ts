@@ -4,7 +4,7 @@ import '@airedale/ui/style.css'
 import art from '../brand/login-art.png'
 import mark from '../brand/mark.svg'
 import { Sidebar, groups } from '../unified/navigation.ts'
-import { ReportForm, button, field, progress, select, status, taskLabels } from '../unified/controls.ts'
+import { ReportForm, button, field, progress, select, status, origins, taskLabel } from '../unified/controls.ts'
 import { analysis, monitor, review, simulation } from './operations.ts'
 import { lookup, pause, record, seed, submit, supplement, type Case, type Space, type Report } from './model.ts'
 import '../unified/style.css'
@@ -373,10 +373,10 @@ function conversation(t: Case) {
     ...[report.occurredAt, report.steps, report.expectedResult, report.impact, ...t.files]
       .filter(Boolean)
       .map((v) => h('small', v)),
-    t.publishedSummary && h('aside', ['AI 產生 · 摘要', h('p', t.publishedSummary.text)]),
+    t.publishedSummary && h('aside', [origins[t.publishedSummary.origin] + ' · 摘要', h('p', t.publishedSummary.text)]),
     heading('公開對話'),
     ...t.timeline.map((line) =>
-      h('article', [h('strong', line.origin === 'human' ? '人工回覆' : 'AI 產生'), h('p', line.text)]),
+      h('article', [h('strong', origins[line.origin]), h('p', line.text)]),
     ),
     t.sourceState === 'open' && [
       field('正式回覆 · 報案人與處理團隊可見', draft.reply, (v) => (draft.reply = v), true),
@@ -423,11 +423,11 @@ function detail() {
   return [
     row(button('← 返回', leave), h('small', t.displayKey), h('span', { class: 'tag' }, status(t))),
     title(t.summary),
-    t.tasks[0] && h('span', taskLabels[t.tasks[0].state]),
+    t.tasks[0] && h('span', taskLabel(t.tasks[0])),
     t.classification &&
       h(
         'small',
-        'AI 產生 · 分級 ' +
+        origins[t.classification.origin] + ' · 分級 ' +
           t.classification.severity +
           ' ／ ' +
           t.classification.priority +

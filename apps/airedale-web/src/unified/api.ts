@@ -163,6 +163,7 @@ export function acceptanceSender(send: WorkspaceRequest, ticket: Schema['TicketD
         { method: 'POST', expected: 202, match: etag, key: pending.key, body, signal })
       if (data.ticketId !== ticket.ticketId) throw new ApiError(403)
       stale = true
+      return data.state
     } catch (e) {
       if (e instanceof ApiError && [401, 403, 404, 409, 412, 428].includes(e.status)) stale = true
       throw e

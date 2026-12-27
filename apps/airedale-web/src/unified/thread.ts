@@ -1,8 +1,8 @@
-import { defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, type PropType } from 'vue'
+import { defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import { ApiError, id, uuid, type Schema } from './api.ts'
 import type { WorkspaceRequest } from './intake.ts'
-import { button, field } from './controls.ts'
-import { privateRows, permitted, prepare, type Command } from './thread-data.ts'
+import { button, field, origins } from './controls.ts'
+import { draftBlocked, privateRows, permitted, prepare, type Command } from './thread-data.ts'
 import { uploadFiles } from './upload.ts'
 import { UploadPicker } from './upload-picker.ts'
 import './detail-thread.css'
@@ -14,9 +14,6 @@ const labels = {
   close: '人工結案', reopen: '重開案件', share: '設定分享',
 }
 const controls = ['claim', 'assign', 'takeover', 'handoff', 'request_confirmation', 'close', 'reopen', 'share'] as const
-const origins = {
-  ai_generated: 'AI 產生', ai_confirmed: 'AI 草擬・人工確認', ai_assisted: 'AI 輔助編輯', human: '人工回覆',
-}
 const time = (at: string) => new Date(at).toLocaleString('zh-TW')
 const impacts = {
   takeover: '接手後維持自動化暫停。在途任務須等候停止確認。',
@@ -82,15 +79,17 @@ export const Thread = defineComponent({
       clear()
     }
     signal.addEventListener('abort', hide, { once: true })
+    // The editor and private requests belong to a single detail snapshot.
+    watch([() => p.ticket, () => p.etag, () => p.team, () => p.signal], () => local.abort(), { flush: 'sync' })
     onBeforeUnmount(() => local.abort())
 
     function failed(e: unknown, reading = false) {
       if (signal.aborted || hidden.value) return
       if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
-        hide()
+        local.abort()
         emit('denied')
       } else if (!reading && e instanceof ApiError && [409, 412, 428].includes(e.status)) {
-        hide()
+        local.abort()
         emit('reload', '案件已更新，請確認最新內容後再操作。')
       } else if (!reading && command.value) {
         if (e instanceof ApiError && e.status < 500) retry.value = undefined
@@ -111,7 +110,7 @@ export const Thread = defineComponent({
           if (items.some(d => d.attachmentIds.some(a => attachments.value.get(a)?.draftId !== d.draftId)))
             throw new ApiError(409)
         }
-        saved.value = items
+        saved.value = [...new Map(items.map(d => [d.draftId, d])).values()]
         if (p.developer) {
           const history = await read('handoffs')
           if (!hidden.value) notes.value = history
@@ -136,6 +135,7 @@ export const Thread = defineComponent({
     }
 
     function open(cmd: Command) {
+      if (busy.value || hidden.value || !can(cmd)) return
       trigger = document.activeElement as HTMLElement | null
       clear()
       command.value = cmd
@@ -170,7 +170,7 @@ export const Thread = defineComponent({
         }
         const state = await retry.value()
         if (signal.aborted || hidden.value) return
-        hide()
+        local.abort()
         emit('reload', state === 'stopping' ? '已受理，AI 停止中。' : state === 'reconciling' ? '已受理，等待對帳。' : '已送出。')
       } catch (e) { failed(e) } finally { busy.value = false }
     }
@@ -183,6 +183,7 @@ export const Thread = defineComponent({
       const internal = kind === 'draft' || kind === 'internal' || ('message' in cmd && cmd.message.visibility === 'internal')
       const audience = internal ? '僅團隊可見' : '公開給報案人與團隊'
       const hint = kind in impacts ? impacts[kind as keyof typeof impacts] : audience
+      const draft = 'draft' in cmd && cmd.draft
       const submitLabel = kind === 'draft' ? labels.draft : (text ? '送出' : '確認') + labels[kind]
       const invalid = (text && !body.value.trim()) || (assign && !uuid.test(assignee.value.trim()))
       return h('dialog', {
@@ -195,6 +196,11 @@ export const Thread = defineComponent({
           if (!invalid) submit(cmd)
         } }, [
           h('h2', labels[kind]), h('strong', ticket.displayKey + ' · ' + hint),
+          draft && h('p', [
+            '草稿來源 · ' + origins[draft.origin],
+            kind === 'publish' && h('strong', '　發布後 · ' + origins[draft.origin === 'ai_generated' ? 'ai_confirmed' : draft.origin]),
+            kind === 'draft' && draft.origin === 'ai_generated' && '。修改文字或加入附件後將標示為「AI 輔助編輯」，儲存後仍須確認發布。',
+          ]),
           ['close', 'takeover', 'reopen'].includes(kind) && h('p',
             ticket.summary + ' · 第 ' + ticket.round + ' 輪 · ' + ticket.nextStep),
           h('fieldset', { class: 'stack', disabled: busy.value || !!retry.value }, [
@@ -222,8 +228,10 @@ export const Thread = defineComponent({
     }
 
     function conversation(visibility: 'public' | 'internal') {
-      const items = p.messages.filter(m => m.visibility === visibility)
+      const visible = p.messages.filter(m => m.visibility === visibility)
+      const items = [...new Map(visible.map(m => [m.commentId, m])).values()]
       const internal = visibility === 'internal'
+      const waiting = !internal && ticket.progress === 'waiting_input' && can({ kind: 'supplement' })
       return h('section', { class: ['panel stack thread-section', { private: internal }] }, [
         h('h2', internal ? '內部討論' : '公開對話'),
         ...items.map(m => h('article', { class: 'stack', key: m.commentId }, [
@@ -235,8 +243,9 @@ export const Thread = defineComponent({
           ]),
         ])),
         !items.length && h('p', '尚無留言'),
+        waiting && h('strong', '請針對追問補充資料，可一併附上檔案。'),
         h('div', { class: 'row' }, internal ? [action({ kind: 'internal' })] : [
-          action({ kind: 'reply' }, '公開回覆', true), action({ kind: 'supplement' }),
+          action({ kind: 'reply' }, labels.reply, !waiting), action({ kind: 'supplement' }, labels.supplement, waiting),
         ]),
       ])
     }
@@ -248,7 +257,9 @@ export const Thread = defineComponent({
         h('h2', '團隊草稿'), h('small', '僅團隊可見，發布後內容及附件將公開。'),
         draftError.value && h('p', { role: 'alert' }, draftError.value),
         ...saved.value.map(draft => h('article', { key: draft.draftId, class: 'stack' }, [
-          h('strong', draft.authorName + ' · ' + time(draft.occurredAt)), h('p', draft.body),
+          h('div', [h('strong', draft.authorName), h('small', ' · ' + origins[draft.origin] + ' · ' + time(draft.occurredAt))]),
+          h('p', draft.body),
+          draftBlocked(ticket, draft) && h('small', '案件目前未開放 AI 草稿審查，無法編輯或發布。'),
           ...draft.attachmentIds.map(aid => button('下載私人附件 · ' + attachments.value.get(aid)?.name, () => download(aid), false, busy.value)),
           h('div', { class: 'row' }, [action({ kind: 'draft', draft }, '編輯草稿'),
             action({ kind: 'publish', draft }), action({ kind: 'discard', draft })]),

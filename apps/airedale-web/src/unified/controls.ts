@@ -112,13 +112,17 @@ export const ReportForm = defineComponent({
   },
 })
 
-export const taskLabels = {
-  queued: '◷ 排隊中',
-  running: '▷ 分析中',
+export const origins = {
+  ai_generated: 'AI 產生', ai_confirmed: 'AI 草擬・人工確認', ai_assisted: 'AI 輔助編輯', human: '人工回覆',
+} satisfies Record<components['schemas']['ReportingMessage']['origin'], string>
+
+const taskLabels = {
+  queued: '◷ AI 排隊中',
+  running: '▷ AI 分析中',
   stopping: '◫ AI 停止中',
   reconciling: '◇ 待對帳',
-  failed: '⚠ 執行失敗',
-  completed: '✓ 分析完成',
+  failed: '⚠ AI 分析未完成',
+  completed: '✓ AI 分析完成',
   stopped: '■ 已停止',
 }
 type Ticket = components['schemas']['TicketDetail']
@@ -139,21 +143,74 @@ export function status(t: Pick<Ticket, 'control' | 'progress'>) {
     waiting_confirmation: '◎ 待驗收',
   }[t.progress]
 }
+type VisibleTask = Ticket['tasks'][number]
+function running(task: VisibleTask) {
+  return task.state === 'running' && task.executionConfirmed === true && Number.isFinite(Date.parse(task.startedAt))
+}
+
+export function taskLabel(task: VisibleTask) {
+  switch (task.state) {
+    case 'queued':
+      if (!Number.isFinite(Date.parse(task.dispatchedAt))) return '◇ 待確認派工'
+      break
+    case 'running':
+      if (!running(task)) return '◇ 待確認執行'
+      break
+    case 'stopped':
+      if (!task.blocked || !task.stopReceiptId || !task.releaseReceiptId) return taskLabels.reconciling
+      break
+    case 'completed':
+    case 'failed':
+      if (!task.receiptId) return taskLabels.reconciling
+  }
+  return taskLabels[task.state]
+}
+
+export function ticketProgress(t: Ticket) {
+  // The control can override a generic manual phase before anyone has taken over.
+  const progress = t.progress === 'analysis' && !t.tasks.some(running)
+    ? 'received' : t.progress
+  const current = status({ progress, control: t.control })
+  const phase = progress === 'manual' ? current : status({ progress, control: 'active' })
+  return [
+    h('div', { class: 'row' }, [
+      h('strong', { class: 'tag' }, current),
+      current !== phase && h('span', '階段 · ' + phase),
+      ...t.tasks.map(task => h('span', { class: 'tag', key: task.taskId }, taskLabel(task))),
+    ]),
+    h('small', '最後更新 ' + new Date(t.updatedAt).toLocaleString('zh-TW')),
+  ]
+}
+
+export function nextStep(t: Ticket) {
+  return h('div', { class: 'next-step' }, [
+    h('strong', '等待對象 · ' + {
+      reporter: '報案人', team: '處理團隊', reviewer: '審查人', worker: 'AI Worker', none: '無',
+    }[t.waitingFor]),
+    h('span', '下一步 · ' + t.nextStep),
+  ])
+}
+
+export function publishedSummary(t: Ticket) {
+  const summary = t.publishedSummary
+  return summary && h('section', { class: 'panel stack' }, [
+    h('h2', '已發布摘要'), h('small', origins[summary.origin]), h('p', summary.text),
+  ])
+}
+
+export function timeline(t: Ticket) {
+  return t.timeline.map(event => h('article', [
+    h('strong', event.progress === 'manual' ? '● 人工處理階段' : status({ progress: event.progress, control: 'active' })),
+    h('small', ' · ' + new Date(event.at).toLocaleString('zh-TW') + ' · ' + origins[event.origin]),
+    h('p', event.text),
+  ]))
+}
+
 export function progress(t: Ticket) {
   return h('section', { class: 'panel stack' }, [
     h('h2', '處理進度'),
-    h('strong', status(t)),
-    ...t.tasks.map((a) => h('span', { class: 'tag' }, taskLabels[a.state])),
-    h(
-      'div',
-      '等待對象 · ' +
-        { reporter: '報案人', team: '處理團隊', reviewer: '審查人', worker: 'AI Worker', none: '無' }[
-          t.waitingFor
-        ],
-    ),
-    h('strong', '下一步 · ' + t.nextStep),
-    h('div', '負責人 · ' + (t.control === 'manual_takeover' ? '值班工程師' : '服務團隊')),
+    ...ticketProgress(t), nextStep(t),
+    h('div', '負責人 · ' + (t.assigneeId || '尚未指派')),
     h('div', '來源 · ' + (t.sourceKind === 'builtin' ? '內建' : t.sourceKind)),
-    h('small', '最後更新 ' + new Date(t.updatedAt).toLocaleString('zh-TW')),
   ])
 }

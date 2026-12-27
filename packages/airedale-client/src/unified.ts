@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 3d2d78f61aaf0daa499ef47854eeed404e07386f5bd0f5652392704e33b6fb4f
+// SHA-256: 9cd1f322e14295b2394772f7e0a9bd17b939a6d16a6e049512a3040efe00274d
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -3880,6 +3880,13 @@ export interface components {
             independentReview: boolean;
         } & (unknown & unknown & unknown & unknown & unknown);
         AnalysisPlan: {
+            /** @description 自主修復派工時採用的預授權紀錄。僅供追溯，執行與交付仍須重驗。 */
+            preauthorization?: {
+                digest: string;
+                /** Format: date-time */
+                expiresAt: string;
+                confidence: number;
+            };
             planId: components["schemas"]["AnalysisID"];
             planRevision: components["schemas"]["AnalysisText"];
             digest: components["schemas"]["AnalysisText"];

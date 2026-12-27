@@ -23,12 +23,13 @@ import (
 const engineeringHolder = "engineering-worker"
 
 type engineeringSnapshot struct {
-	Input        engineering.Input
-	Targets      []repairobjects.Target
-	Pins         []repository.Pin
-	RiskFloor    int
-	DefinitionID string
-	Plan         review.Plan
+	Input            engineering.Input
+	Targets          []repairobjects.Target
+	Pins             []repository.Pin
+	RiskFloor        int
+	DefinitionID     string
+	Plan             review.Plan
+	Preauthorization *preauthorization `json:",omitempty"`
 }
 
 type engineeringJob struct {
@@ -73,14 +74,26 @@ func (j *engineeringJob) history(ctx context.Context, tx pgx.Tx) ([]engineeringH
  JOIN providers v ON v.id=d.provider_id AND v.enabled AND v.dispatch_allowed
  AND v.connection_version=c.provider_version AND v.row_version=c.provider_revision
  AND v.binding_state='active' AND v.sync_state='ready'
- WHERE e.pm_task_id=$1 AND e.state='passed' AND NOT k.write_blocked
+ WHERE e.pm_task_id=$1 AND e.ticket_id=$3 AND e.snapshot#>>'{Input,task_ref}'=k.id::text
+ AND (e.stage='analysis' OR e.snapshot#>>'{Plan,ID}'=e.plan_id::text)
+ AND e.state='passed' AND NOT k.write_blocked
  AND k.ticket_id=e.ticket_id AND k.target='eng:'||e.stage||':'||e.pm_task_id||':'||c.analysis_version
  AND e.snapshot->>'DefinitionID'=c.definition_id::text
- ORDER BY array_position($2::text[],e.stage) FOR SHARE OF k,d,g,v`, j.pm, engineeringStages)
+ ORDER BY array_position($2::text[],e.stage) FOR SHARE OF k,d,g,v`, j.pm, engineeringStages, j.ticket)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[engineeringHistory])
+	h, err := pgx.CollectRows(rows, pgx.RowToStructByPos[engineeringHistory])
+	if err != nil {
+		return nil, err
+	}
+	for _, prior := range h {
+		candidate, e := provider.Resolve(ctx, tx, prior.Snapshot.DefinitionID)
+		if e != nil || candidate.Role != roleFor(prior.Stage) || candidate.Target.Mode != "execution" {
+			return nil, ErrFenced
+		}
+	}
+	return h, nil
 }
 
 type proposalOutput struct {
@@ -166,6 +179,14 @@ func (j *engineeringJob) prepare(h []engineeringHistory) error {
 	return nil
 }
 
+const engineeringSource = pmSource + ` JOIN tasks k ON k.ticket_id=t.id
+ JOIN pm_results m ON m.task_id=k.id AND m.decision='technical_analysis'
+ JOIN task_attempts a ON a.id=m.attempt_id AND a.phase='completed'
+ WHERE k.id=$1 AND t.id=$2 AND k.stage='pm' AND NOT k.write_blocked AND r.completed_at IS NULL AND ` + pmAllowed + `
+ AND k.target='pm:'||t.control_version||':'||p.revision
+ AND (k.round,k.source_revision,k.input_revision,k.control_version,k.binding_version)=
+ (t.round,t.source_revision,t.input_revision,t.control_version,b.row_version)`
+
 // Called under report, ticket and task locks, both before each operation and
 // again before accepting its result. Never infer a base from the RD output.
 func (j *engineeringJob) authorize(ctx context.Context, tx pgx.Tx, fresh bool) error {
@@ -176,13 +197,7 @@ func (j *engineeringJob) authorize(ctx context.Context, tx pgx.Tx, fresh bool) e
 		MaxRisk, AutoScore int
 	}
 	err := tx.QueryRow(ctx, `SELECT b.id,t.round,t.source_revision,t.input_revision,t.control_version,b.row_version,p.revision,p.policy,m.result#>>'{pm,summary}'
- `+pmSource+` JOIN tasks k ON k.ticket_id=t.id
- JOIN pm_results m ON m.task_id=k.id AND m.decision='technical_analysis'
- JOIN task_attempts a ON a.id=m.attempt_id AND a.phase='completed'
- WHERE k.id=$1 AND t.id=$2 AND k.stage='pm' AND NOT k.write_blocked AND r.completed_at IS NULL AND `+pmAllowed+`
- AND k.target='pm:'||t.control_version||':'||p.revision
- AND (k.round,k.source_revision,k.input_revision,k.control_version,k.binding_version)=
- (t.round,t.source_revision,t.input_revision,t.control_version,b.row_version)
+ `+engineeringSource+`
  AND EXISTS (SELECT FROM tasks x WHERE x.id=$3 AND NOT x.write_blocked
  AND extract(epoch FROM clock_timestamp()-x.dispatched_at)<(p.policy->>'minutes')::numeric*60)
  FOR SHARE OF b,w,o,p,k`, j.pm, j.ticket, j.TaskID).Scan(&binding, &p.Round, &p.SourceRevision, &p.InputRevision, &p.ControlVersion, &p.BindingVersion, &p.PolicyVersion, &policy, &summary)
@@ -203,12 +218,6 @@ func (j *engineeringJob) authorize(ctx context.Context, tx pgx.Tx, fresh bool) e
 	h, err := j.history(ctx, tx)
 	if err != nil {
 		return err
-	}
-	for _, prior := range h {
-		candidate, e := provider.Resolve(ctx, tx, prior.Snapshot.DefinitionID)
-		if e != nil || candidate.Role != roleFor(prior.Stage) || candidate.Target.Mode != "execution" {
-			return ErrFenced
-		}
 	}
 	targets, err := repairobjects.Targets(ctx, j.scope)
 	if err != nil || len(targets) == 0 {
@@ -285,9 +294,10 @@ func (j *engineeringJob) authorize(ctx context.Context, tx pgx.Tx, fresh bool) e
 			j.Plan.Bases = append(j.Plan.Bases, review.Base{RepositoryID: t.RepositoryID, Revision: t.BaseCommit})
 			j.Plan.Scope += fmt.Sprintf("\n%s: %s", t.RepositoryID, strings.Join(t.AllowedPaths, ", "))
 		}
+		j.Preauthorization = j.candidate(h[0])
 	}
 	if j.stage != "analysis" && j.stage != "plan" {
-		ok, e := review.Approved(ctx, tx, j.Plan)
+		ok, e := j.authorizedPlan(ctx, tx, h, fresh)
 		if e != nil {
 			return e
 		}

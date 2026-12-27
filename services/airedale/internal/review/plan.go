@@ -114,7 +114,12 @@ const latest = `SELECT p.*,ap.policy FROM (
  FROM jsonb_array_elements(p.bases) x WHERE x->>'repositoryId' ~ '` + uuidPattern + `'
  AND jsonb_typeof(x->'revision')='string' AND x->>'revision' ~ '[^[:space:]]')`
 
-const PendingSQL = latest + " AND p.state='pending'"
+// Once a repair intent is committed the same proposal cannot be decided
+// again, including after failure, cancellation, or grant expiry.
+const UnclaimedSQL = ` NOT EXISTS (SELECT FROM engineering_steps claimed
+ WHERE claimed.ticket_id=p.ticket_id AND claimed.plan_id=p.id AND claimed.stage='repair')`
+
+const PendingSQL = latest + " AND p.state='pending' AND " + UnclaimedSQL
 
 type policy struct {
 	Enabled bool
@@ -137,19 +142,19 @@ func (p Plan) approvable(a policy) bool {
 	return false
 }
 
-func load(ctx context.Context, tx pgx.Tx, tid, state string) (Plan, bool, error) {
+func load(ctx context.Context, tx pgx.Tx, tid, state string, humanQueue bool) (Plan, bool, error) {
 	p := Plan{TicketID: tid}
 	var a policy
 	err := tx.QueryRow(ctx, `SELECT p.id,p.plan_revision,p.scope,p.risk,p.round,p.source_revision,p.input_revision,
  p.control_version,p.binding_version,p.policy_version,p.bases,p.evidence,p.independent_review,coalesce(p.policy,'{}')
  FROM tickets t JOIN reports r ON r.id=t.id CROSS JOIN LATERAL (`+latest+`) p
- WHERE t.id=$1 AND p.state=$2 AND (p.state='pending' OR EXISTS(
+ WHERE t.id=$1 AND p.state=$2 AND (NOT $3::boolean OR `+UnclaimedSQL+`) AND (p.state='pending' OR EXISTS(
  SELECT FROM workspace_members w JOIN member_roles m ON m.member_id=w.id
  JOIN operation_receipts c ON c.id=p.receipt_id AND c.actor_ref=w.id::text AND c.action='controlTicket'
  AND c.state='recorded' AND c.target_ref=t.id::text AND c.result->>'resourceId'=p.id::text
  JOIN organization_members o ON o.id=w.member_id JOIN users u ON u.id=o.user_id
  WHERE w.id=p.reviewer_id AND w.state='active' AND o.state='active' AND m.role='reviewer'
- AND w.updated_at<=p.decided_at AND m.created_at<=p.decided_at AND u.kind='human' AND u.disabled_at IS NULL))`, tid, state).Scan(
+ AND w.updated_at<=p.decided_at AND m.created_at<=p.decided_at AND u.kind='human' AND u.disabled_at IS NULL))`, tid, state, humanQueue).Scan(
 		&p.ID, &p.Revision, &p.Scope, &p.Risk,
 		&p.Round, &p.SourceRevision, &p.InputRevision, &p.ControlVersion, &p.BindingVersion, &p.PolicyVersion, &p.Bases, &p.Evidence, &p.IndependentReview, &a)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && !p.valid() {
@@ -160,13 +165,19 @@ func load(ctx context.Context, tx pgx.Tx, tid, state string) (Plan, bool, error)
 
 // Pending returns the current plan and whether approval is allowed. An empty ID means no review.
 func Pending(ctx context.Context, tx pgx.Tx, tid string) (Plan, bool, error) {
-	return load(ctx, tx, tid, "pending")
+	return load(ctx, tx, tid, "pending", true)
+}
+
+// Undecided is for execution revalidation only. An undecided plan, including
+// one already claimed, grants no authority without the live operator grant.
+func Undecided(ctx context.Context, tx pgx.Tx, tid string) (Plan, bool, error) {
+	return load(ctx, tx, tid, "pending", false)
 }
 
 // Approved compares the complete independently refreshed plan, including
 // actual repository bases. Call under workspace and ticket locks immediately
 // before use. The executor must still check repository, agent and tool grants.
 func Approved(ctx context.Context, tx pgx.Tx, want Plan) (bool, error) {
-	p, ok, err := load(ctx, tx, want.TicketID, "approved")
+	p, ok, err := load(ctx, tx, want.TicketID, "approved", false)
 	return err == nil && ok && reflect.DeepEqual(p, want), err
 }

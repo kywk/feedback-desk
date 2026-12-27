@@ -9,6 +9,7 @@ import (
 	"airedale/internal/gateway"
 	"airedale/internal/platform"
 	"airedale/internal/repairobjects"
+	"airedale/internal/review"
 	"airedale/internal/routing"
 	"github.com/jackc/pgx/v5"
 )
@@ -78,8 +79,9 @@ func (w engineeringWorker) claim(ctx context.Context, tx pgx.Tx) (string, error)
  WHERE x.ticket_id=t.id AND y.phase IN ('claimed','sent_unknown','running','stopping','committed_unacked'))
  AND NOT EXISTS (SELECT FROM engineering_steps e JOIN tasks z ON z.id=e.task_id
  LEFT JOIN repair_plans rp ON rp.id=e.plan_id WHERE e.pm_task_id=k.id AND
- (e.stage='qa' OR e.state<>'passed' OR z.write_blocked OR (e.stage='plan' AND rp.state<>'approved')))
- ORDER BY m.created_at,k.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`).Scan(&j.pm, &j.ticket)
+ (e.stage='qa' OR e.state<>'passed' OR z.write_blocked OR (e.stage='plan' AND NOT coalesce(rp.state='approved' OR
+ (rp.state='pending' AND $1::text<>'' AND e.snapshot#>>'{Preauthorization,Digest}'=$1),false))))
+ ORDER BY m.created_at,k.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`, review.CurrentGrant().Digest).Scan(&j.pm, &j.ticket)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
@@ -101,7 +103,8 @@ func (w engineeringWorker) claim(ctx context.Context, tx pgx.Tx) (string, error)
 	err = tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT FROM engineering_steps e
  JOIN task_attempts a ON a.id=e.attempt_id LEFT JOIN repair_plans p ON p.id=e.plan_id
  WHERE e.pm_task_id=$1 AND (e.state<>'passed' OR a.phase<>'completed'
- OR (e.stage='plan' AND p.state<>'approved')))`, j.pm).Scan(&ready)
+ OR (e.stage='plan' AND NOT coalesce(p.state='approved' OR
+ (p.state='pending' AND $2::text<>'' AND e.snapshot#>>'{Preauthorization,Digest}'=$2),false))))`, j.pm, review.CurrentGrant().Digest).Scan(&ready)
 	if err != nil || !ready {
 		return "", err
 	}
@@ -139,6 +142,11 @@ func (w engineeringWorker) claim(ctx context.Context, tx pgx.Tx) (string, error)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, j.scope.OrganizationID, j.scope.WorkspaceID, j.ticket, j.pm, j.TaskID, j.AttemptID, j.stage, j.engineeringSnapshot, plan)
 		if err != nil {
 			return err
+		}
+		if j.stage == "repair" && j.Preauthorization != nil {
+			if _, err = sub.Exec(ctx, `UPDATE tickets SET progress='analysis' WHERE id=$1 AND progress='waiting_review'`, j.ticket); err != nil {
+				return err
+			}
 		}
 		return checked(sub.QueryRow(ctx, `UPDATE task_attempts SET phase='sent_unknown'
  WHERE id=$1 AND phase='claimed' AND lease_until>clock_timestamp() RETURNING id`, j.AttemptID).Scan(nil))

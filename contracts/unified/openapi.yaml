@@ -16822,6 +16822,22 @@ components:
         - acceptance
         - targets
       properties:
+        preauthorization:
+          description: 自主修復派工時採用的預授權紀錄。僅供追溯，執行與交付仍須重驗。
+          type: object
+          additionalProperties: false
+          required: [digest, expiresAt, confidence]
+          properties:
+            digest:
+              type: string
+              pattern: "^sha256:[0-9a-f]{64}$"
+            expiresAt:
+              type: string
+              format: date-time
+            confidence:
+              type: integer
+              minimum: 8
+              maximum: 10
         planId:
           $ref: "#/components/schemas/AnalysisID"
         planRevision:

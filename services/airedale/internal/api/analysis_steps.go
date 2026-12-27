@@ -3,8 +3,10 @@ package api
 import (
 	"encoding/json"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"airedale/internal/engineering"
 )
@@ -29,6 +31,10 @@ const analysisSteps = `(SELECT jsonb_agg(jsonb_build_object(
  'provider',d.provider_id,'alias',c.alias,'snapshot',e.snapshot,'output',e.output,'proofs',e.proofs,
  'mode',ap.policy->>'mode','maxRisk',ap.policy->'maxRisk','autoScore',ap.policy->'autoScore',
  'planID',p.id,'revision',p.plan_revision,'scope',p.scope,'digest',` + analysisDigest + `,
+ 'preauthorized',p.state='pending' AND p.risk IN ('R1','R2') AND EXISTS (
+ SELECT FROM engineering_steps claimed WHERE claimed.stage='repair' AND claimed.plan_id=p.id
+ AND claimed.ticket_id=e.ticket_id AND claimed.pm_task_id=e.pm_task_id
+ AND claimed.snapshot->'Preauthorization'=e.snapshot->'Preauthorization'),
  'approved',p.state='approved' AND EXISTS (
  SELECT FROM workspace_members m JOIN member_roles mr ON mr.member_id=m.id AND mr.role='reviewer'
  JOIN organization_members om ON om.id=m.member_id JOIN users u ON u.id=om.user_id
@@ -84,18 +90,27 @@ const analysisSteps = `(SELECT jsonb_agg(jsonb_build_object(
  WHERE NOT EXISTS (SELECT FROM repositories repo WHERE repo.id::text=pin->>'RepositoryID'
  AND repo.row_version::text=pin->>'RuleVersion')))`
 
+var grantDigest = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+
+type analysisGrant struct {
+	Digest     string
+	ExpiresAt  time.Time
+	Confidence int
+}
+
 type analysisStep struct {
 	Stage, State, Task, Attempt, Role string
 	Provider, Alias                   string
 	Mode                              string
 	MaxRisk, AutoScore                int
 	PlanID, Revision, Scope, Digest   string
-	Approved                          bool
+	Approved, Preauthorized           bool
 	Snapshot                          struct {
-		Input        engineering.Input
-		RiskFloor    int
-		DefinitionID string
-		Targets      []struct {
+		Preauthorization *analysisGrant
+		Input            engineering.Input
+		RiskFloor        int
+		DefinitionID     string
+		Targets          []struct {
 			RepositoryID, BaseCommit string
 			AllowedPaths             []string
 			DeployOrder              int
@@ -250,6 +265,7 @@ func projectAnalysis(view object, steps []analysisStep) {
 	var rd engineering.Result
 	var targets []object
 	var planID string
+	var grant *analysisGrant
 	var items []object
 	capabilities := []string{"pm"}
 	for n, s := range steps {
@@ -257,14 +273,17 @@ func projectAnalysis(view object, steps []analysisStep) {
 			s.Role != [...]string{"rd", "reviewer", "rd", "reviewer", "qa"}[n] {
 			break
 		}
-		if n >= 2 && (planID == "" || s.PlanID != planID || !s.Approved) {
-			break
+		if n >= 2 {
+			if planID == "" || s.PlanID != planID || s.Approved != (grant == nil) || s.Preauthorized != (grant != nil) ||
+				!reflect.DeepEqual(grant, s.Snapshot.Preauthorization) {
+				break
+			}
 		}
 		if !s.follows(steps[:n], rd) {
 			break
 		}
 		result, item, ok := s.result(view)
-		if !ok || s.Stage == "repair" && s.State == "passed" && (result.Risk != rd.Risk ||
+		if !ok || s.Stage == "repair" && s.State == "passed" && (result.Risk != rd.Risk || grant != nil && result.Decision != "repair_candidate" ||
 			!slices.Equal(result.ProposedChanges, rd.ProposedChanges) || !slices.Equal(result.VerificationPlan, rd.VerificationPlan)) {
 			break
 		}
@@ -288,9 +307,18 @@ func projectAnalysis(view object, steps []analysisStep) {
 			}
 			if s.Approved {
 				planID = s.PlanID
+			} else if s.Preauthorized && s.Mode == "autonomous_repair" && rd.Decision == "repair_candidate" && len(targets) == 1 {
+				// A historical dispatch basis never proves the grant is still live.
+				g := s.Snapshot.Preauthorization
+				if g != nil && g.Confidence == rd.Confidence && grantDigest.MatchString(g.Digest) && !g.ExpiresAt.IsZero() {
+					planID, grant = s.PlanID, g
+				}
 			}
 			view["plan"] = object{"planId": s.PlanID, "planRevision": s.Revision, "scope": s.Scope, "digest": s.Digest, "targets": targets,
 				"strategy": strings.Join(rd.ProposedChanges, "\n"), "verification": strings.Join(rd.VerificationPlan, "\n"), "acceptance": strings.Join(rd.AcceptanceCriteria, "\n")}
+			if grant != nil {
+				view["plan"].(object)["preauthorization"] = object{"digest": grant.Digest, "expiresAt": grant.ExpiresAt, "confidence": grant.Confidence}
+			}
 			view["rd"].(object)["decision"] = rd.Decision
 			view["rd"].(object)["independentReview"] = true
 			if s.Approved {

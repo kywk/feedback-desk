@@ -45,7 +45,7 @@ func (j *engineeringJob) accept(ctx context.Context, tx pgx.Tx, r gateway.Receip
 		if e != nil {
 			return e
 		}
-		if len(h) != 2 || !matchesProposal(result, h[0].Output, j.Plan.Risk) {
+		if len(h) != 2 || (j.Preauthorization != nil && result.Decision != "repair_candidate") || !matchesProposal(result, h[0].Output, j.Plan.Risk) {
 			return j.finish(ctx, tx, false, r.Tokens, nil)
 		}
 		// Retain the reservation until the sandbox is reconciled. Persist usage

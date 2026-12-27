@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAnalysisEngineering(t *testing.T) {
@@ -106,6 +107,36 @@ func TestAnalysisEngineering(t *testing.T) {
 	if len(items) != 5 || items[3]["verdict"] != "pass" || items[4]["outcome"] != "passed" {
 		t.Fatalf("incomplete chain %s", marshal(v))
 	}
+	t.Run("preauthorization is historical, never human approval", func(t *testing.T) {
+		steps := []analysisStep{rd, review, repair, diff, qa}
+		grant := &analysisGrant{Digest: "sha256:" + strings.Repeat("a", 64), ExpiresAt: time.Unix(100, 0).UTC(), Confidence: 10}
+		for i := range steps {
+			steps[i].Mode = "autonomous_repair"
+			if i > 0 {
+				steps[i].Approved = false
+				steps[i].Preauthorized = true
+				steps[i].Snapshot.Preauthorization = grant
+			}
+		}
+		auto := view()
+		projectAnalysis(auto, steps)
+		if len(auto["engineeringSteps"].([]object)) != 5 || auto["history"].([]any)[0].(object)["effective"] != false ||
+			auto["plan"].(object)["preauthorization"].(object)["digest"] != grant.Digest {
+			t.Fatalf("incorrect auto history %s", marshal(auto))
+		}
+		steps[3].Snapshot.Preauthorization = nil
+		auto = view()
+		projectAnalysis(auto, steps)
+		if len(auto["engineeringSteps"].([]object)) != 3 {
+			t.Fatal("mixed grant basis")
+		}
+		steps[1].Preauthorized = false
+		auto = view()
+		projectAnalysis(auto, steps)
+		if auto["plan"].(object)["preauthorization"] != nil || len(auto["engineeringSteps"].([]object)) != 2 {
+			t.Fatal("candidate treated as dispatch")
+		}
+	})
 	qa.Alias = rd.Alias
 	v = view()
 	projectAnalysis(v, []analysisStep{rd, review, repair, diff, qa})

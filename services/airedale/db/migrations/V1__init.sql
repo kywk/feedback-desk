@@ -1405,6 +1405,54 @@ CREATE TABLE tickets (
         REFERENCES operation_receipts (organization_id, workspace_id, id)
 );
 
+-- Each proposal version has a fresh ID. Decisions never mutate the proposal
+-- or transfer to its successor. The API revalidates live inputs under lock.
+CREATE TABLE repair_plans (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ticket_id uuid NOT NULL,
+    round integer NOT NULL CHECK (round > 0),
+    source_revision text NOT NULL CHECK (source_revision ~ '[^[:space:]]'),
+    input_revision text NOT NULL CHECK (input_revision ~ '^i[1-9][0-9]*$'),
+    control_version bigint NOT NULL CHECK (control_version > 0),
+    binding_version bigint NOT NULL CHECK (binding_version > 0),
+    policy_version bigint NOT NULL CHECK (policy_version >= 0),
+    plan_revision text NOT NULL CHECK (plan_revision ~ '[^[:space:]]'),
+    scope text NOT NULL CHECK (scope ~ '[^[:space:]]'),
+    bases jsonb NOT NULL CHECK (jsonb_typeof(bases) = 'array' AND bases <> '[]'),
+    evidence jsonb NOT NULL CHECK (jsonb_typeof(evidence) = 'object'),
+    risk text NOT NULL CHECK (risk IN ('R0','R1','R2','R3','R4')),
+    independent_review boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','approved','rejected','changes_requested')),
+    reviewer_id uuid,
+    receipt_id uuid,
+    reason text CHECK (reason ~ '[^[:space:]]'),
+    decided_at timestamptz,
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, receipt_id),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id) REFERENCES tickets,
+    FOREIGN KEY (organization_id, workspace_id, reviewer_id) REFERENCES workspace_members (organization_id, workspace_id, id),
+    FOREIGN KEY (organization_id, workspace_id, receipt_id) REFERENCES operation_receipts (organization_id, workspace_id, id),
+    CHECK (num_nonnulls(reviewer_id, receipt_id, reason, decided_at) = CASE WHEN state = 'pending' THEN 0 ELSE 4 END),
+    CHECK (state <> 'approved' OR risk IN ('R1','R2') OR
+        (risk = 'R3' AND independent_review AND jsonb_typeof(evidence->'independentRef') = 'string'
+         AND coalesce(evidence->>'independentRef','') ~ '[^[:space:]]'))
+);
+CREATE INDEX ON repair_plans (organization_id, workspace_id, ticket_id, created_at DESC, id DESC);
+
+CREATE FUNCTION guard_plan_decision() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF (TG_OP = 'INSERT' AND NEW.state <> 'pending') OR
+       (TG_OP = 'UPDATE' AND (OLD.state <> 'pending' OR NEW.state = 'pending')) THEN
+        RAISE EXCEPTION 'invalid plan decision transition' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER decision BEFORE INSERT OR UPDATE ON repair_plans FOR EACH ROW EXECUTE FUNCTION guard_plan_decision();
+
 -- Connection credentials and grant approvals stay outside the application database.
 CREATE TABLE providers (
     organization_id uuid NOT NULL,
@@ -1821,7 +1869,7 @@ DECLARE
     tbl text;
     predicate text := 'organization_id = scope_id(''organization_id'') AND workspace_id = scope_id(''workspace_id'') AND scope_id(''user_id'') IS NOT NULL';
 BEGIN
-    FOREACH tbl IN ARRAY ARRAY['source_bindings','source_refs','tickets','tasks','task_attempts',
+    FOREACH tbl IN ARRAY ARRAY['source_bindings','source_refs','tickets','repair_plans','tasks','task_attempts',
                                'providers','agent_definitions','agent_instances',
                                'analysis_policies','agent_rules','agent_choices','agent_budgets',
                                'agent_charges','agent_trials','pm_results','pm_publications',
@@ -1840,13 +1888,18 @@ $$;
 -- Internal activity may bump row_version alone. Public workflow transitions
 -- must advance the report revision exactly once under the caller's row lock.
 CREATE FUNCTION guard_report() RETURNS trigger LANGUAGE plpgsql AS $$
+DECLARE
+    previous reports%ROWTYPE;
 BEGIN
     IF cardinality(NEW.reminded_days) <> (SELECT count(DISTINCT d) FROM unnest(NEW.reminded_days) d) THEN
         RAISE EXCEPTION 'invalid reminder days' USING ERRCODE = '23514';
     END IF;
     IF TG_OP = 'UPDATE' THEN
+        -- Assignment changes tracking responsibility without invalidating in-flight work.
+        previous := OLD;
+        previous.assignee_id := NEW.assignee_id;
         IF NEW.revision NOT BETWEEN OLD.revision AND OLD.revision + 1
-           OR (NEW.revision = OLD.revision AND NEW IS DISTINCT FROM OLD) THEN
+           OR (NEW.revision = OLD.revision AND NEW IS DISTINCT FROM previous) THEN
             RAISE EXCEPTION 'stale report revision' USING ERRCODE = '23514';
         END IF;
         IF NEW.confirmation_started_at IS NOT NULL AND
@@ -2004,6 +2057,7 @@ GRANT SELECT, INSERT, UPDATE (definition_id, policy_version, input_revision, con
     ON agent_choices TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (currency, max_tokens, max_cost, revision) ON agent_budgets TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (state, tokens, cost) ON agent_charges TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (state, reviewer_id, receipt_id, reason, decided_at) ON repair_plans TO airedale_app;
 GRANT SELECT, INSERT ON agent_trials, pm_results, pm_publications TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (created_at) ON agent_definitions TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (state, code_digest, credential_digest, last_seen_at) ON agent_instances TO airedale_app;

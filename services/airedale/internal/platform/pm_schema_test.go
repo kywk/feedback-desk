@@ -89,8 +89,36 @@ func checkPMStorage(t *testing.T, db *pgx.Conn, s Scope, ticket, report pgtype.U
 		}
 		deny("42501", "DELETE FROM pm_publications")
 		deny("42501", "UPDATE pm_results SET result='{}'")
+		// Reuse the ticket and rollback boundary after the worker-only assertions.
+		member, reviewer, receipt := NewID(), NewID(), NewID()
+		exec("INSERT INTO users(id,kind,display_name,platform_admin) VALUES($1,'human','reviewer',false)", s.UserID)
+		exec("INSERT INTO organization_members(id,organization_id,user_id,role,state) VALUES($1,$2,$3,'member','active')", member, o, s.UserID)
+		exec("INSERT INTO workspace_members(id,organization_id,workspace_id,member_id,state) VALUES($1,$2,$3,$4,'active')", reviewer, o, w, member)
+		exec("INSERT INTO member_roles(id,organization_id,workspace_id,member_id,role) VALUES($1,$2,$3,$4,'reviewer')", NewID(), o, w, reviewer)
+		exec("UPDATE reports SET assignee_id=$1 WHERE id=$2", reviewer, report)
+		deny("23514", "UPDATE reports SET assignee_id=NULL,takeover=true WHERE id=$1", report)
+		exec(`INSERT INTO operation_receipts(organization_id,workspace_id,id,operation_id,actor_ref,operation_key,action,target_ref,request_digest,state)
+		 VALUES($1,$2,$3,$3,'reviewer','key','controlTicket',$4,'digest','pending')`, o, w, receipt, ticket.String())
+		const plan = `INSERT INTO repair_plans(organization_id,workspace_id,id,ticket_id,round,source_revision,input_revision,
+		 control_version,binding_version,policy_version,plan_revision,scope,bases,evidence,risk,independent_review)
+		 VALUES($1,$2,$3,$4,1,'r1','i1',1,1,2,'v1','test',$5,'{"independentRef":"review"}',$6,$7)`
+		const approve = `UPDATE repair_plans SET state='approved', reviewer_id=$2,receipt_id=$3,reason='checked',decided_at=now() WHERE id=$1`
+		bases := `[{"repositoryId":"` + NewID().String() + `","revision":"base"}]`
+		deny("23514", plan, o, w, NewID(), ticket, "[]", "R1", false)
+		for _, risk := range []string{"R0", "R3", "R4"} {
+			id := NewID()
+			exec(plan, o, w, id, ticket, bases, risk, risk != "R3")
+			deny("23514", approve, id, reviewer, receipt)
+		}
+		id := NewID()
+		exec(plan, o, w, id, ticket, bases, "R3", true)
+		deny("42501", "UPDATE repair_plans SET plan_revision='v2'")
+		deny("23514", "UPDATE repair_plans SET state='approved' WHERE id=$1", id)
+		exec(approve, id, reviewer, receipt)
+		deny("23514", "UPDATE repair_plans SET state='rejected' WHERE id=$1", id)
+
 		exec("SELECT set_config('app.workspace_id',$1,true)", NewID().String())
-		for _, table := range []string{"agent_rules", "agent_choices", "agent_trials", "agent_budgets", "agent_charges", "analysis_policies", "pm_results", "pm_publications"} {
+		for _, table := range []string{"agent_rules", "agent_choices", "agent_trials", "agent_budgets", "agent_charges", "analysis_policies", "pm_results", "pm_publications", "repair_plans"} {
 			empty(table)
 		}
 		deny("42501", "INSERT INTO analysis_policies(organization_id,workspace_id,policy) VALUES($1,$2,'{}')", o, w)

@@ -94,13 +94,22 @@ function mountedOperations() {
   const entrypoint = read('../../services/webhook-receiver/cmd/receiver/main.go').replace(/^\s*\/\/.*$/gm, '')
   const main = entrypoint.match(/^func main\(\) \{\n([\s\S]*?)^\}/m)?.[1]
   const listener = entrypoint.match(/^func startRetention\(.*?\{\n([\s\S]*?)^\}/m)?.[1]
+  const config = entrypoint.match(/^func retentionConfig\(\).*?\{\n([\s\S]*?)^\}/m)?.[1]
   assert(main && main.includes('handler, e := relay.New(pool, routes)') && main.includes('mux.Handle("/", handler)') &&
     /^\tstartRetention\(pool\)$/m.test(main) && !main.includes('retention.Register('),
     'Check Receiver maintenance entry point')
-  assert(listener && listener.includes('!net.ParseIP(host).IsLoopback()') &&
+  // Follow the validated address, client CA and grants into the private server.
+  assert(config?.includes('addr := os.Getenv("RECEIVER_RETENTION_ADDR")') &&
+    config.includes('host, port, err := net.SplitHostPort(addr)') &&
+    config.includes('!net.ParseIP(host).IsLoopback()') &&
+    config.includes('!roots.AppendCertsFromPEM(pem)') && config.includes('grants.Validate() != nil') &&
+    /^\treturn addr, roots, grants, /m.test(config), 'Check Receiver maintenance configuration')
+  assert(listener && /^\taddr, roots, grants, \w+, err := retentionConfig\(\)\s+if err != nil \{\s+log.Fatal\(err\)/m.test(listener) &&
     /^\tmux := http.NewServeMux\(\)\n\tretention.Register\(mux, pool, grants\)$/m.test(listener) &&
-    listener.includes('Handler: mux') && listener.includes('ClientAuth: tls.RequireAndVerifyClientCert') &&
-    listener.includes('srv.ListenAndServeTLS('), 'Check Receiver maintenance listener')
+    listener.includes('srv := http.Server{Addr: addr, Handler: mux,') &&
+    listener.includes('TLSConfig: &tls.Config{MinVersion: tls.VersionTLS13, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: roots}') &&
+    listener.includes('srv.ListenAndServeTLS(os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY"))'),
+    'Check Receiver maintenance listener')
   const source = read('../../services/webhook-receiver/internal/retention/http.go')
   const register = source.match(/^func Register\(m \*http.ServeMux, .*?\{\n([\s\S]*?)^\}/m)?.[1]
   const prefix = register?.match(/^\tconst path = "([^"]+)"$/m)?.[1]

@@ -82,6 +82,7 @@ func handler(p *pgxpool.Pool) http.Handler {
 	}
 	registerAuth(route)
 	registerProjects(route)
+	registerMCP(route)
 	return mux
 }
 
@@ -205,7 +206,11 @@ func (q *request) parse(w http.ResponseWriter) {
 	q.key = r.Header.Get("Idempotency-Key")
 	q.match = r.Header.Get("If-Match")
 	require(q.match == "" || strongTag.MatchString(q.match), 400)
-	if r.Method != "GET" {
+	rpc := q.op == "reportMcp" || q.op == "claimMcp"
+	if rpc {
+		// MCP operation keys and revisions belong to the tool arguments.
+		require(len(r.Header.Values("Idempotency-Key")) == 0 && len(r.Header.Values("If-Match")) == 0, 400)
+	} else if r.Method != "GET" {
 		require(operationKey.MatchString(q.key), 400)
 	}
 	query, e := url.ParseQuery(r.URL.RawQuery)
@@ -232,7 +237,7 @@ func (q *request) parse(w http.ResponseWriter) {
 	require(utf8.Valid(b), 400)
 	if r.Method == "POST" || r.Method == "PUT" {
 		dec := json.NewDecoder(bytes.NewReader(b))
-		q.input = readObject(dec, 0)
+		q.input = readObject(dec, 0, rpc)
 		_, e = dec.Token()
 		require(e == io.EOF, 400)
 	} else {
@@ -241,7 +246,7 @@ func (q *request) parse(w http.ResponseWriter) {
 }
 
 // Decode each key once, including nested confirmation policy fields.
-func readObject(d *json.Decoder, depth int) object {
+func readObject(d *json.Decoder, depth int, rpc bool) object {
 	t, e := d.Token()
 	require(depth < 6 && e == nil && t == json.Delim('{'), 400)
 	m := object{}
@@ -252,6 +257,16 @@ func readObject(d *json.Decoder, depth int) object {
 		require(e == nil && ok && !exists, 400)
 		var raw json.RawMessage
 		require(d.Decode(&raw) == nil, 400)
+		if rpc && (depth == 0 && k == "id" || depth == 2 && (k == "leaseToken" || k == "limit")) && raw[0] != '"' {
+			var n *int64
+			require(json.Unmarshal(raw, &n) == nil && n != nil, 400)
+			m[k] = *n
+			continue
+		}
+		if rpc && depth == 2 && k == "cursor" && string(raw) == `""` {
+			m[k] = ""
+			continue
+		}
 		if depth == 1 && k == "reminderDays" {
 			var days []int
 			require(raw[0] == '[' && json.Unmarshal(raw, &days) == nil, 400)
@@ -271,7 +286,7 @@ func readObject(d *json.Decoder, depth int) object {
 		}
 		switch raw[0] {
 		case '{':
-			m[k] = readObject(json.NewDecoder(bytes.NewReader(raw)), depth+1)
+			m[k] = readObject(json.NewDecoder(bytes.NewReader(raw)), depth+1, rpc)
 		case '[':
 			var a []string
 			require(json.Unmarshal(raw, &a) == nil, 400)

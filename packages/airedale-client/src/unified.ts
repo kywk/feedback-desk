@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 30cd5ccd52602c48309d698227e4166092e339174bec34df6fa8d9cfd51ea51e
+// SHA-256: 1f9ce973cae79c3f1264aa8674be8fd3e417e0759d66778ebfd72f886156ae28
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -2492,7 +2492,7 @@ export interface components {
             userId: string;
             /** @enum {string} */
             kind: "api" | "cli";
-            scopes: ("tickets:read" | "tickets:write")[];
+            scopes: ("tickets:read" | "tickets:write" | "mcp")[];
             /** Format: date-time */
             expiresAt: string;
         } | {
@@ -2521,7 +2521,7 @@ export interface components {
             userId: string;
             /** @enum {string} */
             kind: "api" | "cli";
-            scopes: ("tickets:read" | "tickets:write")[];
+            scopes: ("tickets:read" | "tickets:write" | "mcp")[];
             /** Format: date-time */
             expiresAt: string;
             /** Format: date-time */

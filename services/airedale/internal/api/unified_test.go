@@ -253,11 +253,32 @@ func TestUnifiedPostgres(t *testing.T) {
 	call(200, "GET", "/me", s, "", nil)
 	call(401, "GET", "/auth/session", s, "", nil)
 	b := selectWS(login(human))
+	grantMCP := func(session, owner, kind string, want int) object {
+		return call(want, "POST", ws+"/tokens", session, "", object{"kind": kind, "scopes": []string{"mcp"}, "userId": owner, "expiresAt": time.Now().Add(time.Hour)})
+	}
+	grantMCP(a, principal["userId"].(string), "api", 403)
+	grantMCP(a, service, "service", 400)
+	grantMCP(a, user, "api", 403)
+	reportToken := grantMCP(b, user, "cli", 200)["accessToken"].(string)
+	checkDiscovery := func(path, bearer string, want int) {
+		t.Helper()
+		r := httptest.NewRequest("POST", path, strings.NewReader(`{"jsonrpc":"2.0","method":"tools/list","id":1}`))
+		r.Header.Set("Authorization", "Bearer "+bearer)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want || w.Header().Get("Cache-Control") != "no-store" || want == 200 && !strings.Contains(w.Body.String(), `"tools":[]`) {
+			t.Fatalf("%s discovery got %d want %d", path, w.Code, want)
+		}
+	}
+	checkDiscovery("/mcp", reportToken, 200)
+	checkDiscovery("/mcp", s, 403)
+	checkDiscovery("/api/v1/agents/claims", reportToken, 401)
 	for _, target := range []string{service, user} {
 		path := ws + "/members/" + target
 		call(200, "GET", path, a, "", nil)
 		call(200, "DELETE", path, a, tag, nil)
 	}
+	checkDiscovery("/mcp", reportToken, 401)
 	call(401, "GET", "/me", s, "", nil)
 	call(404, "GET", ws+"/tokens", b, "", nil)
 	path := ws + "/members/" + user

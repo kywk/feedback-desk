@@ -20,7 +20,7 @@
 - 請求確認會發布公開留言並進入 waiting。原報案人或限單憑證可送驗收，resolved 完成、unresolved 重開、help 轉人工。actions 和驗收使用 tickets:write，歷史使用 tickets:read。
 - R4 以 service 的 changes:read 續讀變更，tickets:read 讀原單、驗收與公開對話附件，messages:write 回寫公開留言。用該服務讀單的 ETag 及穩定操作鍵送件。接手或完成拒寫，交回及重開後須重新讀單與驗權。
 - 巡檢只用 inspection 權杖。inspection:read 取得摘要列及 etag，inspection:reply 管理團隊公開留言，inspection:confirm 請求確認。寫入使用該列 etag 作為 If-Match。
-- POST /mcp 使用 api 或 cli 權杖，同時要求 mcp 與工具對應的業務 scope。工具參數內帶 workspaceId，寫入帶 idempotencyKey，更新另帶 read_ticket 回傳的 etag 作為 ifMatch。tools.json 取自 OpenAPI McpRequest 的 tools/call 各組 name、arguments，將 arguments 展開引用後作為 inputSchema。
+- 整併版兩個 MCP 入口與可用範圍見[整併契約](../../../../contracts/unified/README.md)。歷史工具未掛載。
 - sh internal/api/test.sh 的 TestV07 包含 T08 與 V08 報案 MCP 測試，使用合成帳號與本機 HTTP，不啟動 Collie 或外部代理。
 
 ## T07 留言與附件

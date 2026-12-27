@@ -18,9 +18,20 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"regexp"
 	"syscall"
 	"time"
 )
+
+const (
+	claimsPath   = "/api/v1/agents/claims"
+	exchangePath = "/api/v1/agent-pairings/exchange"
+	cleanupPath  = "/api/v1/agents/cleanup"
+)
+
+var instanceID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+var receiptID = regexp.MustCompile("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+var credentialPattern = regexp.MustCompile("^[0-9a-f]{64}$")
 
 type object = map[string]any
 type client struct {
@@ -33,7 +44,7 @@ var unavailable = errors.New("unavailable")
 
 func key() string { var b [16]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
 
-func (c client) post(ctx context.Context, path string, payload any) ([]byte, error) {
+func (c client) post(ctx context.Context, path, operationKey string, payload any) ([]byte, error) {
 	b, err := json.Marshal(payload)
 	if err != nil {
 		return nil, err
@@ -44,7 +55,10 @@ func (c client) post(ctx context.Context, path string, payload any) ([]byte, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	if c.credential != "" {
+	if operationKey != "" {
+		req.Header.Set("Idempotency-Key", operationKey)
+	}
+	if path != exchangePath && c.credential != "" {
 		req.Header.Set("Authorization", "Bearer "+c.credential)
 	}
 	h := http.Client{Timeout: 10 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -56,20 +70,30 @@ func (c client) post(ctx context.Context, path string, payload any) ([]byte, err
 	if res.StatusCode >= 400 && res.StatusCode < 500 {
 		return nil, stopped
 	}
-	if res.StatusCode != 200 {
+	want := http.StatusOK
+	if path == cleanupPath {
+		want = http.StatusAccepted
+	}
+	if res.StatusCode != want {
 		return nil, unavailable
 	}
 	return io.ReadAll(io.LimitReader(res.Body, 3<<20))
 }
 func (c client) call(ctx context.Context, name string, args object, out any) error {
-	b, err := c.post(ctx, "", object{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": object{"name": name, "arguments": args}})
+	b, err := c.post(ctx, claimsPath, "", object{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": object{"name": name, "arguments": args}})
 	if err != nil {
 		return err
 	}
 	var msg struct {
-		Result struct{ StructuredContent json.RawMessage }
+		JSONRPC string
+		ID      int
+		Error   json.RawMessage
+		Result  struct{ StructuredContent json.RawMessage }
 	}
-	if json.Unmarshal(b, &msg) != nil || json.Unmarshal(msg.Result.StructuredContent, out) != nil {
+	if json.Unmarshal(b, &msg) != nil || msg.JSONRPC != "2.0" || msg.ID != 1 || msg.Error != nil {
+		return stopped
+	}
+	if json.Unmarshal(msg.Result.StructuredContent, out) != nil {
 		return unavailable
 	}
 	return nil
@@ -210,39 +234,75 @@ func (c client) flush(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if _, err = c.post(ctx, "/report", json.RawMessage(b)); err != nil {
+	var pending struct{ ReleaseRef string }
+	if json.Unmarshal(b, &pending) != nil || pending.ReleaseRef == "" {
+		return stopped
+	}
+	reply, err := c.post(ctx, cleanupPath, pending.ReleaseRef, json.RawMessage(b))
+	if err != nil {
 		return err
+	}
+	var receipt struct{ ReceiptID, State string }
+	if json.Unmarshal(reply, &receipt) != nil || !receiptID.MatchString(receipt.ReceiptID) || receipt.State != "reconciling" {
+		return unavailable
 	}
 	return os.Remove(c.journal)
 }
+func (c client) exchange(ctx context.Context, instance, code string) (string, error) {
+	if !instanceID.MatchString(instance) || code == "" {
+		return "", stopped
+	}
+	b, err := c.post(ctx, exchangePath, key(), object{"instanceRef": instance, "code": code})
+	if err != nil {
+		return "", err
+	}
+	var out struct{ Credential string }
+	if json.Unmarshal(b, &out) != nil || !credentialPattern.MatchString(out.Credential) {
+		return "", stopped
+	}
+	return out.Credential, nil
+}
+
+func bridgeOrigin(endpoint string) (string, error) {
+	u, err := url.Parse(endpoint)
+	if err != nil {
+		return "", stopped
+	}
+	ip := net.ParseIP(u.Hostname())
+	if u.Hostname() == "" || u.User != nil || endpoint != u.Scheme+"://"+u.Host+claimsPath || !(u.Scheme == "https" || u.Scheme == "http" && ip.IsLoopback()) {
+		return "", stopped
+	}
+	return u.Scheme + "://" + u.Host, nil
+}
+
 func main() {
-	endpoint := flag.String("endpoint", "", "HTTPS /bridge endpoint")
+	endpoint := flag.String("endpoint", "", "HTTPS /api/v1/agents/claims endpoint")
 	file := flag.String("credential", "", "private credential file")
 	runner := flag.String("runner", "", "absolute path to isolated runner")
 	pair := flag.Bool("pair", false, "read pairing code from stdin and exit")
+	instance := flag.String("instance-ref", "", "paired instance UUID for -pair")
 	flag.Parse()
-	u, err := url.Parse(*endpoint)
-	if err != nil {
-		log.Fatal("invalid endpoint")
-	}
-	ip := net.ParseIP(u.Hostname())
-	if u.Host == "" || u.User != nil || u.Path != "/bridge" || u.RawQuery != "" || u.Fragment != "" || !(u.Scheme == "https" || u.Scheme == "http" && ip.IsLoopback()) || *file == "" {
+	origin, err := bridgeOrigin(*endpoint)
+	if err != nil || *file == "" {
 		log.Fatal("invalid configuration")
 	}
-	c := client{endpoint: *endpoint, runner: *runner, journal: *file + ".pending", interval: 30 * time.Second}
+	c := client{endpoint: origin, runner: *runner, journal: *file + ".pending", interval: 30 * time.Second}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if *pair {
-		code, err := io.ReadAll(io.LimitReader(os.Stdin, 128))
-		var out struct{ Credential string }
-		if _, statErr := os.Lstat(*file); !os.IsNotExist(statErr) || err != nil || c.call(ctx, "task_pair", object{"code": string(bytes.TrimSpace(code))}, &out) != nil || len(out.Credential) != 64 || writeNew(*file, []byte(out.Credential)) != nil {
+		code, err := io.ReadAll(io.LimitReader(os.Stdin, 129))
+		if _, statErr := os.Lstat(*file); !os.IsNotExist(statErr) || err != nil || len(code) > 128 {
+			log.Fatal("pairing failed")
+		}
+		credential, err := c.exchange(ctx, *instance, string(bytes.TrimSpace(code)))
+		if err != nil || writeNew(*file, []byte(credential)) != nil {
 			log.Fatal("pairing failed")
 		}
 		return
 	}
 	b, err := os.ReadFile(*file)
 	info, statErr := os.Lstat(*file)
-	if statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || err != nil || len(b) != 64 || *runner == "" || (*runner)[0] != '/' {
+	if statErr != nil || !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 || err != nil || !credentialPattern.Match(b) || *runner == "" || (*runner)[0] != '/' {
 		log.Fatal("invalid credential or runner")
 	}
 	c.credential = string(b)

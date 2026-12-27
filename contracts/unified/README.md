@@ -2,9 +2,9 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
-## U1-03 本機掛載狀態
+## U2-02 本機掛載狀態
 
-169 個 HTTP 操作中，**32 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**137 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，仍為 `planned`。兩種狀態均不表示實站可用。
+169 個 HTTP 操作中，**34 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**135 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，仍為 `planned`。兩種狀態均不表示實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -15,10 +15,19 @@
 | 服務帳號 | `listServiceAccounts`、`createServiceAccount`、`readServiceAccount`、`updateServiceAccount` |
 | 工作區 | `listWorkspaces`、`createWorkspace`、`readWorkspace`、`updateWorkspace` |
 | 工作區權杖 | `issueToken`、`listTokens`、`readToken`、`revokeToken` |
+| MCP 入口 | `reportMcp`、`claimMcp` |
 
 `x-status` 以路由為單位。隔離 PostgreSQL 已驗證本機登入、切換、撤權與服務權杖，OIDC 使用合成供應者。範本套用、外部帳號綁定及原單讀取仍待整合。保存政策的獨立授權測試不計入掛載。各操作的完整選項、用戶端與實站證據須分別驗收。
 
 [驗證器](verify.cjs) 只追蹤入口呼叫的註冊函式，雙向核對 HTTP 方法、完整路徑、operationId 與 `x-status`。新增路由時同步更新契約和本表，再重產用戶端。清單按歷史來源展開，統計時以 target 去重。
+
+## U2-02 MCP 可用範圍
+
+兩個入口都用 POST，操作鍵與修訂放在工具參數，拒絕額外的 Idempotency-Key 與 If-Match 標頭。`local` 表示已掛載入口，`x-wave` 仍標出業務工具預計供應的波次。
+
+- 報案只走 `/mcp`。每次重驗工作區 api／cli 權杖與成員資格，另須 `mcp`。具 reporter、developer、reviewer 或 viewer 角色可為自己申請此範圍，用於握手和查詢空清單。一般工單權杖不得代用。讀取工具另需 tickets:read，寫入另需 tickets:write。U3 前不開放任何原單操作。
+- 領件只走 `/api/v1/agents/claims`。U4 配對驗證尚未交付，連探索也拒絕。工作區權杖、登入工作階段均不能領件。
+- Bridge 的 `-endpoint` 指向完整領件 URL。配對用 `-pair -instance-ref <UUIDv7>` 和標準輸入的一次性碼，送往同站 `/api/v1/agent-pairings/exchange`。清理送往同站 `/api/v1/agents/cleanup`，重送沿用 releaseRef 作為冪等鍵，取得 202 和 reconciling 收據才移除待送紀錄。這兩條路由仍為 planned，只用合成服務驗證接線。
 
 ## 操作對照與產生
 
@@ -36,7 +45,7 @@ make check-generated
 
 - 盤點依據含兩個 apps/*-cli/vite.config.mjs 白名單、services/airedale/internal/api、services/collie/internal 下的 ticket、identity、workspace、agentadmin、analysisapi、resolutionapi、repository、integration/mcp、兩端與 Receiver 的 retention，以及 runtimes/agent-bridge。caller 為呼叫介面分類，web/api 涵蓋供介面或一般 API 使用的操作。實際 CLI 收錄以白名單為準。
 - 報案 MCP 的 `x-tools` 指向對應 HTTP 操作，另驗各動作權限。工具寫入用 idempotencyKey，既有資源另帶 ifMatch。create_ticket 僅收直接報案，post_message 僅發公開留言，request_confirmation 限有權團隊。
-- 領件 MCP 與 Bridge 改由 claimMcp 提供 task_list、task_claim、task_heartbeat、task_tool_call、task_submit。task_pair 統一走 exchangeAgentPairing，需一次性 code 與 instanceRef。操作鍵綁嘗試、工具及輸入，心跳核對租約。reportCleanup 只受理查證，不能自行宣告已停止。合成試跑不得取得正式工具。派工端 dispatch、waiting_input、resume、cancel、reconcile 沿用[執行協定](../agents/operations.json)及[查證收據](../agents/receipt.schema.json)，不得由報案端呼叫。
+- 領件 MCP 與 Bridge 改由 claimMcp 提供 task_list、task_claim、task_heartbeat、task_tool_call、task_submit。配對只走 exchangeAgentPairing，需一次性 code 與 instanceRef。操作鍵綁嘗試、工具及輸入，心跳核對租約。reportCleanup 只受理查證，不能自行宣告已停止。合成試跑不得取得正式工具。派工端 dispatch、waiting_input、resume、cancel、reconcile 沿用[執行協定](../agents/operations.json)及[查證收據](../agents/receipt.schema.json)，不得由報案端呼叫。
 - PM、RD、Reviewer、QA 的 AgentInput、AgentResult 由 [四角色範例](../agents/examples.json) 交叉驗證。仍須遵循 [AI 接入](../../docs/requirements/ai-integration.md)，逐次重驗角色、來源、模型、工具、額度與外送。角色結果不能直接核准、發布或結案。
 
 ### 型別隔離

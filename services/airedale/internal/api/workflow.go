@@ -13,7 +13,6 @@ func registerWorkflow(add routes) {
 	const inspection = workspace + "/inspection/tickets"
 	add("GET "+inspection, "inspectTickets", inspect)
 	add("POST "+inspection+"/{ticketId}/actions", "inspectTicketAction", inspect)
-	add("POST /mcp", "reportMcp", mcp)
 }
 
 func history(q *request) {

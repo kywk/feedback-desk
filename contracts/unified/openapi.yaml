@@ -6308,7 +6308,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: report-mcp-and-tool
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: tool-arguments
@@ -10439,7 +10439,7 @@ paths:
         - task_heartbeat
         - task_tool_call
         - task_submit
-      x-status: planned
+      x-status: local
       x-idempotency: tool-arguments
       x-callers:
         - agent-mcp
@@ -12073,6 +12073,7 @@ components:
                 enum:
                   - tickets:read
                   - tickets:write
+                  - mcp
               minItems: 1
               uniqueItems: true
             expiresAt:
@@ -12169,6 +12170,7 @@ components:
                 enum:
                   - tickets:read
                   - tickets:write
+                  - mcp
               minItems: 1
               uniqueItems: true
             expiresAt:

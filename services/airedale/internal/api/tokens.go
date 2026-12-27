@@ -47,9 +47,12 @@ func (q *request) issueToken() {
 	scopes := m["scopes"].([]string)
 	kind := m["kind"].(string)
 	choices([]string{kind}, "api cli inspection service")
-	if kind == "inspection" {
+	switch kind {
+	case "inspection":
 		choices(scopes, "inspection:write")
-	} else {
+	case "api", "cli":
+		choices(scopes, "tickets:read tickets:write mcp")
+	case "service":
 		choices(scopes, "tickets:read tickets:write")
 	}
 	if kind == "service" {
@@ -82,7 +85,7 @@ func canIssue(roles, scopes []string) bool {
 		allowed := false
 		for _, role := range roles {
 			switch scope {
-			case "tickets:read":
+			case "mcp", "tickets:read":
 				allowed = role == "developer" || role == "reviewer" || role == "viewer" || role == "reporter"
 			case "tickets:write":
 				allowed = role == "developer" || role == "reporter"

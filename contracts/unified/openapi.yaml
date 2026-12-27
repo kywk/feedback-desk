@@ -3671,7 +3671,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -3722,7 +3722,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -3771,7 +3771,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -3828,7 +3828,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -3880,7 +3880,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -3930,7 +3930,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-or-workspace-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -3981,7 +3981,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -4030,7 +4030,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-or-workspace-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -4081,7 +4081,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -4131,7 +4131,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -4182,7 +4182,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -4231,7 +4231,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -4289,7 +4289,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -4336,7 +4336,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: platform-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -4392,7 +4392,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: platform-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -7775,7 +7775,7 @@ paths:
         - $ref: "#/components/parameters/AnalysisWorkspace"
       x-access: workspace-admin
       x-wave: U6
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E07
       x-idempotency: read
@@ -7813,7 +7813,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U6
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E07
       x-idempotency: operation-key
@@ -7852,7 +7852,7 @@ paths:
             $ref: "#/components/schemas/AnalysisID"
       x-access: workspace-admin
       x-wave: U6
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E07
       x-idempotency: read
@@ -7900,7 +7900,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U6
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E07
       x-idempotency: operation-key

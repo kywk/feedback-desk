@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -72,6 +73,10 @@ func (q *request) finish(secret bool) {
 
 // Do not persist a fast digest of a local user's password.
 func (q *request) fingerprint() string {
+	if q.op == "createSecret" || q.op == "rotateSecret" {
+		require(q.secretProof != "", 503)
+		return hash(q.secretProof, q.match)
+	}
 	if q.op == "createLocalUser" {
 		return hash(q.input["login"], q.input["displayName"])
 	}
@@ -102,7 +107,32 @@ func (q *request) saveGlobal(target, resource string) {
 }
 
 func readOperation(q *request) {
-	q.authorize("tickets:read")
+	// A grant receipt belongs to the organization administrator, independently
+	// of any ticket role or native source. Tokens remain ticket-scoped.
+	raw := strings.TrimPrefix(q.r.Header.Get("Authorization"), "Bearer ")
+	if len(raw) == 64 && !strings.Contains(raw, ".") {
+		q.authenticate()
+		role := q.enter()
+		q.actor = q.member
+		if role == "organization_admin" {
+			err := q.row(`SELECT jsonb_build_object('operationId',o.operation_id,'receiptId',o.id,
+ 'resourceId',g.id,'actorRef',o.actor_ref,'action',o.action,'updatedAt',o.updated_at,'state',o.state)
+ FROM operation_receipts o JOIN connection_grants g ON g.id::text=o.target_ref AND o.target_ref=o.result->>'resourceId'
+ AND g.workspace_id=o.workspace_id AND g.organization_id=o.organization_id
+ WHERE o.operation_id=$1 AND o.actor_ref=$2 AND o.action='revokeConnectionGrant' AND g.revoked_at IS NOT NULL`,
+				q.r.PathValue("operationId"), q.actor).Scan(&q.output)
+			if err == nil {
+				return
+			}
+			if !errors.Is(err, pgx.ErrNoRows) {
+				check(err)
+			}
+		}
+		require(canIssue(q.roles, []string{"tickets:read"}), 404)
+		q.nativeBinding()
+	} else {
+		q.authorize("tickets:read")
+	}
 	readAuthorizedOperation(q)
 }
 

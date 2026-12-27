@@ -43,7 +43,14 @@ func main() {
 		json.NewEncoder(os.Stdout).Encode(result)
 		return
 	}
-	handler, err := api.New(ctx, pool)
+	vault, reader, err := loadVault(ctx, pool.Config(), os.Getenv("AIREDALE_VAULT_CONFIG_FILE"), os.Getenv("AIREDALE_VAULT_DATABASE_URL"))
+	if err != nil {
+		log.Fatal("vault configuration refused")
+	}
+	if reader != nil {
+		defer reader.Close()
+	}
+	handler, err := api.NewWithVault(ctx, pool, vault)
 	if err != nil {
 		log.Fatal("database verification failed")
 	}

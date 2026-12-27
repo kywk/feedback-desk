@@ -11,6 +11,22 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const at = '2026-12-27T01:00:00Z'
   const workspace = { workspaceId: id(2) }
   const scope = { organizationId: id(1), ...workspace }
+  const metadata = { secretId: id(4), provider: 'builtin', keyVersion: id(5) }
+  for (const op of ['createSecret', 'rotateSecret']) {
+    valid(request(op), { provider: 'builtin', value: 'synthetic' })
+    valid(request(op), { provider: 'external', secretRef: 'test/key' })
+    reject(request(op), { provider: 'external', secretRef: 'test/key', value: 'synthetic' })
+    valid(response(op), metadata)
+    reject(response(op), { ...metadata, value: 'synthetic' })
+    reject(response(op), { ...metadata, secretRef: 'test/key' })
+  }
+  reject(request('rotateMasterKey'), { targetVersion: 'v2', key: 'synthetic' })
+  const grant = { connectionId: id(6), resourceRef: 'test', actions: ['read'] }
+  valid(request('grantConnection'), grant)
+  reject(request('grantConnection'), { ...grant, actions: ['read', 'read'] })
+  assert.equal(ops.get('probeConnection').requestBody, undefined)
+  valid(response('listRepositories'), [])
+  reject(response('listRepositories'), { items: [] })
   const change = request('switchWorkspace')
   valid(change, workspace)
   reject(change, {})

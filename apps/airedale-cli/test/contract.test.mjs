@@ -36,3 +36,17 @@ test('單一入口與操作清單涵蓋移轉表，產物不含舊品牌', () =>
     else assert.equal(detail, 'local 本機已掛載')
   }
 })
+
+test('U6 連線與程式庫已掛載，密鑰管理限 Web 與 API', () => {
+  for (const name of [
+    'listConnections', 'createConnection', 'readConnection', 'updateConnection', 'probeConnection',
+    'listConnectionGrants', 'grantConnection', 'readConnectionGrant', 'revokeConnectionGrant',
+    'listRepositories', 'createRepository', 'readRepository', 'replaceRepository',
+  ]) assert.equal(routes[name].availability, 'local', name)
+  for (const name of ['listSecrets', 'createSecret', 'readSecret', 'rotateSecret', 'readMasterKey', 'rotateMasterKey'])
+    assert.equal(Object.hasOwn(routes, name), false, name)
+  assert.equal(routes.createRepository.status, 201)
+  assert.equal(routes.listRepositories.output.type, 'array')
+  assert.equal(Object.hasOwn(routes.probeConnection.input.properties, 'body'), false)
+  assert.ok(routes.probeConnection.input.required.includes('If-Match'))
+})

@@ -48,8 +48,9 @@ const byTarget = new Map()
 function mountedOperations() {
   const api = '../../services/airedale/internal/api/'
   const entry = read(api + 'http.go')
-  const handler = entry.match(/^func handler\(.*?\{\n([\s\S]*?)^\}/m)?.[1]
-  assert(handler && entry.includes('return handler(p), nil'), 'Check unified API entry point')
+  const handler = entry.match(/^func handlerWithVault\(.*?\{\n([\s\S]*?)^\}/m)?.[1]
+  assert(handler && entry.includes('return NewWithVault(ctx, p, nil)') &&
+    entry.includes('return handlerWithVault(p, v), nil'), 'Check unified API entry point')
   const sources = fs.readdirSync(__dirname + '/' + api)
     .filter(file => file.endsWith('.go') && !file.endsWith('_test.go'))
     .map(file => read(api + file)).join('\n')

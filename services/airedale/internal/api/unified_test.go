@@ -27,6 +27,15 @@ func TestUnifiedRoutes(t *testing.T) {
 	}{
 		{"GET", "/workspaces", "", 404},
 		{"GET", "/projects", "", 404},
+		{"GET", "/organizations/" + id() + "/secrets/invalid", "", 400},
+		{"POST", "/organizations/" + id() + "/secrets", `{"value":"hidden","value":"other"}`, 400},
+		{"POST", "/organizations/" + id() + "/connections/" + id() + "/probe", "{}", 400},
+		{"GET", "/organizations/" + id() + "/connections/invalid", "", 400},
+		{"DELETE", "/workspaces/" + id() + "/connection-grants/invalid", "", 400},
+		{"GET", "/workspaces/" + id() + "/repositories/invalid", "", 400},
+		{"GET", "/workspaces/" + id() + "/repositories?limit=1", "", 400},
+		{"POST", "/workspaces/" + id() + "/repositories", `{"rules":[{"riskFloor":1.1}]}`, 400},
+		{"POST", "/workspaces/" + id() + "/repositories", `{"rules":[{"riskFloor":1,"riskFloor":0}]}`, 400},
 		{"POST", "/workspaces/" + id() + "/public/sessions", "{}", 400},
 		{"GET", "/workspaces/" + id() + "/tickets/not-a-uuid", "", 400},
 		{"GET", "/organizations/not-a-uuid/members", "", 400},
@@ -44,6 +53,43 @@ func TestUnifiedRoutes(t *testing.T) {
 		}
 		if tc.status == 400 && (w.Header().Get("Cache-Control") != "no-store" || !strings.Contains(w.Body.String(), "bad_request")) {
 			t.Fatal("unsafe error")
+		}
+	}
+}
+
+func TestManagementInputs(t *testing.T) {
+	for _, tc := range []struct{ op, body, required string }{
+		{"probeConnection", "", ""},
+		{"grantConnection", `{"actions":["read"]}`, "actions"},
+		{"updateConnection", `{"enabled":false}`, "enabled"},
+		{"createRepository", `{"stack":[],"dependencies":[],"rules":[{"riskFloor":0,"sources":[],"modules":[],"keywords":[]}]}`, "stack dependencies rules"},
+	} {
+		t.Run(tc.op, func(t *testing.T) {
+			r := httptest.NewRequest("POST", "/", strings.NewReader(tc.body))
+			r.Header.Set("Idempotency-Key", "test")
+			q := request{op: tc.op, r: r}
+			q.parse(httptest.NewRecorder())
+			fields(q.input, tc.required, "")
+			if tc.op == "createRepository" {
+				fields(q.input["rules"].([]object)[0], "riskFloor sources modules keywords", "")
+			}
+		})
+	}
+	for _, op := range []string{"createSecret", "rotateSecret"} {
+		q := request{op: op, secretProof: "synthetic", match: `"v1"`, input: object{"value": "hidden"}}
+		proof := q.fingerprint()
+		q.input = nil
+		if proof != q.fingerprint() {
+			t.Fatal("raw input used in secret fingerprint")
+		}
+		q.secretProof = "other"
+		if proof == q.fingerprint() {
+			t.Fatal("ignored vault proof")
+		}
+		q.secretProof = "synthetic"
+		q.match = `"v2"`
+		if proof == q.fingerprint() {
+			t.Fatal("ignored version")
 		}
 	}
 }

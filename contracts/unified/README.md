@@ -2,9 +2,9 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
-## U5-01 本機掛載狀態
+## U6-01a 本機掛載狀態
 
-170 個 HTTP 操作中，**106 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**64 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。兩種狀態均不表示實站可用。
+170 個 HTTP 操作中，**125 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**45 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。兩種狀態均不表示實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -26,11 +26,20 @@
 | 服務與試跑 | `registerAgentProvider`、`setAgentBinding`、`syncAgentCatalog`、`readAgentProvider`、`listAgentCatalog`、`startAgentTrial` |
 | 派工、稽核與預算 | `saveAgentRules`、`readAgentRules`、`activateAgentRules`、`listTicketAgents`、`selectTicketAgent`、`listAgentEvents`、`listAgentUsage`、`listAgentAudit`、`readBudget`、`replaceBudget` |
 | 人工決策與巡檢 | `readWorkbench`、`listDecisions`、`assistTicket`、`inspectTickets`、`inspectTicketAction` |
+| 密鑰與主金鑰 | `listSecrets`、`createSecret`、`readSecret`、`rotateSecret`、`readMasterKey`、`rotateMasterKey` |
+| 連線與授權 | `listConnections`、`createConnection`、`readConnection`、`updateConnection`、`probeConnection`、`listConnectionGrants`、`grantConnection`、`readConnectionGrant`、`revokeConnectionGrant` |
+| 程式庫 | `listRepositories`、`createRepository`、`readRepository`、`replaceRepository` |
 | 初判與政策 | `readAnalysis`、`readAnalysisPolicy`、`replaceAnalysisPolicy` |
 
 `x-status` 以路由為單位。隔離 PostgreSQL 已驗證本機登入、切換、撤權與服務權杖，OIDC 使用合成供應者。範本套用與外部帳號綁定仍待整合。保存政策的獨立授權測試不計入掛載。各操作的完整選項、用戶端與實站證據須分別驗收。
 
 [驗證器](verify.cjs) 只追蹤入口呼叫的註冊函式，雙向核對 HTTP 方法、完整路徑、operationId 與 `x-status`。新增路由時同步更新契約和本表，再重產用戶端。清單按歷史來源展開，統計時以 target 去重。
+
+## U6-01a 密鑰、連線與程式庫
+
+API 啟動時可同時提供 `AIREDALE_VAULT_CONFIG_FILE` 與 `AIREDALE_VAULT_DATABASE_URL`。前者是僅擁有者可讀寫的一般檔案絕對路徑，JSON 的 MAC 與 Keys 各版本採用相異的 32 位元組金鑰，以 base64 表示，須含 v1。External 按組織與參照指定受控檔案。後者使用同主機、埠與資料庫的獨立 airedale_vault 角色。兩者皆未提供時停用密鑰處理，只提供一項或設定無效時拒絕啟動。
+
+密鑰管理限 Web 與 API。組織管理員建立連線後，以 readConnection 的 ETag 呼叫 probeConnection，須帶操作鍵且不送本文。工作區連線授權由組織管理員授予或撤銷，工作區管理員亦可查詢。撤銷者可在仍有組織管理權時用 readOperation 查回條。程式庫由工作區管理員管理，listRepositories 直接回傳陣列，不分頁。
 
 ## U5-01 人工決策
 

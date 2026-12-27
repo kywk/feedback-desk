@@ -90,6 +90,20 @@ test('獨立產物只走公開 HTTP，憑證與錯誤本文不進輸出', async 
   await run('switchWorkspace', switchInput, 'POST', auth + '/workspace', { message: secret }, { issue: true, status: 401, fail: true })
   await run('readSession', {}, 'GET', auth, principal, { fail: true })
   await run('readSession', {}, 'GET', auth, principal, { headers: { etag: 'W/"weak"' }, fail: true })
+  const repositories = base + '/repositories'
+  const config = { name: 'sample', mode: 'local', locator: '/synthetic', baseBranch: 'main',
+    purpose: 'test', stack: [], dependencies: [], rules: [{ action: 'read', effect: 'allow',
+      pathPattern: 'src/**', riskFloor: 0, sources: [], modules: [], keywords: [] }] }
+  const repository = { repositoryId: id(), ruleVersion: 1, config }
+  const registered = await run('createRepository', { workspaceId, body: config }, 'POST', repositories,
+    repository, { status: 201, headers })
+  assert.equal(registered.etag, etag)
+  const listed = await run('listRepositories', { workspaceId }, 'GET', repositories, [repository], { headers })
+  assert.deepEqual(listed.data, [repository])
+  const grantId = id()
+  await run('revokeConnectionGrant', { workspaceId, grantId, 'If-Match': etag }, 'DELETE',
+    base + '/connection-grants/' + grantId, { operationId: id(), resourceId: grantId, state: 'recorded' })
+  assert.equal(calls.at(-1).bytes.length, 0)
   const policy = { enabled: true, mode: 'collaborative', maxRounds: 2, questionsPerRound: 3,
     routes: [{ role: 'pm', definitionId: id(), priority: 0, enabled: true }],
     autoScore: 8, maxRisk: 0, maxAttempts: 3, minutes: 30, maxParallel: 1, tokenBudget: 0, costLimit: '0' }

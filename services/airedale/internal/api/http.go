@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"airedale/internal/platform"
+	"airedale/internal/secrets"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -25,6 +26,9 @@ import (
 
 type object = map[string]any
 type request struct {
+	vault                            *secrets.Vault
+	secretProof                      string
+	array                            []object
 	platformAdmin                    bool
 	product, boundTicket, binding    string
 	selectedOrg, selectedWS          string
@@ -45,18 +49,26 @@ type request struct {
 type endpoint func(*request)
 
 func New(ctx context.Context, p *pgxpool.Pool) (http.Handler, error) {
+	return NewWithVault(ctx, p, nil)
+}
+
+func NewWithVault(ctx context.Context, p *pgxpool.Pool, v *secrets.Vault) (http.Handler, error) {
 	if err := platform.CheckSchema(ctx, p); err != nil {
 		return nil, err
 	}
-	return handler(p), nil
+	return handlerWithVault(p, v), nil
 }
 
 func handler(p *pgxpool.Pool) http.Handler {
+	return handlerWithVault(p, nil)
+}
+
+func handlerWithVault(p *pgxpool.Pool, vault *secrets.Vault) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", platform.Readiness(p))
 	route := func(pattern, op string, fn endpoint) {
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			q := &request{ctx: r.Context(), r: r, trace: id(), receipt: id(), op: op, status: 200, limit: 50}
+			q := &request{vault: vault, ctx: r.Context(), r: r, trace: id(), receipt: id(), op: op, status: 200, limit: 50}
 			err := transaction(q, p, func() { fn(q) }, w)
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "application/json")
@@ -68,7 +80,9 @@ func handler(p *pgxpool.Pool) http.Handler {
 				q.output = object{"requestId": q.trace, "code": errorCodes[q.status], "message": http.StatusText(q.status)}
 			} else if r.Method == "GET" || q.etag != "" {
 				if q.etag == "" {
-					if q.op == "downloadAttachment" {
+					if q.array != nil {
+						q.tag(q.array)
+					} else if q.op == "downloadAttachment" {
 						q.tag(q.binary)
 					} else {
 						q.tag(q.output)
@@ -88,12 +102,17 @@ func handler(p *pgxpool.Pool) http.Handler {
 				return
 			}
 			w.WriteHeader(q.status)
-			if q.output != nil {
+			if err == nil && q.array != nil {
+				json.NewEncoder(w).Encode(q.array)
+			} else if q.output != nil {
 				json.NewEncoder(w).Encode(q.output)
 			}
 		})
 	}
 	registerAuth(route)
+	registerVault(route)
+	registerConnections(route)
+	registerRepositories(route)
 	registerProjects(route)
 	registerMCP(route)
 	registerPairing(route)
@@ -220,7 +239,7 @@ var uuid = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-
 func (q *request) parse(w http.ResponseWriter) {
 	r := q.r
 	require(r.Method != "HEAD", 405)
-	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId", "taskId", "providerId", "id"} {
+	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId", "taskId", "providerId", "connectionId", "grantId", "repositoryId", "secretId", "id"} {
 		if v := r.PathValue(k); v != "" {
 			require(uuid7.MatchString(v), 400)
 			r.SetPathValue(k, strings.ToLower(v))
@@ -242,6 +261,7 @@ func (q *request) parse(w http.ResponseWriter) {
 	}
 	query, e := url.ParseQuery(r.URL.RawQuery)
 	require(e == nil, 400)
+	require(q.op != "listRepositories" || len(query) == 0, 400)
 	q.query = query
 	for k, v := range query {
 		require(len(v) == 1 && strings.TrimSpace(v[0]) != "", 400)
@@ -283,6 +303,10 @@ func (q *request) parse(w http.ResponseWriter) {
 	b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	require(e == nil, 413)
 	require(utf8.Valid(b), 400)
+	if q.op == "probeConnection" {
+		require(len(b) == 0, 400)
+		return
+	}
 	if q.op == "startPublicReport" {
 		require(len(b) == 0 && len(r.Header.Values("Authorization")) == 0, 400)
 		return
@@ -311,7 +335,7 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		require(d.Decode(&raw) == nil, 400)
 		integer := depth == 0 && slices.Contains([]string{"size", "instructionRevision", "concurrency", "leaseToken", "exitCode",
 			"version", "policyVersion", "maxTokens", "maxCost", "maxRounds", "questionsPerRound", "autoScore", "maxRisk", "maxAttempts", "minutes", "maxParallel", "tokenBudget", "costLimit", "tokenLimit", "priority"}, k) ||
-			depth == 1 && (k == "priority" || k == "tokenLimit" || k == "costLimit")
+			depth == 1 && (k == "riskFloor" || k == "priority" || k == "tokenLimit" || k == "costLimit")
 		rpcInteger := rpc && (depth == 0 && k == "id" ||
 			depth == 2 && (k == "leaseToken" || k == "limit") ||
 			depth == 5 && k == "score")
@@ -346,7 +370,7 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		case '{':
 			m[k] = readObject(json.NewDecoder(bytes.NewReader(raw)), depth+1, rpc)
 		case '[':
-			if depth == 0 && (k == "routes" || k == "candidates" || k == "bases") {
+			if depth == 0 && (k == "rules" || k == "routes" || k == "candidates" || k == "bases") {
 				arr := json.NewDecoder(bytes.NewReader(raw))
 				_, err := arr.Token()
 				check(err)
@@ -386,13 +410,13 @@ func fields(m object, required, optional string) {
 	for k, v := range m {
 		require(slices.Contains(allowed, k), 400)
 		switch k {
-		case "bases":
+		case "bases", "rules":
 			a, ok := v.([]object)
 			require(ok && len(a) > 0, 400)
-		case "roles", "scopes", "labels", "attachmentIds":
+		case "actions", "stack", "dependencies", "sources", "modules", "keywords", "roles", "scopes", "labels", "attachmentIds":
 			_, ok := v.([]string)
 			require(ok, 400)
-		case "size", "limit":
+		case "size", "limit", "riskFloor":
 			_, ok := v.(int64)
 			require(ok, 400)
 		case "environment", "params", "arguments", "report", "acceptance", "clientInfo", "capabilities":
@@ -401,7 +425,7 @@ func fields(m object, required, optional string) {
 		case "confirmationPolicy":
 			policy, ok := v.(object)
 			require(ok && len(policy) == 2 && policy["expireAfterDays"] != nil && policy["reminderDays"] != nil, 400)
-		case "preventAutoClose", "shared", "publicReporting", "autoTriage":
+		case "enabled", "preventAutoClose", "shared", "publicReporting", "autoTriage":
 			_, ok := v.(bool)
 			require(ok, 400)
 		default:

@@ -59,7 +59,21 @@ CREATE TABLE credentials (
     digest text NOT NULL,
     expires_at timestamptz NOT NULL,
     revoked_at timestamptz,
-    last_used_at timestamptz
+    last_used_at timestamptz,
+    organization_id uuid,
+    workspace_id uuid
+);
+
+CREATE TABLE identity_receipts (
+    id uuid PRIMARY KEY CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    actor_ref text NOT NULL,
+    operation_key text NOT NULL CHECK (operation_key ~ '[^[:space:]]'),
+    action text NOT NULL CHECK (action ~ '[^[:space:]]'),
+    target_ref text NOT NULL CHECK (target_ref ~ '[^[:space:]]'),
+    request_digest text NOT NULL CHECK (request_digest ~ '[^[:space:]]'),
+    result jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (actor_ref, action, target_ref, operation_key)
 );
 
 CREATE TABLE organization_members (
@@ -84,7 +98,11 @@ CREATE TABLE workspaces (
     state text NOT NULL,
     key_prefix text NOT NULL,
     next_number bigint NOT NULL,
-    public_reporting boolean NOT NULL
+    public_reporting boolean NOT NULL,
+    auto_triage boolean NOT NULL DEFAULT true,
+    default_product_id uuid CHECK (default_product_id::text ~ '^.{14}7...-[89ab]'),
+    confirmation_policy jsonb NOT NULL DEFAULT '{"reminderDays":[3,7],"expireAfterDays":14}'
+        CHECK (jsonb_typeof(confirmation_policy) = 'object')
 );
 
 CREATE TABLE workspace_members (
@@ -465,6 +483,9 @@ ALTER TABLE workspaces
     ADD CHECK (next_number > 0),
     ADD FOREIGN KEY (organization_id) REFERENCES organizations (id);
 
+ALTER TABLE credentials ADD FOREIGN KEY (organization_id, workspace_id)
+    REFERENCES workspaces (organization_id, id) MATCH FULL;
+
 CREATE UNIQUE INDEX ON workspace_members (organization_id, workspace_id, id);
 CREATE UNIQUE INDEX ON workspace_members (organization_id, workspace_id, member_id);
 CREATE INDEX ON workspace_members (organization_id, member_id);
@@ -751,6 +772,128 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
           AND o.state = 'active' AND w.state = 'active'
           AND r.role IN ('workspace_admin', 'developer', 'reviewer', 'viewer')
     )
+$$;
+
+-- Authentication must lock the matching session before the user is known.
+-- The digest alone never authorizes a write, even with SELECT FOR UPDATE.
+ALTER TABLE credentials ENABLE ROW LEVEL SECURITY;
+ALTER TABLE credentials FORCE ROW LEVEL SECURITY;
+CREATE POLICY principal ON credentials TO airedale_app
+    USING (user_id = scope_id('user_id') OR
+        (scope_id('user_id') IS NULL AND kind = 'session' AND revoked_at IS NULL
+         AND digest = nullif(current_setting('app.credential_digest', true), '')))
+    WITH CHECK (user_id = scope_id('user_id'));
+
+ALTER TABLE identity_receipts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE identity_receipts FORCE ROW LEVEL SECURITY;
+CREATE POLICY actor ON identity_receipts TO airedale_app
+    USING (actor_ref = scope_id('user_id')::text)
+    WITH CHECK (actor_ref = scope_id('user_id')::text);
+
+-- Discovery precedes tenant selection. Keep business RLS unchanged and index
+-- only the keys and flags needed for discovery. Each source INSERT creates
+-- exactly one entry. Composite FKs propagate revocation and role changes.
+ALTER TABLE organizations ADD UNIQUE (id, state);
+ALTER TABLE organization_members ADD UNIQUE (id, organization_id, user_id, role, state);
+ALTER TABLE workspaces ADD UNIQUE (id, organization_id, state);
+ALTER TABLE workspace_members ADD UNIQUE (id, organization_id, workspace_id, member_id, state);
+
+CREATE TABLE auth_org_index (
+    organization_id uuid PRIMARY KEY,
+    state text NOT NULL,
+    FOREIGN KEY (organization_id, state) REFERENCES organizations (id, state) ON UPDATE CASCADE
+);
+CREATE TABLE auth_member_index (
+    member_id uuid PRIMARY KEY,
+    organization_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    role text NOT NULL,
+    state text NOT NULL,
+    FOREIGN KEY (member_id, organization_id, user_id, role, state)
+        REFERENCES organization_members (id, organization_id, user_id, role, state) ON UPDATE CASCADE
+);
+CREATE INDEX ON auth_member_index (user_id, organization_id);
+CREATE TABLE auth_workspace_index (
+    workspace_id uuid PRIMARY KEY,
+    organization_id uuid NOT NULL,
+    state text NOT NULL,
+    FOREIGN KEY (workspace_id, organization_id, state)
+        REFERENCES workspaces (id, organization_id, state) ON UPDATE CASCADE
+);
+CREATE INDEX ON auth_workspace_index (organization_id);
+CREATE TABLE auth_assignment_index (
+    assignment_id uuid PRIMARY KEY,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    member_id uuid NOT NULL,
+    state text NOT NULL,
+    FOREIGN KEY (assignment_id, organization_id, workspace_id, member_id, state)
+        REFERENCES workspace_members (id, organization_id, workspace_id, member_id, state) ON UPDATE CASCADE
+);
+CREATE INDEX ON auth_assignment_index (member_id, workspace_id);
+
+CREATE FUNCTION index_auth_scope() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    CASE TG_TABLE_NAME
+        WHEN 'organizations' THEN
+            INSERT INTO auth_org_index VALUES (NEW.id, NEW.state);
+        WHEN 'organization_members' THEN
+            INSERT INTO auth_member_index VALUES (NEW.id, NEW.organization_id, NEW.user_id, NEW.role, NEW.state);
+        WHEN 'workspaces' THEN
+            INSERT INTO auth_workspace_index VALUES (NEW.id, NEW.organization_id, NEW.state);
+        WHEN 'workspace_members' THEN
+            INSERT INTO auth_assignment_index VALUES (NEW.id, NEW.organization_id, NEW.workspace_id, NEW.member_id, NEW.state);
+    END CASE;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER discover AFTER INSERT ON organizations FOR EACH ROW EXECUTE FUNCTION index_auth_scope();
+CREATE TRIGGER discover AFTER INSERT ON organization_members FOR EACH ROW EXECUTE FUNCTION index_auth_scope();
+CREATE TRIGGER discover AFTER INSERT ON workspaces FOR EACH ROW EXECUTE FUNCTION index_auth_scope();
+CREATE TRIGGER discover AFTER INSERT ON workspace_members FOR EACH ROW EXECUTE FUNCTION index_auth_scope();
+
+ALTER TABLE auth_member_index ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth_member_index FORCE ROW LEVEL SECURITY;
+CREATE POLICY discover ON auth_member_index TO airedale_app
+    USING (state = 'active' AND user_id = scope_id('user_id')
+        AND EXISTS (SELECT FROM users u WHERE u.id = scope_id('user_id') AND u.disabled_at IS NULL))
+    WITH CHECK (pg_trigger_depth() > 0 AND organization_id = scope_id('organization_id'));
+
+ALTER TABLE auth_org_index ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth_org_index FORCE ROW LEVEL SECURITY;
+CREATE POLICY discover ON auth_org_index TO airedale_app
+    USING (EXISTS (SELECT FROM users u WHERE u.id = scope_id('user_id') AND u.disabled_at IS NULL AND u.platform_admin)
+        OR (state = 'active' AND EXISTS (SELECT FROM auth_member_index m
+            WHERE m.organization_id = auth_org_index.organization_id)))
+    WITH CHECK (pg_trigger_depth() > 0 AND organization_id = scope_id('organization_id'));
+
+ALTER TABLE auth_assignment_index ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth_assignment_index FORCE ROW LEVEL SECURITY;
+CREATE POLICY discover ON auth_assignment_index TO airedale_app
+    USING (state = 'active' AND EXISTS (SELECT FROM auth_member_index m
+        WHERE m.member_id = auth_assignment_index.member_id AND m.organization_id = auth_assignment_index.organization_id))
+    WITH CHECK (pg_trigger_depth() > 0 AND organization_id = scope_id('organization_id')
+        AND workspace_id = scope_id('workspace_id'));
+
+ALTER TABLE auth_workspace_index ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth_workspace_index FORCE ROW LEVEL SECURITY;
+CREATE POLICY discover ON auth_workspace_index TO airedale_app
+    USING (EXISTS (SELECT FROM auth_org_index o JOIN auth_member_index m USING (organization_id)
+        WHERE o.organization_id = auth_workspace_index.organization_id AND o.state = 'active'
+        AND (m.role = 'organization_admin' OR (auth_workspace_index.state = 'active'
+            AND EXISTS (SELECT FROM auth_assignment_index a WHERE a.member_id = m.member_id
+                AND a.workspace_id = auth_workspace_index.workspace_id)))))
+    WITH CHECK (pg_trigger_depth() > 0 AND organization_id = scope_id('organization_id')
+        AND workspace_id = scope_id('workspace_id'));
+
+CREATE FUNCTION auth_organizations() RETURNS TABLE (organization_id uuid)
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT o.organization_id FROM auth_org_index o
+$$;
+CREATE FUNCTION auth_workspaces() RETURNS TABLE (organization_id uuid, workspace_id uuid)
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT w.organization_id, w.workspace_id FROM auth_workspace_index w
 $$;
 
 ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
@@ -1321,12 +1464,17 @@ GRANT UPDATE (lease_until, execution_ref, started_at, phase, receipt_id, reconci
 GRANT UPDATE (state, external_ref, result, checked_at) ON operation_receipts TO airedale_app;
 
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION scope_id(text), is_team_member() TO airedale_app;
+GRANT EXECUTE ON FUNCTION scope_id(text), is_team_member(), auth_organizations(), auth_workspaces() TO airedale_app;
 GRANT SELECT, INSERT ON
     organizations,
     users,
     identities,
     credentials,
+    identity_receipts,
+    auth_org_index,
+    auth_member_index,
+    auth_workspace_index,
+    auth_assignment_index,
     organization_members,
     workspaces,
     workspace_members,
@@ -1351,11 +1499,11 @@ GRANT SELECT, INSERT ON
     report_holds,
     rate_limits
 TO airedale_app;
+GRANT UPDATE (revoked_at, last_used_at) ON credentials TO airedale_app;
 GRANT UPDATE ON
     organizations,
     users,
     identities,
-    credentials,
     organization_members,
     workspaces,
     workspace_members,

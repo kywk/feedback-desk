@@ -1,0 +1,143 @@
+package platform
+
+import (
+	"errors"
+	"os"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+)
+
+// Exercise discovery as the application role before any tenant is selected.
+func TestSyntheticAuthScope(t *testing.T) {
+	if os.Getenv("AIREDALE_SYNTHETIC") != "1" {
+		t.Skip("run sh db/test.sh")
+	}
+	ctx := t.Context()
+	conn, err := pgx.Connect(ctx, "host=127.0.0.1 user=airedale_app sslmode=disable dbname=airedale")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(ctx)
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(ctx)
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := tx.Exec(ctx, q, args...); err != nil {
+			t.Fatal(q, err)
+		}
+	}
+	check := func(q string, args ...any) {
+		t.Helper()
+		var ok bool
+		if err := tx.QueryRow(ctx, q, args...).Scan(&ok); err != nil || !ok {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	deny := func(code, q string, args ...any) {
+		t.Helper()
+		exec("SAVEPOINT negative")
+		_, err := tx.Exec(ctx, q, args...)
+		var e *pgconn.PgError
+		if !errors.As(err, &e) || e.Code != code {
+			t.Fatalf("%s: want %s, got %v", q, code, err)
+		}
+		exec("ROLLBACK TO negative")
+		exec("RELEASE negative")
+	}
+	scope := func(u, o, w string) {
+		exec("SELECT set_config('app.user_id',$1,true),set_config('app.organization_id',$2,true),set_config('app.workspace_id',$3,true)", u, o, w)
+	}
+	u, admin, o, w, m, other := NewID().String(), NewID().String(), NewID().String(), NewID().String(), NewID().String(), NewID().String()
+	scope(u, o, w)
+	exec("INSERT INTO users(id,kind,display_name,platform_admin) VALUES($1,'human','member',false),($2,'human','admin',true)", u, admin)
+	const org = "INSERT INTO organizations(id,slug,name,state) VALUES($1,$1::uuid::text,'org',$2)"
+	exec(org, o, "active")
+	exec("INSERT INTO organization_members(id,organization_id,user_id,role,state) VALUES($1,$2,$3,'member','active')", m, o, u)
+	exec("INSERT INTO workspaces(id,organization_id,slug,name,state,key_prefix,next_number,public_reporting) VALUES($1,$2,'w','W','active','A',1,true)", w, o)
+	check(`SELECT auto_triage AND default_product_id IS NULL AND confirmation_policy='{"reminderDays":[3,7],"expireAfterDays":14}'::jsonb FROM workspaces`)
+	exec("INSERT INTO workspace_members(id,organization_id,workspace_id,member_id,state) VALUES($1,$2,$3,$4,'active')", NewID(), o, w, m)
+	deny("42501", "INSERT INTO auth_org_index VALUES ($1,'active')", NewID())
+	deny("42501", "UPDATE auth_member_index SET role='organization_admin'")
+	scope(admin, other, "")
+	exec(org, other, "disabled")
+
+	const empty = "SELECT NOT EXISTS(SELECT FROM auth_organizations()) AND NOT EXISTS(SELECT FROM auth_workspaces())"
+	const noWorkspace = "SELECT NOT EXISTS(SELECT FROM auth_workspaces())"
+	const visible = "SELECT count(*)=1 FROM auth_workspaces() WHERE organization_id=$1 AND workspace_id=$2"
+	scope("", "", "")
+	check(empty)
+	scope(NewID().String(), "", "")
+	check(empty)
+	scope(admin, "", "")
+	check("SELECT count(*)=2 FROM auth_organizations() WHERE organization_id IN ($1,$2)", o, other)
+	check(noWorkspace)
+	scope(u, "", "")
+	check("SELECT count(*)=1 AND bool_and(organization_id=$1) FROM auth_organizations()", o)
+	check(visible, o, w)
+	check("SELECT NOT EXISTS(SELECT FROM organizations) AND NOT EXISTS(SELECT FROM workspaces) AND NOT EXISTS(SELECT FROM workspace_members)")
+
+	const receipt = `INSERT INTO identity_receipts(id,actor_ref,action,target_ref,operation_key,request_digest,result)
+        VALUES($1,$2,'create','org','key','digest','{}')`
+	exec(receipt, NewID(), u)
+	deny("23505", receipt, NewID(), u)
+	deny("42501", receipt, NewID(), admin)
+	deny("42501", "UPDATE identity_receipts SET result='{}'")
+	deny("42501", "DELETE FROM identity_receipts")
+	scope(admin, "", "")
+	check("SELECT NOT EXISTS(SELECT FROM identity_receipts)")
+	exec(receipt, NewID(), admin)
+	scope(u, o, w)
+	check("SELECT count(*)=1 AND bool_and(actor_ref=$1) FROM identity_receipts", u)
+	const credential = `INSERT INTO credentials(id,user_id,kind,digest,expires_at,organization_id,workspace_id)
+        VALUES($1,$2,'session',$1::uuid::text,now()+interval '1 hour',$3,$4)`
+	session := NewID()
+	exec(credential, session, u, nil, nil)
+	exec(credential, NewID(), u, o, w)
+	deny("23503", credential, NewID(), u, o, nil)
+	deny("23503", credential, NewID(), u, nil, w)
+	deny("23503", credential, NewID(), u, other, w)
+	deny("42501", credential, NewID(), admin, nil, nil)
+	deny("42501", "UPDATE credentials SET workspace_id=NULL,organization_id=NULL")
+	scope("", "", "")
+	check("SELECT NOT EXISTS(SELECT FROM credentials) AND NOT EXISTS(SELECT FROM identity_receipts)")
+	exec("SELECT set_config('app.credential_digest',$1,true)", session.String())
+	check("SELECT id=$1 FROM credentials WHERE kind='session' FOR UPDATE", session)
+	check("SELECT count(*)=1 FROM credentials")
+	deny("42501", "UPDATE credentials SET revoked_at=now() WHERE id=$1", session)
+	scope(admin, "", "")
+	check("SELECT NOT EXISTS(SELECT FROM credentials)")
+	scope(u, o, w)
+	check("UPDATE credentials SET revoked_at=now() WHERE id=$1 RETURNING row_version=2", session)
+	scope("", "", "")
+	check("SELECT NOT EXISTS(SELECT FROM credentials)")
+	scope(u, o, w)
+
+	exec("UPDATE workspace_members SET state='suspended'")
+	check(noWorkspace)
+	exec("UPDATE organization_members SET role='organization_admin'")
+	exec("UPDATE workspaces SET state='disabled'")
+	check(visible, o, w)
+	exec("UPDATE organization_members SET role='member'")
+	exec("UPDATE workspace_members SET state='active'")
+	check(noWorkspace)
+	exec("UPDATE workspaces SET state='active'")
+	check(visible, o, w)
+	exec("UPDATE organization_members SET state='disabled'")
+	check(empty)
+	exec("UPDATE organization_members SET state='active'")
+	check(visible, o, w)
+	exec("UPDATE organizations SET state='suspended'")
+	check(empty)
+	exec("UPDATE organizations SET state='active'")
+	check(visible, o, w)
+	exec("UPDATE users SET disabled_at=now() WHERE id=$1", u)
+	check(empty)
+	scope(admin, "", "")
+	exec("UPDATE users SET disabled_at=now() WHERE id=$1", admin)
+	check(empty)
+}

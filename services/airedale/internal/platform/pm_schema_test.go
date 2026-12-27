@@ -120,11 +120,15 @@ func checkPMStorage(t *testing.T, db *pgx.Conn, s Scope, ticket, report pgtype.U
 		deny("23514", "UPDATE repair_plans SET state='rejected' WHERE id=$1", id)
 
 		checkEngineeringStorage(t, o, w, ticket, pmTask, id, exec, deny)
+		checkVerificationStorage(t, o, w, ticket, id, reviewer, exec, deny)
+		checkDeliveryStorage(t, tx, o, w, ticket, id, exec, deny)
 
 		exec("SELECT set_config('app.workspace_id',$1,true)", NewID().String())
-		for _, table := range []string{"agent_rules", "agent_choices", "agent_trials", "agent_budgets", "agent_charges", "analysis_policies", "pm_results", "pm_publications", "repair_plans", "engineering_steps"} {
+		for _, table := range []string{"agent_rules", "agent_choices", "agent_trials", "agent_budgets", "agent_charges", "analysis_policies", "pm_results", "pm_publications", "repair_plans", "engineering_steps",
+			"repair_deliveries", "repair_stops", "repair_verifications", "repair_invitations"} {
 			empty(table)
 		}
+		deny("42501", "INSERT INTO repair_stops(organization_id,workspace_id,ticket_id,plan_id) VALUES($1,$2,$3,$4)", o, w, ticket, id)
 		deny("42501", "INSERT INTO analysis_policies(organization_id,workspace_id,policy) VALUES($1,$2,'{}')", o, w)
 		return rollback
 	})
@@ -185,4 +189,79 @@ func checkEngineeringStorage(t *testing.T, org, workspace, ticket, pmTask, plan 
 	}
 	deny("42501", "UPDATE engineering_steps SET snapshot='{}'")
 	deny("42501", "DELETE FROM engineering_steps")
+}
+
+func checkVerificationStorage(t *testing.T, org, workspace, ticket, plan, actor pgtype.UUID,
+	exec func(string, ...any), deny func(string, string, ...any)) {
+	t.Helper()
+	const record = `INSERT INTO repair_verifications
+		(organization_id,workspace_id,ticket_id,plan_id,environment_id,id,actor_id,mode,state,
+		 deployment_digest,proof_id,evidence_digest,snapshot)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'sha256:'||repeat('a',64),$10,$11,$12)`
+	environment, proof := NewID(), NewID()
+	const digest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	exec(record, org, workspace, ticket, plan, environment, NewID(), actor, "inspect", "deployed", nil, nil, "{}")
+	deny("23503", record, org, workspace, NewID(), plan, environment, NewID(), actor, "inspect", "deployed", nil, nil, "{}")
+	deny("23514", record, org, workspace, ticket, plan, environment, NewID(), actor, "inspect", "passed", nil, nil, "{}")
+	deny("23514", record, org, workspace, ticket, plan, environment, NewID(), actor, "manual", "passed", nil, digest, "{}")
+	deny("23514", record, org, workspace, ticket, plan, environment, NewID(), actor, "whippet", "failed", proof, nil, "{}")
+	deny("23514", record, org, workspace, ticket, plan, environment, NewID(), actor, "whippet", "failed", proof, digest, "{}")
+	run := `{"proof":{"runId":"` + NewID().String() + `"}}`
+	exec(record, org, workspace, ticket, plan, environment, NewID(), actor, "whippet", "failed", proof, digest, run)
+	deny("23505", record, org, workspace, ticket, plan, environment, NewID(), actor, "whippet", "failed", NewID(), digest, run)
+	deny("23505", record, org, workspace, ticket, plan, environment, NewID(), actor, "manual", "passed", proof, digest, "{}")
+	exec(record, org, workspace, ticket, plan, environment, NewID(), actor, "manual", "passed", NewID(), digest, "{}")
+	deny("42501", "UPDATE repair_verifications SET state='passed'")
+	deny("42501", "DELETE FROM repair_verifications")
+}
+
+func checkDeliveryStorage(t *testing.T, tx pgx.Tx, org, workspace, ticket, plan pgtype.UUID,
+	exec func(string, ...any), deny func(string, string, ...any)) {
+	t.Helper()
+	const repository = "INSERT INTO repositories(organization_id,workspace_id,id,mode,config) VALUES($1,$2,$3,'local','{}')"
+	const intent = `INSERT INTO repair_deliveries
+		(organization_id,workspace_id,ticket_id,plan_id,repository_id,id,deploy_order,branch,base_commit,head_commit,request_digest,state)
+		VALUES($1,$2,$3,$4,$5,$6,$7,'repair/test',repeat('a',40),repeat('b',40),'sha256:'||repeat('c',64),$8)`
+	const advance = "UPDATE repair_deliveries SET state=$2,mr_ref=$3 WHERE id=$1"
+	first, second, id := NewID(), NewID(), NewID()
+	exec(repository, org, workspace, first)
+	exec(repository, org, workspace, second)
+	deny("23503", intent, org, workspace, ticket, plan, NewID(), id, 1, "pushing")
+	deny("23514", intent, org, workspace, ticket, plan, first, id, 1, "creating")
+	exec(intent, org, workspace, ticket, plan, first, id, 1, "pushing")
+	deny("23505", intent, org, workspace, ticket, plan, first, NewID(), 2, "pushing")
+	deny("23505", intent, org, workspace, ticket, plan, second, NewID(), 1, "pushing")
+	deny("42501", "UPDATE repair_deliveries SET branch='changed'")
+	deny("23514", advance, id, "creating", nil)
+	exec(advance, id, "pushed", nil)
+	exec(advance, id, "creating", nil)
+	deny("23514", advance, id, "pushed", nil)
+	deny("23514", advance, id, "open", nil)
+	exec(advance, id, "open", "mr-1")
+
+	const receipt = `INSERT INTO operation_receipts(organization_id,workspace_id,id,operation_id,actor_ref,operation_key,action,target_ref,request_digest,state)
+		VALUES($1,$2,$3,$3,'developer',$4,'invite',$5,'digest','pending')`
+	const invite = `INSERT INTO repair_invitations(organization_id,workspace_id,ticket_id,plan_id,environment_id,receipt_id,evidence_digest)
+		VALUES($1,$2,$3,$4,$5,$6,'sha256:'||repeat('b',64))`
+	env, original, retry := NewID(), NewID(), NewID()
+	exec(receipt, org, workspace, original, "one", ticket.String())
+	exec(receipt, org, workspace, retry, "two", ticket.String())
+	exec(invite, org, workspace, ticket, plan, env, original)
+	deny("23505", invite, org, workspace, ticket, plan, env, retry)
+	deny("23505", invite, org, workspace, ticket, plan, NewID(), original)
+	deny("42501", "DELETE FROM repair_invitations")
+
+	const stop = "INSERT INTO repair_stops(organization_id,workspace_id,ticket_id,plan_id) VALUES($1,$2,$3,$4)"
+	exec(stop, org, workspace, ticket, plan)
+	deny("23505", stop, org, workspace, ticket, plan)
+	deny("42501", "DELETE FROM repair_stops")
+	deny("23514", intent, org, workspace, ticket, plan, second, NewID(), 2, "pushing")
+	deny("23514", advance, id, "stopped", nil)
+	exec(advance, id, "stopped", "mr-1")
+	deny("23514", advance, id, "open", "mr-1")
+	deny("42501", "DELETE FROM repair_deliveries")
+	var version int64
+	if err := tx.QueryRow(t.Context(), "SELECT row_version FROM repair_deliveries WHERE id=$1 AND state='stopped' AND mr_ref='mr-1'", id).Scan(&version); err != nil || version != 5 {
+		t.Fatalf("stopped delivery version = %d, want 5: %v", version, err)
+	}
 }

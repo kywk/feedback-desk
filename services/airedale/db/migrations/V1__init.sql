@@ -2066,6 +2066,119 @@ CREATE TABLE repositories (
     CHECK ((mode='external') = (instance_id IS NOT NULL))
 );
 
+-- A plan and its receipts must identify the same ticket even within one workspace.
+ALTER TABLE repair_plans ADD UNIQUE (organization_id, workspace_id, ticket_id, id);
+
+-- A stop may precede the first repository intent. Keep it even if no intent exists.
+CREATE TABLE repair_stops (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    plan_id uuid NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (organization_id, workspace_id, ticket_id, plan_id),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id, plan_id)
+        REFERENCES repair_plans (organization_id, workspace_id, ticket_id, id)
+);
+
+CREATE TABLE repair_deliveries (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    plan_id uuid NOT NULL,
+    repository_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    deploy_order integer NOT NULL CHECK (deploy_order > 0),
+    branch text NOT NULL CHECK (branch ~ '[^[:space:]]'),
+    base_commit text NOT NULL CHECK (base_commit ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'),
+    head_commit text NOT NULL CHECK (head_commit ~ '^([0-9a-f]{40}|[0-9a-f]{64})$'),
+    request_digest text NOT NULL CHECK (request_digest ~ '^sha256:[0-9a-f]{64}$'),
+    mr_ref text CHECK (mr_ref ~ '^mr-[1-9][0-9]*$'),
+    state text NOT NULL DEFAULT 'pushing' CHECK (state IN ('pushing','pushed','creating','open','stopped')),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, plan_id, repository_id),
+    UNIQUE (organization_id, workspace_id, plan_id, deploy_order),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id, plan_id)
+        REFERENCES repair_plans (organization_id, workspace_id, ticket_id, id),
+    FOREIGN KEY (organization_id, workspace_id, repository_id) REFERENCES repositories,
+    CHECK (state = 'stopped' OR (state = 'open') = (mr_ref IS NOT NULL))
+);
+
+CREATE FUNCTION guard_repair_delivery() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.state <> 'pushing' OR NEW.row_version <> 1 THEN
+            RAISE EXCEPTION 'invalid delivery intent' USING ERRCODE = '23514';
+        END IF;
+    ELSIF NEW.state = 'stopped' THEN
+        IF OLD.state = 'stopped' OR NEW.mr_ref IS DISTINCT FROM OLD.mr_ref THEN
+            RAISE EXCEPTION 'invalid delivery stop' USING ERRCODE = '23514';
+        END IF;
+    ELSIF (OLD.state, NEW.state) NOT IN (('pushing','pushed'),('pushed','creating'),('creating','open')) THEN
+        RAISE EXCEPTION 'invalid repair delivery transition' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.state <> 'stopped' AND EXISTS (
+        SELECT FROM repair_stops WHERE (organization_id, workspace_id, ticket_id, plan_id)
+            = (NEW.organization_id, NEW.workspace_id, NEW.ticket_id, NEW.plan_id)
+    ) THEN
+        RAISE EXCEPTION 'repair stopped' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER transition BEFORE INSERT OR UPDATE ON repair_deliveries FOR EACH ROW
+    EXECUTE FUNCTION guard_repair_delivery();
+
+CREATE TABLE repair_invitations (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    plan_id uuid NOT NULL,
+    environment_id uuid NOT NULL,
+    receipt_id uuid NOT NULL,
+    evidence_digest text NOT NULL CHECK (evidence_digest ~ '^sha256:[0-9a-f]{64}$'),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (organization_id, workspace_id, ticket_id, plan_id, environment_id, evidence_digest),
+    UNIQUE (organization_id, workspace_id, receipt_id),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id, plan_id)
+        REFERENCES repair_plans (organization_id, workspace_id, ticket_id, id),
+    FOREIGN KEY (organization_id, workspace_id, receipt_id)
+        REFERENCES operation_receipts (organization_id, workspace_id, id)
+);
+
+CREATE TABLE repair_verifications (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    plan_id uuid NOT NULL,
+    environment_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    actor_id uuid NOT NULL,
+    mode text NOT NULL CHECK (mode IN ('inspect','whippet','manual')),
+    state text NOT NULL CHECK (state IN ('deployed','passed','failed','inconclusive')),
+    deployment_digest text NOT NULL CHECK (deployment_digest ~ '^sha256:[0-9a-f]{64}$'),
+    evidence_digest text CHECK (evidence_digest ~ '^sha256:[0-9a-f]{64}$'),
+    proof_id uuid,
+    snapshot jsonb NOT NULL CHECK (jsonb_typeof(snapshot) = 'object'),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, proof_id),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id, plan_id)
+        REFERENCES repair_plans (organization_id, workspace_id, ticket_id, id),
+    FOREIGN KEY (organization_id, workspace_id, actor_id)
+        REFERENCES workspace_members (organization_id, workspace_id, id),
+    CHECK (mode <> 'whippet' OR coalesce(snapshot #>> '{proof,runId}', '') ~
+        '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'),
+    CHECK ((mode = 'inspect') = (state = 'deployed')),
+    CHECK (num_nonnulls(proof_id, evidence_digest) = CASE WHEN mode = 'inspect' THEN 0 ELSE 2 END)
+);
+CREATE UNIQUE INDEX ON repair_verifications (organization_id, workspace_id, (snapshot #>> '{proof,runId}'))
+    WHERE mode = 'whippet';
+CREATE INDEX ON repair_verifications (organization_id, workspace_id, plan_id, environment_id, created_at DESC, id DESC);
+
 ALTER TABLE vault_secrets ENABLE ROW LEVEL SECURITY;
 ALTER TABLE vault_secrets FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant ON vault_secrets TO airedale_app
@@ -2105,11 +2218,12 @@ BEGIN
                                'providers','agent_definitions','agent_instances',
                                'analysis_policies','agent_rules','agent_choices','agent_budgets',
                                'agent_charges','agent_trials','pm_results','pm_publications','engineering_steps',
+                               'repair_deliveries','repair_stops','repair_verifications','repair_invitations',
                                'connection_grants','repositories','notification_endpoints','subscriptions','notifications'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
         EXECUTE format('CREATE POLICY tenant ON %I TO airedale_app USING (%s) WITH CHECK (%s)', tbl, predicate, predicate);
-        IF tbl IN ('source_bindings','tickets','task_attempts','providers','agent_definitions','agent_instances',
+        IF tbl IN ('source_bindings','tickets','repair_deliveries','task_attempts','providers','agent_definitions','agent_instances',
                    'connection_grants','repositories','notification_endpoints','subscriptions','notifications') THEN
             EXECUTE format('CREATE TRIGGER version BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION bump_version()', tbl);
         END IF;
@@ -2281,6 +2395,8 @@ GRANT SELECT, UPDATE (created_at) ON notification_endpoints TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (enabled) ON subscriptions TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (state, attempts, next_attempt_at) ON notifications TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (output, plan_id, proofs, state) ON engineering_steps TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (state, mr_ref) ON repair_deliveries TO airedale_app;
+GRANT SELECT, INSERT ON repair_stops, repair_verifications, repair_invitations TO airedale_app;
 GRANT UPDATE (write_blocked) ON tasks TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (enabled, binding_state, parent_ref, subproject_ref, sync_state,
     last_success_at, catalog, dispatch_allowed, connection_version) ON providers TO airedale_app;

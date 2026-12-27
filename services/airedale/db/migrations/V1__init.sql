@@ -1289,6 +1289,13 @@ CREATE TABLE source_bindings (
     workspace_id uuid NOT NULL,
     id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
     kind text NOT NULL CHECK (kind IN ('native','jira','gitlab')),
+    grant_id uuid,
+    connection_id uuid,
+    project_ref text CHECK (project_ref ~ '\S'),
+    config jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(config)='object'),
+    deleted_at timestamptz CHECK (isfinite(deleted_at)),
+    CHECK ((kind='native' AND grant_id IS NULL AND connection_id IS NULL AND project_ref IS NULL)
+        OR (kind<>'native' AND grant_id IS NOT NULL AND connection_id IS NOT NULL AND project_ref IS NOT NULL)),
     enabled boolean NOT NULL DEFAULT true,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
@@ -1298,6 +1305,9 @@ CREATE TABLE source_bindings (
     FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id)
 );
 
+CREATE UNIQUE INDEX active_source ON source_bindings
+    (organization_id,workspace_id,connection_id,project_ref) WHERE deleted_at IS NULL;
+
 CREATE TABLE source_refs (
     organization_id uuid NOT NULL,
     workspace_id uuid NOT NULL,
@@ -1305,6 +1315,10 @@ CREATE TABLE source_refs (
     binding_id uuid NOT NULL,
     kind text NOT NULL,
     external_id text NOT NULL CHECK (external_id ~ '[^[:space:]]'),
+    external_updated_at timestamptz,
+    external_closed boolean NOT NULL DEFAULT false,
+    external_deleted boolean NOT NULL DEFAULT false,
+    external_snapshot jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(external_snapshot)='object'),
     report_id uuid,
     PRIMARY KEY (organization_id, workspace_id, id),
     UNIQUE (organization_id, workspace_id, binding_id, external_id),
@@ -2209,12 +2223,210 @@ GRANT SELECT, INSERT (organization_id,workspace_id,id,connection_id,instance_key
 GRANT SELECT, INSERT (organization_id,workspace_id,id,grant_id,instance_id,mode,config),
     UPDATE (grant_id,instance_id,mode,config) ON repositories TO airedale_app;
 
+-- External bindings pin an immutable workspace grant and connection. Polling
+-- advances independent state so a heartbeat never invalidates a running task.
+ALTER TABLE connection_grants ADD UNIQUE (organization_id,workspace_id,id,connection_id);
+ALTER TABLE source_bindings ADD FOREIGN KEY (organization_id,workspace_id,grant_id,connection_id)
+    REFERENCES connection_grants (organization_id,workspace_id,id,connection_id);
+
+CREATE FUNCTION guard_source_binding() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF TG_OP='UPDATE' THEN
+        IF OLD.deleted_at IS NULL THEN RETURN NEW; END IF;
+    ELSIF NEW.kind='native' OR EXISTS (
+        SELECT FROM connection_grants g JOIN connections c
+          ON (c.organization_id,c.id,c.instance_key)=(g.organization_id,g.connection_id,g.instance_key)
+        WHERE (g.organization_id,g.workspace_id,g.id,g.connection_id)=
+              (NEW.organization_id,NEW.workspace_id,NEW.grant_id,NEW.connection_id)
+          AND c.kind=NEW.kind AND c.enabled AND g.revoked_at IS NULL
+        FOR SHARE OF g,c
+    ) THEN RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'invalid source binding' USING ERRCODE='23514';
+END
+$$;
+CREATE TRIGGER guard BEFORE INSERT OR UPDATE ON source_bindings FOR EACH ROW EXECUTE FUNCTION guard_source_binding();
+
+CREATE TABLE source_sync (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    binding_id uuid NOT NULL,
+    watermark timestamptz,
+    last_poll timestamptz,
+    health text NOT NULL DEFAULT 'unknown' CHECK (health IN ('unknown','ready','degraded','unavailable','disabled')),
+    binding_version bigint NOT NULL CHECK (binding_version > 0),
+    connection_version bigint NOT NULL CHECK (connection_version > 0),
+    grant_version bigint NOT NULL CHECK (grant_version > 0),
+    PRIMARY KEY (organization_id,workspace_id,binding_id),
+    FOREIGN KEY (organization_id,workspace_id,binding_id) REFERENCES source_bindings
+);
+
+CREATE TABLE source_imports (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    binding_id uuid NOT NULL,
+    binding_version bigint NOT NULL CHECK (binding_version > 0),
+    from_at timestamptz NOT NULL,
+    until_at timestamptz NOT NULL,
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','running','completed','failed')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (isfinite(from_at) AND isfinite(until_at) AND from_at < until_at),
+    PRIMARY KEY (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id,binding_id) REFERENCES source_bindings
+);
+
+CREATE TABLE source_deliveries (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    connection_id uuid NOT NULL,
+    event_id text NOT NULL CHECK (event_id ~ '\S'),
+    receipt_id uuid NOT NULL,
+    PRIMARY KEY (organization_id,workspace_id,connection_id,event_id),
+    FOREIGN KEY (organization_id,connection_id) REFERENCES connections,
+    FOREIGN KEY (organization_id,workspace_id,receipt_id) REFERENCES operation_receipts (organization_id,workspace_id,id)
+);
+
+CREATE TABLE source_changes (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    seq bigint GENERATED ALWAYS AS IDENTITY,
+    binding_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    event_key text NOT NULL CHECK (event_key ~ '\S'),
+    source_revision text NOT NULL CHECK (source_revision ~ '\S'),
+    kind text NOT NULL CHECK (kind ~ '\S'),
+    comment_id text,
+    occurred_at timestamptz NOT NULL,
+    PRIMARY KEY (organization_id,workspace_id,id),
+    UNIQUE (organization_id,workspace_id,binding_id,event_key),
+    FOREIGN KEY (organization_id,workspace_id,binding_id) REFERENCES source_bindings,
+    FOREIGN KEY (organization_id,workspace_id,ticket_id) REFERENCES tickets
+);
+CREATE INDEX ON source_changes (organization_id,workspace_id,ticket_id,seq);
+
+CREATE FUNCTION guard_source_change() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT FROM tickets t JOIN source_refs r
+          ON (r.organization_id,r.workspace_id,r.id)=(t.organization_id,t.workspace_id,t.source_ref_id)
+        WHERE (t.organization_id,t.workspace_id,t.id,r.binding_id)=
+              (NEW.organization_id,NEW.workspace_id,NEW.ticket_id,NEW.binding_id)
+    ) THEN
+        RAISE EXCEPTION 'source change does not match ticket' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER guard BEFORE INSERT ON source_changes FOR EACH ROW EXECUTE FUNCTION guard_source_change();
+
+CREATE TABLE external_accounts (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    member_id uuid NOT NULL,
+    connection_id uuid NOT NULL,
+    instance_key text NOT NULL CHECK (instance_key ~ '\S'),
+    external_user_id text NOT NULL CHECK (external_user_id ~ '\S'),
+    verified_at timestamptz NOT NULL,
+    revoked_at timestamptz CHECK (isfinite(revoked_at)),
+    row_version bigint NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id,member_id) REFERENCES workspace_members (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,connection_id) REFERENCES connections
+);
+CREATE UNIQUE INDEX active_external_account ON external_accounts
+    (organization_id,workspace_id,instance_key,external_user_id) WHERE revoked_at IS NULL;
+
+CREATE FUNCTION guard_external_account() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL THEN
+        RAISE EXCEPTION 'invalid account revocation' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER guard BEFORE UPDATE ON external_accounts FOR EACH ROW EXECUTE FUNCTION guard_external_account();
+
+CREATE TABLE cases (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    actor_id uuid NOT NULL,
+    reason text NOT NULL CHECK (reason ~ '\S'),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id,actor_id) REFERENCES workspace_members (organization_id,workspace_id,id)
+);
+
+CREATE TABLE case_links (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    case_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    actor_id uuid NOT NULL,
+    active boolean NOT NULL,
+    row_version bigint NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id,workspace_id,case_id,ticket_id),
+    FOREIGN KEY (organization_id,workspace_id,case_id) REFERENCES cases,
+    FOREIGN KEY (organization_id,workspace_id,ticket_id) REFERENCES tickets,
+    FOREIGN KEY (organization_id,workspace_id,actor_id) REFERENCES workspace_members (organization_id,workspace_id,id)
+);
+CREATE INDEX ON case_links (organization_id,workspace_id,ticket_id);
+
+CREATE FUNCTION bump_case_link() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.row_version := OLD.row_version + 1;
+    NEW.updated_at := clock_timestamp();
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER version BEFORE UPDATE ON case_links FOR EACH ROW EXECUTE FUNCTION bump_case_link();
+
+-- A review appends the next revision. The primary key serializes competing
+-- decisions, and the predecessor FK prevents gaps even on a multi-row insert.
+CREATE TABLE knowledge_versions (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    knowledge_id uuid NOT NULL CHECK (knowledge_id::text ~ '^.{14}7...-[89ab]'),
+    revision bigint NOT NULL CHECK (revision > 0),
+    previous_revision bigint GENERATED ALWAYS AS (nullif(revision - 1,0)) STORED,
+    title text NOT NULL CHECK (title ~ '\S'),
+    body text NOT NULL CHECK (body ~ '\S'),
+    source_refs text[] NOT NULL CHECK (cardinality(source_refs)>0 AND array_position(source_refs,NULL) IS NULL),
+    state text NOT NULL CHECK (state IN ('candidate','confirmed','rejected')),
+    actor_id uuid NOT NULL,
+    reason text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    CHECK (revision > 1 OR state='candidate'),
+    PRIMARY KEY (organization_id,workspace_id,knowledge_id,revision),
+    FOREIGN KEY (organization_id,workspace_id,knowledge_id,previous_revision) REFERENCES knowledge_versions,
+    FOREIGN KEY (organization_id,workspace_id,actor_id) REFERENCES workspace_members (organization_id,workspace_id,id)
+);
+
+GRANT SELECT, INSERT ON source_deliveries, source_changes, cases, knowledge_versions TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (watermark,last_poll,health,binding_version,connection_version,grant_version)
+    ON source_sync TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (state) ON source_imports TO airedale_app;
+GRANT SELECT, INSERT (organization_id,workspace_id,id,member_id,connection_id,instance_key,external_user_id,verified_at),
+    UPDATE (revoked_at) ON external_accounts TO airedale_app;
+GRANT SELECT, INSERT (organization_id,workspace_id,case_id,ticket_id,actor_id,active),
+    UPDATE (actor_id,active) ON case_links TO airedale_app;
+GRANT UPDATE (external_updated_at,external_closed,external_deleted,external_snapshot) ON source_refs TO airedale_app;
+
 DO $$
 DECLARE
     tbl text;
     predicate text := 'organization_id = scope_id(''organization_id'') AND workspace_id = scope_id(''workspace_id'') AND scope_id(''user_id'') IS NOT NULL';
 BEGIN
-    FOREACH tbl IN ARRAY ARRAY['source_bindings','source_refs','tickets','repair_plans','tasks','task_attempts',
+    FOREACH tbl IN ARRAY ARRAY['source_sync','source_imports','source_deliveries','source_changes',
+                               'external_accounts','cases','case_links','knowledge_versions',
+                               'source_bindings','source_refs','tickets','repair_plans','tasks','task_attempts',
                                'providers','agent_definitions','agent_instances',
                                'analysis_policies','agent_rules','agent_choices','agent_budgets',
                                'agent_charges','agent_trials','pm_results','pm_publications','engineering_steps',
@@ -2223,7 +2435,7 @@ BEGIN
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
         EXECUTE format('CREATE POLICY tenant ON %I TO airedale_app USING (%s) WITH CHECK (%s)', tbl, predicate, predicate);
-        IF tbl IN ('source_bindings','tickets','repair_deliveries','task_attempts','providers','agent_definitions','agent_instances',
+        IF tbl IN ('external_accounts','source_bindings','tickets','repair_deliveries','task_attempts','providers','agent_definitions','agent_instances',
                    'connection_grants','repositories','notification_endpoints','subscriptions','notifications') THEN
             EXECUTE format('CREATE TRIGGER version BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION bump_version()', tbl);
         END IF;
@@ -2412,7 +2624,7 @@ GRANT SELECT, INSERT, UPDATE (created_at) ON agent_definitions TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (state, code_digest, credential_digest, last_seen_at) ON agent_instances TO airedale_app;
 GRANT SELECT, INSERT, DELETE ON auth_agent_index TO airedale_app;
 GRANT EXECUTE ON FUNCTION auth_agent_instance(text) TO airedale_app;
-GRANT UPDATE (enabled) ON source_bindings TO airedale_app;
+GRANT UPDATE (enabled,config,deleted_at) ON source_bindings TO airedale_app;
 GRANT UPDATE (source_revision, input_revision, round, control, control_version, write_blocked,
               progress, summary, classification, severity, due_at) ON tickets TO airedale_app;
 GRANT UPDATE (lease_until, execution_ref, started_at, phase, receipt_id, reconciliation_id,

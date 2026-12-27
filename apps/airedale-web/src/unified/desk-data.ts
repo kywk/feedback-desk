@@ -56,6 +56,7 @@ export async function tickets(ctx: PageContext, filters: Filters, cursor: string
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query)) params.set(key, String(value))
   const { data } = await ctx.request<Results>('/tickets?' + params)
+  ctx.signal.throwIfAborted()
   for (const row of data.items) id(row.ticketId)
   return data
 }
@@ -101,6 +102,13 @@ export async function readTicket(ctx: PageContext, ticketId: string, signal: Abo
 export async function readDetail(ctx: PageContext, ticketId: string, signal: AbortSignal) {
   const { ticket, etag } = await readTicket(ctx, ticketId, signal)
   const messages = await all<Schema['ReportingMessage']>(ctx, '/tickets/' + ticketId + '/messages', signal)
+  if (ticket.sourceKind === 'jira' || ticket.sourceKind === 'gitlab') {
+    const roles = ctx.workspace.roles
+    const writer = roles.includes('developer') || roles.includes('reviewer') || roles.includes('reporter')
+    const allowedActions = ticket.allowedActions.filter(action =>
+      action === 'reply' ? writer : action === 'reconcile' && roles.includes('developer') && ctx.page !== 'reports')
+    return { ticket: { ...ticket, allowedActions }, messages: messages.filter(m => m.visibility === 'public'), etag }
+  }
   return { ticket, messages, etag }
 }
 

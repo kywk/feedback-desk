@@ -78,7 +78,7 @@ test('公開連結限定工作區與產品，限單憑證不能放進網址', ()
 test('工作台依授權入口帶入查詢，逾期與優先度分開，游標只編碼一次', async () => {
   const { tickets, initialFilters } = await import('./src/unified/desk-data.ts')
   const urls = []
-  const ctx = { principal: { userId }, request: async url => {
+  const ctx = { signal, principal: { userId }, request: async url => {
     urls.push(url)
     return { data: { items: [] } }
   } }
@@ -276,4 +276,31 @@ test('工作區能力只能縮減單筆授權，停用分析仍可人工接手�
   const limited = restrictActions(ticket, { capabilities: ['takeover', 'repair'] })
   assert.deepEqual(limited.allowedActions, ['takeover', 'cancel'])
   assert.equal(ticket.allowedActions.length, 6)
+})
+
+test('U7 來源、案例與知識的直接網址依角色限制', () => {
+  for (const role of ['developer', 'viewer', 'reviewer', 'reporter', 'workspace_admin']) {
+    const allowed = permitted([role], false)
+    const opens = key => !!resolve('#/' + space + '/' + key, space, allowed)
+    assert.equal(opens('cases'), role === 'developer')
+    assert.equal(opens('sources'), role === 'workspace_admin')
+    assert.equal(opens('profile'), true)
+    for (const key of ['knowledge', 'documents'])
+      assert.equal(opens(key), ['developer', 'reviewer', 'viewer'].includes(role))
+  }
+})
+
+test('引用原單只列可見外部來源，依工作區綁定去重，撤權丟棄前頁', async () => {
+  const { externalSources } = await import('./src/unified/api.ts')
+  const row = { kind: 'jira', connectionId: crypto.randomUUID() }
+  const send = async path => {
+    if (path === '/workbench/sources') return { data: { items: [row, { kind: 'builtin' }], nextCursor: 'a+' } }
+    assert.equal(path, '/workbench/sources?cursor=a%2B')
+    return { data: { items: [row] } }
+  }
+  assert.deepEqual(await externalSources(send, signal), [row])
+  await assert.rejects(externalSources(path => {
+    if (path.includes('?')) throw new ApiError(403)
+    return send(path)
+  }, signal), { status: 403 })
 })

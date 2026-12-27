@@ -33,7 +33,12 @@ export function draftBlocked(t: Ticket, draft: Draft) {
 }
 
 export function permitted(t: Ticket, team: boolean, cmd: Write) {
-  if (t.sourceKind !== 'builtin') return false
+  if (t.sourceKind !== 'builtin') {
+    return (t.sourceKind === 'jira' || t.sourceKind === 'gitlab') && cmd.kind === 'reply'
+      && !!t.source && !!t.sourceRevision && t.source.sourceRevision === t.sourceRevision
+      && ['open', 'reopened'].includes(t.sourceState) && t.progress !== 'completed'
+      && t.control === 'active' && t.allowedActions.includes('reply')
+  }
   const allowed = (action: Ticket['allowedActions'][number]) => t.allowedActions.includes(action)
   if (cmd.kind === 'reopen') return team && t.sourceState === 'closed' && allowed('reopen')
   if (!['open', 'reopened'].includes(t.sourceState) || t.progress === 'completed') return false
@@ -116,7 +121,7 @@ function operation(cmd: Write, input: Input): [string, Options] {
 // A lost response may follow a committed write. Only replay this exact snapshot.
 export function prepare(request: WorkspaceRequest, ticket: Ticket, team: boolean, match: string,
   cmd: Write, input: Input, signal: AbortSignal) {
-  if (!permitted(ticket, team, cmd)) throw new ApiError(403)
+  if (ticket.sourceKind !== 'builtin' || !permitted(ticket, team, cmd)) throw new ApiError(403)
   if (!/^"[^"\s]+"$/.test(match)) throw new ApiError(428)
   const [suffix, options] = operation(cmd, input)
   const path = '/tickets/' + id(ticket.ticketId) + suffix
@@ -139,4 +144,39 @@ export function prepare(request: WorkspaceRequest, ticket: Ticket, team: boolean
       : data.state !== 'recorded')) throw new ApiError(409)
     return data.state
   }
+}
+
+// External writes have no retry path. Only the original operation can be reconciled.
+export async function postExternal(send: WorkspaceRequest, ticket: Ticket, match: string, body: string, signal: AbortSignal) {
+  signal.throwIfAborted()
+  if (ticket.sourceKind === 'builtin' || !permitted(ticket, false, { kind: 'reply' })) throw new ApiError(403)
+  if (!/^"[\x21\x23-\x7e]+"$/.test(match)) throw new ApiError(428)
+  if (!body.trim()) throw new ApiError(400)
+  const { data } = await send<Schema['ActionReceipt']>('/tickets/' + id(ticket.ticketId) + '/messages', {
+    method: 'POST', body: { visibility: 'public', body }, match, expected: 202, signal,
+  })
+  signal.throwIfAborted()
+  if (data.ticketId !== ticket.ticketId) throw new ApiError(403)
+  if (!uuid.test(data.operationId) || !['accepted', 'reconciling'].includes(data.state)) throw new ApiError(409)
+  return data.operationId
+}
+
+export async function commentStatus(send: WorkspaceRequest, ticketId: string, operationId: string,
+  signal: AbortSignal, reconcile: boolean) {
+  const path = '/operations/' + id(operationId)
+  function check(data: Schema['OperationReceipt']) {
+    signal.throwIfAborted()
+    if (data.ticketId !== ticketId || data.operationId !== operationId || data.action !== 'postMessage')
+      throw new ApiError(403)
+    return data.state
+  }
+  signal.throwIfAborted()
+  const { data, etag } = await send<Schema['OperationReceipt']>(path, { signal })
+  const state = check(data)
+  if (!reconcile || state !== 'reconciling') return state
+  if (!/^"[\x21\x23-\x7e]+"$/.test(etag)) throw new ApiError(428)
+  const result = await send<Schema['OperationReceipt']>(path + '/reconcile', {
+    method: 'POST', body: { reason: '核對來源原單的公開留言' }, expected: 202, match: etag, signal,
+  })
+  return check(result.data)
 }

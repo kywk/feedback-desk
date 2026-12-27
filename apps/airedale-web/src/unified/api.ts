@@ -170,3 +170,22 @@ export function acceptanceSender(send: WorkspaceRequest, ticket: Schema['TicketD
     }
   }
 }
+
+export async function externalSources(send: WorkspaceRequest, signal: AbortSignal) {
+  const sources = new Map<string, Schema['SourceSummary']>()
+  const seen = new Set<string>()
+  let cursor = ''
+  do {
+    signal.throwIfAborted()
+    const query: string = cursor ? '?' + new URLSearchParams({ cursor }) : ''
+    const { data } = await send<Schema['SourceSummaryPage']>('/workbench/sources' + query, { signal })
+    signal.throwIfAborted()
+    for (const source of data.items) {
+      if (source.kind === 'jira' || source.kind === 'gitlab') sources.set(id(source.connectionId), source)
+    }
+    cursor = data.nextCursor ?? ''
+    if (seen.has(cursor)) throw new ApiError(503)
+    seen.add(cursor)
+  } while (cursor)
+  return [...sources.values()]
+}

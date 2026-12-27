@@ -2,7 +2,7 @@ import { defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowR
 import { ApiError, id, uuid, type Schema } from './api.ts'
 import type { WorkspaceRequest } from './intake.ts'
 import { button, field, origins } from './controls.ts'
-import { draftBlocked, privateRows, permitted, prepare, type Command } from './thread-data.ts'
+import { commentStatus, postExternal, draftBlocked, privateRows, permitted, prepare, type Command } from './thread-data.ts'
 import { uploadFiles } from './upload.ts'
 import { UploadPicker } from './upload-picker.ts'
 import './detail-thread.css'
@@ -40,6 +40,7 @@ export const Thread = defineComponent({
     team: Boolean,
     pending: Boolean,
     developer: Boolean,
+    comments: Object as PropType<Map<string, string>>,
   },
   emits: ['reload', 'denied'],
   setup(p, { emit }) {
@@ -48,6 +49,10 @@ export const Thread = defineComponent({
     const ticket = p.ticket
     const team = p.team
     const match = p.etag
+    const external = ticket.sourceKind !== 'builtin'
+    const operation = ref(external ? p.comments?.get(ticket.ticketId) : undefined)
+    const reconciling = ref(false)
+    const status = ref('')
     const command = shallowRef<Command>()
     const saved = shallowRef<Schema['ReportingDraft'][]>([])
     const attachments = shallowRef(new Map<string, Schema['ReportingAttachment']>())
@@ -87,6 +92,7 @@ export const Thread = defineComponent({
       if (signal.aborted || hidden.value) return
       if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
         local.abort()
+        p.comments?.delete(ticket.ticketId)
         emit('denied')
       } else if (!reading && e instanceof ApiError && [409, 412, 428].includes(e.status)) {
         local.abort()
@@ -96,7 +102,31 @@ export const Thread = defineComponent({
         error.value = retry.value ? '送出結果未確認，可用同一操作鍵重試。' : '未能送出，請檢查內容與附件。'
       } else draftError.value = '無法讀取團隊資料，請重新讀取。'
     }
+    async function observe(reconcile = false) {
+      if (busy.value || !operation.value || signal.aborted || (reconcile && !p.developer)) return
+      busy.value = true
+      status.value = '正在核對來源留言…'
+      reconciling.value = false
+      try {
+        const state = await commentStatus(p.request, ticket.ticketId, operation.value, signal, reconcile)
+        if (signal.aborted) return
+        if (state === 'recorded' || state === 'failed') {
+          p.comments?.delete(ticket.ticketId)
+          local.abort()
+          emit('reload', state === 'recorded' ? '來源已記錄公開留言。' : '留言失敗，請核對原單。')
+          return
+        }
+        reconciling.value = state === 'reconciling'
+        status.value = '留言結果尚未確認，請勿重送。'
+      } catch (e) {
+        status.value = '無法確認留言結果，請重新查詢，勿重送。'
+        if (e instanceof ApiError && ([401, 403, 404].includes(e.status)
+          || (reconcile && [409, 412, 428].includes(e.status)))) failed(e)
+      } finally { busy.value = false }
+    }
+
     onMounted(async () => {
+      if (!p.pending && operation.value) return observe()
       if (p.pending || !team || ticket.sourceKind !== 'builtin' || hidden.value) return
       try {
         const read = <K extends 'drafts' | 'attachments' | 'handoffs'>(key: K) =>
@@ -151,7 +181,7 @@ export const Thread = defineComponent({
       clear()
       nextTick(() => trigger?.focus())
     }
-    const can = (cmd: Command) => !p.pending && permitted(ticket, team, cmd)
+    const can = (cmd: Command) => !p.pending && !operation.value && permitted(ticket, team, cmd)
     function action(cmd: Command, label = labels[cmd.kind], primary = false) {
       return can(cmd) && button(label, () => open(cmd), primary, busy.value || !/^"[^"\s]+"$/.test(match))
     }
@@ -160,6 +190,16 @@ export const Thread = defineComponent({
       busy.value = true
       error.value = ''
       try {
+        if (external) {
+          const op = await postExternal(p.request, ticket, match, body.value, signal)
+          if (signal.aborted) return
+          operation.value = op
+          p.comments?.set(ticket.ticketId, op)
+          clear()
+          busy.value = false
+          await observe()
+          return
+        }
         if (!retry.value) {
           const added = files.value.length ? await uploadFiles(p.request, files.value, signal) : []
           signal.throwIfAborted()
@@ -172,7 +212,12 @@ export const Thread = defineComponent({
         if (signal.aborted || hidden.value) return
         local.abort()
         emit('reload', state === 'stopping' ? '已受理，AI 停止中。' : state === 'reconciling' ? '已受理，等待對帳。' : '已送出。')
-      } catch (e) { failed(e) } finally { busy.value = false }
+      } catch (e) {
+        if (external && !signal.aborted && (!(e instanceof ApiError) || e.status >= 500)) {
+          local.abort()
+          emit('reload', '無法確認留言結果，請先核對原單，勿重送。')
+        } else failed(e)
+      } finally { busy.value = false }
     }
 
     function editor(cmd: Command) {
@@ -181,7 +226,7 @@ export const Thread = defineComponent({
       const text = attach || ['edit', 'request_confirmation', 'handoff'].includes(kind)
       const assign = kind === 'assign' || kind === 'handoff'
       const internal = kind === 'draft' || kind === 'internal' || ('message' in cmd && cmd.message.visibility === 'internal')
-      const audience = internal ? '僅團隊可見' : '公開給報案人與團隊'
+      const audience = external ? '公開至來源原單，所有可讀取原單的人都能看到。' : internal ? '僅團隊可見' : '公開給報案人與團隊'
       const hint = kind in impacts ? impacts[kind as keyof typeof impacts] : audience
       const draft = 'draft' in cmd && cmd.draft
       const submitLabel = kind === 'draft' ? labels.draft : (text ? '送出' : '確認') + labels[kind]
@@ -211,7 +256,7 @@ export const Thread = defineComponent({
             ...retained.value.map(aid => button('移除原附件 ' + attachments.value.get(aid)?.name, () => {
               retained.value = retained.value.filter(v => v !== aid)
             })),
-            attach && h(UploadPicker, { files: files.value, disabled: busy.value || !!retry.value, onChange: (v: File[]) => files.value = v }),
+            !external && attach && h(UploadPicker, { files: files.value, disabled: busy.value || !!retry.value, onChange: (v: File[]) => files.value = v }),
             (kind === 'request_confirmation' || kind === 'share') && h('label', { class: 'row' }, [
               h('input', { type: 'checkbox', checked: checked.value, onChange: (e: Event) => checked.value = (e.target as HTMLInputElement).checked }),
               kind === 'share' ? '允許分享（取消勾選即停止分享）' : '禁止逾期自動結案',
@@ -252,7 +297,13 @@ export const Thread = defineComponent({
 
     return () => hidden.value ? null : [
       conversation('public'),
-      team && conversation('internal'),
+      external && operation.value && h('section', { class: 'panel stack' }, [
+        h('p', { role: 'status' }, status.value),
+        h('small', '留言操作編號 · ' + operation.value),
+        button('查詢留言結果', () => observe(), false, busy.value),
+        p.developer && reconciling.value && button('留言對帳', () => observe(true), false, busy.value),
+      ]),
+      !external && team && conversation('internal'),
       !p.pending && team && ticket.sourceKind === 'builtin' && h('section', { class: 'panel stack thread-section private' }, [
         h('h2', '團隊草稿'), h('small', '僅團隊可見，發布後內容及附件將公開。'),
         draftError.value && h('p', { role: 'alert' }, draftError.value),

@@ -1,5 +1,8 @@
 import { defineComponent, h, nextTick, onMounted, onBeforeUnmount, ref, shallowRef, type PropType } from 'vue'
 import { ApiError, type Schema } from './api.ts'
+import { CaseLinks } from './cases.ts'
+import { KnowledgeLinks } from './knowledge.ts'
+import { canReconcile, useBoard } from './board.ts'
 import { Thread } from './thread.ts'
 import { Acceptance } from './intake.ts'
 import { Album } from './album.ts'
@@ -86,7 +89,7 @@ export const Detail = defineComponent({
           data = await readDetail(p.ctx, p.ticketId, signal)
           signal.throwIfAborted()
         }
-        if (operator) {
+        if (operator && ticket.sourceKind === 'builtin') {
           const current = await readWorkbench(p.ctx, signal)
           signal.throwIfAborted()
           workbench.value = current
@@ -120,6 +123,11 @@ export const Detail = defineComponent({
       narrow.removeEventListener('change', resize)
     })
 
+    const reconciliation = useBoard(p.ctx, async () => {
+      emit('changed')
+      await load(reconciliation.notice.value)
+    }, denied, lifetime)
+
     function body(t: Schema['TicketDetail']) {
       const signal = cycle.signal
       const base = { ticket: t, etag: result.value!.etag,
@@ -131,6 +139,8 @@ export const Detail = defineComponent({
       const editor = (name: string) => (active: boolean) => { if (!signal.aborted) edit(name, active) }
       const developer = p.ctx.workspace.roles.includes('developer')
       const original = t.original
+      const external = t.sourceKind !== 'builtin'
+      const links = { ctx: p.ctx, ticket: t, onDenied: base.onDenied, onChanged: () => base.onReload() }
       return [
         h('header', { class: 'stack detail-head' }, [
           h('h2', { ref: heading, tabindex: -1 }, [t.unread && unread(), t.displayKey + ' · ' + t.summary]),
@@ -145,7 +155,11 @@ export const Detail = defineComponent({
         h('div', { class: 'split' }, [
           h('div', { class: 'stack', inert: !!editing.value }, [
             h('section', { class: 'panel stack' }, [
-              h('h2', '報案原文'), h('strong', original.summary), h('p', original.description),
+              h('h2', external ? sources[t.sourceKind] + ' 原單' : '報案原文'),
+              external && h('p', '來源版本 ' + t.sourceRevision + ' · 結案與重開請至來源系統操作。'),
+              external && !loading.value && canReconcile(p.ctx, t) && reconciliation.card(t, false).control,
+              reconciliation.drawer(),
+              h('strong', original.summary), h('p', original.description),
               original.steps && h('p', '重現步驟 · ' + original.steps),
               original.expectedResult && h('p', '預期結果 · ' + original.expectedResult),
               original.impact && h('p', '影響範圍 · ' + original.impact),
@@ -156,15 +170,18 @@ export const Detail = defineComponent({
               h('h2', '最新報案內容'), h('strong', t.currentReport.summary), h('p', t.currentReport.description),
             ]),
             h(Thread, { ...shared, key: loading.value ? 'pending' : shared.etag,
-              developer, messages: result.value!.messages, team, pending: loading.value }),
-            !loading.value && p.ctx.page === 'reports' && h(Acceptance, shared),
+              developer, comments: p.ctx.desk?.comments, messages: result.value!.messages, team, pending: loading.value }),
+            !external && !loading.value && p.ctx.page === 'reports' && h(Acceptance, shared),
           ]),
           h('details', { class: 'panel progress', open: !collapsed.value && p.mode !== '面板' }, [
             h('summary', '處理進度與責任'),
             h('div', { class: 'stack' }, [
               h('div', '負責人 · ' + (t.assigneeId || '尚未指派')),
               h('div', '來源 · ' + sources[t.sourceKind] + (t.source ? ' · ' + t.source.externalId : '')),
-              team && !loading.value && h('div', { inert: locked('analysis') }, [
+              team && !loading.value && h('div', { inert: !!editing.value }, [
+                developer && h(CaseLinks, links), h(KnowledgeLinks, links),
+              ]),
+              !external && team && !loading.value && h('div', { inert: locked('analysis') }, [
                 h(Analysis, { ...shared, key: shared.etag, developer, onEditing: editor('analysis'),
                   onLoaded: (data?: Schema['AnalysisAnalysis']) => { if (!signal.aborted) analysis.value = data } }),
               ]),

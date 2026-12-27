@@ -34,7 +34,7 @@ suite('V27 看板移動', async ({ login, tickets, page, button, width }) => {
   const focus = page.locator('[data-ticket="' + row.ticketId + '"]:focus')
   assert.equal(await page.locator('.board select').count(), 1)
   assert.equal(await page.locator('.board [draggable=true]').count(), 1)
-  await page.getByText('外部來源 · 唯讀').waitFor()
+  await button('來源對帳').waitFor()
   if (width === 1280) {
     await page.locator('.board [draggable=true]').dragTo(page.getByRole('heading', { name: /處理中/ }))
   } else {

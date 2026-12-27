@@ -14,6 +14,10 @@ const hooks = registerHooks({
 })
 const { Thread } = await import('./src/unified/thread.ts')
 const { Detail } = await import('./src/unified/detail.ts')
+const { content } = await import('./src/unified/views.ts')
+const { Cases } = await import('./src/unified/cases.ts')
+const { Knowledge } = await import('./src/unified/knowledge.ts')
+const { Sources, SourceProfile } = await import('./src/unified/sources.ts')
 hooks.deregister()
 
 const ticketId = crypto.randomUUID()
@@ -330,4 +334,178 @@ test('撤權後忽略晚到的草稿發布收據，不呈現成功或重新載�
   await settle()
   assert.equal(view.text(), '')
   assert.deepEqual(events, [path + '/drafts/' + draft.draftId + '/actions'])
+})
+
+const external = {
+  ...ticket, sourceKind: 'gitlab', sourceRevision: 'r1',
+  source: { connectionId: crypto.randomUUID(), externalId: '42', sourceRevision: 'r1' },
+  allowedActions: ['close', 'reopen', 'reply', 'reconcile', 'resolved', 'supplement'],
+}
+
+test('U7 外部原單逐項縮減操作，角色與結案限制不可由多餘的 allowedActions 放寬', async () => {
+  const { readDetail } = await import('./src/unified/desk-data.ts')
+  for (const [role, allowed] of [['developer', ['reply', 'reconcile']], ['reviewer', ['reply']], ['viewer', []]]) {
+    const result = await readDetail({ page: 'tickets', workspace: { roles: [role] },
+      request: async url => ({ data: url === path ? external : { items: [message] } }),
+    }, ticketId, signal)
+    assert.deepEqual(result.messages, [])
+    assert.deepEqual(result.ticket.allowedActions, allowed)
+  }
+  for (const kind of ['close', 'reopen', 'supplement', 'internal', 'draft', 'takeover'])
+    assert.equal(permitted(external, true, { kind }), false)
+  for (const change of [{ sourceState: 'closed' }, { sourceRevision: 'new' }, { control: 'blocked' }])
+    assert.equal(permitted({ ...external, ...change }, true, { kind: 'reply' }), false)
+})
+
+test('U7 外部公開純文字留言只送一次，待對帳用原操作強版本，記錄後重讀', async t => {
+  globalThis.document = { activeElement: null }
+  t.after(() => delete globalThis.document)
+  const operationId = crypto.randomUUID()
+  const op = '/operations/' + operationId
+  const comments = new Map(), calls = []
+  let notice
+  const view = mount(t, Thread, {
+    ticket: external, team: true, developer: true, etag: '"t"', signal, messages: [message], comments,
+    onReload: text => { notice = text },
+    request: async (url, options) => {
+      calls.push([url, options.match, options.body])
+      const state = url === op ? 'reconciling' : url === op + '/reconcile' ? 'recorded' : 'accepted'
+      return { data: { ticketId, operationId, state, action: 'postMessage' }, etag: '"op"' }
+    },
+  })
+  assert.doesNotMatch(view.text(), /內部|草稿|結案|補件|重開/)
+  view.click('公開回覆')
+  await nextTick()
+  assert.match(view.text(), /公開至來源原單/)
+  assert.equal(view.node('input'), undefined)
+  view.node('textarea').props.onInput({ target: { value: '合成留言' } })
+  await nextTick()
+  view.node('form').props.onSubmit({ preventDefault() {} })
+  await settle()
+  assert.equal(comments.get(ticketId), operationId)
+  assert.doesNotMatch(view.text(), /公開回覆|重試送出/)
+  await view.click('留言對帳')
+  assert.deepEqual(calls, [
+    [path + '/messages', '"t"', { visibility: 'public', body: '合成留言' }],
+    [op, undefined, undefined], [op, undefined, undefined],
+    [op + '/reconcile', '"op"', { reason: '核對來源原單的公開留言' }],
+  ])
+  assert.match(notice, /已記錄/)
+  assert.equal(comments.size, 0)
+})
+
+test('V27 外部卡片只能確認對帳。弱版本、撤權、過期與失去動作均不重送', async () => {
+  const { useBoard } = await import('./src/unified/board.ts')
+  for (const mode of ['ok', 'weak', 'removed', 403, 412]) {
+    const writes = []
+    let denied = false
+    const board = useBoard({ page: 'tickets', signal, workspace: { roles: ['developer'] },
+      request: async (url, opts) => {
+        if (url === path) return { data: mode === 'removed' ? { ...external, allowedActions: ['close'] } : external,
+          etag: mode === 'weak' ? 'W/"v"' : '"v"' }
+        writes.push([url, opts.body, opts.match])
+        if (typeof mode === 'number') throw new ApiError(mode)
+        return { data: { ticketId, state: 'accepted' } }
+      },
+    }, async () => {}, () => { denied = true })
+    const card = board.card(external, false)
+    assert.equal(card.drag, undefined)
+    assert.equal(card.control.children, '來源對帳')
+    await card.control.props.onClick({ currentTarget: {} })
+    const confirm = board.drawer().children[0].children.at(-1).children.at(-1)
+    assert.equal(confirm.children, '確認對帳')
+    await Promise.all([confirm.props.onClick(), confirm.props.onClick()])
+    assert.deepEqual(writes, ['weak', 'removed'].includes(mode) ? [] : [[path + '/actions', { action: 'reconcile' }, '"v"']])
+    assert.equal(denied, mode === 403)
+    assert.equal(board.drawer(), undefined)
+  }
+})
+
+test('U7 頁面與個人設定使用同一工作區，引用外部單只送來源三欄', async t => {
+  globalThis.localStorage = { getItem: () => null }
+  t.after(() => delete globalThis.localStorage)
+  const writes = [], destinations = []
+  const ctx = { signal, workspace: {}, principal: {}, allowed: new Set(['tickets']),
+    go: (...args) => destinations.push(args),
+    request: async (url, opts) => {
+      if (url === '/workbench/sources') return { data: { items: [{ ...external.source, kind: 'gitlab', name: '合成' }] } }
+      writes.push([url, opts.method, opts.body, opts.expected])
+      return { data: { state: 'accepted', ticketId } }
+    },
+  }
+  for (const [page, component] of [['sources', Sources], ['cases', Cases], ['knowledge', Knowledge], ['documents', Knowledge]]) {
+    const target = { ...ctx, page }, vnode = content(target)
+    assert.equal(vnode.type, component)
+    assert.equal(vnode.props.ctx, target)
+  }
+  assert.ok(content({ ...ctx, page: 'profile' }).some(node => node.type === SourceProfile))
+  const intake = content({ ...ctx, page: 'new' })[0]
+  const view = mount(t, intake.type, intake.props)
+  await view.click('查詢可用來源')
+  await nextTick()
+  view.node('select').props.onChange({ target: { value: external.source.connectionId } })
+  const fields = view.node('fieldset').children.filter(el => el.tag === 'label')
+  fields[0].children.at(-1).props.onInput({ target: { value: '42' } })
+  fields[1].children.at(-1).props.onInput({ target: { value: 'r1' } })
+  await nextTick()
+  await view.click('引用原單')
+  assert.deepEqual(writes, [['/tickets', 'POST', external.source, 202]])
+  assert.deepEqual(destinations, [['tickets', undefined, ticketId]])
+})
+
+test('U7 原報案人不見驗收、代關與內部留言，查詢收據撤權或跨單即清空詳情', async t => {
+  globalThis.matchMedia = () => ({ matches: true, addEventListener() {}, removeEventListener() {} })
+  t.after(() => delete globalThis.matchMedia)
+  for (const mode of ['revoked', 'other']) {
+    const operationId = crypto.randomUUID(), comments = new Map([[ticketId, operationId]])
+    const receipt = Promise.withResolvers()
+    let denied = false
+    const ctx = { signal, page: 'reports', workspace: { roles: ['reporter'] }, desk: { comments },
+      request: async url => {
+        if (url === path) return { data: external, etag: '"v"' }
+        if (url === path + '/messages') return { data: { items: [message] } }
+        assert.equal(url, '/operations/' + operationId)
+        return receipt.promise
+      },
+    }
+    const view = mount(t, Detail, { ctx, ticketId, mode: '單頁', onDenied: () => { denied = true } })
+    await settle()
+    assert.match(view.text(), /GitLab 原單/)
+    assert.doesNotMatch(view.text(), /報案驗收|人工結案|來源對帳|內部內容|留言對帳/)
+    if (mode === 'revoked') receipt.reject(new ApiError(403))
+    else receipt.resolve({ data: { operationId, ticketId: crypto.randomUUID(), action: 'postMessage', state: 'recorded' } })
+    await settle()
+    assert.equal(denied, true)
+    assert.equal(comments.size, 0)
+    assert.doesNotMatch(view.text(), /原文|合成報案|公開回覆|操作編號/)
+  }
+})
+
+test('U7 外部詳情依團隊角色掛載案例與知識，撤權清除原文與引用', async t => {
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
+  t.after(() => delete globalThis.matchMedia)
+  for (const role of ['developer', 'reviewer', 'viewer']) {
+    const controller = new AbortController(), calls = []
+    const ctx = {
+      signal: controller.signal, page: 'tickets', principal: { userId: crypto.randomUUID(), kind: 'human' },
+      workspace: { workspaceId: crypto.randomUUID(), roles: [role], state: 'active' },
+      request: async url => {
+        calls.push(url)
+        if (url === path) return { data: external, etag: '"v"' }
+        if (url === path + '/messages') return { data: { items: [message] } }
+        if (url === path + '/resolution') return { data: { ticketId, cases: [], deliveries: [] }, etag: '"r"' }
+        throw new ApiError(403)
+      },
+    }
+    const view = mount(t, Detail, { ctx, ticketId, mode: '單頁' })
+    await settle()
+    assert.match(view.text(), /工單知識引用/)
+    assert.equal(view.text().includes('問題案例'), role === 'developer')
+    assert.equal(view.text().includes('來源對帳'), role === 'developer')
+    assert.equal(view.text().includes('公開回覆'), role !== 'viewer')
+    assert.deepEqual(calls, [path, path + '/messages', ...(role === 'developer' ? [path + '/resolution'] : [])])
+    controller.abort()
+    await settle()
+    assert.doesNotMatch(view.text(), /原文|知識引用|問題案例|公開回覆|來源對帳/)
+  }
 })

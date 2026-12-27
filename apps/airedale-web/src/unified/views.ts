@@ -1,12 +1,15 @@
-import { h } from 'vue'
+import { defineComponent, h, ref, type PropType } from 'vue'
 import { loginPoster } from '@airedale/ui'
 import art from '../brand/login-art.png'
 import mark from '../brand/mark.svg'
-import { button, select } from './controls.ts'
+import { button, field, select } from './controls.ts'
 import { deskPages, homeSections, pages, pageFor, type Page, type Destination } from './routes.ts'
 import { Desk, type DeskMemory } from './desk.ts'
 import { Intake, type WorkspaceRequest } from './intake.ts'
-import type { Schema } from './api.ts'
+import { Sources, SourceProfile } from './sources.ts'
+import { Cases } from './cases.ts'
+import { Knowledge } from './knowledge.ts'
+import { ApiError, externalSources, id, type Schema } from './api.ts'
 
 export const title = (label: string) => h('h1', { tabindex: -1 }, label)
 export function loginView(error: string, submit: (body: Schema['LocalLogin']) => void, oidc: (providerId: string) => void) {
@@ -60,8 +63,11 @@ export function defaultKey(user: string, space: string) {
 
 export function content(ctx: PageContext) {
   const { page, workspace, principal, allowed, go } = ctx
-  if (page === 'new') return h(Intake, { space: workspace.workspaceId, product: workspace.defaultProductId, authorized: ctx.request,
-    track: (ticketId: string) => go('reports', undefined, ticketId) })
+  if (page === 'sources') return h(Sources, { ctx })
+  if (page === 'cases') return h(Cases, { ctx })
+  if (page === 'knowledge' || page === 'documents') return h(Knowledge, { ctx, key: page })
+  if (page === 'new') return [h(ExternalIntake, { ctx }), h(Intake, { space: workspace.workspaceId, product: workspace.defaultProductId, authorized: ctx.request,
+    track: (ticketId: string) => go('reports', undefined, ticketId) })]
   if (page === 'home' || page === 'profile') {
     const key = defaultKey(principal.userId, workspace.workspaceId)
     const preferred = localStorage.getItem(key) as Page
@@ -70,6 +76,7 @@ export function content(ctx: PageContext) {
         h('strong', principal.displayName), h('span', workspace.name), h('div', { class: 'grow' }),
         allowed.has('new') && button('我要報案', () => go('new'), true),
       ]),
+      page === 'profile' && h(SourceProfile, { ctx }),
       page === 'home' && homeSections(allowed).map(section =>
         h('section', { class: 'panel stack' }, [
           h('h2', section.title),
@@ -95,3 +102,65 @@ function workspacePage(ctx: PageContext) {
     button('回工作區首頁', () => ctx.go('home')),
   ])
 }
+
+const ExternalIntake = defineComponent({
+  props: { ctx: { type: Object as PropType<PageContext>, required: true } },
+  setup({ ctx }) {
+    const sources = ref<Schema['SourceSummary'][]>([])
+    const binding = ref('')
+    const external = ref('')
+    const revision = ref('')
+    const busy = ref(false)
+    const message = ref('')
+    const { signal, request } = ctx
+    async function load() {
+      if (busy.value || signal.aborted) return
+      busy.value = true
+      sources.value = []
+      binding.value = external.value = revision.value = message.value = ''
+      try {
+        sources.value = await externalSources(request, signal)
+        if (!sources.value.length) message.value = '沒有可用來源，請先在個人設定綁定外部帳號。'
+      } catch {
+        message.value = '無法讀取來源，請重新查詢。'
+      } finally { busy.value = false }
+    }
+    async function submit() {
+      if (busy.value || signal.aborted || !sources.value.some(s => s.connectionId === binding.value)
+        || !external.value.trim() || !revision.value.trim()) return
+      busy.value = true
+      message.value = ''
+      const body: Schema['ExternalReference'] = {
+        connectionId: binding.value, externalId: external.value.trim(), sourceRevision: revision.value.trim(),
+      }
+      try {
+        const { data } = await request<Schema['TicketReceipt']>('/tickets', { method: 'POST', body, expected: 202, signal })
+        signal.throwIfAborted()
+        if (data.state !== 'accepted') throw new ApiError(409)
+        ctx.go(ctx.allowed.has('tickets') ? 'tickets' : 'reports', undefined, id(data.ticketId))
+      } catch (e) {
+        revision.value = ''
+        if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
+          sources.value = []
+          binding.value = external.value = ''
+          message.value = '無法存取原單，請重新查詢來源。'
+        } else message.value = e instanceof ApiError && e.status === 412
+          ? '原單已變更，請核對最新版本。' : '無法確認受理結果，請先查詢工單清單。'
+      } finally { busy.value = false }
+    }
+    return () => h('details', { class: 'panel narrow' }, [
+      h('summary', '引用既有 Jira 或 GitLab 原單'),
+      h('p', '請從來源取得原單識別碼與版本。結案和重開由來源系統處理。'),
+      button('查詢可用來源', load, false, busy.value),
+      message.value && h('p', { role: 'status' }, message.value),
+      !!sources.value.length && h('fieldset', { class: 'stack', disabled: busy.value }, [
+        select('外部來源', binding.value, [{ value: '', label: '請選擇來源' },
+          ...sources.value.map(s => ({ value: s.connectionId, label: s.kind + ' · ' + s.name }))],
+          v => { binding.value = v; external.value = revision.value = '' }),
+        field('原單識別碼', external.value, v => external.value = v),
+        field('來源版本', revision.value, v => revision.value = v),
+        button('引用原單', submit, true, !binding.value || !external.value.trim() || !revision.value.trim()),
+      ]),
+    ])
+  },
+})

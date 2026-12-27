@@ -12,13 +12,14 @@ import './desk.css'
 
 type Mode = '詳情' | '面板' | '單頁'
 type Position = { key: string; queue: boolean; path: string[]; filters: Filters; board: boolean; y: number; ticketId: string }
-export type DeskMemory = { position?: Position }
+export type DeskMemory = { position?: Position; comments?: Map<string, string> }
 const progress: Row['progress'][] = ['received', 'analysis', 'waiting_input', 'waiting_review', 'manual',
   'repair', 'verification', 'waiting_confirmation', 'completed']
 
 export const Desk = defineComponent({
   props: { ctx: { type: Object as PropType<PageContext>, required: true } },
   setup({ ctx }) {
+    ctx.desk.comments ??= new Map()
     const saved = ctx.desk.position
     const restore = saved && history.state?.desk === saved.key ? saved : undefined
     const hasQueue = ctx.page in queues
@@ -42,7 +43,7 @@ export const Desk = defineComponent({
     const locked = ref(false)
 
     let changed = false
-    const movement = useBoard(ctx, refresh)
+    const movement = useBoard(ctx, refresh, clearPages)
     async function refresh(ticketId?: string) {
       const path = pages.value.path()
       pages.value.clear()
@@ -73,6 +74,9 @@ export const Desk = defineComponent({
       } else if (!initial) (summary.value ?? result.value)?.focus()
     }
     function clearPages() {
+      ctx.desk.position = undefined
+      ctx.desk.comments?.clear()
+      movement.notice.value = ''
       list.clear()
       pending.clear()
     }
@@ -164,7 +168,7 @@ export const Desk = defineComponent({
           h('button', { class: 'ticket-link', 'data-ticket': t.ticketId, disabled: busy.value,
             onClick: (e: MouseEvent) => open(t.ticketId, e) },
           [t.unread && unread(), t.displayKey, h('strong', t.summary)]),
-          !!t.attachmentCount && h(Album, { ctx, ticketId: t.ticketId, compact: true }),
+          !!t.attachmentCount && h(Album, { ctx, ticketId: t.ticketId, compact: true, onDenied: clearPages }),
         ]),
         h('span', { class: 'tag' }, status(t)),
         h('span', sources[t.sourceKind]), h('small', time(t.updatedAt)), card?.control,

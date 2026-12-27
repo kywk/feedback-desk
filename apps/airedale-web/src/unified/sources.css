@@ -1,0 +1,20 @@
+.sources-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.sources-line small {
+  display: block;
+  font-size: 14px;
+  color: #495c70;
+}
+.sources-form details > summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 8px;
+}
+.sources-form textarea {
+  min-height: 72px;
+}

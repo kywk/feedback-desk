@@ -8,12 +8,19 @@ export const columns = ['待處理', '處理中', '等待回覆', '已完成']
 const labels = {
   takeover: '由我接手並停止 AI 處理',
   request_confirmation: '公開回覆並請報案人驗收',
+  reconcile: '只重讀來源狀態。結案和重開須在來源系統操作。',
   close: '結案並停止後續處理',
   reopen: '重開新一輪，不自動恢復 AI',
 }
 type Action = keyof typeof labels
 type Move = { action: Action; to: number }
 type Proposal = Move & { row: Row }
+
+export function canReconcile(ctx: PageContext, row: Row) {
+  return ctx.page !== 'reports' && ctx.workspace.roles.includes('developer')
+    && (row.sourceKind === 'jira' || row.sourceKind === 'gitlab') && row.sourceState !== 'deleted'
+    && row.allowedActions.includes('reconcile')
+}
 
 function moves(ctx: PageContext, row: Row): Move[] {
   if (ctx.page === 'reports' || !ctx.workspace.roles.includes('developer') || row.sourceKind !== 'builtin'
@@ -25,10 +32,10 @@ function moves(ctx: PageContext, row: Row): Move[] {
   return options.filter(m => m.to !== column(row) && row.allowedActions.includes(m.action))
 }
 
-const revisionFields = ['version', 'sourceRevision', 'inputRevision', 'controlVersion', 'round',
+const revisionFields = ['sourceKind', 'version', 'sourceRevision', 'inputRevision', 'controlVersion', 'round',
   'progress', 'control', 'sourceState', 'updatedAt'] as const
 
-export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promise<void>) {
+export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promise<void>, denied: () => void, signal = ctx.signal) {
   const dialog = ref<HTMLDialogElement>()
   const pending = shallowRef<Proposal>()
   const sending = ref(false)
@@ -38,7 +45,7 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
   let trigger: HTMLElement | undefined
 
   async function propose(row: Row, move: Move, element: HTMLElement) {
-    if (pending.value || sending.value) return
+    if (signal.aborted || pending.value || sending.value) return
     trigger = element
     notice.value = answer.value = ''
     pending.value = { row, ...move }
@@ -56,36 +63,48 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
 
   async function confirm() {
     const proposal = pending.value
-    if (!proposal || sending.value) return
+    if (signal.aborted || !proposal || sending.value) return
     const { row, action, to } = proposal
     const body = answer.value.trim()
     if (action === 'request_confirmation' && !body) return
     sending.value = true
     try {
-      const { ticket, etag } = await readTicket(ctx, row.ticketId, ctx.signal)
+      const { ticket, etag } = await readTicket(ctx, row.ticketId, signal)
       if (!/^"[\x21\x23-\x7e]+"$/.test(etag)) throw new ApiError(428)
-      if (revisionFields.some(key => ticket[key] !== row[key]) ||
-        !moves(ctx, ticket).some(m => m.action === action && m.to === to)) throw new ApiError(412)
+      const allowed = action === 'reconcile' ? canReconcile(ctx, ticket)
+        : moves(ctx, ticket).some(m => m.action === action && m.to === to)
+      if (!allowed || revisionFields.some(key => ticket[key] !== row[key])) throw new ApiError(412)
       const control: Schema['Control'] = action === 'request_confirmation' ? { action, body } : { action }
       const { data } = await ctx.request<Schema['ActionReceipt']>('/tickets/' + id(row.ticketId) + '/actions',
-        { method: 'POST', match: etag, body: control, expected: 202 })
-      if (data.ticketId !== row.ticketId) throw new ApiError(409)
+        { method: 'POST', match: etag, body: control, expected: 202, signal })
+      signal.throwIfAborted()
+      if (data.ticketId !== row.ticketId) throw new ApiError(403)
+      if (action === 'reconcile' && data.state !== 'accepted') throw new ApiError(409)
       notice.value = row.displayKey + ' 已受理' + (data.state === 'stopping' ? '，AI 停止中。' : '。')
     } catch (e) {
-      if (ctx.signal.aborted) return
+      if (signal.aborted) return
+      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
+        denied()
+        notice.value = '已失去存取權，已清除案件。'
+        return
+      }
       notice.value = e instanceof ApiError && e.status === 412 ? '案件或權限已變更，請重新確認。'
-        : e instanceof ApiError && e.status === 428 ? '未取得有效版本，未送出移動。'
-          : '無法確認移動結果，請核對最新狀態。'
+        : e instanceof ApiError && e.status === 428 ? '未取得有效版本，未送出操作。'
+          : '無法確認操作結果，請核對最新狀態。'
     } finally {
       sending.value = false
       dialog.value?.close()
       pending.value = undefined
       answer.value = ''
     }
-    if (!ctx.signal.aborted) await refresh(row.ticketId)
+    if (!signal.aborted) await refresh(row.ticketId)
   }
 
   function card(row: Row, busy: boolean) {
+    if (canReconcile(ctx, row)) return { control: h('button', {
+      type: 'button', disabled: busy || sending.value,
+      onClick: (e: MouseEvent) => propose(row, { action: 'reconcile', to: column(row) }, e.currentTarget as HTMLElement),
+    }, '來源對帳') }
     const choices = moves(ctx, row)
     if (!choices.length) return { control: row.sourceKind !== 'builtin' && h('small', '外部來源 · 唯讀') }
     return {
@@ -134,15 +153,15 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
     return h('dialog', { ref: dialog, class: 'board-move', 'aria-labelledby': 'move-title',
       onCancel(e: Event) { e.preventDefault(); cancel() } }, [
       h('div', { class: 'stack' }, [
-        h('h2', { id: 'move-title' }, '確認移動 ' + row.displayKey),
+        h('h2', { id: 'move-title' }, (action === 'reconcile' ? '確認來源對帳 ' : '確認移動 ') + row.displayKey),
         h('strong', row.summary),
-        h('div', columns[column(row)] + ' → ' + columns[to]),
+        action !== 'reconcile' && h('div', columns[column(row)] + ' → ' + columns[to]),
         h('p', labels[action]),
         reply && h('label', ['公開解答（必填）', h('textarea', { required: true, autofocus: true,
           disabled: sending.value, value: answer.value,
           onInput: (e: Event) => { answer.value = (e.target as HTMLTextAreaElement).value } })]),
         h('div', { class: 'row' }, [button('取消', cancel, false, sending.value),
-          button(sending.value ? '送出中…' : '確認移動', confirm, true, sending.value || (reply && !answer.value.trim()))]),
+          button(sending.value ? '送出中…' : action === 'reconcile' ? '確認對帳' : '確認移動', confirm, true, sending.value || (reply && !answer.value.trim()))]),
       ]),
     ])
   }

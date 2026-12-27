@@ -1,0 +1,19 @@
+.knowledge .filters label {
+  flex: 1 1 16rem;
+  max-width: 32rem;
+}
+.knowledge summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 8px;
+}
+.knowledge h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.knowledge-body {
+  white-space: pre-wrap;
+}
+.knowledge button {
+  overflow-wrap: anywhere;
+}

@@ -1,5 +1,7 @@
 # R11 T26 RC4 · 去敏逐環境驗收矩陣
 
+> 本頁保留舊雙站歷史。單站整合請查 [U9 候選](U-candidate.md)及[驗收對照](U-matrix.md)。
+
 受測候選 `7655c1cc386743587ada2c8439af23f7ab659ceb` · RC ID `sha256:354254cdb12116cd9241b6dfbe66f3370592febf63a77ece84b3fe91b0120069` · manifest SHA-256 `d4bd9f4202feae1ca0b73bc0208c6262e2346a88a961b3464a5f503891c4eef4`。
 
 本輪實收並核對 16 份同 SHA 報告（含 V12 及 V22 來源補驗）。全部 121 環境 PASS 67、FAIL 4、SKIP 0、BLOCKED 50。授權環境各自保留。

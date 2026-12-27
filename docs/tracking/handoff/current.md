@@ -1,11 +1,11 @@
 # Airedale V1.0 開發交接
 
-**[U8 營運管理](../devlog/U8.md) 本機 QA 通過。** 2026-12-27 從 main 的 U0 提交 `253adb7235c526bb265637c1b1a55c75a8fd5f5c` 開出 `feature/unified-v1`。前波見 [U7](../devlog/U7.md)、[U6](../devlog/U6.md)、[U5](../devlog/U5.md)、[U4](../devlog/U4.md)、[U3](../devlog/U3.md)、[U2](../devlog/U2.md)、[U1](../devlog/U1.md)。接班先核對 Herdr 與工作樹。
+**[U9 單站整合](../devlog/U9.md) 本機整合通過，暫緩發行。** 2026-12-27 從 main 的 U0 提交 `253adb7235c526bb265637c1b1a55c75a8fd5f5c` 開出 `feature/unified-v1`。前波見 [U8](../devlog/U8.md)、[U7](../devlog/U7.md)、[U6](../devlog/U6.md)、[U5](../devlog/U5.md)、[U4](../devlog/U4.md)、[U3](../devlog/U3.md)、[U2](../devlog/U2.md)、[U1](../devlog/U1.md)。受測程式固定於 `f8bb84b345a928423001e964f82c843edbe824c3`。本機 main 收錄受測程式與後續交接文件。
 
 ## 接續順序
 
-1. [U9 候選與復原](../tasks/U.md#u9-候選與復原) 接續 U8 整合版 `ce4db72c445a7ac0dc364343f1a188d71bcc7197`。核對單一發行入口與依賴，保留原有實站證據，未驗不得簽核。
-2. 新程式採用 [單一契約](../../../contracts/unified/README.md) 與 `@airedale/airedale-client/unified`。舊 client 的 index.ts 凍結供尚未搬移的程式使用。新版 170 項操作中 159 項已在本機掛載，11 項保存與清理待整合，另有本機外送 Webhook。已驗內建原單撤權，外部原單授權採本機迴環驗證，本機常駐 Worker 已驗合成復工，實站 Worker、外部 OIDC 與 Docker 驗庫待驗。
+1. [單站來源候選](../release/U-candidate.md) 已固定，依[逐案對照](../release/U-matrix.md)核對未驗項目。下一步先核對[映像 ID](../release/U-inputs.md)，補齊 PostgreSQL、MinIO、Prometheus、Go 隔離映像後再做同版離線包、真隔離、新裝與備份復原。V25 漏洞稽核及受控實站仍待驗。
+2. 新程式採用 [單一契約](../../../contracts/unified/README.md) 與 `@airedale/airedale-client/unified`。舊 client 的 index.ts 凍結供尚未搬移的程式使用。新版 170 項操作已掛載，含 11 項保存與清理，另有本機外送 Webhook。已驗內建原單撤權，外部原單授權採本機迴環驗證，本機常駐 Worker 已驗合成復工，實站 Worker、外部 OIDC 與發行鎖定版 Docker 驗庫待驗。
 3. 依 [驗證規則](../../../.agent-rules/verification.md) 在隔離工作樹驗證。每卡只重驗異動及相依範圍。完成後更新本頁及 devlog，分列模擬、本機與實站證據。
 
 ## 不可遺失的驗收責任
@@ -14,6 +14,6 @@
 
 ## 本機環境收尾
 
-使用者指定開發完成後清乾淨本次原生 PostgreSQL。各卡結束即停專用程序並清測試庫。U1～U4 早期留存的 12 個資料目錄已移除。全波結束核對 QA 樹 local/pg-cleanup.md 與後續新增路徑，清除本次叢集、socket、暫存與專用工具，複查無殘留。只保留去敏證據，既有資源及共用安裝維持原狀。
+2026-12-27 核對 U1～U9 測試資源。本次專用原生 PostgreSQL、工具、資料、暫存與憑證已清除，包含 U1～U4 早期留存的 12 座合成叢集。測試使用 OrbStack 29.10.2，清場後本輪 Docker 容器、卷、掛載、網路均無殘留，保留映像。未清除其他專案、歷史交付紀錄或共用工具。
 
-2026-12-27 使用者重啟 OrbStack 後，已確認 Docker Engine 29.10.2 linux/arm64、cgroup v2、seccomp。後續優先 Docker，現有專案測試環境可安全沿用時優先沿用。全任務結束時清除所有可確認屬 Airedale 測試環境的容器、測試卷、專用掛載資料、本機原生測試安裝與資料。保留 Docker 映像，不做全域 prune，不動其他專案及正式資料。
+去敏摘要位於 `~/workspace/tests/airedale/unified-v1-evidence/README.md`，清理結果見同目錄 CLEANUP.md。驗收指令與限制見[本次交接紀錄](../devlog/U9.md)。重驗時需在 ~/workspace/ 建立新的隔離副本與快取，優先使用 Docker，完成後按歸屬回收。

@@ -4,8 +4,8 @@ WITH rel AS (
 ), business AS (
  SELECT * FROM rel WHERE relkind IN ('r','p') AND relname <> 'flyway_schema_history'
 ), vault AS (
- SELECT * FROM pg_roles WHERE rolname='collie_vault'
-), expected(tbl,priv,col) AS (
+ SELECT * FROM pg_roles WHERE rolname=$1||'_vault'
+), collie_expected(tbl,priv,col) AS (
  VALUES ('secrets','SELECT',NULL::text),
         ('vault_versions','SELECT',NULL), ('vault_versions','INSERT',NULL),
         ('vault_receipts','SELECT',NULL), ('vault_receipts','INSERT',NULL),
@@ -20,6 +20,10 @@ WITH rel AS (
    ('audit_logs','INSERT','id,organization_id,actor_ref,action,target_ref,trace_id,outcome'),
    ('system_audit','INSERT','id,actor_ref,action,target_ref,trace_id,outcome')
  ) AS columns(tbl,priv,cols)
+), expected AS (
+ SELECT * FROM collie_expected WHERE $1='collie'
+ UNION ALL
+ SELECT 'vault_versions','SELECT',NULL WHERE $1='airedale'
 ), actual AS (
  SELECT tbl::text,privilege_type,col::text,is_grantable
  FROM (
@@ -62,6 +66,13 @@ SELECT current_database()=$2::text AND current_user=session_user
        OR $1='collie' AND b.relname IN ('vault_versions','vault_receipts','vault_master') THEN
          has_table_privilege(b.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
          OR has_any_column_privilege(b.oid,'SELECT,INSERT,UPDATE,REFERENCES')
+     WHEN $1='airedale' AND b.relname='vault_versions' THEN
+         has_table_privilege(b.oid,'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER')
+         OR has_any_column_privilege(b.oid,'SELECT,UPDATE,REFERENCES')
+         OR ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid=b.oid AND attnum>0
+                  AND NOT attisdropped AND has_column_privilege(b.oid,attnum,'INSERT')
+                  ORDER BY attname::text COLLATE "C")
+            <> ARRAY['ciphertext','key_version','master_version','organization_id','secret_id']
      ELSE
          NOT (has_any_column_privilege(b.oid,'SELECT,INSERT,UPDATE') OR has_table_privilege(b.oid,'DELETE'))
      END
@@ -73,9 +84,10 @@ SELECT current_database()=$2::text AND current_user=session_user
              AND EXISTS (SELECT FROM pg_policy WHERE polrelid=b.oid AND polwithcheck IS NOT NULL))))
  -- An old reporting-only V1 cannot be trusted even with its matching old manifest.
  AND ($1<>'airedale' OR (
-     (SELECT count(*)=9 FROM business WHERE relname IN
+     (SELECT count(*)=15 FROM business WHERE relname IN
         ('organizations','reports','source_bindings','source_refs','tickets','tasks',
-         'task_attempts','operation_receipts','outbox_events'))
+         'task_attempts','operation_receipts','outbox_events','vault_secrets','vault_versions',
+         'vault_master','connections','connection_grants','repositories'))
      AND NOT EXISTS (SELECT FROM pg_proc p WHERE pronamespace='public'::regnamespace
        AND (prosecdef OR pg_get_userbyid(proowner)<>'airedale_migrator'
             OR EXISTS (SELECT FROM aclexplode(coalesce(proacl,acldefault('f',proowner))) WHERE grantee=0)))
@@ -87,7 +99,7 @@ SELECT current_database()=$2::text AND current_user=session_user
                  CROSS JOIN LATERAL aclexplode(a.attacl) acl WHERE acl.grantee=0)
  -- Reject partial installations too. Without memberships or PUBLIC grants,
  -- direct table and column ACLs are the complete privilege set.
- AND ($1<>'collie' OR NOT EXISTS (
+ AND ($1 NOT IN ('airedale','collie') OR NOT EXISTS (
    SELECT FROM rel WHERE relname IN ('vault_versions','vault_receipts','vault_master')
  ) OR EXISTS (
    SELECT FROM vault v WHERE v.rolcanlogin
@@ -99,22 +111,26 @@ SELECT current_database()=$2::text AND current_user=session_user
                    AND has_database_privilege(v.oid,d.oid,'CONNECT'))
    AND has_schema_privilege(v.oid,'public','USAGE')
    AND NOT EXISTS (SELECT FROM pg_namespace n WHERE has_schema_privilege(v.oid,n.oid,'CREATE,USAGE WITH GRANT OPTION'))
-   AND (SELECT count(*)=6 FROM business WHERE relname IN
-        ('secrets','vault_versions','vault_receipts','vault_master','audit_logs','system_audit'))
+   AND ($1='airedale' OR (SELECT count(*)=6 FROM business WHERE relname IN
+        ('secrets','vault_versions','vault_receipts','vault_master','audit_logs','system_audit')))
    AND NOT EXISTS ((SELECT * FROM actual EXCEPT SELECT *,false FROM expected)
                    UNION ALL
                    (SELECT *,false FROM expected EXCEPT SELECT * FROM actual))
-   AND (SELECT count(*)=3 FROM business b WHERE relname IN ('secrets','vault_versions','vault_receipts')
+   AND (($1='airedale' AND EXISTS (
+        SELECT FROM pg_policy WHERE polrelid=to_regclass('public.vault_versions')
+        AND polroles=ARRAY[v.oid] AND polcmd='r' AND polqual IS NOT NULL
+   )) OR ($1='collie' AND (SELECT count(*)=3 FROM business b WHERE relname IN ('secrets','vault_versions','vault_receipts')
         AND relrowsecurity AND relforcerowsecurity
         AND EXISTS (SELECT FROM pg_policy WHERE polrelid=b.oid AND polroles=ARRAY[v.oid]
-                    AND polcmd='*' AND polqual IS NOT NULL AND polwithcheck IS NOT NULL))
-   AND (SELECT count(*)=2 FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
-        AND p.oid::regprocedure::text IN ('public.scope_id(text)','public.vault_authorize(uuid,uuid,text,uuid)')
+                    AND polcmd='*' AND polqual IS NOT NULL AND polwithcheck IS NOT NULL))))
+   AND (SELECT count(*)=CASE WHEN $1='airedale' THEN 1 ELSE 2 END FROM pg_proc p WHERE p.pronamespace='public'::regnamespace
+        AND (p.oid::regprocedure::text='public.scope_id(text)' OR
+             ($1='collie' AND p.oid::regprocedure::text='public.vault_authorize(uuid,uuid,text,uuid)'))
         AND has_function_privilege(v.oid,p.oid,'EXECUTE'))
    AND NOT EXISTS (SELECT FROM pg_proc p WHERE p.pronamespace='public'::regnamespace AND (
         has_function_privilege(v.oid,p.oid,'EXECUTE WITH GRANT OPTION')
-        OR (has_function_privilege(v.oid,p.oid,'EXECUTE') AND p.oid::regprocedure::text NOT IN
-            ('public.scope_id(text)','public.vault_authorize(uuid,uuid,text,uuid)'))
+        OR (has_function_privilege(v.oid,p.oid,'EXECUTE') AND p.oid::regprocedure::text<>'public.scope_id(text)'
+            AND ($1<>'collie' OR p.oid::regprocedure::text<>'public.vault_authorize(uuid,uuid,text,uuid)'))
         OR (p.proname='vault_authorize' AND has_function_privilege(p.oid,'EXECUTE'))
         OR EXISTS (SELECT FROM aclexplode(coalesce(p.proacl,acldefault('f',p.proowner))) WHERE grantee=0)))
  ))

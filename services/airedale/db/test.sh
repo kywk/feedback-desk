@@ -100,9 +100,10 @@ ready
 local_docker exec -i "$pg" psql -X -v ON_ERROR_STOP=1 -U postgres <<'SQL'
 CREATE ROLE airedale_migrator LOGIN;
 CREATE ROLE airedale_app LOGIN;
+CREATE ROLE airedale_vault LOGIN NOINHERIT;
 CREATE DATABASE airedale;
 REVOKE ALL ON DATABASE airedale FROM PUBLIC;
-GRANT CONNECT ON DATABASE airedale TO airedale_migrator, airedale_app;
+GRANT CONNECT ON DATABASE airedale TO airedale_migrator, airedale_vault, airedale_app;
 REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;
 \connect airedale
 ALTER SCHEMA public OWNER TO airedale_migrator;
@@ -143,6 +144,10 @@ reject() {
     echo "$2" | sql
     check verify /work/candidate.json
 }
+reject 'GRANT SELECT(ciphertext) ON vault_versions TO airedale_app' 'REVOKE SELECT(ciphertext) ON vault_versions FROM airedale_app'
+reject 'GRANT SELECT ON connections TO airedale_vault' 'REVOKE SELECT ON connections FROM airedale_vault'
+reject 'ALTER ROLE airedale_vault BYPASSRLS' 'ALTER ROLE airedale_vault NOBYPASSRLS'
+reject 'ALTER TABLE connection_grants NO FORCE ROW LEVEL SECURITY' 'ALTER TABLE connection_grants FORCE ROW LEVEL SECURITY'
 reject 'ALTER TABLE tasks NO FORCE ROW LEVEL SECURITY' 'ALTER TABLE tasks FORCE ROW LEVEL SECURITY'
 reject 'GRANT DELETE ON source_refs TO airedale_app' 'REVOKE DELETE ON source_refs FROM airedale_app'
 reject 'ALTER TABLE tickets ADD COLUMN drift text' 'ALTER TABLE tickets DROP COLUMN drift'

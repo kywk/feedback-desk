@@ -122,8 +122,8 @@ init_database() (
             IFS= read -r R2_ADMIN_PASSWORD
             IFS= read -r R2_MIGRATOR_PASSWORD
             IFS= read -r R2_APP_PASSWORD
-            if [[ "$db" == collie ]]; then
-                IFS= read -r R2_VAULT_PASSWORD || fail '舊版或不完整的 Collie 憑證，請使用新的 R2_PROJECT'
+            if [[ "$db" == collie || "$db" == airedale ]]; then
+                IFS= read -r R2_VAULT_PASSWORD || fail '舊版或不完整的 vault 憑證，請使用新的 R2_PROJECT'
             fi
         } < "$credentials"
     else
@@ -133,13 +133,13 @@ init_database() (
         R2_ADMIN_PASSWORD=$(openssl rand -hex 32)
         R2_MIGRATOR_PASSWORD=$(openssl rand -hex 32)
         R2_APP_PASSWORD=$(openssl rand -hex 32)
-        if [[ "$db" == collie ]]; then
+        if [[ "$db" == collie || "$db" == airedale ]]; then
             R2_VAULT_PASSWORD=$(openssl rand -hex 32)
         fi
         {
             printf '%s\n' "$R2_COMPOSE_PROJECT" "$R2_ADMIN_PASSWORD" \
                 "$R2_MIGRATOR_PASSWORD" "$R2_APP_PASSWORD"
-            if [[ "$db" == collie ]]; then
+            if [[ "$db" == collie || "$db" == airedale ]]; then
                 printf '%s\n' "$R2_VAULT_PASSWORD"
             fi
         } > "$credentials"
@@ -148,11 +148,11 @@ init_database() (
        "$R2_ADMIN_PASSWORD" =~ ^[0-9a-f]{64}$ &&
        "$R2_MIGRATOR_PASSWORD" =~ ^[0-9a-f]{64}$ &&
        "$R2_APP_PASSWORD" =~ ^[0-9a-f]{64}$ ]] || fail '本機識別或憑證格式錯誤'
-    if [[ "$db" == collie ]]; then
-        [[ "$R2_VAULT_PASSWORD" =~ ^[0-9a-f]{64}$ ]] || fail 'Collie vault 憑證格式錯誤'
+    if [[ "$db" == collie || "$db" == airedale ]]; then
+        [[ "$R2_VAULT_PASSWORD" =~ ^[0-9a-f]{64}$ ]] || fail 'vault 憑證格式錯誤'
         [[ "$R2_VAULT_PASSWORD" != "$R2_ADMIN_PASSWORD" &&
            "$R2_VAULT_PASSWORD" != "$R2_MIGRATOR_PASSWORD" &&
-           "$R2_VAULT_PASSWORD" != "$R2_APP_PASSWORD" ]] || fail 'Collie vault 必須使用獨立憑證'
+           "$R2_VAULT_PASSWORD" != "$R2_APP_PASSWORD" ]] || fail 'vault 必須使用獨立憑證'
     fi
 
     export R2_COMPOSE_PROJECT R2_ADMIN_PASSWORD R2_MIGRATOR_PASSWORD R2_APP_PASSWORD R2_VAULT_PASSWORD

@@ -118,6 +118,7 @@ func TestWorkflow(t *testing.T) {
 	}
 
 	checkPMStorage(t, db, a, ticket, report)
+	checkConnectionStorage(t, db, a, other, write)
 
 	// A single task can be cancelled while its ticket stays active.
 	cancelled, active := NewID(), NewID()

@@ -53,7 +53,10 @@ WITH rel AS (
    UNION ALL
    SELECT 'schema',nspname,nspacl FROM pg_namespace WHERE nspname='public'
  ) grants CROSS JOIN LATERAL aclexplode(permissions)
- WHERE $1::text='collie' AND grantee=(SELECT oid FROM pg_roles WHERE rolname='collie_vault')
+ WHERE $1::text IN ('collie','airedale') AND grantee=(SELECT oid FROM pg_roles WHERE rolname=$1||'_vault')
+   -- Airedale can use a renamed database and either provisioner or migrator as owner.
+   -- CONNECT and its grant option are checked by guard.sql.
+   AND ($1<>'airedale' OR kind<>'database')
  UNION ALL
  SELECT json_build_array('grant',relname,attname,pg_get_userbyid(grantor),
    pg_get_userbyid(grantee),privilege_type,is_grantable)

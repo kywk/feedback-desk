@@ -352,7 +352,7 @@ class Run:
         variables = {
             "db": self.db, "migrator": roles["migrator"], "app": roles["app"],
             "vault": f"{self.db}_vault", "group": f"{self.db}_account_ops",
-            "operator": f"{self.db}_operator", "create_vault": str(self.db == "collie").lower(),
+            "operator": f"{self.db}_operator", "create_vault": str("vault" in roles).lower(),
             "pg_mount": LAYOUT["storage"]["postgresMount"],
         }
         args = ["-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse",
@@ -408,7 +408,7 @@ class Run:
             require(classification == "empty", "first-init-requires-empty")
             marker = dict(self.binding, systemIdentifier=live_id)
             write_new_json(self.started, marker)
-            roles = ("migrator", "app", "ops", "vault") if self.db == "collie" else ("migrator", "app", "ops")
+            roles = ("migrator", "app", "ops", "vault") if "vault" in DATABASES[self.db]["roles"] else ("migrator", "app", "ops")
             env = {f"V1_{role.upper()}_PASSWORD": passwords[role] for role in roles}
             self.psql((HERE / "v1-roles.sql").read_bytes(), admin, passwords["postgres"],
                       reason="role-creation-failed", env=env)
@@ -433,8 +433,8 @@ class Run:
         require(self.psql((HERE / "v1-role-check.sql").read_bytes(), admin, passwords["postgres"],
                           reason="role-check-failed") == "t", "role-check-mismatch")
         maintenance_roles = {"ops": f"{self.db}_operator"}
-        if self.db == "collie":
-            maintenance_roles["vault"] = "collie_vault"
+        if "vault" in DATABASES[self.db]["roles"]:
+            maintenance_roles["vault"] = DATABASES[self.db]["roles"]["vault"]
         for role, login in maintenance_roles.items():
             require(self.psql(b"SELECT current_user;", login, passwords[role],
                               reason=f"{role}-login-failed") == login, f"{role}-login-mismatch")

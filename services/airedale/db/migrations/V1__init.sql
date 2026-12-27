@@ -1864,6 +1864,176 @@ END
 $$;
 CREATE TRIGGER publication BEFORE INSERT ON pm_publications FOR EACH ROW EXECUTE FUNCTION guard_pm_publication();
 
+-- Secret metadata and opaque, append-only envelopes have separate privileges.
+CREATE TABLE vault_master (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    key_version text NOT NULL DEFAULT 'v1' CHECK (key_version ~ '^[A-Za-z0-9._-]{1,64}$'),
+    row_version bigint NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now()
+);
+INSERT INTO vault_master DEFAULT VALUES;
+ALTER TABLE vault_master ENABLE ROW LEVEL SECURITY;
+ALTER TABLE vault_master FORCE ROW LEVEL SECURITY;
+CREATE POLICY authenticated ON vault_master TO airedale_app
+    USING (scope_id('user_id') IS NOT NULL) WITH CHECK (scope_id('user_id') IS NOT NULL);
+
+CREATE FUNCTION bump_master() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    NEW.row_version := OLD.row_version + 1;
+    NEW.updated_at := clock_timestamp();
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER version BEFORE UPDATE ON vault_master FOR EACH ROW EXECUTE FUNCTION bump_master();
+
+CREATE TABLE vault_secrets (
+    organization_id uuid NOT NULL REFERENCES organizations,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    provider text NOT NULL CHECK (provider IN ('builtin','external')),
+    key_version text NOT NULL CHECK (key_version ~ '\S'),
+    rotated_at timestamptz CHECK (isfinite(rotated_at)),
+    row_version bigint NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id,id)
+);
+
+CREATE TABLE vault_versions (
+    organization_id uuid NOT NULL,
+    secret_id uuid NOT NULL,
+    key_version text NOT NULL CHECK (key_version ~ '\S'),
+    master_version text NOT NULL CHECK (master_version ~ '^[A-Za-z0-9._-]{1,64}$'),
+    ciphertext bytea NOT NULL CHECK (octet_length(ciphertext) > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id,secret_id,key_version),
+    FOREIGN KEY (organization_id,secret_id) REFERENCES vault_secrets
+);
+ALTER TABLE vault_secrets ADD FOREIGN KEY (organization_id,id,key_version)
+    REFERENCES vault_versions DEFERRABLE INITIALLY DEFERRED;
+
+ALTER TABLE vault_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE vault_versions FORCE ROW LEVEL SECURITY;
+CREATE POLICY append_version ON vault_versions FOR INSERT TO airedale_app
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL);
+CREATE POLICY read_version ON vault_versions FOR SELECT TO airedale_vault
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL);
+
+CREATE TABLE connections (
+    organization_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    name text NOT NULL CHECK (name ~ '\S'),
+    kind text NOT NULL CHECK (kind IN ('jira','gitlab','git','llm','mcp','bridge','corgi','a2a','whippet')),
+    endpoint text NOT NULL CHECK (endpoint ~ '^https://[^/?#@[:space:]]+(/[^?#[:space:]]*)?$'),
+    auth_scheme text CHECK (auth_scheme IN ('bearer','api_key')),
+    secret_id uuid NOT NULL,
+    secret_version text NOT NULL,
+    private_workspace_id uuid,
+    enabled boolean NOT NULL DEFAULT true,
+    instance_key text NOT NULL CHECK (instance_key ~ '\S'),
+    health text NOT NULL DEFAULT 'unknown' CHECK (health IN ('unknown','healthy','failed')),
+    checks jsonb NOT NULL DEFAULT '{}' CHECK (jsonb_typeof(checks)='object'),
+    checked_at timestamptz,
+    last_success_at timestamptz,
+    failure_reason text CHECK (failure_reason IN ('timeout','unauthorized','unavailable','denied')),
+    row_version bigint NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id,id),
+    CHECK ((kind='a2a') = (auth_scheme IS NOT NULL)),
+    FOREIGN KEY (organization_id,secret_id,secret_version) REFERENCES vault_versions,
+    FOREIGN KEY (organization_id,private_workspace_id) REFERENCES workspaces(organization_id,id)
+);
+
+CREATE TABLE connection_grants (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    connection_id uuid NOT NULL,
+    instance_key text NOT NULL,
+    resource_ref text NOT NULL CHECK (resource_ref ~ '\S'),
+    actions text[] NOT NULL CHECK (cardinality(actions)>0 AND actions <@
+        ARRAY['read','webhook','sync','comment','update','push','merge_request','invoke','discover','cancel','create_subproject']),
+    mode text NOT NULL DEFAULT 'hybrid' CHECK (mode IN ('webhook','api','hybrid')),
+    revoked_at timestamptz CHECK (isfinite(revoked_at)),
+    row_version bigint NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id) REFERENCES workspaces(organization_id,id),
+    FOREIGN KEY (organization_id,connection_id) REFERENCES connections
+);
+CREATE UNIQUE INDEX active_grant ON connection_grants
+    (organization_id,workspace_id,connection_id,instance_key,resource_ref) WHERE revoked_at IS NULL;
+
+CREATE FUNCTION guard_connection_grant() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP='UPDATE' THEN
+        IF OLD.revoked_at IS NULL AND NEW.revoked_at IS NOT NULL THEN RETURN NEW; END IF;
+    ELSIF cardinality(NEW.actions) = (SELECT count(DISTINCT a) FROM unnest(NEW.actions) a)
+        AND EXISTS (
+            SELECT FROM connections c JOIN vault_secrets s
+              ON (s.organization_id,s.id,s.key_version)=(c.organization_id,c.secret_id,c.secret_version)
+            WHERE (c.organization_id,c.id,c.instance_key)=(NEW.organization_id,NEW.connection_id,NEW.instance_key)
+              AND c.enabled AND (c.private_workspace_id IS NULL OR c.private_workspace_id=NEW.workspace_id)
+            FOR SHARE OF c,s
+        ) THEN RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'invalid connection grant' USING ERRCODE='23514';
+END
+$$;
+CREATE TRIGGER guard BEFORE INSERT OR UPDATE ON connection_grants
+    FOR EACH ROW EXECUTE FUNCTION guard_connection_grant();
+
+CREATE TABLE repositories (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    grant_id uuid,
+    instance_id uuid,
+    mode text NOT NULL CHECK (mode IN ('remote','local','external')),
+    config jsonb NOT NULL CHECK (jsonb_typeof(config)='object'),
+    row_version bigint NOT NULL DEFAULT 1,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id) REFERENCES workspaces(organization_id,id),
+    FOREIGN KEY (organization_id,workspace_id,grant_id) REFERENCES connection_grants,
+    FOREIGN KEY (organization_id,workspace_id,instance_id) REFERENCES agent_instances,
+    CHECK ((mode='remote') = (grant_id IS NOT NULL)),
+    CHECK ((mode='external') = (instance_id IS NOT NULL))
+);
+
+ALTER TABLE vault_secrets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE vault_secrets FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON vault_secrets TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL)
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL);
+CREATE TRIGGER version BEFORE UPDATE ON vault_secrets FOR EACH ROW EXECUTE FUNCTION bump_version();
+
+ALTER TABLE connections ENABLE ROW LEVEL SECURITY;
+ALTER TABLE connections FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON connections TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL)
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL);
+CREATE TRIGGER version BEFORE UPDATE ON connections FOR EACH ROW EXECUTE FUNCTION bump_version();
+
+GRANT USAGE ON SCHEMA public TO airedale_vault;
+GRANT EXECUTE ON FUNCTION scope_id(text) TO airedale_vault;
+GRANT SELECT ON vault_versions TO airedale_vault;
+GRANT INSERT (organization_id,secret_id,key_version,master_version,ciphertext) ON vault_versions TO airedale_app;
+GRANT SELECT, UPDATE (key_version) ON vault_master TO airedale_app;
+GRANT SELECT, INSERT (organization_id,id,provider,key_version,rotated_at),
+    UPDATE (provider,key_version,rotated_at) ON vault_secrets TO airedale_app;
+GRANT SELECT, INSERT (organization_id,id,name,kind,endpoint,auth_scheme,secret_id,secret_version,
+    private_workspace_id,enabled,instance_key,checks),
+    UPDATE (name,endpoint,auth_scheme,secret_id,secret_version,enabled,instance_key,health,checks,
+    checked_at,last_success_at,failure_reason) ON connections TO airedale_app;
+GRANT SELECT, INSERT (organization_id,workspace_id,id,connection_id,instance_key,resource_ref,actions,mode),
+    UPDATE (revoked_at) ON connection_grants TO airedale_app;
+GRANT SELECT, INSERT (organization_id,workspace_id,id,grant_id,instance_id,mode,config),
+    UPDATE (grant_id,instance_id,mode,config) ON repositories TO airedale_app;
+
 DO $$
 DECLARE
     tbl text;
@@ -1873,12 +2043,12 @@ BEGIN
                                'providers','agent_definitions','agent_instances',
                                'analysis_policies','agent_rules','agent_choices','agent_budgets',
                                'agent_charges','agent_trials','pm_results','pm_publications',
-                               'notification_endpoints','subscriptions','notifications'] LOOP
+                               'connection_grants','repositories','notification_endpoints','subscriptions','notifications'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
         EXECUTE format('CREATE POLICY tenant ON %I TO airedale_app USING (%s) WITH CHECK (%s)', tbl, predicate, predicate);
         IF tbl IN ('source_bindings','tickets','task_attempts','providers','agent_definitions','agent_instances',
-                   'notification_endpoints','subscriptions','notifications') THEN
+                   'connection_grants','repositories','notification_endpoints','subscriptions','notifications') THEN
             EXECUTE format('CREATE TRIGGER version BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION bump_version()', tbl);
         END IF;
     END LOOP;

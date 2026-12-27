@@ -42,6 +42,7 @@ docker exec -i "$pg" psql -X -v ON_ERROR_STOP=1 -U postgres <<'SQL'
 CREATE ROLE airedale_account_ops NOLOGIN;
 CREATE ROLE airedale_migrator LOGIN;
 CREATE ROLE airedale_app LOGIN;
+CREATE ROLE airedale_vault LOGIN NOINHERIT;
 CREATE DATABASE airedale OWNER airedale_migrator;
 SQL
 docker run --pull=never --cidfile "$tmp/flyway.cid" --name "$name-flyway" --network "container:$pg" -v "$PWD/db/migrations:/flyway/sql:ro" flyway/flyway:13.13.0 -url=jdbc:postgresql://127.0.0.1:5432/airedale -user=airedale_migrator -cleanDisabled=true migrate

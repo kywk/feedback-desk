@@ -33,10 +33,10 @@ ops_password=$(password)
 acceptance="$PWD/deploy/acceptance/airedale"
 
 # Each run owns a fresh bind directory. Never reuse an existing cluster.
-pg=$(POSTGRES_PASSWORD="$postgres_password" R2_MIGRATOR_PASSWORD="$migrator_password" R2_APP_PASSWORD="$app_password" \
+pg=$(POSTGRES_PASSWORD="$postgres_password" R2_MIGRATOR_PASSWORD="$migrator_password" R2_APP_PASSWORD="$app_password" R2_VAULT_PASSWORD="$(password)" \
   docker run -d --mount "type=bind,source=$data,target=/var/lib/postgresql/data" --pull=never --network none -e POSTGRES_DB=airedale -e POSTGRES_PASSWORD \
   -e 'POSTGRES_INITDB_ARGS=--encoding=UTF8 --locale=C --auth-host=scram-sha-256' \
-  -e POSTGRES_HOST_AUTH_METHOD=scram-sha-256 -e R2_MIGRATOR_PASSWORD -e R2_APP_PASSWORD \
+  -e POSTGRES_HOST_AUTH_METHOD=scram-sha-256 -e R2_MIGRATOR_PASSWORD -e R2_APP_PASSWORD -e R2_VAULT_PASSWORD \
   --mount "type=bind,source=$PWD/deploy/r2/init-roles.sh,target=/docker-entrypoint-initdb.d/01-roles.sh,readonly" \
   postgres:16.11-alpine)
 trap 'docker stop "$pg" >/dev/null' EXIT
@@ -90,7 +90,7 @@ boot=$(bootstrap)
 [[ $(pg_sql < "$acceptance/bootstrap-audit.sql") == t ]] || { echo 'Expected authorized bootstrap and denial audit' >&2; exit 1; }
 echo 'PASS R3 bootstrap authorization and audit'
 DATABASE_URL="$db_url" docker exec -d "${api[@]}" "$pg" sh -c \
-  'unset POSTGRES_PASSWORD R2_MIGRATOR_PASSWORD R2_APP_PASSWORD; exec /tmp/api >/tmp/api.log 2>&1'
+  'unset POSTGRES_PASSWORD R2_MIGRATOR_PASSWORD R2_APP_PASSWORD R2_VAULT_PASSWORD; exec /tmp/api >/tmp/api.log 2>&1'
 for ((i=0; i<30; i++)); do
   if docker exec "$pg" wget -qO /dev/null http://127.0.0.1:8080/readyz; then break; fi
   sleep 1

@@ -7,7 +7,8 @@ export R2_APP_ROLE="${POSTGRES_DB}_app"
 : "${R2_MIGRATOR_PASSWORD:?required}" "${R2_APP_PASSWORD:?required}"
 
 export R2_CREATE_VAULT=false
-if [ "$POSTGRES_DB" = collie ]; then
+export R2_VAULT_ROLE="${POSTGRES_DB}_vault"
+if [ "$POSTGRES_DB" = collie ] || [ "$POSTGRES_DB" = airedale ]; then
     : "${R2_VAULT_PASSWORD:?required}"
     export R2_CREATE_VAULT=true
 fi
@@ -41,11 +42,12 @@ REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT CONNECT ON DATABASE :"db" TO :"app";
 GRANT USAGE ON SCHEMA public TO :"app";
 \if :create_vault
+\getenv vault R2_VAULT_ROLE
 \getenv vault_password R2_VAULT_PASSWORD
-CREATE ROLE collie_vault LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
+CREATE ROLE :"vault" LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE
     NOINHERIT NOREPLICATION NOBYPASSRLS PASSWORD :'vault_password';
-GRANT CONNECT ON DATABASE :"db" TO collie_vault;
-GRANT USAGE ON SCHEMA public TO collie_vault;
+GRANT CONNECT ON DATABASE :"db" TO :"vault";
+GRANT USAGE ON SCHEMA public TO :"vault";
 \endif
 COMMIT;
 SQL

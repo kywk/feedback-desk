@@ -160,8 +160,8 @@ class DatabaseCheck(ops.Run):
         ops.require(self.psql((ops.HERE / "v1-role-check.sql").read_bytes(), admin, passwords["postgres"],
                               reason="role-check-failed", env=readonly) == "t", "role-check-mismatch")
         roles = {"ops": f"{self.db}_operator"}
-        if self.db == "collie":
-            roles["vault"] = "collie_vault"
+        if "vault" in LAYOUT["databases"][self.db]["roles"]:
+            roles["vault"] = LAYOUT["databases"][self.db]["roles"]["vault"]
         for role, login in roles.items():
             ops.require(self.psql(b"SELECT current_user;", login, passwords[role],
                                   reason="maintenance-login-failed", env=readonly) == login,

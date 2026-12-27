@@ -315,6 +315,7 @@ class Lab:
             "POSTGRES_INITDB_ARGS": "--encoding=UTF8 --locale=C --auth-host=scram-sha-256",
             "POSTGRES_HOST_AUTH_METHOD": "scram-sha-256", "TZ": "UTC",
             "R2_MIGRATOR_PASSWORD": migrator_password, "R2_APP_PASSWORD": app_password,
+            "R2_VAULT_PASSWORD": secrets.token_hex(32),
         })
         init = self.source / "deploy/r2/init-roles.sh"
         pg = self.create("pg", POSTGRES, ["--env-file", env, "-p", "127.0.0.1::5432",

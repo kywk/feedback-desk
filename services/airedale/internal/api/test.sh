@@ -26,9 +26,10 @@ CREATE ROLE airedale_account_ops NOLOGIN;
 CREATE ROLE fixture_ops LOGIN PASSWORD :'ops_password' IN ROLE airedale_account_ops;
 CREATE ROLE airedale_migrator LOGIN;
 CREATE ROLE airedale_app LOGIN;
+CREATE ROLE airedale_vault LOGIN NOINHERIT;
 CREATE DATABASE airedale;
 REVOKE ALL ON DATABASE airedale FROM PUBLIC;
-GRANT CONNECT ON DATABASE airedale TO airedale_migrator, airedale_app, fixture_ops;
+GRANT CONNECT ON DATABASE airedale TO airedale_migrator, airedale_vault, airedale_app, fixture_ops;
 REVOKE CONNECT ON DATABASE postgres, template1 FROM PUBLIC;
 \connect airedale
 ALTER SCHEMA public OWNER TO airedale_migrator;

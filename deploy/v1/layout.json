@@ -100,7 +100,7 @@
   "databases": {
     "airedale": {
       "service": "airedale-db", "sourceDir": "services/airedale/db", "releaseDir": "db/airedale",
-      "roles": {"admin": "postgres", "migrator": "airedale_migrator", "app": "airedale_app"},
+      "roles": {"admin": "postgres", "migrator": "airedale_migrator", "app": "airedale_app", "vault": "airedale_vault"},
       "volume": "airedale-pgdata"
     },
     "collie": {

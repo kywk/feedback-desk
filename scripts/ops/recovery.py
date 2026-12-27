@@ -567,7 +567,7 @@ class RecoveryRun:
         require(classification == "empty" and system != source_system, "restore-requires-empty-db")
         marker = dict(self.run.binding, systemIdentifier=system)
         write_new_json(self.run.started, marker)
-        roles = ("migrator", "app", "ops", "vault") if db == "collie" else ("migrator", "app", "ops")
+        roles = ("migrator", "app", "ops", "vault") if "vault" in DATABASES[db]["roles"] else ("migrator", "app", "ops")
         self.run.psql((HERE / "v1-roles.sql").read_bytes(), "postgres", passwords["postgres"],
                       reason="restore-roles-failed", env={f"V1_{role.upper()}_PASSWORD": passwords[role]
                                                          for role in roles})

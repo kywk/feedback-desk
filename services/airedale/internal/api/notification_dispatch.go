@@ -15,37 +15,13 @@ import (
 	"regexp"
 	"time"
 
+	notify "airedale/internal/notification"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Use the subscriber's rights, never the event author's rights. A service
-// account, like a reporter, can only see its own native reports.
-const notificationRecipients = ` FROM subscriptions s
- JOIN notification_endpoints e ON e.id=s.endpoint_id AND e.member_id=s.member_id
- JOIN workspace_members w ON w.id=s.member_id
- JOIN organization_members o ON o.id=w.member_id JOIN users u ON u.id=o.user_id
- JOIN workspaces p ON p.id=w.workspace_id JOIN organizations g ON g.id=p.organization_id
- JOIN reports r ON r.id=$1 JOIN source_refs f ON f.report_id=r.id
- JOIN tickets t ON t.id=r.id AND t.source_ref_id=f.id JOIN source_bindings b ON b.id=f.binding_id
- WHERE s.enabled AND e.approved AND e.verified AND r.deleted_at IS NULL AND b.enabled AND b.kind='native'
- AND (SELECT count(*) FROM source_bindings WHERE kind='native')=1
- AND u.disabled_at IS NULL AND w.state='active' AND o.state='active' AND p.state='active' AND g.state='active'
- AND EXISTS (SELECT FROM member_roles m WHERE m.member_id=w.id AND m.role IN ('developer','reviewer','viewer','reporter')
- AND (r.reporter_ref=w.id::text OR (u.kind='human' AND m.role<>'reporter')))
- AND ` + notificationGrant
-
 func (q *request) enqueueNotifications(tid string, rev int64, kind string) {
-	// q.event only records public comment changes.
-	switch kind {
-	case "ticket.created", "ticket.updated", "ticket.reopened", "ticket.closed", "ticket.reminded", "comment.created", "comment.updated", "comment.deleted":
-	default:
-		return
-	}
-	for _, sid := range collect[string](q, "SELECT s.id"+notificationRecipients, tid) {
-		q.exec(`INSERT INTO notifications(organization_id,workspace_id,id,subscription_id,ticket_id,revision)
- VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(organization_id,workspace_id,subscription_id,ticket_id,revision) DO NOTHING`, q.org, q.ws, id(), sid, tid, rev)
-	}
+	check(notify.Enqueue(q.ctx, q.tx, q.org, q.ws, tid, rev, kind))
 }
 
 // Commit one attempt at a time. Keep authorization rows locked through the
@@ -70,7 +46,7 @@ func dispatchNotifications(ctx context.Context, p *pgxpool.Pool, org, ws string)
 			check(err)
 			found = true
 			var raw, ref, display string
-			err = q.row("SELECT e.url,e.secret_ref,r.display_key"+notificationRecipients+
+			err = q.row("SELECT e.url,e.secret_ref,r.display_key"+notify.RecipientsSQL+
 				" AND s.id=$2 FOR SHARE OF s,e,w,o,u,p,g,r,b", tid, sid).Scan(&raw, &ref, &display)
 			if errors.Is(err, pgx.ErrNoRows) {
 				q.exec("UPDATE notifications SET state='quarantined' WHERE id=$1", eid)

@@ -1,6 +1,10 @@
 package api
 
-import "strings"
+import (
+	"strings"
+
+	notify "airedale/internal/notification"
+)
 
 func registerNotifications(add routes) {
 	add("POST /api/v1/workspaces/{workspaceId}/subscriptions", "createSubscription", notification)
@@ -105,19 +109,12 @@ func (q *request) notificationReceipt(action, target string) {
 	check(q.row("SELECT true FROM subscriptions WHERE id=$1 AND member_id=$2", sid, q.member).Scan(&owned))
 }
 
-// Re-adding a member reuses the membership IDs. A fresh assignment must
-// not silently reactivate an old endpoint subscription.
-const notificationGrant = `s.created_at>=w.updated_at AND s.created_at>=o.updated_at
- AND (s.token_id IS NULL OR EXISTS (SELECT FROM api_tokens a WHERE a.id=s.token_id AND a.member_id=w.id
- AND (a.kind='service')=(u.kind='service') AND a.revoked_at IS NULL AND a.expires_at>clock_timestamp()
- AND 'tickets:read'=ANY(a.scopes) FOR SHARE))`
-
 func (q *request) notificationAccess(sid string) {
 	var ok bool
 	check(q.row(`SELECT true FROM subscriptions s JOIN notification_endpoints e ON e.id=s.endpoint_id AND e.member_id=s.member_id
  JOIN workspace_members w ON w.id=s.member_id
  JOIN organization_members o ON o.id=w.member_id JOIN users u ON u.id=o.user_id
- WHERE s.id=$1 AND s.member_id=$2 AND s.enabled AND e.approved AND e.verified AND `+notificationGrant+
+ WHERE s.id=$1 AND s.member_id=$2 AND s.enabled AND e.approved AND e.verified AND `+notify.GrantSQL+
 		" FOR SHARE OF s,e", sid, q.member).Scan(&ok))
 }
 

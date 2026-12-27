@@ -145,7 +145,7 @@ summary {
   font-size: 12px;
 }
 .rail select {
-  background: #fff1;
+  background-color: #fff1;
   border-color: #fff5;
   flex: none;
 }
@@ -225,6 +225,28 @@ main.public,
 .tools select {
   min-height: 32px;
   padding: 4px 8px;
+}
+/* WebKit's native menu overrides the field radius and minimum height. */
+select:not([multiple]):not([size]) {
+  appearance: none;
+  padding-inline-end: 32px;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 17px center, right 12px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+}
+@media (forced-colors: active) {
+  select:not([multiple]):not([size]) {
+    appearance: auto;
+    height: 40px;
+    background-image: none;
+    padding-inline-end: revert;
+  }
+  .tools select:not([multiple]):not([size]) {
+    height: 32px;
+  }
 }
 .tag {
   display: inline-block;

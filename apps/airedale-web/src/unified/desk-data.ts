@@ -65,12 +65,17 @@ export async function album(ctx: PageContext, ticketId: string, signal: AbortSig
   return visible
 }
 
-export async function readDetail(ctx: PageContext, ticketId: string, signal: AbortSignal) {
+export async function readTicket(ctx: PageContext, ticketId: string, signal: AbortSignal) {
   const path = '/tickets/' + id(ticketId)
   const { data: ticket, etag } = await ctx.request<Schema['TicketDetail']>(path)
   signal.throwIfAborted()
   if (ticket.ticketId !== ticketId || ticket.sourceState === 'deleted') throw new ApiError(404)
-  const messages = await all<Schema['ReportingMessage']>(ctx, path + '/messages', signal)
+  return { ticket, etag }
+}
+
+export async function readDetail(ctx: PageContext, ticketId: string, signal: AbortSignal) {
+  const { ticket, etag } = await readTicket(ctx, ticketId, signal)
+  const messages = await all<Schema['ReportingMessage']>(ctx, '/tickets/' + ticketId + '/messages', signal)
   return { ticket, messages, etag }
 }
 

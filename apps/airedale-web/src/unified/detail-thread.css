@@ -1,0 +1,28 @@
+.thread-section article {
+  border-block-start: 1px solid var(--color-border);
+  padding-block-start: 12px;
+  gap: 8px;
+}
+.thread-section.private {
+  border-inline-start: 4px solid var(--color-brand-primary);
+  background: var(--color-brand-subtle);
+}
+.thread-editor {
+  width: min(92vw, 600px);
+  max-height: 90dvh;
+  color: inherit;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.thread-editor fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-inline-size: 0;
+}
+.thread-editor textarea { width: 100% }
+.thread-editor input[type=checkbox] { width: 20px; height: 20px; min-height: 0 }
+@media (max-width: 620px) {
+  .thread-editor :is(textarea, input) { font-size: 16px }
+  :is(.thread-editor, .thread-section) button { min-height: 44px }
+}

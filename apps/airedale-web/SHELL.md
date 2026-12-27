@@ -7,9 +7,16 @@
 - `#/login` 支援本機帳密及提供者 ID。OIDC 導回正式頁，讀取 query 的 code、state 後立即移除，透過同源 Cookie 完成回呼。提供者與安全 Cookie 須由伺服器配置。
 - `#/choose` 讓使用者選組織、工作區。先讀工作階段 ETag，切換後換發憑證，再核對登入者、組織、工作區與角色。平台管理、工作區管理、審查及報案分開授權。
 - 工作階段、單案憑證、送件重試與案件內容只留在記憶體。重新載入須登入並選區。瀏覽器僅保存該分頁的側欄偏好及依使用者、工作區區分的預設頁，進入時重驗頁面權限。
-- 直接開啟 `#/public/{workspaceId}/{productId}` 可指定工作區和產品，產品可省略。限單查詢用 `#/lookup/{workspaceId}`，另輸入案件 UUID 與限單憑證。公開頁無內部導覽。建單、查單待 U3 掛載，附件上傳尚未開放。
+- 直接開啟 `#/public/{workspaceId}/{productId}` 可指定工作區和產品，產品可省略。限單查詢用 `#/lookup/{workspaceId}`，另輸入案件 UUID 與限單憑證。公開頁無內部導覽。
 
-## U2-03 接點
+## U3-03 報案與驗收
+
+- 公開與登入報案只需標題及問題描述，可在表單貼圖、拖放、選檔及移除。公開先向 `/public/sessions` 取短效授權，附件完成後以同一授權送至 `/public/tickets`。登入使用目前工作區的 `/tickets`。同一表單原內容及原附件重試沿用金鑰。「再報一單」清空欄位及附件，即使內容相同也使用新金鑰，公開另取授權。
+- 受理後顯示編號與案件 ID。公開限單憑證只在首次收據顯示，請在追蹤或離開前保存。原鍵重送只取回原收據。登入後「追蹤案件」前往「我的報案」單頁，公開追蹤與限單查詢共用原文、進度、時間軸、相簿與公開對話。結束查詢會中止請求並清掉限單資料。
+- 依原單 `allowedActions` 顯示確認解決、尚未解決或需要協助。選擇後可加說明，再送出驗收。寫入 `/tickets/{ticketId}/acceptance` 帶原單 ETag，受理或版本衝突皆重讀。逾期結案與確認解決分開呈現，逾期異議依來源授權處理。
+- 在本目錄執行 `node --test --test-name-pattern='E01|E04' shell.test.mjs` 驗證合成 HTTP 回應。瀏覽器及本機服務整合由 U3-QA 另驗。
+
+## 工作台接點
 
 在 [views.ts](src/unified/views.ts) 的 `workspacePage(ctx: PageContext)` 接入工作台。正式版只使用 `@airedale/airedale-client/unified` 型別。清單、看板與明細使用工作區請求，其餘未供應功能保留未開放提示，不產生示範案件或計數。
 
@@ -18,10 +25,11 @@
 - `ctx.request<T>('/tickets', options)` 自動限定目前工作區與 Bearer，回傳 data、etag。寫入依操作傳 method、body、expected、key、match。仍須由來源與服務端逐單驗權。401、403、404 清除目前工作階段。412 由功能頁封鎖舊寫入並要求重讀。
 - 換頁、切區、登出及失權會中止 `ctx.signal`，丟棄晚到結果。功能頁須一起取消自訂計時器與訂閱。視窗回焦、分頁恢復與前景每 60 秒重驗角色。
 
-### U2-03 工作台驗收
+### 工作台驗收
 
-U3 掛載前以測試替身驗證正式建置。未掛載回 404 時仍套用外殼失權處理。清單每次讀 50 筆，只保留本頁資料與前頁游標。我的報案使用 `reportedByMe`，我的待辦查本人受派，待人工介入使用 `awaitingHuman`。重大及逾期入口使用 `criticalOrOverdue=true`，包含嚴重度 S1 或有效逾期案件。另可單獨查逾期或優先度 P0、P1。
+未掛載回 404 時仍套用外殼失權處理。清單每次讀 50 筆，只保留本頁資料與前頁游標。我的報案使用 `reportedByMe`，我的待辦查本人受派，待人工介入使用 `awaitingHuman`。重大及逾期入口使用 `criticalOrOverdue=true`，包含嚴重度 S1 或有效逾期案件。另可單獨查逾期或優先度 P0、P1。
 
-- 開啟詳情先取得原單及全部可見對話，再用原單 ETag 和 updatedAt 推進已讀。412 須重新讀取。報案檢視排除內部對話及內部附件，所有檢視排除草稿附件。回覆、人工接手及交回等寫入待後續波次。
+- 開啟詳情先取得原單及全部可見對話，再用原單 ETag 和 updatedAt 推進已讀。412 須重新讀取。報案檢視排除內部對話及內部附件，所有檢視排除草稿附件。回覆與補件依原單授權顯示。
 - 清單與看板共用搜尋、來源、進度和未讀篩選。單頁返回重查原頁，歷史紀錄只存隨機識別，位置和查詢留在工作階段記憶體。附件可用左右鍵切換，Esc 先關預覽再關詳情或面板。
-- 在隔離副本建置後，從此目錄執行 `pnpm test`。另備 Playwright Core，依需要設定 `CHROMIUM_EXECUTABLE`、`WEBKIT_EXECUTABLE`，執行 `node --test albums.test.cjs focus.test.cjs pagination.test.cjs`。三組共用離線攔截，分驗附件、詳情與分頁。舊版五種檢視的共用操作案例一併核對編號、未讀和原文跳脫。
+- 在隔離副本建置後，從此目錄執行 `pnpm test`，自動執行本目錄所有 `*.test.mjs`。
+- 瀏覽器測試另備 Playwright Core，依需要設定 `CHROMIUM_EXECUTABLE`、`WEBKIT_EXECUTABLE`，執行 `node --test albums.test.cjs focus.test.cjs pagination.test.cjs board.test.cjs`。四組共用離線攔截，分驗附件、詳情、分頁與看板移動。舊版五種檢視的共用操作案例一併核對編號、未讀和原文跳脫。

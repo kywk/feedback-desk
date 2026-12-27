@@ -1,0 +1,107 @@
+import { ApiError, id, type Options, type Schema, uuid } from './api.ts'
+import type { WorkspaceRequest } from './intake.ts'
+
+type Ticket = Schema['TicketDetail']
+type Message = Schema['ReportingMessage']
+type Draft = Schema['ReportingDraft']
+export type Command =
+  | { kind: 'reply' | 'internal' | 'supplement' }
+  | { kind: 'draft'; draft?: Draft }
+  | { kind: 'edit' | 'withdraw'; message: Message }
+  | { kind: 'publish' | 'discard'; draft: Draft }
+  | { kind: 'claim' | 'assign' | 'handoff' | 'takeover' | 'close' | 'reopen' | 'share' | 'request_confirmation' }
+
+export function permitted(t: Ticket, team: boolean, cmd: Command) {
+  if (t.sourceKind !== 'builtin') return false
+  const allowed = (action: Ticket['allowedActions'][number]) => t.allowedActions.includes(action)
+  if (cmd.kind === 'reopen') return team && t.sourceState === 'closed' && allowed('reopen')
+  if (!['open', 'reopened'].includes(t.sourceState) || t.progress === 'completed') return false
+  switch (cmd.kind) {
+    case 'edit':
+    case 'withdraw':
+      return allowed('reply') && (team ? cmd.message.authorKind === 'team'
+        : cmd.message.visibility === 'public' && cmd.message.authorKind === 'reporter')
+    case 'reply':
+    case 'supplement': return allowed(cmd.kind)
+    case 'internal':
+    case 'draft':
+    case 'publish':
+    case 'discard': return team && allowed('reply')
+    default: return team && allowed(cmd.kind)
+  }
+}
+
+type PrivatePages = {
+  drafts: Schema['ReportingDraftPage']
+  attachments: Schema['ReportingAttachmentPage']
+  handoffs: Schema['ReportingHandoffPage']
+}
+export async function privateRows<K extends keyof PrivatePages>(
+  request: WorkspaceRequest, ticketId: string, signal: AbortSignal, resource: K,
+) {
+  const result: PrivatePages[K]['items'][number][] = []
+  const seen = new Set<string>()
+  let cursor = ''
+  do {
+    signal.throwIfAborted()
+    const query: string = cursor ? '?' + new URLSearchParams({ cursor }) : ''
+    const { data } = await request<PrivatePages[K]>('/tickets/' + id(ticketId) + '/' + resource + query, { signal })
+    signal.throwIfAborted()
+    result.push(...data.items)
+    cursor = data.nextCursor ?? ''
+    if (seen.has(cursor)) throw new ApiError(503)
+    seen.add(cursor)
+  } while (cursor)
+  return result
+}
+
+export type Input = { body: string; attachmentIds: string[]; assigneeId: string; checked: boolean }
+
+function operation(cmd: Command, input: Input): [string, Options] {
+  const { body, attachmentIds, assigneeId, checked } = input
+  const action = cmd.kind
+  switch (action) {
+    case 'reply':
+    case 'internal':
+      return ['/messages', { expected: 202, body: { body, attachmentIds, visibility: action === 'reply' ? 'public' : 'internal' } }]
+    case 'supplement': return ['/supplements', { expected: 202, body: { body, attachmentIds } }]
+    case 'edit':
+    case 'withdraw':
+      return ['/messages/' + id(cmd.message.commentId), action === 'edit'
+        ? { method: 'PATCH', body: { body } } : { method: 'DELETE' }]
+    case 'draft':
+      return [cmd.draft ? '/drafts/' + id(cmd.draft.draftId) : '/drafts',
+        { method: cmd.draft ? 'PUT' : 'POST', body: { body, attachmentIds } }]
+    case 'publish':
+    case 'discard':
+      return ['/drafts/' + id(cmd.draft.draftId) + '/actions', { body: { action } }]
+    default: {
+      const control: Schema['Control'] = action === 'request_confirmation' ? { action, body, preventAutoClose: checked }
+        : action === 'handoff' ? { action, assigneeId: id(assigneeId), body }
+        : action === 'assign' ? { action, assigneeId: id(assigneeId) }
+        : action === 'share' ? { action, shared: checked } : { action }
+      return ['/actions', { expected: 202, body: control }]
+    }
+  }
+}
+
+// A lost response may follow a committed write. Only replay this exact snapshot.
+export function prepare(request: WorkspaceRequest, ticket: Ticket, team: boolean, match: string,
+  cmd: Command, input: Input, signal: AbortSignal) {
+  if (!permitted(ticket, team, cmd)) throw new ApiError(403)
+  if (!/^"[^"\s]+"$/.test(match)) throw new ApiError(428)
+  const [suffix, options] = operation(cmd, input)
+  const path = '/tickets/' + id(ticket.ticketId) + suffix
+  const key = crypto.randomUUID()
+  return async () => {
+    signal.throwIfAborted()
+    const { data } = await request<Schema['ReportingReceipt'] | Schema['ActionReceipt']>(path,
+      { method: 'POST', ...options, match, key, signal })
+    signal.throwIfAborted()
+    if ('ticketId' in data && data.ticketId !== ticket.ticketId) throw new ApiError(403)
+    if (!uuid.test(data.operationId) || (options.expected === 202
+      ? !('ticketId' in data) || !['accepted', 'stopping', 'reconciling'].includes(data.state)
+      : data.state !== 'recorded')) throw new ApiError(409)
+    return data.state
+  }
+}

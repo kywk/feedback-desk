@@ -22,11 +22,14 @@ export type Options = {
   token?: string
   match?: string
   key?: string
+  uploadToken?: string
+  signal?: AbortSignal
   download?: boolean
   expected?: number
 }
 
 export async function request<T>(signal: AbortSignal, path: string, options: Options = {}) {
+  if (options.signal) signal = AbortSignal.any([signal, options.signal])
   const { method = 'GET', body, token, match, key, expected = 200 } = options
   signal.throwIfAborted()
   const headers = new Headers()
@@ -36,9 +39,10 @@ export async function request<T>(signal: AbortSignal, path: string, options: Opt
     if (!/^"[^"\s]+"$/.test(match)) throw new ApiError(428)
     headers.set('If-Match', match)
   }
-  if (body !== undefined) headers.set('Content-Type', 'application/json')
+  if (options.uploadToken) headers.set('Upload-Token', options.uploadToken)
+  if (body !== undefined) headers.set('Content-Type', body instanceof Blob ? 'application/octet-stream' : 'application/json')
   const response = await fetch('/api/v1' + path, {
-    method, headers, body: JSON.stringify(body),
+    method, headers, body: body instanceof Blob ? body : JSON.stringify(body),
     mode: 'same-origin', cache: 'no-store', redirect: 'error',
     credentials: path.startsWith('/auth/oidc/') ? 'same-origin' : 'omit',
     signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
@@ -78,4 +82,90 @@ export async function verify(signal: AbortSignal, session: Schema['Session'], or
   if (data.state !== 'active' || data.organizationId !== org || data.workspaceId !== space || !data.roles.length)
     throw new ApiError(403)
   return { ...account, workspace: data }
+}
+
+export type WorkspaceRequest = <T>(path: string, options?: Options) => Promise<{ data: T; etag: string }>
+
+// A public grant is bound to one report. Keep it and its uploads across uncertain retries only.
+export function reportSender(signal: AbortSignal, space: string,
+  upload: (send: WorkspaceRequest, files: File[], signal: AbortSignal) => Promise<string[]>,
+  authorized?: WorkspaceRequest) {
+  const root = '/workspaces/' + id(space)
+  let send: WorkspaceRequest | undefined
+  let pending: { payload: string; files: File[]; body: Schema['DirectReport']; key: string } | undefined
+  return async (report: Schema['DirectReport'], files: File[]) => {
+    signal.throwIfAborted()
+    if (!send && authorized) send = (path, options) => authorized(path, options)
+    if (!send) {
+      const { data } = await request<Schema['ReportingCredential']>(signal, root + '/public/sessions', { method: 'POST' })
+      if (!data.accessToken) throw new ApiError(403)
+      send = (path, options) => request(signal, root + path, { ...options, token: data.accessToken })
+    }
+    const payload = JSON.stringify(report)
+    if (pending?.payload !== payload || files.length !== pending.files.length ||
+        files.some((f, i) => f !== pending?.files[i])) {
+      const body = files.length ? { ...report, attachmentIds: await upload(send, files, signal) } : report
+      pending = { payload, files: [...files], body, key: crypto.randomUUID() }
+    }
+    signal.throwIfAborted()
+    const { data } = await send<Schema['PublicTicketReceipt']>(authorized ? '/tickets' : '/public/tickets',
+      { method: 'POST', body: pending.body, expected: 202, key: pending.key, signal })
+    if (data.state !== 'accepted' || !uuid.test(data.ticketId) || !data.displayKey) throw new ApiError(502)
+    pending = undefined
+    send = undefined
+    return data
+  }
+}
+
+export function ticketRequest(signal: AbortSignal, space: string, ticketId: string, token: string): WorkspaceRequest {
+  const root = '/workspaces/' + id(space)
+  const ticket = '/tickets/' + id(ticketId)
+  return (path, options) => {
+    const target = new URL('/api/v1' + root + path, 'https://scope.invalid')
+    const scoped = target.pathname.slice(('/api/v1' + root).length)
+    if (!token || !target.pathname.startsWith('/api/v1' + root + '/') ||
+        !(scoped === ticket || scoped.startsWith(ticket + '/') ||
+          scoped === '/attachments' || scoped.startsWith('/attachments/'))) throw new ApiError(403)
+    return request(signal, root + path, { ...options, token })
+  }
+}
+
+export async function publicDetail(send: WorkspaceRequest, ticketId: string) {
+  const path = '/tickets/' + id(ticketId)
+  const { data: ticket, etag } = await send<Schema['TicketDetail']>(path)
+  if (ticket.ticketId !== ticketId || ticket.sourceKind !== 'builtin' || ticket.sourceState === 'deleted')
+    throw new ApiError(403)
+  if (!etag) throw new ApiError(428)
+  const messages: Schema['ReportingMessage'][] = []
+  const seen = new Set<string>()
+  let cursor = ''
+  do {
+    const query: string = cursor ? '?' + new URLSearchParams({ cursor }) : ''
+    const { data } = await send<{ items: Schema['ReportingMessage'][]; nextCursor?: string }>(path + '/messages' + query)
+    messages.push(...data.items.filter(m => m.visibility === 'public'))
+    cursor = data.nextCursor ?? ''
+    if (seen.has(cursor)) throw new ApiError(503)
+    seen.add(cursor)
+  } while (cursor)
+  return { ticket, etag, messages }
+}
+
+export function acceptanceSender(send: WorkspaceRequest, ticket: Schema['TicketDetail'], etag: string, signal: AbortSignal) {
+  let pending: { payload: string; key: string } | undefined
+  let stale = false
+  return async (body: Schema['AcceptanceInput']) => {
+    if (stale || !etag) throw new ApiError(412)
+    if (ticket.sourceKind !== 'builtin' || !ticket.allowedActions.includes(body.outcome)) throw new ApiError(403)
+    const payload = JSON.stringify(body)
+    if (pending?.payload !== payload) pending = { payload, key: crypto.randomUUID() }
+    try {
+      const { data } = await send<Schema['ActionReceipt']>('/tickets/' + id(ticket.ticketId) + '/acceptance',
+        { method: 'POST', expected: 202, match: etag, key: pending.key, body, signal })
+      if (data.ticketId !== ticket.ticketId) throw new ApiError(403)
+      stale = true
+    } catch (e) {
+      if (e instanceof ApiError && [401, 403, 404, 409, 412, 428].includes(e.status)) stale = true
+      throw e
+    }
+  }
 }

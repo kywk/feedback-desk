@@ -32,7 +32,7 @@ export function field(label: string, value: string, change: (v: string) => void,
 }
 export const ReportForm = defineComponent({
   props: { attachmentHint: String, busy: Boolean, send: { type: Function as PropType<(r: Report, files: string[]) => void>, required: true } },
-  setup(props) {
+  setup(props, { slots }) {
     const form = reactive<Report>({ summary: '', description: '' })
     const occurred = ref('')
     const files = ref<string[]>([])
@@ -44,6 +44,7 @@ export const ReportForm = defineComponent({
         'form',
         {
           tabindex: 0,
+          inert: props.busy,
           class: 'panel stack narrow',
           onPaste(e: ClipboardEvent) {
             if (props.attachmentHint && e.clipboardData?.files.length) {
@@ -64,6 +65,7 @@ export const ReportForm = defineComponent({
         [
           field('標題', form.summary, (v) => (form.summary = v)),
           field('問題描述', form.description, (v) => (form.description = v), true),
+          slots.default?.(),
           props.attachmentHint && h('label', { class: 'drop' }, [
             props.attachmentHint,
             h('input', {
@@ -121,6 +123,7 @@ export const taskLabels = {
 }
 type Ticket = components['schemas']['TicketDetail']
 export function status(t: Pick<Ticket, 'control' | 'progress'>) {
+  if (t.progress === 'completed') return '✓ 已結案'
   if (t.control === 'blocked') return '■ 已封鎖'
   if (t.control === 'awaiting_human') return '◎ 等待人工接手'
   if (t.control === 'manual_takeover') return '● 人工處理中'
@@ -134,7 +137,6 @@ export function status(t: Pick<Ticket, 'control' | 'progress'>) {
     repair: '⚙ 修復中',
     verification: '◇ 驗證中',
     waiting_confirmation: '◎ 待驗收',
-    completed: '✓ 已結案',
   }[t.progress]
 }
 export function progress(t: Ticket) {

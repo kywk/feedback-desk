@@ -60,7 +60,8 @@ export function defaultKey(user: string, space: string) {
 
 export function content(ctx: PageContext) {
   const { page, workspace, principal, allowed, go } = ctx
-  if (page === 'new') return h(Intake, { space: workspace.workspaceId, product: workspace.defaultProductId, authorized: ctx.request })
+  if (page === 'new') return h(Intake, { space: workspace.workspaceId, product: workspace.defaultProductId, authorized: ctx.request,
+    track: (ticketId: string) => go('reports', undefined, ticketId) })
   if (page === 'home' || page === 'profile') {
     const key = defaultKey(principal.userId, workspace.workspaceId)
     const preferred = localStorage.getItem(key) as Page

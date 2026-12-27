@@ -1,5 +1,7 @@
 import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef, type PropType } from 'vue'
 import { ApiError, type Schema } from './api.ts'
+import { Thread } from './thread.ts'
+import { Acceptance } from './intake.ts'
 import { Album } from './album.ts'
 import { button, status, taskLabels } from './controls.ts'
 import { markRead, readDetail } from './desk-data.ts'
@@ -26,7 +28,7 @@ export const Detail = defineComponent({
     ticketId: { type: String, required: true },
     mode: { type: String as PropType<'詳情' | '面板' | '單頁'>, required: true },
   },
-  emits: ['back', 'switch', 'read'],
+  emits: ['back', 'switch', 'read', 'changed'],
   setup(p, { emit }) {
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, p.ctx.signal])
@@ -36,30 +38,53 @@ export const Detail = defineComponent({
     const narrow = matchMedia('(width < 68rem)')
     const collapsed = ref(narrow.matches)
     const resize = () => { collapsed.value = narrow.matches }
-    const team = p.ctx.page !== 'reports'
+    const team = p.ctx.page !== 'reports' && p.ctx.workspace.roles.some(role =>
+      role === 'developer' || role === 'reviewer' || role === 'viewer')
+    const notice = ref('')
+    const heading = ref<HTMLElement>()
+    const clear = () => { result.value = undefined; notice.value = '' }
+    signal.addEventListener('abort', clear, { once: true })
+    function denied() {
+      clear()
+      error.value = '無法存取此工單，已清除內容。'
+    }
 
-    async function load() {
-      if (loading.value) return
+    async function load(message = '') {
+      if (loading.value || signal.aborted) return
       loading.value = true
       error.value = ''
-      result.value = undefined
+      clear()
       try {
-        const data = await readDetail(p.ctx, p.ticketId, signal)
+        let data = await readDetail(p.ctx, p.ticketId, signal)
         signal.throwIfAborted()
-        result.value = data
         const { ticket, etag } = data
         if (ticket.unread) {
+          // Show the conversation before marking it read. The read position
+          // changes the ticket ETag, so delay editors until the fresh read.
+          result.value = data
           await nextTick()
           signal.throwIfAborted()
           await markRead(p.ctx, ticket, etag)
           signal.throwIfAborted()
-          result.value = { ...data, ticket: { ...ticket, unread: false } }
           emit('read', ticket)
+          data = await readDetail(p.ctx, p.ticketId, signal)
+          signal.throwIfAborted()
         }
+        result.value = data
+        notice.value = message
       } catch (e) {
+        clear()
         if (!signal.aborted) error.value = e instanceof ApiError && e.status === 412
-          ? '案件已更新，請重新讀取。' : result.value ? '未能確認已讀，請重新讀取。' : '無法讀取工單與對話。'
-      } finally { loading.value = false }
+          ? '案件已更新，請重新讀取。' : '無法讀取工單與對話，請重新讀取。'
+      } finally {
+        loading.value = false
+        if (message) nextTick(() => heading.value?.focus())
+      }
+    }
+
+    function reload(message = '已重新讀取案件，請確認最新狀態。') {
+      emit('changed')
+      load(message)
     }
 
     onMounted(() => {
@@ -71,25 +96,16 @@ export const Detail = defineComponent({
       narrow.removeEventListener('change', resize)
     })
 
-    function conversation(visibility: 'internal' | 'public') {
-      const items = result.value!.messages.filter(m => m.visibility === visibility)
-      return h('section', { class: 'panel stack' }, [
-        h('h2', visibility === 'internal' ? '內部討論' : '公開對話'),
-        ...items.map(m => h('article', { key: m.commentId }, [
-          h('strong', m.authorName), h('small', ' · ' + origins[m.origin] + ' · ' + time(m.occurredAt)),
-          h('p', m.body),
-        ])),
-        !items.length && '尚無留言',
-      ])
-    }
     function body(t: Schema['TicketDetail']) {
+      const shared = { request: p.ctx.request, ticket: t, etag: result.value!.etag,
+        signal, onReload: reload, onDenied: denied }
       const c = t.classification
       const original = t.original
       return [
         h('header', { class: 'stack detail-head' }, [
-          h('h2', [t.unread && unread(), t.displayKey + ' · ' + t.summary]),
+          h('h2', { ref: heading, tabindex: -1 }, [t.unread && unread(), t.displayKey + ' · ' + t.summary]),
           h('div', { class: 'row' }, [
-            h('strong', { class: 'tag' }, status(t)),
+            h('strong', { class: 'tag' }, t.progress === 'completed' ? '✓ 已結案' : status(t)),
             ...t.tasks.map(task => h('span', { class: 'tag', key: task.taskId }, taskLabel(task))),
           ]),
         ]),
@@ -103,12 +119,17 @@ export const Detail = defineComponent({
               original.steps && h('p', '重現步驟 · ' + original.steps),
               original.expectedResult && h('p', '預期結果 · ' + original.expectedResult),
               original.impact && h('p', '影響範圍 · ' + original.impact),
-              t.attachmentCount !== 0 && h(Album, { ctx: p.ctx, ticketId: t.ticketId }),
+              !loading.value && t.attachmentCount !== 0 && h(Album, { ctx: p.ctx, ticketId: t.ticketId, onDenied: denied }),
             ]),
             t.publishedSummary && h('section', { class: 'panel stack' }, [
               h('h2', '已發布摘要'), h('small', origins[t.publishedSummary.origin]), h('p', t.publishedSummary.text),
             ]),
-            conversation('public'), team && conversation('internal'),
+            t.currentReport && h('section', { class: 'panel stack' }, [
+              h('h2', '最新報案內容'), h('strong', t.currentReport.summary), h('p', t.currentReport.description),
+            ]),
+            h(Thread, { ...shared, key: loading.value ? 'pending' : shared.etag,
+              developer: p.ctx.workspace.roles.includes('developer'), messages: result.value!.messages, team, pending: loading.value }),
+            !loading.value && p.ctx.page === 'reports' && h(Acceptance, shared),
           ]),
           h('details', { class: 'panel progress', open: !collapsed.value && p.mode !== '面板' }, [
             h('summary', '處理進度與責任'),
@@ -143,10 +164,11 @@ export const Detail = defineComponent({
             ...['詳情', '面板', '單頁'].map(m => h('button', {
               'aria-pressed': m === p.mode, onClick: () => emit('switch', m),
             }, m)),
-            button('重新讀取', load, false, loading.value),
+            button('重新讀取', () => load(), false, loading.value),
           ]),
           loading.value && !result.value && h('p', { role: 'status' }, '讀取工單中…'),
           error.value && h('p', { role: 'alert', class: 'notice' }, error.value),
+          notice.value && h('p', { role: 'status' }, notice.value),
           result.value && body(result.value.ticket),
         ]),
       ])

@@ -53,7 +53,7 @@ function suite(name, run) {
         await button('測試 · qa').click()
         await page.locator('[data-ticket]').first().waitFor()
       }
-      await run({ login, tickets, button, page, width })
+      await run({ login, tickets, button, page, width, workspace })
       assert.deepEqual(errors, [])
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     })

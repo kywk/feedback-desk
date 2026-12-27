@@ -100,3 +100,21 @@ dialog.floating {
   }
   .ticket-detail :is(button, summary) { scroll-margin-block-start: 112px }
 }
+.desk .board .ticket[draggable="true"] { cursor: grab }
+.board .drop-target {
+  outline: 2px dashed var(--color-brand-primary);
+  outline-offset: 2px;
+  background: var(--color-brand-subtle);
+}
+.board-move {
+  margin: 0 0 0 auto;
+  width: min(420px, 100%);
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100%;
+  border-radius: 0;
+  padding: 24px;
+  color: inherit;
+  overscroll-behavior: contain;
+}
+.board-move textarea { min-height: 120px }

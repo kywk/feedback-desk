@@ -1,5 +1,6 @@
 import { defineComponent, h, nextTick, onMounted, onUnmounted, reactive, ref, type PropType } from 'vue'
 import { useTicketPages } from '../ticket-pages.ts'
+import { columns, useBoard } from './board.ts'
 import { Album } from './album.ts'
 import { button, select, status } from './controls.ts'
 import { column, initialFilters, tickets, type Filters, type Row } from './desk-data.ts'
@@ -10,7 +11,6 @@ import './desk.css'
 type Mode = '詳情' | '面板' | '單頁'
 type Position = { key: string; path: string[]; filters: Filters; board: boolean; y: number; ticketId: string }
 export type DeskMemory = { position?: Position }
-const columns = ['待處理', '處理中', '等待回覆', '已完成']
 const progress: Row['progress'][] = ['received', 'analysis', 'waiting_input', 'waiting_review', 'manual',
   'repair', 'verification', 'waiting_confirmation', 'completed']
 
@@ -34,8 +34,17 @@ export const Desk = defineComponent({
     const pages = useTicketPages(cursor => tickets(ctx, applied, cursor))
     const { rows, number, hasNext } = pages
 
-    async function load(action: () => Promise<void>, initial = false) {
+    let changed = false
+    const movement = useBoard(ctx, refresh)
+    async function refresh(ticketId: string) {
+      const path = pages.path()
+      pages.clear()
+      await load(() => pages.load(path), true, ticketId)
+    }
+
+    async function load(action: () => Promise<void>, initial = false, focusId?: string) {
       if (busy.value) return
+      if (!focusId) movement.notice.value = ''
       busy.value = true
       error.value = ''
       try {
@@ -45,11 +54,12 @@ export const Desk = defineComponent({
       await nextTick()
       if (ctx.signal.aborted) return
       if (error.value) alert.value?.focus()
-      else if (initial && restore) {
-        const target = result.value?.querySelector<HTMLElement>('[data-ticket="' + restore.ticketId + '"]')
+      else if (focusId || (initial && restore)) {
+        const ticketId = focusId ?? restore?.ticketId
+        const target = result.value?.querySelector<HTMLElement>('[data-ticket="' + ticketId + '"]')
         const focusTarget = target ?? result.value
-        focusTarget?.focus({ preventScroll: true })
-        window.scrollTo(0, restore.y)
+        focusTarget?.focus({ preventScroll: !focusId })
+        if (!focusId && restore) window.scrollTo(0, restore.y)
       } else if (!initial) (summary.value ?? result.value)?.focus()
     }
     function search() {
@@ -59,6 +69,7 @@ export const Desk = defineComponent({
       load(pages.first)
     }
     function open(ticketId: string, event: MouseEvent) {
+      movement.notice.value = ''
       trigger = event.currentTarget as HTMLElement
       y = window.scrollY
       mode.value = '詳情'
@@ -70,7 +81,13 @@ export const Desk = defineComponent({
         else ctx.go(ctx.page, ctx.filter)
         return
       }
+      const ticketId = selected.value
       selected.value = undefined
+      if (changed && ticketId) {
+        changed = false
+        refresh(ticketId)
+        return
+      }
       nextTick(() => {
         trigger?.focus({ preventScroll: true })
         window.scrollTo(0, y)
@@ -123,7 +140,8 @@ export const Desk = defineComponent({
       ])
     }
     function row(t: Row) {
-      return h('article', { key: t.ticketId, class: 'ticket panel' }, [
+      const card = board.value ? movement.card(t, busy.value) : undefined
+      return h('article', { key: t.ticketId, class: 'ticket panel', ...card?.drag }, [
         h('div', [
           h('button', { class: 'ticket-link', 'data-ticket': t.ticketId, disabled: busy.value,
             onClick: (e: MouseEvent) => open(t.ticketId, e) },
@@ -131,7 +149,7 @@ export const Desk = defineComponent({
           !!t.attachmentCount && h(Album, { ctx, ticketId: t.ticketId, compact: true }),
         ]),
         h('span', { class: 'tag' }, status(t)),
-        h('span', sources[t.sourceKind]), h('small', time(t.updatedAt)),
+        h('span', sources[t.sourceKind]), h('small', time(t.updatedAt)), card?.control,
       ])
     }
     function pagination(top: boolean) {
@@ -147,6 +165,8 @@ export const Desk = defineComponent({
       !ctx.ticketId && [
         h('fieldset', { disabled: busy.value }, [toolbar()]),
         ctx.page === 'todo' && h('small', '顯示指派給我的工單'),
+        movement.notice.value && h('div', { role: 'status', class: 'notice' }, movement.notice.value),
+        movement.drawer(),
         error.value && h('div', { class: 'notice', role: 'alert', ref: alert, tabindex: -1 }, error.value),
         h('section', { ref: result, class: 'stack results', tabindex: -1, 'aria-label': '查詢結果', 'aria-busy': busy.value }, [
           pagination(true),
@@ -154,7 +174,8 @@ export const Desk = defineComponent({
           !rows.value.length ? !busy.value && !error.value && h('p', { class: 'panel' }, '本頁沒有符合條件的案件。')
             : board.value ? h('div', { class: 'board' }, columns.map((label, i) => {
               const items = rows.value.filter(t => column(t) === i)
-              return h('section', { class: 'stack' }, [
+              const target = movement.target(i, busy.value)
+              return h('section', { ...target, class: ['stack', target?.class] }, [
                 h('h2', [label, h('small', String(items.length))]), ...items.map(row),
               ])
             })) : h('div', { class: 'stack list' }, [
@@ -164,7 +185,8 @@ export const Desk = defineComponent({
           !!rows.value.length && pagination(false),
         ]),
       ],
-      selected.value && h(Detail, { ctx, ticketId: selected.value, mode: mode.value, onBack: back, onSwitch: switchMode, onRead }),
+      selected.value && h(Detail, { ctx, ticketId: selected.value, mode: mode.value, onBack: back, onSwitch: switchMode, onRead,
+        onChanged: () => { changed = true } }),
     ])
   },
 })

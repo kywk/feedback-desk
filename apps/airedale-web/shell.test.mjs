@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { directory, request, verify } from './src/unified/api.ts'
+import { acceptanceSender, ApiError, directory, publicDetail, reportSender, request, ticketRequest, verify } from './src/unified/api.ts'
 import { permitted, publicRoute, resolve } from './src/unified/routes.ts'
 
 const space = crypto.randomUUID()
@@ -112,4 +112,121 @@ test('跨單回應拒讀，對話分頁未完成就離開時中止，不推進�
   await assert.rejects(readDetail(ctx, ticketId, controller.signal), { name: 'AbortError' })
   assert.equal(calls.length, 4)
   assert.equal(calls.at(-1), '/tickets/' + ticketId + '/messages?cursor=x%2B')
+})
+
+for (const mode of ['公開', '登入']) {
+  test('E01 ' + mode + '重試沿用附件、授權與金鑰，連續送相同內容另開新單', async t => {
+    const calls = []
+    let sessions = 0
+    let uploads = 0
+    const root = '/workspaces/' + space
+    const attachmentId = crypto.randomUUID()
+    const file = new File(['test'], 'test.txt')
+    const report = { summary: '合成報案', description: '保留原文\n第二行', productId: crypto.randomUUID() }
+    t.mock.method(globalThis, 'fetch', async (url, opts) => {
+      if (url.endsWith('/public/sessions')) {
+        assert.equal(opts.headers.has('Authorization'), false)
+        return Response.json({ accessToken: 'grant' + ++sessions })
+      }
+      const token = opts.headers.get('Authorization')
+      if (url.endsWith('/attachments')) {
+        uploads++
+        assert.equal(token, mode === '公開' ? 'Bearer grant1' : 'Bearer user')
+        return Response.json({ attachmentId })
+      }
+      calls.push({ url, token, key: opts.headers.get('Idempotency-Key'), body: JSON.parse(opts.body) })
+      if (calls.length === 1) throw new TypeError('離線')
+      return Response.json({ ticketId: crypto.randomUUID(), state: 'accepted', displayKey: 'T-' + calls.length }, { status: 202 })
+    })
+    const upload = async (send, files) => {
+      assert.equal(files[0], file)
+      return [(await send('/attachments', { method: 'POST' })).data.attachmentId]
+    }
+    const authorized = (path, opts) => request(signal, root + path, { ...opts, token: 'user' })
+    const create = reportSender(signal, space, upload, mode === '登入' ? authorized : undefined)
+    await assert.rejects(create(report, [file]), TypeError)
+    const first = await create(report, [file])
+    const second = await create(report, [])
+    const third = await create(report, [])
+    assert.notEqual(first.ticketId, second.ticketId)
+    assert.notEqual(second.ticketId, third.ticketId)
+    assert.notEqual(calls[2].key, calls[3].key)
+    assert.deepEqual(calls[2].body, calls[3].body)
+    assert.equal(calls[3].token, mode === '公開' ? 'Bearer grant3' : 'Bearer user')
+    assert.deepEqual(calls[0], calls[1])
+    assert.ok(calls[0].key)
+    assert.deepEqual(calls[0].body, { ...report, attachmentIds: [attachmentId] })
+    assert.deepEqual(calls[2].body, report)
+    assert.notEqual(calls[1].key, calls[2].key)
+    assert.equal(calls[2].token, mode === '公開' ? 'Bearer grant2' : 'Bearer user')
+    assert.equal(calls[2].url, '/api/v1' + root + (mode === '公開' ? '/public/tickets' : '/tickets'))
+    assert.equal(uploads, 1)
+    assert.equal(sessions, mode === '公開' ? 3 : 0)
+  })
+}
+
+test('E04 限單查詢拒絕跨單、外部來源及內部對話，離開後拒絕寫入', async t => {
+  const ticketId = crypto.randomUUID()
+  const controller = new AbortController()
+  const read = ticketRequest(controller.signal, space, ticketId, 'single')
+  const path = '/tickets/' + ticketId
+  const ticket = { ticketId, sourceKind: 'builtin' }
+  const fetch = t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(opts.headers.get('Authorization'), 'Bearer single')
+    if (url.endsWith(path)) return Response.json(ticket, { headers: { ETag: '"a"' } })
+    if (url.endsWith('/messages')) return Response.json({ items: [{ visibility: 'internal' }], nextCursor: 'x+' })
+    assert.ok(url.endsWith('/messages?cursor=x%2B'))
+    return Response.json({ items: [{ visibility: 'public' }] })
+  })
+  await assert.rejects(publicDetail(read, crypto.randomUUID()), { status: 403 })
+  await assert.rejects(async () => read(path + '/../' + crypto.randomUUID()), { status: 403 })
+  assert.equal(fetch.mock.callCount(), 0)
+  assert.deepEqual((await publicDetail(read, ticketId)).messages, [{ visibility: 'public' }])
+  ticket.sourceKind = 'jira'
+  await assert.rejects(publicDetail(read, ticketId), { status: 403 })
+  controller.abort()
+  await assert.rejects(read(path + '/messages', { method: 'POST' }), { name: 'AbortError' })
+})
+
+test('E04 限單驗收依 allowedActions、ETag 與原鍵重試，412 後舊操作失效', async () => {
+  const ticket = { ticketId: crypto.randomUUID(), sourceKind: 'builtin', allowedActions: ['unresolved'] }
+  const calls = []
+  const send = async (path, options) => {
+    calls.push({ path, options })
+    throw new ApiError(calls.length === 1 ? 503 : 412)
+  }
+  const accept = acceptanceSender(send, ticket, '"v4"', signal)
+  await assert.rejects(accept({ outcome: 'resolved' }), { status: 403 })
+  const body = { outcome: 'unresolved', comment: '仍可重現' }
+  for (const status of [503, 412, 412]) await assert.rejects(accept(body), { status })
+  assert.equal(calls.length, 2)
+  assert.deepEqual(calls[0], calls[1])
+  assert.equal(calls[0].path, '/tickets/' + ticket.ticketId + '/acceptance')
+  assert.equal(calls[0].options.match, '"v4"')
+  assert.equal(calls[0].options.expected, 202)
+  assert.deepEqual(calls[0].options.body, body)
+})
+
+test('E04 上傳傳送原始位元組與短效授權，子元件離開即取消', async t => {
+  const controller = new AbortController()
+  const body = new Blob(['測試'])
+  const options = { body, method: 'PUT', uploadToken: 'synthetic', signal: controller.signal }
+  t.mock.method(globalThis, 'fetch', async (_, opts) => {
+    assert.equal(opts.body, body)
+    assert.equal(opts.headers.get('Content-Type'), 'application/octet-stream')
+    assert.equal(opts.headers.get('Upload-Token'), 'synthetic')
+    controller.abort()
+    return Response.json({})
+  })
+  await assert.rejects(request(signal, '/attachments', options), { name: 'AbortError' })
+})
+
+test('E04 驗收受理後須重讀，跨單收據不視為成功', async () => {
+  const ticket = { ticketId: crypto.randomUUID(), sourceKind: 'builtin', allowedActions: ['resolved', 'help'] }
+  const send = async () => ({ data: { ticketId: ticket.ticketId, state: 'accepted' } })
+  const accept = acceptanceSender(send, ticket, '"v1"', signal)
+  await accept({ outcome: 'help' })
+  await assert.rejects(accept({ outcome: 'resolved' }), { status: 412 })
+  const other = acceptanceSender(send, { ...ticket, ticketId: crypto.randomUUID() }, '"v2"', signal)
+  await assert.rejects(other({ outcome: 'resolved' }), { status: 403 })
 })

@@ -114,6 +114,12 @@ paths:
           description: 尚未解決、結案或取消，且伺服器查詢時間已晚於目前有效的處理期限。無期限、剛好到期或已逾期結案均不算。
           schema:
             type: boolean
+        - name: criticalOrOverdue
+          in: query
+          required: false
+          description: 嚴重度為 S1 或符合 overdue 的有效逾期條件。P0 不代表 S1。false 表示兩者皆不符合。與其他篩選取交集，逐單驗權後、分頁前判斷。
+          schema:
+            type: boolean
         - name: awaitingHuman
           in: query
           required: false

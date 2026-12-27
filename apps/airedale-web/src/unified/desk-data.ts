@@ -1,0 +1,82 @@
+import type { operations } from '@airedale/airedale-client/unified'
+import { ApiError, id, type Schema } from './api.ts'
+import type { PageContext } from './views.ts'
+
+export type Row = Schema['TicketSummary']
+export type FileInfo = Schema['ReportingAttachment']
+type Query = NonNullable<operations['listTickets']['parameters']['query']>
+type Results = operations['listTickets']['responses'][200]['content']['application/json']
+export type Filters = { urgency: '' | 'criticalOrOverdue' | 'overdue' | 'P0' | 'P1'; keyword: string; source: Row['sourceKind'] | ''; unread: boolean; progress: Row['progress'] | '' }
+
+export function initialFilters(filter?: string): Filters {
+  return {
+    keyword: '', source: '', unread: false,
+    urgency: filter === 'urgent' ? 'criticalOrOverdue' : '',
+    progress: filter === 'waiting_input' || filter === 'waiting_confirmation' ? filter : '',
+  }
+}
+
+export async function tickets(ctx: PageContext, filters: Filters, cursor: string | null) {
+  const query: Query = { limit: 50 }
+  if (cursor) query.cursor = cursor
+  if (filters.source) query.sourceKind = filters.source
+  if (filters.keyword.trim()) query.keyword = filters.keyword.trim()
+  if (filters.unread) query.unread = true
+  if (filters.progress) query.progress = filters.progress
+  if (filters.urgency === 'criticalOrOverdue' || filters.urgency === 'overdue') query[filters.urgency] = true
+  else if (filters.urgency) query.priority = filters.urgency
+  if (ctx.page === 'reports') query.reportedByMe = true
+  if (ctx.page === 'handoffs') query.awaitingHuman = true
+  if (ctx.page === 'todo') query.assigneeId = ctx.principal.userId
+  const params = new URLSearchParams()
+  for (const [key, value] of Object.entries(query)) params.set(key, String(value))
+  const { data } = await ctx.request<Results>('/tickets?' + params)
+  for (const row of data.items) id(row.ticketId)
+  return data
+}
+
+export function column(t: Row) {
+  if (t.sourceState === 'closed' || t.progress === 'completed' || t.status === 'resolved' || t.status === 'cancelled') return 3
+  if (t.progress === 'waiting_input' || t.progress === 'waiting_confirmation') return 2
+  return t.progress === 'received' ? 0 : 1
+}
+
+async function all<T extends { visibility: string }>(ctx: PageContext, path: string, signal: AbortSignal) {
+  const items: T[] = []
+  const seen = new Set<string>()
+  let cursor = ''
+  do {
+    signal.throwIfAborted()
+    const suffix: string = cursor ? '?' + new URLSearchParams({ cursor }) : ''
+    const { data } = await ctx.request<{ items: T[]; nextCursor?: string | null }>(path + suffix)
+    signal.throwIfAborted()
+    items.push(...data.items.filter(i => i.visibility === 'public' || (ctx.page !== 'reports' && i.visibility === 'internal')))
+    cursor = data.nextCursor ?? ''
+    if (seen.has(cursor)) throw new ApiError(503)
+    seen.add(cursor)
+  } while (cursor)
+  return items
+}
+
+export async function album(ctx: PageContext, ticketId: string, signal: AbortSignal) {
+  const files = await all<FileInfo>(ctx, '/tickets/' + id(ticketId) + '/attachments', signal)
+  const visible = files.filter(f => !f.draftId)
+  for (const f of visible) id(f.attachmentId)
+  return visible
+}
+
+export async function readDetail(ctx: PageContext, ticketId: string, signal: AbortSignal) {
+  const path = '/tickets/' + id(ticketId)
+  const { data: ticket, etag } = await ctx.request<Schema['TicketDetail']>(path)
+  signal.throwIfAborted()
+  if (ticket.ticketId !== ticketId || ticket.sourceState === 'deleted') throw new ApiError(404)
+  const messages = await all<Schema['ReportingMessage']>(ctx, path + '/messages', signal)
+  return { ticket, messages, etag }
+}
+
+export async function markRead(ctx: PageContext, ticket: Schema['TicketDetail'], etag: string) {
+  const body: Schema['ReportingReadPosition'] = { through: ticket.updatedAt }
+  const { data } = await ctx.request<Schema['ReportingReceipt']>('/tickets/' + id(ticket.ticketId) + '/read-position',
+    { method: 'PUT', match: etag, body })
+  if (data.state !== 'recorded') throw new ApiError(409)
+}

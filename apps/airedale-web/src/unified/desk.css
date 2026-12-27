@@ -1,0 +1,102 @@
+.desk fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.desk .filters .grow { flex-basis: 168px }
+.desk .ticket {
+  grid-template-columns: 1fr 180px 16% 156px;
+  gap: 8px;
+  padding: 12px 16px;
+}
+.desk .list { gap: 8px }
+.desk .headings { border: 0; padding-block: 0 }
+.ticket-link {
+  display: block;
+  text-align: left;
+  color: var(--color-brand-hover);
+  border: 0;
+  padding: 4px;
+}
+.ticket-link strong {
+  display: block;
+  color: var(--color-text-primary);
+  font-size: 16px;
+}
+.unread { color: #175bb8 }
+.desk .board { grid-template-columns: repeat(4, minmax(0, 1fr)) }
+.desk .board .ticket { grid-template-columns: 1fr }
+.desk .board h2 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 2px solid var(--color-brand-primary);
+  padding: 8px;
+}
+.attachments { min-height: 40px }
+.attachments button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  min-width: 40px;
+  justify-content: center;
+  padding: 2px;
+}
+.attachments img { width: 34px; height: 34px; object-fit: cover }
+.preview-file { width: min(92vw, 840px) }
+.preview-file :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 60dvh;
+  object-fit: contain;
+}
+.preview-file h2 { margin-block: 12px }
+dialog.ticket-detail {
+  width: min(94vw, 1100px);
+  max-height: 90dvh;
+  background: var(--color-background);
+  color: inherit;
+  overscroll-behavior: contain;
+}
+dialog.floating {
+  width: min(430px, 92vw);
+  margin: auto 2vw 3dvh auto;
+}
+.floating .split { grid-template-columns: 1fr }
+.detail-head {
+  background: var(--color-brand-subtle);
+  border-left: 4px solid var(--color-brand-primary);
+  padding: 16px;
+  gap: 8px;
+}
+.progress { align-self: start }
+.progress summary { font-size: 18px }
+@media (width < 68rem) {
+  .progress { grid-row: 1 }
+}
+.floating .progress { grid-row: 1 }
+@media (max-width: 960px) {
+  .desk .headings { display: none }
+  .desk .ticket, .desk .board { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+}
+@media (max-width: 620px) {
+  .desk .ticket, .desk .board { grid-template-columns: 1fr }
+  .desk .filters .grow, .pager .grow { flex-basis: 100% }
+}
+.next-step {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  background: white;
+  border-bottom: 1px solid var(--color-border);
+  padding: 12px 16px;
+}
+@media (min-height: 600px) {
+  .next-step {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+  }
+  .ticket-detail :is(button, summary) { scroll-margin-block-start: 112px }
+}

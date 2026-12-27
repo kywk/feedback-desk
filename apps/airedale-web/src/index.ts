@@ -17,6 +17,7 @@ const Shell = defineComponent({
     const spaces = shallowRef<Schema['WorkspaceSummary'][]>([])
     const org = ref('')
     const context = shallowRef<PageContext>()
+    let desk: PageContext['desk'] = {}
     let session: Schema['Session'] | undefined
     let scope = new AbortController()
     let expiry: number | undefined
@@ -45,6 +46,7 @@ const Shell = defineComponent({
     function clear(message = '', redirect = true) {
       resetPage()
       clearTimeout(expiry)
+      desk = {}
       session = undefined
       orgs.value = []
       spaces.value = []
@@ -72,6 +74,7 @@ const Shell = defineComponent({
       const remaining = Date.parse(next.expiresAt) - Date.now()
       if (!(remaining > 0) || !next.accessToken || !next.userId || (session && next.userId !== session.userId))
         throw new ApiError(401)
+      desk = {}
       session = next
       clearTimeout(expiry)
       expiry = window.setTimeout(() => clear('工作階段已到期，請重新登入。'), remaining)
@@ -175,8 +178,11 @@ const Shell = defineComponent({
         const page = allowed.has(preferred) ? preferred : 'home'
         destination = { page }
         replace('#/' + space + '/' + page)
+      } else if (location.hash !== hash) {
+        // A deep link survives login and workspace selection. Restore its history entry too.
+        replace(hash)
       }
-      context.value = { ...destination, workspace, principal, allowed, signal,
+      context.value = { ...destination, desk, workspace, principal, allowed, signal,
         go: (...args) => { if (!signal.aborted) go(...args) },
         request: scopedRequest(signal, space, current) }
       phase.value = 'workspace'

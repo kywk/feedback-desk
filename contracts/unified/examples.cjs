@@ -81,7 +81,7 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   valid(request('reportMcp'), supplement)
   reject(request('claimMcp'), supplement)
   const filters = ops.get('listTickets').parameters.map(resolve)
-  for (const name of ['unread', 'replyNeeded', 'reportedByMe', 'overdue', 'awaitingHuman']) {
+  for (const name of ['unread', 'replyNeeded', 'reportedByMe', 'overdue', 'criticalOrOverdue', 'awaitingHuman']) {
     const filter = filters.find(p => p.in === 'query' && p.name === name)
     assert(filter && !filter.required, name)
     const check = compile(filter.schema)

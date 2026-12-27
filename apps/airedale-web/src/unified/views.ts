@@ -4,6 +4,7 @@ import art from '../brand/login-art.png'
 import mark from '../brand/mark.svg'
 import { button, select } from './controls.ts'
 import { homeSections, pages, pageFor, type Page, type Destination } from './routes.ts'
+import { Desk, type DeskMemory } from './desk.ts'
 import { Intake, type WorkspaceRequest } from './intake.ts'
 import type { Schema } from './api.ts'
 
@@ -50,6 +51,7 @@ export type PageContext = Destination & {
   go: (page: Page, filter?: string, ticketId?: string) => void
   request: WorkspaceRequest
   signal: AbortSignal
+  desk: DeskMemory
 }
 
 export function defaultKey(user: string, space: string) {
@@ -84,6 +86,7 @@ export function content(ctx: PageContext) {
 
 // U2-03 consumes the scoped request and abort signal. Never retain credentials in page state.
 function workspacePage(ctx: PageContext) {
+  if (['tickets', 'reports', 'todo', 'handoffs'].includes(ctx.page)) return h(Desk, { ctx })
   return h('section', { class: 'panel stack' }, [
     ctx.filter && h('strong', homeSections(ctx.allowed).flatMap(s => s.actions)
       .find(([, page, filter]) => page === ctx.page && filter === ctx.filter)?.[0]),

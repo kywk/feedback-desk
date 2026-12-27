@@ -74,3 +74,42 @@ test('公開連結限定工作區與產品，限單憑證不能放進網址', ()
   assert.equal(publicRoute('#/public/' + space + '/other'), undefined)
   assert.equal(publicRoute('#/lookup/' + space + '?token=secret'), undefined)
 })
+
+test('工作台依授權入口帶入查詢，逾期與優先度分開，游標只編碼一次', async () => {
+  const { tickets, initialFilters } = await import('./src/unified/desk-data.ts')
+  const urls = []
+  const ctx = { principal: { userId }, request: async url => {
+    urls.push(url)
+    return { data: { items: [] } }
+  } }
+  const shortcut = resolve('#/' + space + '/tickets?filter=urgent', space, permitted(['developer'], false))
+  const filters = initialFilters(shortcut.filter)
+  await tickets({ ...ctx, ...shortcut }, { ...filters, unread: true }, 'next')
+  await tickets({ ...ctx, page: 'todo' }, initialFilters(), null)
+  await tickets({ ...ctx, page: 'tickets' }, { keyword: '', urgency: 'overdue' }, 'a+b')
+  await tickets({ ...ctx, page: 'tickets' }, { keyword: '', urgency: 'P0' }, null)
+  assert.deepEqual(urls, [
+    '/tickets?limit=50&cursor=next&unread=true&criticalOrOverdue=true',
+    '/tickets?limit=50&assigneeId=' + userId,
+    '/tickets?limit=50&cursor=a%2Bb&overdue=true',
+    '/tickets?limit=50&priority=P0',
+  ])
+})
+
+test('跨單回應拒讀，對話分頁未完成就離開時中止，不推進已讀', async () => {
+  const { readDetail } = await import('./src/unified/desk-data.ts')
+  const ticketId = crypto.randomUUID()
+  const controller = new AbortController()
+  const calls = []
+  const ctx = { page: 'reports', request: async path => {
+    calls.push(path)
+    if (calls.length === 1) return { data: { ticketId: crypto.randomUUID() } }
+    if (calls.length === 2) return { data: { ticketId, unread: true } }
+    if (calls.length === 4) controller.abort()
+    return { data: { items: [], nextCursor: 'x+' } }
+  } }
+  await assert.rejects(readDetail(ctx, ticketId, signal), { status: 404 })
+  await assert.rejects(readDetail(ctx, ticketId, controller.signal), { name: 'AbortError' })
+  assert.equal(calls.length, 4)
+  assert.equal(calls.at(-1), '/tickets/' + ticketId + '/messages?cursor=x%2B')
+})

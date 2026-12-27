@@ -22,6 +22,7 @@ export type Options = {
   token?: string
   match?: string
   key?: string
+  download?: boolean
   expected?: number
 }
 
@@ -44,7 +45,7 @@ export async function request<T>(signal: AbortSignal, path: string, options: Opt
   })
   signal.throwIfAborted()
   if (response.status !== expected) throw new ApiError(response.status)
-  const data: T = await response.json()
+  const data: T = options.download ? await response.blob() as T : await response.json()
   signal.throwIfAborted()
   return { data, etag: response.headers.get('ETag') ?? '' }
 }

@@ -120,7 +120,8 @@ export const taskLabels = {
   stopped: '■ 已停止',
 }
 type Ticket = components['schemas']['TicketDetail']
-export function status(t: Ticket) {
+export function status(t: Pick<Ticket, 'control' | 'progress'>) {
+  if (t.control === 'blocked') return '■ 已封鎖'
   if (t.control === 'awaiting_human') return '◎ 等待人工接手'
   if (t.control === 'manual_takeover') return '● 人工處理中'
   if (t.control === 'paused') return 'Ⅱ 等待人工接單'

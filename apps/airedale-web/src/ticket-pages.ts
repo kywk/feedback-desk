@@ -1,7 +1,7 @@
 import { computed, shallowRef } from 'vue'
-import { ApiError, type Row, type TicketPage } from './api.ts'
+import { ApiError } from './unified/api.ts'
 
-export function useTicketPages(read: (cursor: string | null) => Promise<TicketPage>) {
+export function useTicketPages<Row>(read: (cursor: string | null) => Promise<{ items: Row[]; nextCursor?: string | null }>) {
   const rows = shallowRef<Row[]>([])
   // Keep only the cursor used to enter each page after the first.
   const history = shallowRef<string[]>([])
@@ -19,7 +19,7 @@ export function useTicketPages(read: (cursor: string | null) => Promise<TicketPa
     const before = rows.value
     const page = await read(path.at(-1) ?? null)
     if (rows.value !== before) return
-    const next = page.nextCursor
+    const next = page.nextCursor ?? null
     if (next !== null && (!next || path.includes(next))) throw new ApiError(503)
     rows.value = page.items
     history.value = path
@@ -34,5 +34,5 @@ export function useTicketPages(read: (cursor: string | null) => Promise<TicketPa
     if (history.value.length) await load(history.value.slice(0, -1))
   }
 
-  return { rows, number, hasNext, clear, first: () => load([]), next, previous }
+  return { rows, number, hasNext, clear, load, path: () => [...history.value], first: () => load([]), next, previous }
 }

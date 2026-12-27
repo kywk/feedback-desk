@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 9575529fb5e5b2a2de2c42fc7c947318e891b5e178d3465252bc88c1d21011ff
+// SHA-256: 8019e8f778c34e8f9aee0ebcb603b334abf6750201ac4f7f73cf912f21dddc00
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -4992,6 +4992,8 @@ export interface operations {
                 reportedByMe?: boolean;
                 /** @description 尚未解決、結案或取消，且伺服器查詢時間已晚於目前有效的處理期限。無期限、剛好到期或已逾期結案均不算。 */
                 overdue?: boolean;
+                /** @description 嚴重度為 S1 或符合 overdue 的有效逾期條件。P0 不代表 S1。false 表示兩者皆不符合。與其他篩選取交集，逐單驗權後、分頁前判斷。 */
+                criticalOrOverdue?: boolean;
                 /** @description 本輪仍有可見且有效的待接手、人工審查或核准事項。單純暫停、已接手處理或等待報案人補件、確認均不足以符合。 */
                 awaitingHuman?: boolean;
                 sourceKind?: "builtin" | "jira" | "gitlab";

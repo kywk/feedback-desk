@@ -82,26 +82,6 @@ test('拒絕路徑注入、跨單回應與失權，不顯示伺服器原文', as
   assert.equal(calls.length, 2)
 })
 
-test('清單、看板、詳情、單頁與面板共用編號及未讀，原文只當文字顯示', async () => {
-  const { collection, detail } = await import('./src/tickets.ts')
-  const ticket = {
-    ...row, displayKey: 'TEST-42', status: 'open', summary: '<script>測試</script>',
-    createdAt: row.latestActivityAt, drafts: ['private-draft'],
-  }
-  const noop = () => {}
-  const views = [
-    collection([ticket], false, noop), collection([ticket], true, noop),
-    ...['詳情', '單頁', '面板'].map(view => detail(ticket, view, noop, noop)),
-  ]
-  for (const view of views) {
-    const html = await renderToString(view)
-    assert.match(html, /TEST-42/)
-    assert.match(html, /aria-label="未讀"/)
-    assert.match(html, /&lt;script&gt;測試/)
-    assert.doesNotMatch(html, /private-draft|<script>/)
-  }
-})
-
 const page = (...items) => [200, { items, nextCursor: null }]
 const commentId = crypto.randomUUID()
 const draftId = crypto.randomUUID()
@@ -221,11 +201,21 @@ const editor = ticket => choices(ticket, ['developer'], false)
 
 test('清單、看板、詳情、單頁與面板共用操作，已完成、唯讀及限單隔離', async () => {
   const ui = workflow(() => {}, editor)
-  const controls = await renderToString(ui.controls(waiting))
-  for (const board of [true, false])
-    assert.ok((await renderToString(collection([waiting], board, () => {}, ui.controls))).includes(controls))
-  for (const view of ['詳情', '單頁', '面板'])
-    assert.ok((await renderToString(detail(waiting, view, null, null, null, null, null, ui.controls(waiting)))).includes(controls))
+  const ticket = { ...waiting, unread: true, displayKey: 'TEST-42', summary: '<script>測試</script>', drafts: ['private-draft'] }
+  const controls = await renderToString(ui.controls(ticket))
+  const noop = () => {}
+  const views = [
+    ...[true, false].map(board => collection([ticket], board, noop, ui.controls)),
+    ...['詳情', '單頁', '面板'].map(view => detail(ticket, view, noop, noop, null, null, null, ui.controls(ticket))),
+  ]
+  for (const view of views) {
+    const html = await renderToString(view)
+    assert.ok(html.includes(controls))
+    assert.match(html, /TEST-42/)
+    assert.match(html, /aria-label="未讀"/)
+    assert.match(html, /&lt;script&gt;測試/)
+    assert.doesNotMatch(html, /private-draft|<script>/)
+  }
   assert.deepEqual(editor(waiting), ['claim', 'assign', 'handoff', 'takeover', 'request_confirmation', 'handoffs', 'acceptances'])
   assert.deepEqual(editor({ ...waiting, assigneeId: project, control: 'manual_takeover' }),
     ['assign', 'handoff', 'release', 'request_confirmation', 'handoffs', 'acceptances'])

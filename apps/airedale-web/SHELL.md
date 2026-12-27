@@ -11,9 +11,17 @@
 
 ## U2-03 接點
 
-在 [views.ts](src/unified/views.ts) 的 `workspacePage(ctx: PageContext)` 接入工作台。正式版只使用 `@airedale/airedale-client/unified` 型別。未供應的清單、看板、明細與指標保留未開放提示，不產生示範案件或計數。
+在 [views.ts](src/unified/views.ts) 的 `workspacePage(ctx: PageContext)` 接入工作台。正式版只使用 `@airedale/airedale-client/unified` 型別。清單、看板與明細使用工作區請求，其餘未供應功能保留未開放提示，不產生示範案件或計數。
 
 - `#/{workspaceId}/{page}` 的頁名與角色映射見 [routes.ts](src/unified/routes.ts)。reports、todo、tickets、handoffs 可再接 `/{ticketId}`。首頁捷徑以 `?filter=` 傳入 waiting_input、waiting_confirmation、urgent、attention、usage。這些是畫面篩選意圖，須依操作契約轉成查詢。
 - 用 `ctx.go(page, filter?, ticketId?)` 導覽。新頁由外殼提供標題與焦點。清單若要在返回時恢復位置，可把捲動位置與非敏感的畫面選項保留在同一筆 history state。避免保存案件或草稿。
 - `ctx.request<T>('/tickets', options)` 自動限定目前工作區與 Bearer，回傳 data、etag。寫入依操作傳 method、body、expected、key、match。仍須由來源與服務端逐單驗權。401、403、404 清除目前工作階段。412 由功能頁封鎖舊寫入並要求重讀。
 - 換頁、切區、登出及失權會中止 `ctx.signal`，丟棄晚到結果。功能頁須一起取消自訂計時器與訂閱。視窗回焦、分頁恢復與前景每 60 秒重驗角色。
+
+### U2-03 工作台驗收
+
+U3 掛載前以測試替身驗證正式建置。未掛載回 404 時仍套用外殼失權處理。清單每次讀 50 筆，只保留本頁資料與前頁游標。我的報案使用 `reportedByMe`，我的待辦查本人受派，待人工介入使用 `awaitingHuman`。重大及逾期入口使用 `criticalOrOverdue=true`，包含嚴重度 S1 或有效逾期案件。另可單獨查逾期或優先度 P0、P1。
+
+- 開啟詳情先取得原單及全部可見對話，再用原單 ETag 和 updatedAt 推進已讀。412 須重新讀取。報案檢視排除內部對話及內部附件，所有檢視排除草稿附件。回覆、人工接手及交回等寫入待後續波次。
+- 清單與看板共用搜尋、來源、進度和未讀篩選。單頁返回重查原頁，歷史紀錄只存隨機識別，位置和查詢留在工作階段記憶體。附件可用左右鍵切換，Esc 先關預覽再關詳情或面板。
+- 在隔離副本建置後，從此目錄執行 `pnpm test`。另備 Playwright Core，依需要設定 `CHROMIUM_EXECUTABLE`、`WEBKIT_EXECUTABLE`，執行 `node --test albums.test.cjs focus.test.cjs pagination.test.cjs`。三組共用離線攔截，分驗附件、詳情與分頁。舊版五種檢視的共用操作案例一併核對編號、未讀和原文跳脫。

@@ -81,11 +81,12 @@ func TestMCPAccess(t *testing.T) {
 		t.Fatal("notification leaked principal")
 	}
 	store.kind = "api"
-	if got := run("reportMcp", token, list, 200).output; got["id"] != int64(1) || len(got["result"].(object)["tools"].([]object)) != 0 {
+	if got := run("reportMcp", token, list, 200).output; got["id"] != int64(1) || len(got["result"].(object)["tools"].([]object)) != 7 {
 		t.Fatal("unavailable tools")
 	}
 	run("reportMcp", token, strings.Replace(init, "2025-06-18", "old", 1), 400)
 	run("reportMcp", token, strings.Replace(list, `"id":1`, `"id":1,"id":2`, 1), 400)
+	store.scopes = []string{"mcp"}
 	for _, tool := range []string{"read_ticket", "list_messages", "create_ticket", "supplement_ticket", "accept_ticket", "post_message", "request_confirmation", "edit_message", "withdraw_message"} {
 		body := `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"` + tool + `","arguments":{"workspaceId":"` + ws + `","ticketId":"` + id() + `"}}}`
 		run("reportMcp", token, body, 403)

@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 8019e8f778c34e8f9aee0ebcb603b334abf6750201ac4f7f73cf912f21dddc00
+// SHA-256: 2a2c0ad868cc2d11cdbcb4da4b14e31678e322a2c7af403fab36b36c8dace5c8
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -1151,7 +1151,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** 限已開放入口，依伺服器設定綁定工作區與產品，限流簽發單次報案及暫存上傳 Bearer */
+        /** 限已開放並指定預設產品的入口，依伺服器設定綁定工作區與產品，限流簽發單次報案及暫存上傳 Bearer */
         post: operations["startPublicReport"];
         delete?: never;
         options?: never;
@@ -4205,6 +4205,8 @@ export interface components {
             attachmentCount?: number;
             messageCount?: number;
             original: components["schemas"]["DirectReport"];
+            /** @description 內建原單更新後的完整報案內容。original 始終保留首次提交的原文。 */
+            currentReport?: components["schemas"]["DirectReport"];
             /** @enum {string} */
             waitingFor: "reporter" | "team" | "reviewer" | "worker" | "none";
             nextStep: string;
@@ -5001,7 +5003,8 @@ export interface operations {
                 projectRef?: string;
                 status?: "new" | "open" | "in_progress" | "waiting" | "resolved" | "closed" | "cancelled";
                 sourceState?: string;
-                control?: "active" | "paused" | "blocked" | "manual_takeover" | "cancelled" | "reconciling";
+                /** @description 精確比對控制狀態。awaiting_human 表示等待人工接手，與涵蓋可見待審或待核准事項的 awaitingHuman 布林條件各自判斷。 */
+                control?: "active" | "paused" | "awaiting_human" | "blocked" | "manual_takeover" | "cancelled" | "reconciling";
                 progress?: string;
                 keyword?: string;
                 assigneeId?: string;

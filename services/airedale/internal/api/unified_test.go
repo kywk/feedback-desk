@@ -27,8 +27,8 @@ func TestUnifiedRoutes(t *testing.T) {
 	}{
 		{"GET", "/workspaces", "", 404},
 		{"GET", "/projects", "", 404},
-		{"POST", "/workspaces/" + id() + "/public/sessions", "{}", 404},
-		{"GET", "/workspaces/" + id() + "/tickets/" + id(), "", 404},
+		{"POST", "/workspaces/" + id() + "/public/sessions", "{}", 400},
+		{"GET", "/workspaces/" + id() + "/tickets/not-a-uuid", "", 400},
 		{"GET", "/organizations/not-a-uuid/members", "", 400},
 		{"POST", "/auth/local", `{"login":"a","login":"b","password":"hidden"}`, 400},
 		{"POST", "/auth/session/workspace", `{"workspaceId":"a","workspaceId":"b"}`, 400},

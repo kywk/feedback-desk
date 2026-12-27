@@ -115,12 +115,18 @@ func (q *request) tokenPrincipal() {
 	q.org, q.ws, q.user = parts[0], parts[1], parts[2]
 	q.scope(q.user)
 	var name, kind string
+	lock := " FOR SHARE"
+	if q.r.Method != "GET" {
+		// Acquire the write lock up front. Concurrent retries must not both
+		// hold share locks and then attempt to upgrade the same workspace.
+		lock = " FOR SHARE OF t,w,o,u,g FOR UPDATE OF s"
+	}
 	err := q.row(`SELECT u.display_name,u.kind,t.kind,t.scopes FROM api_tokens t JOIN workspace_members w ON w.id=t.member_id
  JOIN organization_members o ON o.id=w.member_id JOIN users u ON u.id=o.user_id
  JOIN organizations g ON g.id=o.organization_id JOIN workspaces s ON s.id=w.workspace_id
  WHERE t.digest=$1 AND u.id=$2 AND t.revoked_at IS NULL AND t.expires_at>clock_timestamp()
  AND (t.kind='service')=(u.kind='service') AND u.disabled_at IS NULL AND o.state='active' AND w.state='active'
- AND g.state='active' AND s.state='active' FOR SHARE`, digest(raw), q.user).Scan(&name, &kind, &q.kind, &q.scopes)
+ AND g.state='active' AND s.state='active'`+lock, digest(raw), q.user).Scan(&name, &kind, &q.kind, &q.scopes)
 	require(!errors.Is(err, pgx.ErrNoRows), 401)
 	check(err)
 	require(slices.Contains([]string{"api", "cli", "service"}, q.kind) && q.membership() && canIssue(q.roles, q.scopes), 403)

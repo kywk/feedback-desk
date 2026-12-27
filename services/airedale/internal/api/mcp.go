@@ -1,6 +1,10 @@
 package api
 
-import "slices"
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+)
 
 func registerMCP(add routes) {
 	add("POST /mcp", "reportMcp", reportMCP)
@@ -44,26 +48,130 @@ func reportMCP(q *request) {
 		result = object{"protocolVersion": p["protocolVersion"], "serverInfo": object{"name": "Airedale", "version": "1.0.0"}, "capabilities": object{"tools": object{}}}
 	case "tools/list":
 		fields(m, "method jsonrpc", "")
-		// U3 source access is unavailable. Never advertise historical handlers.
-		result = object{"tools": []object{}}
+		tools := []object{}
+		for _, tool := range reportTools {
+			if q.allowedTool(tool) {
+				tools = append(tools, object{"name": tool.name, "inputSchema": tool.schema()})
+			}
+		}
+		result = object{"tools": tools}
 	case "tools/call":
 		fields(m, "method jsonrpc params", "")
 		fields(p, "name arguments", "")
 		args := p["arguments"].(object)
-		ws, _ := args["workspaceId"].(string)
-		require(ws == q.ws, 403)
-		switch p["name"] {
-		case "read_ticket", "list_messages":
-			require(slices.Contains(q.scopes, "tickets:read"), 403)
-		case "create_ticket", "supplement_ticket", "accept_ticket", "request_confirmation", "post_message", "edit_message", "withdraw_message":
-			require(slices.Contains(q.scopes, "tickets:write"), 403)
-		default:
-			require(false, 400)
-		}
-		// No tool may reach the legacy source or workflow code.
-		require(false, 403)
+		require(args["workspaceId"] == q.ws, 403)
+		q.rpcID = rpcID
+		result = q.callTool(p["name"].(string), args)
 	default:
 		require(false, 400)
 	}
 	q.output = object{"jsonrpc": "2.0", "id": rpcID, "result": result}
+}
+
+type reportTool struct {
+	name, op, required, optional string
+	run                          endpoint
+}
+
+var reportTools = []reportTool{
+	{"read_ticket", "readTicket", "workspaceId ticketId", "", detail},
+	{"list_messages", "listMessages", "workspaceId ticketId", "cursor limit", conversation},
+	{"create_ticket", "createTicket", "workspaceId idempotencyKey report", "", createTicket},
+	{"post_message", "postMessage", "workspaceId ticketId idempotencyKey ifMatch body", "attachmentIds", conversation},
+	{"edit_message", "editMessage", "workspaceId ticketId idempotencyKey ifMatch commentId body", "", conversation},
+	{"withdraw_message", "withdrawMessage", "workspaceId ticketId idempotencyKey ifMatch commentId", "", conversation},
+	{"request_confirmation", "controlTicket", "workspaceId ticketId idempotencyKey ifMatch body", "", workflow},
+	{"accept_ticket", "acceptTicket", "workspaceId ticketId idempotencyKey ifMatch acceptance", "", workflow},
+}
+
+func (q *request) allowedTool(tool reportTool) bool {
+	if tool.op == "controlTicket" && !q.editor() {
+		return false
+	}
+	if tool.op == "readTicket" || tool.op == "listMessages" {
+		return slices.Contains(q.scopes, "tickets:read")
+	}
+	return slices.Contains(q.scopes, "tickets:write")
+}
+
+func (tool reportTool) schema() object {
+	properties := object{}
+	for _, key := range strings.Fields(tool.required + " " + tool.optional) {
+		var schema = object{"type": "string"}
+		switch key {
+		case "limit":
+			schema = object{"type": "integer", "minimum": 1, "maximum": 100}
+		case "attachmentIds":
+			schema = object{"type": "array", "items": object{"type": "string", "format": "uuid"}}
+		case "report":
+			schema = object{"type": "object", "required": []string{"summary", "description"}, "properties": object{"summary": object{"type": "string"}, "description": object{"type": "string"}}}
+		case "acceptance":
+			schema = object{"type": "object", "required": []string{"outcome"}, "properties": object{"outcome": object{"enum": []string{"resolved", "unresolved", "help"}}, "comment": object{"type": "string"}}}
+		}
+		properties[key] = schema
+	}
+	return object{"type": "object", "properties": properties, "required": strings.Fields(tool.required), "additionalProperties": false}
+}
+
+func (q *request) callTool(name string, args object) object {
+	for _, tool := range reportTools {
+		if tool.name != name {
+			continue
+		}
+		require(q.allowedTool(tool), 403)
+		fields(args, tool.required, tool.optional)
+		q.op = tool.op
+		q.r.SetPathValue("workspaceId", q.ws)
+		for _, field := range []string{"ticketId", "commentId"} {
+			if v, ok := args[field].(string); ok {
+				require(uuid7.MatchString(v), 400)
+				q.r.SetPathValue(field, strings.ToLower(v))
+			}
+		}
+		if key, ok := args["idempotencyKey"].(string); ok {
+			require(operationKey.MatchString(key), 400)
+			q.key = key
+		}
+		if match, ok := args["ifMatch"].(string); ok {
+			require(strongTag.MatchString(match), 400)
+			q.match = match
+		}
+		q.input = nil
+		switch tool.op {
+		case "createTicket":
+			q.input = args["report"].(object)
+		case "listMessages":
+			if limit, ok := args["limit"].(int64); ok {
+				require(limit >= 1 && limit <= 100, 400)
+				q.limit = int(limit)
+			}
+			if cursor, ok := args["cursor"].(string); ok {
+				require(uuid7.MatchString(cursor), 400)
+				q.query.Set("cursor", cursor)
+			}
+		case "acceptTicket":
+			q.input = args["acceptance"].(object)
+		case "controlTicket":
+			q.input = object{"action": "request_confirmation", "body": args["body"]}
+		case "postMessage":
+			q.input = object{"body": args["body"], "visibility": "public"}
+			if files, ok := args["attachmentIds"]; ok {
+				q.input["attachmentIds"] = files
+			}
+		case "editMessage":
+			q.input = object{"body": args["body"]}
+		}
+		tool.run(q)
+		if q.etag != "" {
+			q.output["etag"] = q.etag
+			q.etag = ""
+		}
+		b, err := json.Marshal(q.output)
+		check(err)
+		q.status = 200
+		return object{"isError": false, "content": []object{{"type": "text", "text": string(b)}}}
+	}
+	require(name != "supplement_ticket", 403)
+	require(false, 400)
+	return nil
 }

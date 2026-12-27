@@ -2,9 +2,9 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
-## U2-02 本機掛載狀態
+## U3-01 本機掛載狀態
 
-169 個 HTTP 操作中，**34 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**135 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，仍為 `planned`。兩種狀態均不表示實站可用。
+169 個 HTTP 操作中，**60 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**109 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，仍為 `planned`。兩種狀態均不表示實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -16,16 +16,26 @@
 | 工作區 | `listWorkspaces`、`createWorkspace`、`readWorkspace`、`updateWorkspace` |
 | 工作區權杖 | `issueToken`、`listTokens`、`readToken`、`revokeToken` |
 | MCP 入口 | `reportMcp`、`claimMcp` |
+| 內建報案與查詢 | `startPublicReport`、`createPublicTicket`、`createTicket`、`readTicket`、`listTickets`、`updateTicket`、`deleteTicket`、`readOperation` |
+| 附件 | `startUpload`、`readUpload`、`uploadContent`、`completeUpload`、`listAttachments`、`downloadAttachment` |
+| 對話與草稿 | `postMessage`、`listMessages`、`editMessage`、`withdrawMessage`、`markRead`、`listDrafts`、`createDraft`、`updateDraft`、`actOnDraft` |
+| 確認與驗收 | `controlTicket`、`acceptTicket`、`listAcceptances` |
 
-`x-status` 以路由為單位。隔離 PostgreSQL 已驗證本機登入、切換、撤權與服務權杖，OIDC 使用合成供應者。範本套用、外部帳號綁定及原單讀取仍待整合。保存政策的獨立授權測試不計入掛載。各操作的完整選項、用戶端與實站證據須分別驗收。
+`x-status` 以路由為單位。隔離 PostgreSQL 已驗證本機登入、切換、撤權與服務權杖，OIDC 使用合成供應者。範本套用與外部帳號綁定仍待整合。保存政策的獨立授權測試不計入掛載。各操作的完整選項、用戶端與實站證據須分別驗收。
 
 [驗證器](verify.cjs) 只追蹤入口呼叫的註冊函式，雙向核對 HTTP 方法、完整路徑、operationId 與 `x-status`。新增路由時同步更新契約和本表，再重產用戶端。清單按歷史來源展開，統計時以 target 去重。
 
-## U2-02 MCP 可用範圍
+## U3-01 內建來源
+
+工作區管理員以 updateWorkspace 設定 publicReporting 與 defaultProductId。未開放或未指定產品時，公開入口回 404。startPublicReport 無本文，每個工作區每個直連 IP 每分鐘最多 20 次。15 分鐘內可上傳並送出一單，首次回應提供 30 天限單 Bearer。相同操作鍵及內容重送 createPublicTicket 只回非機密收據。startPublicReport 和 startUpload 的一次性憑證不重發，同鍵回 409。
+
+createTicket 目前只受理 DirectReport。產品由工作區帶入，客端不得指定其他產品。更新後以 currentReport 顯示最新內容，original 保留首次提交的原文。清單游標綁定主體、工作區與篩選條件，內建單沒有外部 projectRef 或 component。控制動作目前只提供 request_confirmation。readOperation 只提供仍有原單權限的操作人查詢內建報案、對話、草稿及驗收收據。外部接入、訂閱通知與自動派工仍待後續波次。
+
+## U3-01 MCP 可用範圍
 
 兩個入口都用 POST，操作鍵與修訂放在工具參數，拒絕額外的 Idempotency-Key 與 If-Match 標頭。`local` 表示已掛載入口，`x-wave` 仍標出業務工具預計供應的波次。
 
-- 報案只走 `/mcp`。每次重驗工作區 api／cli 權杖與成員資格，另須 `mcp`。具 reporter、developer、reviewer 或 viewer 角色可為自己申請此範圍，用於握手和查詢空清單。一般工單權杖不得代用。讀取工具另需 tickets:read，寫入另需 tickets:write。U3 前不開放任何原單操作。
+- 報案只走 `/mcp`。每次重驗工作區 api／cli 權杖與成員資格，另須 `mcp`。具 reporter、developer、reviewer 或 viewer 角色可為自己申請此範圍，用於握手和查詢獲准工具。一般工單權杖不得代用。讀取工具另需 tickets:read，寫入另需 tickets:write。目前供應 create_ticket、read_ticket、list_messages、post_message、edit_message、withdraw_message、accept_ticket 與開發者的 request_confirmation。read_ticket 的文字結果含 etag，寫入帶回 ifMatch。supplement_ticket 仍待 U3-02。
 - 領件只走 `/api/v1/agents/claims`。U4 配對驗證尚未交付，連探索也拒絕。工作區權杖、登入工作階段均不能領件。
 - Bridge 的 `-endpoint` 指向完整領件 URL。配對用 `-pair -instance-ref <UUIDv7>` 和標準輸入的一次性碼，送往同站 `/api/v1/agent-pairings/exchange`。清理送往同站 `/api/v1/agents/cleanup`，重送沿用 releaseRef 作為冪等鍵，取得 202 和 reconciling 收據才移除待送紀錄。這兩條路由仍為 planned，只用合成服務驗證接線。
 
@@ -39,7 +49,7 @@ CLI 的 `reportMcp` 將 JSON-RPC 請求放在 `body`。以下依序為握手、�
 
 `create_ticket` 的 `params.arguments` 必須含 `workspaceId`、`idempotencyKey` 和 `report`。將 `summary` 與 `description` 放進 `report`，直接放在 `arguments` 會被 CLI 拒絕。
 
-## U2-03 工單查詢（U3 待掛載）
+## U3-01 工單查詢
 
 `listTickets` 每次查詢都先逐單重驗工作區和來源權限。下列條件與其他篩選一律取交集，再排序、分頁。省略不限，`false` 只取可見範圍內不符合該條件的工單。切換條件須重取首頁。
 

@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -15,6 +16,11 @@ func (q *request) replay(target string) bool {
 	var result object
 	err := q.row(`SELECT request_digest,result FROM operation_receipts WHERE actor_ref=$1 AND operation_key=$2`, q.actor, key).Scan(&saved, &result)
 	if err == nil {
+		if q.op == "createTicket" || q.op == "createPublicTicket" {
+			tid, ok := result["ticketId"].(string)
+			require(ok, 404)
+			q.visible(tid)
+		}
 		require(saved == fingerprint && result != nil, 409)
 		q.etag = ""
 		q.output = result
@@ -30,6 +36,23 @@ func (q *request) replay(target string) bool {
 }
 
 func (q *request) record(resource string) {
+	switch q.op {
+	case "createTicket", "createPublicTicket", "postMessage", "acceptTicket", "controlTicket":
+		tid := q.r.PathValue("ticketId")
+		creating := tid == ""
+		if creating {
+			tid = resource
+		}
+		q.output = q.one(`SELECT jsonb_build_object('ticketId',id,'sourceRevision',source_revision,'inputRevision',input_revision,
+ 'controlVersion',control_version,'round',round,'control',control,'displayKey',display_key) FROM tickets WHERE id=$1`, tid)
+		if creating {
+			delete(q.output, "control")
+		} else {
+			delete(q.output, "displayKey")
+		}
+		q.output["operationId"], q.output["receiptId"], q.output["resourceId"], q.output["state"] = q.receipt, q.receipt, resource, "accepted"
+		return
+	}
 	q.output = object{"operationId": q.receipt, "resourceId": resource, "state": "recorded"}
 }
 
@@ -73,4 +96,33 @@ func (q *request) saveGlobal(target, resource string) {
 	q.exec("INSERT INTO identity_receipts(id,actor_ref,action,target_ref,operation_key,request_digest,result) VALUES($1,$2,$3,$4,$5,$6,$7)", q.receipt, q.user, q.op, target, hash(q.user, q.op, target, q.key), q.fingerprint(), q.output)
 	q.systemAudit(q.user, resource)
 	q.etag = ""
+}
+
+func readOperation(q *request) {
+	q.authorize("tickets:read")
+	var action, target string
+	check(q.row(`SELECT action,target_ref,jsonb_build_object('operationId',operation_id,'receiptId',id,
+ 'resourceId',result->>'resourceId','actorRef',actor_ref,'action',action,'state',state,'updatedAt',updated_at)
+ FROM operation_receipts WHERE operation_id=$1 AND actor_ref=$2 AND result?'resourceId'`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
+	switch action {
+	case "createTicket", "createPublicTicket":
+		target = q.output["resourceId"].(string)
+	case "createDraft", "updateDraft", "actOnDraft":
+		require(q.team() && (q.editor() || slices.Contains(q.roles, "reviewer")), 404)
+	case "controlTicket":
+		require(q.editor(), 404)
+	case "postMessage", "editMessage", "withdrawMessage":
+		mid, ok := q.output["resourceId"].(string)
+		require(ok, 404)
+		var visible bool
+		check(q.row("SELECT true FROM messages WHERE id=$1 AND (visibility='public' OR $2)", mid, q.team()).Scan(&visible))
+	case "markRead", "acceptTicket", "updateTicket":
+	default:
+		require(false, 404)
+	}
+	require(len(target) >= 36, 404)
+	tid := target[:36]
+	require(q.kind != "ticket" || q.boundTicket == tid, 404)
+	q.visible(tid)
+	q.output["ticketId"] = tid
 }

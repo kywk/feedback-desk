@@ -6,33 +6,28 @@ import (
 )
 
 func registerConversation(add routes) {
-	const messages = ticket + "/messages"
-	const drafts = ticket + "/drafts"
-	add("GET "+messages, "listMessages", conversation)
-	add("POST "+messages, "postMessage", conversation)
-	add("PATCH "+messages+"/{commentId}", "editMessage", conversation)
-	add("DELETE "+messages+"/{commentId}", "withdrawMessage", conversation)
-	add("PUT "+ticket+"/read-position", "markRead", conversation)
-	add("GET "+drafts, "listDrafts", conversation)
-	add("POST "+drafts, "createDraft", conversation)
-	add("PUT "+drafts+"/{draftId}", "updateDraft", conversation)
-	add("POST "+drafts+"/{draftId}/actions", "actOnDraft", conversation)
-	add("GET "+ticket+"/attachments", "listAttachments", conversation)
-	add("GET "+ticket+"/attachments/{attachmentId}", "downloadAttachment", conversation)
+	add("GET /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/messages", "listMessages", conversation)
+	add("POST /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/messages", "postMessage", conversation)
+	add("PATCH /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/messages/{commentId}", "editMessage", conversation)
+	add("DELETE /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/messages/{commentId}", "withdrawMessage", conversation)
+	add("PUT /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/read-position", "markRead", conversation)
+	add("GET /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/drafts", "listDrafts", conversation)
+	add("POST /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/drafts", "createDraft", conversation)
+	add("PUT /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/drafts/{draftId}", "updateDraft", conversation)
+	add("POST /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/drafts/{draftId}/actions", "actOnDraft", conversation)
+	add("GET /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/attachments", "listAttachments", conversation)
+	add("GET /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/attachments/{attachmentId}", "downloadAttachment", conversation)
 }
 
 func conversation(q *request) {
 	tid := q.r.PathValue("ticketId")
-	read := q.r.Method == "GET"
+	read := q.op == "listMessages" || q.op == "listDrafts" || q.op == "listAttachments" || q.op == "downloadAttachment"
 	if read || q.op == "markRead" {
 		q.authorize("tickets:read")
 	} else {
 		q.authorize("messages:write")
 	}
-	q.converse(tid, read)
-}
 
-func (q *request) converse(tid string, read bool) {
 	current := q.readTicket(tid)
 	if read {
 		q.etag = ""
@@ -51,6 +46,7 @@ func (q *request) converse(tid string, read bool) {
 		visibility = q.input["visibility"].(string)
 		choices([]string{visibility}, "public internal")
 		require(teamWriter || !q.team() && visibility == "public", 403)
+		require(visibility == "public" || q.privateConversation(), 403)
 		q.status = 202
 	case "editMessage", "withdrawMessage":
 		if q.op == "editMessage" {
@@ -58,12 +54,10 @@ func (q *request) converse(tid string, read bool) {
 		}
 		var author, kind string
 		check(q.row("SELECT author_ref,author_kind,visibility FROM messages WHERE report_id=$1 AND id=$2", tid, mid).Scan(&author, &kind, &visibility))
-		if q.kind == "inspection" || q.rpcID != nil {
-			require(visibility == "public", 403)
-		}
+		require(visibility == "public" || q.privateConversation(), 404)
 		require(teamWriter && kind == "team" || !q.team() && author == q.actor && (kind == "reporter" || kind == "service"), 403)
-	default:
-		require(teamWriter, 403)
+	case "createDraft", "updateDraft", "actOnDraft":
+		require(teamWriter && q.privateConversation(), 403)
 		if q.op == "actOnDraft" {
 			fields(q.input, "action", "")
 			choices([]string{q.input["action"].(string)}, "publish discard")
@@ -73,35 +67,24 @@ func (q *request) converse(tid string, read bool) {
 		} else {
 			fields(q.input, "body attachmentIds", "")
 		}
+	default:
+		require(false, 400)
+	}
+	if q.replay(tid + mid + did) {
+		return
 	}
 	if q.kind == "service" {
 		require(current["control"] == "active", 409)
 	}
-	target := tid + mid + did
-	operation := q.op
-	if q.kind == "inspection" {
-		// All inspection actions share one ticket-level key and audit operation.
-		q.op = "inspectTicketAction"
-		target = tid
-		q.input["action"] = operation
-		if mid != "" {
-			q.input["commentId"] = mid
-		}
-	}
-	if q.replay(target) {
-		q.etag = ""
-		return
-	}
-	q.op = operation
 	q.precondition()
 	if q.op == "markRead" {
 		through, err := time.Parse(time.RFC3339Nano, q.input["through"].(string))
 		latest, e := time.Parse(time.RFC3339Nano, current["latestActivityAt"].(string))
-		require(err == nil && e == nil && !through.After(latest), 422)
+		require(err == nil && e == nil && through.Nanosecond()%1000 == 0 && !through.After(latest), 422)
 		if !through.Equal(latest) {
 			var visible bool
 			check(q.row(`SELECT EXISTS(SELECT FROM reports WHERE id=$1 AND created_at=$2
- UNION ALL SELECT FROM messages WHERE report_id=$1 AND created_at=$2 AND deleted_at IS NULL AND ($3 OR visibility='public'))`, tid, through, q.team()).Scan(&visible))
+ UNION ALL SELECT FROM messages WHERE report_id=$1 AND created_at=$2 AND deleted_at IS NULL AND ($3 OR visibility='public'))`, tid, through, q.privateConversation()).Scan(&visible))
 			require(visible, 422)
 		}
 		q.exec(`INSERT INTO read_positions(id,organization_id,workspace_id,report_id,viewer_ref,last_read_at)
@@ -109,7 +92,7 @@ func (q *request) converse(tid string, read bool) {
  DO UPDATE SET last_read_at=greatest(read_positions.last_read_at,excluded.last_read_at)`, id(), q.org, q.ws, tid, q.actor, through)
 		q.record(tid)
 	} else {
-		require(current["completedAt"] == nil && current["status"] != "closed" && current["status"] != "resolved", 409)
+		requireOpenReport(current)
 		public := visibility == "public"
 		var rev int64
 		check(q.row(`UPDATE reports SET revision=revision+CASE WHEN $2 THEN 1 ELSE 0 END,
@@ -167,7 +150,7 @@ func (q *request) draft(tid, did string, rev int64) {
 		switch q.input["action"] {
 		case "publish":
 			mid := q.message(tid, rev, body, "public")
-			q.exec("UPDATE attachments SET message_id=$2,draft_id=NULL,visibility='public',revision=$3 WHERE draft_id=$1 AND object_id IN (SELECT id FROM objects WHERE deleted_at IS NULL AND state='available')", did, mid, rev)
+			q.exec("UPDATE attachments SET message_id=$2,draft_id=NULL,visibility='public',revision=$3 WHERE draft_id=$1 AND object_id IN (SELECT id FROM objects WHERE deleted_at IS NULL AND state='available' AND expires_at IS NULL)", did, mid, rev)
 			q.exec("UPDATE message_drafts SET state='published',published_id=$2 WHERE id=$1", did, mid)
 			q.record(mid)
 			return
@@ -185,36 +168,34 @@ func (q *request) draft(tid, did string, rev int64) {
 }
 
 const authorJoin = ` LEFT JOIN workspace_members w ON w.id=m.author_id LEFT JOIN organization_members om ON om.id=w.member_id LEFT JOIN users u ON u.id=om.user_id `
-const visibleFiles = ` FROM attachments a JOIN objects o ON o.id=a.object_id
- WHERE a.report_id=$1 AND o.deleted_at IS NULL AND o.state='available' AND ($2 OR a.visibility='public')
- AND (a.message_id IS NULL OR EXISTS(SELECT FROM messages m WHERE m.id=a.message_id AND m.deleted_at IS NULL AND ($2 OR m.visibility='public')))
- AND (a.draft_id IS NULL OR ($2 AND EXISTS(SELECT FROM message_drafts d WHERE d.id=a.draft_id AND d.state='draft'))) `
+
+func (q *request) privateConversation() bool {
+	return q.team() && q.rpcID == nil && q.kind != "inspection"
+}
 
 func (q *request) children(tid string) {
 	args := []any{tid, q.cursor(), q.limit + 1}
 	switch q.op {
 	case "listMessages":
 		q.page(collect[object](q, `SELECT jsonb_strip_nulls(jsonb_build_object('operationId',
- (SELECT op.id FROM operation_receipts op WHERE op.actor_ref=m.author_ref AND op.action IN ('postMessage','actOnDraft','inspectTicketAction') AND op.result->>'resourceId'=m.id::text LIMIT 1),
+ (SELECT op.id FROM operation_receipts op WHERE op.actor_ref=m.author_ref AND op.action IN ('postMessage','actOnDraft') AND op.result->>'resourceId'=m.id::text LIMIT 1),
  'commentId',m.id,'authorRef',m.author_ref,
+ 'origin',CASE WHEN m.author_kind='agent' THEN 'ai_generated' ELSE 'human' END,
  'authorName',coalesce(u.display_name,r.reporter_name,'報案人'),'revision',m.revision::text,'occurredAt',m.created_at,
  'authorKind',m.author_kind,'visibility',m.visibility,'body',m.body,'attachmentIds',
- ARRAY(SELECT a.id FROM attachments a JOIN objects o ON o.id=a.object_id WHERE a.message_id=m.id AND o.deleted_at IS NULL AND o.state='available' ORDER BY a.id)))
+ ARRAY(SELECT a.id FROM attachments a JOIN objects o ON o.id=a.object_id WHERE a.message_id=m.id AND a.report_id=m.report_id AND ($4 OR a.visibility='public') AND o.expires_at IS NULL AND o.deleted_at IS NULL AND o.state='available' ORDER BY a.id)))
  FROM messages m JOIN reports r ON r.id=m.report_id `+authorJoin+`
- WHERE m.report_id=$1 AND m.id::text>$2 AND m.deleted_at IS NULL AND ($4 OR m.visibility='public') ORDER BY m.id LIMIT $3`, append(args, q.team() && q.rpcID == nil)...), "commentId")
+ WHERE m.report_id=$1 AND m.id::text>$2 AND m.deleted_at IS NULL AND ($4 OR m.visibility='public') ORDER BY m.id LIMIT $3`, append(args, q.privateConversation())...), "commentId")
+		if q.output["nextCursor"] == nil {
+			delete(q.output, "nextCursor")
+		}
 	case "listDrafts":
-		require(q.team(), 403)
+		require(q.privateConversation(), 403)
 		q.page(collect[object](q, `SELECT jsonb_build_object('draftId',m.id,'authorRef',m.author_id,
  'authorName',u.display_name,'revision',m.row_version::text,'occurredAt',m.created_at,'state',m.state,'body',m.body,
- 'attachmentIds',ARRAY(SELECT a.id FROM attachments a JOIN objects o ON o.id=a.object_id WHERE draft_id=m.id AND o.deleted_at IS NULL ORDER BY a.id))
+ 'attachmentIds',ARRAY(SELECT a.id FROM attachments a JOIN objects o ON o.id=a.object_id WHERE draft_id=m.id AND a.report_id=m.report_id AND o.deleted_at IS NULL AND o.state='available' AND o.expires_at IS NULL ORDER BY a.id))
  FROM message_drafts m `+authorJoin+` WHERE m.report_id=$1 AND m.id::text>$2 AND m.state='draft' ORDER BY m.id LIMIT $3`, args...), "draftId")
-	case "listAttachments":
-		q.page(collect[object](q, `SELECT jsonb_strip_nulls(jsonb_build_object('attachmentId',a.id,'revision',a.revision::text,
- 'name',o.filename,'mediaType',o.mime,'size',o.bytes,'authorRef',a.author_ref,'visibility',a.visibility,
- 'commentId',a.message_id,'draftId',a.draft_id,'caption',nullif(a.caption,'')))`+visibleFiles+" AND a.id::text>$3 ORDER BY a.id LIMIT $4", tid, q.team(), q.cursor(), q.limit+1), "attachmentId")
-	case "downloadAttachment":
-		var f file
-		check(q.row("SELECT o.bucket,o.object_key,o.bytes,o.digest,o.mime"+visibleFiles+" AND a.id=$3", tid, q.team(), q.r.PathValue("attachmentId")).Scan(&f.bucket, &f.key, &f.size, &f.digest, &f.mime))
-		q.binary = f.get(q)
+	case "listAttachments", "downloadAttachment":
+		q.attachments(tid)
 	}
 }

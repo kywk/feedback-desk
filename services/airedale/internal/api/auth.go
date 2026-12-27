@@ -214,13 +214,3 @@ func (q *request) membership() bool {
 	check(err)
 	return len(q.roles) > 0
 }
-
-// The historical source handlers are not mounted. They must not inherit
-// session privileges before a unified source-specific check is available.
-func (q *request) authorize(scope string) {
-	q.authenticate()
-	q.enter()
-	require(canIssue(q.roles, []string{scope}), 403)
-	require(false, 404)
-}
-func (q *request) publicSession(bool) bool { require(false, 404); return false }

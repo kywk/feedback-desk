@@ -26,6 +26,7 @@ import (
 type object = map[string]any
 type request struct {
 	platformAdmin                    bool
+	product, boundTicket, binding    string
 	selectedOrg, selectedWS          string
 	cookie                           *http.Cookie
 	rpcID                            any
@@ -67,12 +68,24 @@ func handler(p *pgxpool.Pool) http.Handler {
 				q.output = object{"requestId": q.trace, "code": errorCodes[q.status], "message": http.StatusText(q.status)}
 			} else if r.Method == "GET" || q.etag != "" {
 				if q.etag == "" {
-					q.tag(q.output)
+					if q.op == "downloadAttachment" {
+						q.tag(q.binary)
+					} else {
+						q.tag(q.output)
+					}
 				}
 				w.Header().Set("ETag", q.etag)
 			}
 			if err == nil && q.cookie != nil {
 				http.SetCookie(w, q.cookie)
+			}
+			if err == nil && q.op == "downloadAttachment" {
+				w.Header().Set("Content-Type", "application/octet-stream")
+				w.Header().Set("Content-Disposition", "attachment")
+				w.Header().Set("X-Content-Type-Options", "nosniff")
+				w.WriteHeader(q.status)
+				w.Write(q.binary)
+				return
 			}
 			w.WriteHeader(q.status)
 			if q.output != nil {
@@ -83,6 +96,10 @@ func handler(p *pgxpool.Pool) http.Handler {
 	registerAuth(route)
 	registerProjects(route)
 	registerMCP(route)
+	registerTickets(route)
+	registerUploads(route)
+	registerConversation(route)
+	registerWorkflow(route)
 	return mux
 }
 
@@ -193,7 +210,7 @@ var uuid = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-
 func (q *request) parse(w http.ResponseWriter) {
 	r := q.r
 	require(r.Method != "HEAD", 405)
-	for _, k := range []string{"workspaceId", "organizationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId"} {
+	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId"} {
 		if v := r.PathValue(k); v != "" {
 			require(uuid7.MatchString(v), 400)
 			r.SetPathValue(k, strings.ToLower(v))
@@ -226,16 +243,26 @@ func (q *request) parse(w http.ResponseWriter) {
 			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets", 400)
 		case "cursor":
 			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges", 400)
-		case "keyword", "status", "assigneeId", "unread", "replyNeeded":
+		case "reportedByMe", "overdue", "criticalOrOverdue", "awaitingHuman", "sourceKind", "connectionId", "projectRef", "sourceState", "control", "progress", "issueType", "label", "priority", "component", "keyword", "status", "assigneeId", "unread", "replyNeeded":
 			require(q.op == "listTickets", 400)
 		default:
 			require(false, 400)
 		}
 	}
+	if q.op == "uploadContent" {
+		q.binary, e = io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
+		require(e == nil, 413)
+		q.input = object{"digest": digest(string(q.binary))}
+		return
+	}
 	b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	require(e == nil, 413)
 	require(utf8.Valid(b), 400)
-	if r.Method == "POST" || r.Method == "PUT" {
+	if q.op == "startPublicReport" {
+		require(len(b) == 0 && len(r.Header.Values("Authorization")) == 0, 400)
+		return
+	}
+	if r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" {
 		dec := json.NewDecoder(bytes.NewReader(b))
 		q.input = readObject(dec, 0, rpc)
 		_, e = dec.Token()
@@ -257,7 +284,7 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		require(e == nil && ok && !exists, 400)
 		var raw json.RawMessage
 		require(d.Decode(&raw) == nil, 400)
-		if rpc && (depth == 0 && k == "id" || depth == 2 && (k == "leaseToken" || k == "limit")) && raw[0] != '"' {
+		if (depth == 0 && k == "size" || rpc && (depth == 0 && k == "id" || depth == 2 && (k == "leaseToken" || k == "limit"))) && raw[0] != '"' {
 			var n *int64
 			require(json.Unmarshal(raw, &n) == nil && n != nil, 400)
 			m[k] = *n

@@ -68,7 +68,7 @@ paths:
         與來源授權。失敗不得另建。重送按工作區、主體、操作及目標查原收據，內容或版本衝突回 409。
       x-access: reporter-or-authorized-importer
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
         - E04
@@ -163,10 +163,13 @@ paths:
             pattern: \S
         - name: control
           in: query
+          description: 精確比對控制狀態。awaiting_human 表示等待人工接手，與涵蓋可見待審或待核准事項的 awaitingHuman 布林條件各自判斷。
           schema:
+            type: string
             enum:
               - active
               - paused
+              - awaiting_human
               - blocked
               - manual_takeover
               - cancelled
@@ -252,7 +255,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-member-filtered
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
         - E04
@@ -314,7 +317,7 @@ paths:
       description: 限本人單或有來源與工作區授權的成員，只回授權投影。原文與已發布分析分離。
       x-access: authorized-member-or-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
         - E06
@@ -375,7 +378,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: authorized-member-or-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: operation-key
@@ -426,7 +429,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: authorized-source-admin
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: operation-key
@@ -513,7 +516,7 @@ paths:
       description: 依來源授權回覆，公開留言禁止私人附件。內部留言無私密通道只留工作台。有效補件使用 supplementTicket。
       x-access: authorized-member-or-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E02
         - E12
@@ -577,7 +580,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: authorized-member-or-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: read
@@ -648,7 +651,7 @@ paths:
       description: 限有權報案人。resolved 依來源權限結案，unresolved 或 help 保留後續處理。外部單以原站狀態為準。
       x-access: ticket-reporter
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E03
         - E06
@@ -705,7 +708,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: ticket-reporter
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: read
@@ -715,6 +718,7 @@ paths:
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/actions:
     post:
       operationId: controlTicket
+      x-local-actions: [request_confirmation]
       summary: 指派不解鎖。接手先阻寫再取消。交回與重試須停止、回收、對帳及重驗。方案決策限真人 Reviewer。
       parameters:
         - name: workspaceId
@@ -775,7 +779,7 @@ paths:
         只對帳。核准或退回限人員審查者，重驗方案、政策、輸入及各庫基底。 reconcile 重讀原單，單一外送結果改用 reconcileOperation。
       x-access: engineer-or-human-reviewer
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E05
         - E06
@@ -1583,7 +1587,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: actor-and-target
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
         - E12
@@ -5288,7 +5292,7 @@ paths:
   /api/v1/workspaces/{workspaceId}/public/sessions:
     post:
       operationId: startPublicReport
-      summary: 限已開放入口，依伺服器設定綁定工作區與產品，限流簽發單次報案及暫存上傳 Bearer
+      summary: 限已開放並指定預設產品的入口，依伺服器設定綁定工作區與產品，限流簽發單次報案及暫存上傳 Bearer
       security: []
       parameters:
         - $ref: "#/components/parameters/ReportingworkspaceId"
@@ -5325,7 +5329,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: enabled-public-entry
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: operation-key
@@ -5378,7 +5382,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: single-use-report-session
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
         - E04
@@ -5440,7 +5444,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: authorized-member-or-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: operation-key
@@ -5550,7 +5554,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: authorized-member-or-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: operation-key
@@ -5603,7 +5607,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: authorized-member-or-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: operation-key
@@ -5661,7 +5665,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: upload-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: operation-key
@@ -5711,7 +5715,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: upload-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: read
@@ -5776,7 +5780,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: upload-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: operation-key
@@ -5835,7 +5839,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: upload-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: operation-key
@@ -5887,7 +5891,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: authorized-member-or-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: read
@@ -5939,7 +5943,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: authorized-member-or-owner
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: read
@@ -5991,7 +5995,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E05
       x-idempotency: read
@@ -6048,7 +6052,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E05
       x-idempotency: operation-key
@@ -6107,7 +6111,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E05
       x-idempotency: operation-key
@@ -6166,7 +6170,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E05
       x-idempotency: operation-key
@@ -17731,6 +17735,9 @@ components:
           type: integer
           minimum: 0
         original:
+          $ref: "#/components/schemas/DirectReport"
+        currentReport:
+          description: 內建原單更新後的完整報案內容。original 始終保留首次提交的原文。
           $ref: "#/components/schemas/DirectReport"
         waitingFor:
           type: string

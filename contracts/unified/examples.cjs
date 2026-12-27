@@ -90,6 +90,12 @@ module.exports = ({ doc, ops, compile, resolve }) => {
     reject(check, 'false')
     reject(check, 1)
   }
+  for (const field of ['control', 'status', 'sourceKind', 'sourceState', 'progress']) {
+    const check = compile(filters.find(p => p.in === 'query' && p.name === field).schema)
+    for (const value of doc.components.schemas.TicketSummary.properties[field].enum) valid(check, value)
+    reject(check, true)
+  }
+  reject(compile(filters.find(p => p.name === 'control').schema), 'awaitingHuman')
   const claim = request('claimMcp')
   const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
     name: 'task_claim', arguments: { taskId: id(6), operationKey: 'synthetic' },
@@ -134,6 +140,8 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const queued = { taskId, state: 'queued', dispatchedAt: at }
   const running = { taskId, state: 'running', executionConfirmed: true, startedAt: at }
   valid(detail, ticket)
+  valid(detail, { ...ticket, currentReport: { ...direct, description: '更新內容' } })
+  reject(detail, { ...ticket, currentReport: { ...direct, ticketToken: 'forbidden' } })
   valid(detail, { ...ticket, tasks: [queued] })
   reject(detail, { ...ticket, progress: 'analysis', tasks: [queued] })
   const worker = response('readTask')

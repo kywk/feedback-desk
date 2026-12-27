@@ -119,6 +119,7 @@ func handlerWithVault(p *pgxpool.Pool, vault *secrets.Vault) http.Handler {
 	registerProvider(route)
 	registerRouting(route)
 	registerAnalysis(route)
+	registerResolution(route)
 	registerQueue(route)
 	registerInspection(route)
 	registerAssist(route)
@@ -413,13 +414,13 @@ func fields(m object, required, optional string) {
 		case "bases", "rules":
 			a, ok := v.([]object)
 			require(ok && len(a) > 0, 400)
-		case "actions", "stack", "dependencies", "sources", "modules", "keywords", "roles", "scopes", "labels", "attachmentIds":
+		case "coverage", "actions", "stack", "dependencies", "sources", "modules", "keywords", "roles", "scopes", "labels", "attachmentIds":
 			_, ok := v.([]string)
 			require(ok, 400)
 		case "size", "limit", "riskFloor":
 			_, ok := v.(int64)
 			require(ok, 400)
-		case "environment", "params", "arguments", "report", "acceptance", "clientInfo", "capabilities":
+		case "manual", "environment", "params", "arguments", "report", "acceptance", "clientInfo", "capabilities":
 			_, ok := v.(object)
 			require(ok, 400)
 		case "confirmationPolicy":

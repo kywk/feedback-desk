@@ -218,6 +218,27 @@ module.exports = ({ doc, ops, compile, resolve }) => {
     suggestedClassification: classification, appliedClassification, history: [], deliveredRounds: 0, capabilities: [], gaps: [] }
   const readAnalysis = response('readAnalysis')
   valid(readAnalysis, analysisView)
+  {
+    const endpoint = { planId: id(80), environmentId: id(81) }
+    const deploymentDigest = 'sha256:' + 'a'.repeat(64)
+    const evidenceDigest = 'sha256:' + 'b'.repeat(64)
+    const target = { repositoryId: id(82), headCommit: '1'.repeat(40), mergedCommit: '2'.repeat(40),
+      deployedCommit: '2'.repeat(40), deployedAt: at }
+    const row = { ...endpoint, deploymentDigest, evidenceDigest, mode: 'manual', state: 'passed',
+      proofId: id(83), targets: [target], createdAt: at, invited: false }
+    const detail = { ticketId, inputRevision: 'i1', cases: [], checks: [row], deliveries: [
+      { planId: endpoint.planId, repositoryId: target.repositoryId, deployOrder: 1, branch: 'repair/synthetic',
+        baseCommit: '3'.repeat(40), headCommit: target.headCommit, state: 'open', mrRef: 'mr-1' }] }
+    const read = response('readResolution')
+    valid(read, detail)
+    reject(read, { ...detail, checks: [{ ...row, state: 'failed' }] })
+    reject(read, { ...detail, checks: [{ ...row, targets: [{ ...target, grant: 'private' }] }] })
+    const invite = { ...endpoint, evidenceDigest, summary: '合成修復', version: deploymentDigest, steps: ['登入'] }
+    valid(request('inviteAcceptance'), invite)
+    reject(request('inviteAcceptance'), { ...invite, version: 'latest' })
+    valid(request('verifyDeployment'), { ...endpoint, mode: 'inspect' })
+    reject(request('verifyDeployment'), { ...endpoint, mode: 'manual' })
+  }
   const pm = { classification: 'bug', summary: '合成初判', evidenceRefs: [], nextAction: 'handoff', questions: [] }
   valid(readAnalysis, { ...analysisView, pm })
   const proof = { repositoryId: id(5), attemptId: id(6), status: 'failed', reclaimed: true, passedChecks: ['unit'] }

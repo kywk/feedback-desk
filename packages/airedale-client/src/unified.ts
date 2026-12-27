@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 9cd1f322e14295b2394772f7e0a9bd17b939a6d16a6e049512a3040efe00274d
+// SHA-256: f3dd31767f21af304f80d9b16cb753769b9ad2fb3896da35235269fe62b121bb
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -4069,25 +4069,54 @@ export interface components {
             environmentId: string;
             evidenceDigest: string;
             summary: string;
+            /** @description 全單最新驗證的 deploymentDigest */
             version: string;
             steps: string[];
         };
+        ResolutionCommit: string;
         ResolutionResolution: {
             /** Format: uuid */
             ticketId: string;
+            inputRevision: string;
+            deliveries: {
+                planId: components["schemas"]["AnalysisID"];
+                repositoryId: components["schemas"]["AnalysisID"];
+                deployOrder: number;
+                branch: string;
+                baseCommit: components["schemas"]["ResolutionCommit"];
+                headCommit: components["schemas"]["ResolutionCommit"];
+                mrRef?: string;
+                /** @enum {unknown} */
+                state: "pushing" | "pushed" | "creating" | "open" | "stopped";
+            }[];
             cases: {
                 /** Format: uuid */
                 caseId: string;
                 ticketIds: string[];
             }[];
+            /** @description 各方案及環境最近一次紀錄，依全單時間新到舊排序。僅首筆可接續驗證或邀請，寫入時重驗授權及版本。 */
             checks: {
                 /** Format: uuid */
                 planId: string;
                 /** Format: uuid */
                 environmentId: string;
                 /** @enum {unknown} */
+                mode: "inspect" | "manual" | "whippet";
+                /** Format: date-time */
+                createdAt: string;
+                invited: boolean;
+                proofId?: components["schemas"]["AnalysisID"];
+                targets: {
+                    repositoryId: components["schemas"]["AnalysisID"];
+                    headCommit: components["schemas"]["ResolutionCommit"];
+                    mergedCommit: components["schemas"]["ResolutionCommit"];
+                    deployedCommit: components["schemas"]["ResolutionCommit"];
+                    /** Format: date-time */
+                    deployedAt: string;
+                }[];
+                /** @enum {unknown} */
                 state: "blocked" | "deployed" | "verifying" | "failed" | "inconclusive" | "passed";
-                deploymentDigest?: string;
+                deploymentDigest: string;
                 evidenceDigest?: string;
             }[];
         };

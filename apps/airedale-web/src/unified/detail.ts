@@ -5,6 +5,7 @@ import { Acceptance } from './intake.ts'
 import { Album } from './album.ts'
 import { Human } from './human.ts'
 import { Review } from './review.ts'
+import { Repair } from './repair.ts'
 import { Analysis } from './analysis.ts'
 import { button, nextStep, publishedSummary, ticketProgress, timeline } from './controls.ts'
 import { markRead, readDetail, readWorkbench, restrictActions } from './desk-data.ts'
@@ -30,6 +31,7 @@ export const Detail = defineComponent({
     const controller = new AbortController()
     const lifetime = AbortSignal.any([controller.signal, p.ctx.signal])
     let cycle = new AbortController()
+    const analysis = shallowRef<Schema['AnalysisAnalysis']>()
     const workbench = shallowRef<Schema['Workbench']>()
     const result = shallowRef<Awaited<ReturnType<typeof readDetail>>>()
     const error = ref('')
@@ -50,7 +52,7 @@ export const Detail = defineComponent({
     const heading = ref<HTMLElement>()
     function clear() {
       cycle.abort()
-      result.value = workbench.value = undefined
+      result.value = workbench.value = analysis.value = undefined
       notice.value = ''
       edit(editing.value, false)
     }
@@ -163,7 +165,11 @@ export const Detail = defineComponent({
               h('div', '負責人 · ' + (t.assigneeId || '尚未指派')),
               h('div', '來源 · ' + sources[t.sourceKind] + (t.source ? ' · ' + t.source.externalId : '')),
               team && !loading.value && h('div', { inert: locked('analysis') }, [
-                h(Analysis, { ...shared, key: shared.etag, developer, onEditing: editor('analysis') }),
+                h(Analysis, { ...shared, key: shared.etag, developer, onEditing: editor('analysis'),
+                  onLoaded: (data?: Schema['AnalysisAnalysis']) => { if (!signal.aborted) analysis.value = data } }),
+              ]),
+              developer && analysis.value && workbench.value && h('div', { inert: locked('repair') }, [
+                h(Repair, { ...tools, analysis: analysis.value, onEditing: editor('repair') }),
               ]),
               ...timeline(t),
             ]),

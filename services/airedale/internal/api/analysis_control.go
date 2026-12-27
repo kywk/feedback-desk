@@ -14,6 +14,10 @@ func (q *request) analysisControl(tid, action string, current object) {
 	case "cancel", "pause":
 		require(current["control"] == "active", 409)
 		q.exec(`UPDATE tickets SET control='paused',write_blocked=true,control_version=control_version+1,progress='manual' WHERE id=$1`, tid)
+		// Keep a plan-level fence even before the worker creates its first intent.
+		q.exec(`INSERT INTO repair_stops(organization_id,workspace_id,ticket_id,plan_id)
+ SELECT p.organization_id,p.workspace_id,p.ticket_id,p.id FROM repair_plans p
+ WHERE p.ticket_id=$1 ORDER BY p.created_at DESC,p.id DESC LIMIT 1 ON CONFLICT DO NOTHING`, tid)
 		q.stopTasks(tid)
 		if action == "cancel" {
 			state = "reconciling"

@@ -85,6 +85,9 @@ export function decisions() {
         if (resource === 'drafts') return { items: developer ? drafts.get(ticketId) ?? [] : [] }
         if (resource === 'handoffs') return { items: developer && t === guide ? notes : [] }
         if (['messages', 'attachments'].includes(resource)) return { items: [] }
+        if (resource === 'resolution' && developer) return {
+          ticketId, inputRevision, cases: [], deliveries: [], checks: [],
+        } satisfies Schema['ResolutionResolution']
         if (resource === 'analysis') return {
           ticketId, sourceRevision, inputRevision, mode: 'collaborative', capabilities: workbench.capabilities,
           gaps: [], deliveredRounds: 0, history: [],

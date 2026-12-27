@@ -7948,7 +7948,7 @@ paths:
         - $ref: "#/components/parameters/AnalysisTicket"
       x-access: engineer
       x-wave: U6
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E07
       x-idempotency: read
@@ -8064,7 +8064,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U6
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E07
       x-idempotency: operation-key
@@ -8122,7 +8122,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U6
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E07
       x-idempotency: operation-key
@@ -17353,8 +17353,9 @@ components:
           type: string
           pattern: \S
         version:
+          description: 全單最新驗證的 deploymentDigest
           type: string
-          pattern: \S
+          pattern: ^sha256:[0-9a-f]{64}$
         steps:
           type: array
           minItems: 1
@@ -17362,11 +17363,16 @@ components:
           items:
             type: string
             pattern: \S
+    ResolutionCommit:
+      type: string
+      pattern: ^([0-9a-f]{40}|[0-9a-f]{64})$
     ResolutionResolution:
       type: object
       additionalProperties: false
       required:
         - ticketId
+        - inputRevision
+        - deliveries
         - cases
         - checks
       properties:
@@ -17374,6 +17380,35 @@ components:
           type: string
           format: uuid
           pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+        inputRevision:
+          type: string
+          pattern: ^i[1-9][0-9]*$
+        deliveries:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [planId, repositoryId, deployOrder, branch, baseCommit, headCommit, state]
+            properties:
+              planId:
+                $ref: "#/components/schemas/AnalysisID"
+              repositoryId:
+                $ref: "#/components/schemas/AnalysisID"
+              deployOrder:
+                type: integer
+                minimum: 1
+              branch:
+                type: string
+                minLength: 1
+              baseCommit:
+                $ref: "#/components/schemas/ResolutionCommit"
+              headCommit:
+                $ref: "#/components/schemas/ResolutionCommit"
+              mrRef:
+                type: string
+                pattern: ^mr-[1-9][0-9]*$
+              state:
+                enum: [pushing, pushed, creating, open, stopped]
         cases:
           type: array
           items:
@@ -17396,6 +17431,7 @@ components:
                   format: uuid
                   pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
         checks:
+          description: 各方案及環境最近一次紀錄，依全單時間新到舊排序。僅首筆可接續驗證或邀請，寫入時重驗授權及版本。
           type: array
           items:
             type: object
@@ -17404,6 +17440,11 @@ components:
               - planId
               - environmentId
               - state
+              - mode
+              - createdAt
+              - targets
+              - invited
+              - deploymentDigest
             properties:
               planId:
                 type: string
@@ -17413,6 +17454,34 @@ components:
                 type: string
                 format: uuid
                 pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
+              mode:
+                enum: [inspect, manual, whippet]
+              createdAt:
+                type: string
+                format: date-time
+              invited:
+                type: boolean
+              proofId:
+                $ref: "#/components/schemas/AnalysisID"
+              targets:
+                type: array
+                minItems: 1
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [repositoryId, headCommit, mergedCommit, deployedCommit, deployedAt]
+                  properties:
+                    repositoryId:
+                      $ref: "#/components/schemas/AnalysisID"
+                    headCommit:
+                      $ref: "#/components/schemas/ResolutionCommit"
+                    mergedCommit:
+                      $ref: "#/components/schemas/ResolutionCommit"
+                    deployedCommit:
+                      $ref: "#/components/schemas/ResolutionCommit"
+                    deployedAt:
+                      type: string
+                      format: date-time
               state:
                 enum:
                   - blocked

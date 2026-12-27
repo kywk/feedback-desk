@@ -2,9 +2,9 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
-## U6-01a 本機掛載狀態
+## U6-02 本機掛載狀態
 
-170 個 HTTP 操作中，**125 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**45 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。兩種狀態均不表示實站可用。
+170 個 HTTP 操作中，**128 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**42 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。兩種狀態均不表示實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -29,6 +29,7 @@
 | 密鑰與主金鑰 | `listSecrets`、`createSecret`、`readSecret`、`rotateSecret`、`readMasterKey`、`rotateMasterKey` |
 | 連線與授權 | `listConnections`、`createConnection`、`readConnection`、`updateConnection`、`probeConnection`、`listConnectionGrants`、`grantConnection`、`readConnectionGrant`、`revokeConnectionGrant` |
 | 程式庫 | `listRepositories`、`createRepository`、`readRepository`、`replaceRepository` |
+| 交付與驗收 | `readResolution`、`verifyDeployment`、`inviteAcceptance` |
 | 初判與政策 | `readAnalysis`、`readAnalysisPolicy`、`replaceAnalysisPolicy` |
 
 `x-status` 以路由為單位。隔離 PostgreSQL 已驗證本機登入、切換、撤權與服務權杖，OIDC 使用合成供應者。範本套用與外部帳號綁定仍待整合。保存政策的獨立授權測試不計入掛載。各操作的完整選項、用戶端與實站證據須分別驗收。
@@ -148,6 +149,12 @@ import type { CreateTicket, WorkflowEvent } from '@airedale/airedale-client/unif
 真人登入後尚未選定工作區，可先用 listOrganizations、listWorkspaces 與 readWorkspace 查詢可見範圍。readSession 與 readPrincipal 回傳的 Principal 在選定後才同時帶 organizationId、workspaceId。readPrincipal 也接受有效且限定工作區的 service、api、cli Bearer。管理權、核准權與原單存取權分別檢查。
 
 readSession、switchWorkspace 與 logout 限真人工作階段。以 readSession 的強 ETag 作為 If-Match，連同 Idempotency-Key 和目前 Bearer 呼叫 `POST /api/v1/auth/session/workspace`，JSON 僅帶 workspaceId（UUIDv7）。重驗目標權限後，同一交易撤銷舊憑證並發新憑證，保留到期時間。200 回傳 Session 且禁止快取。舊憑證即使同鍵重送也回 401。除 readWorkspace 外，含 `{workspaceId}` 的路徑未選或不符回 403，失權不可見回 404。
+
+## U6-02 修復詳情
+
+開發者用 readResolution 讀取逐庫交付及驗證紀錄。cases 保留空陣列，changeCaseLink 留待 U7。查詢不觸發遠端觀測。兩個寫入限開發者登入工作階段，使用這份詳情的 ETag 及唯一 Idempotency-Key。202 後重讀詳情，重試原操作須沿用原標頭和內容。
+
+先以 inspect 核對全部程式庫，再以 manual 或 whippet 登錄同輪證據。只有全單最新一輪通過才能 inviteAcceptance，version 填 deploymentDigest，另附 evidenceDigest。summary、version 和 steps 會公開給報案人。邀請啟動既有確認提醒，報案人用 acceptTicket 回應。
 
 ## 同單案例
 

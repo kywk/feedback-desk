@@ -170,6 +170,8 @@ func readAuthorizedOperation(q *request) {
  FROM repair_plans p WHERE p.receipt_id=$5), $6)`,
 			q.humanReviewer(), target, q.output["resourceId"], q.member, q.output["receiptId"], q.editor()).Scan(&allowed))
 		require(allowed, 404)
+	case "verifyDeployment", "inviteAcceptance":
+		require(q.kind == "session" && q.editor(), 404)
 	case "cancelTask", "reconcileOperation":
 		require(q.editor(), 404)
 	case "postMessage", "editMessage", "withdrawMessage":

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"airedale/internal/automation"
+	"airedale/internal/delivery"
 	"airedale/internal/platform"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -45,6 +46,9 @@ func main() {
 		}
 		if err := automation.RunEngineering(ctx, pool, scope); err != nil && ctx.Err() == nil {
 			log.Print("engineering processing failed")
+		}
+		if err := delivery.Run(ctx, pool, scope); err != nil && ctx.Err() == nil {
+			log.Print("repair delivery blocked")
 		}
 		select {
 		case <-ctx.Done():

@@ -16,7 +16,7 @@ export const Analysis = defineComponent({
     signal: { type: Object as PropType<AbortSignal>, required: true },
     developer: Boolean,
   },
-  emits: ['denied', 'reload', 'editing'],
+  emits: ['denied', 'reload', 'editing', 'loaded'],
   setup(p, { emit }) {
     // Detail keys each instance by the original ticket ETag.
     const ticket = p.ticket
@@ -58,6 +58,7 @@ export const Analysis = defineComponent({
         return
       }
       analysis.value = undefined
+      emit('loaded', undefined)
       if (editing.value) edit(false)
       error.value = [409, 412, 428].includes(status)
         ? '版本已變更或執行證據不足，請重新讀取工單並核對狀態。'
@@ -74,6 +75,7 @@ export const Analysis = defineComponent({
         if (!data.inputRevision || data.inputRevision !== ticket.inputRevision ||
             !data.sourceRevision || data.sourceRevision !== ticket.sourceRevision) throw new ApiError(412)
         analysis.value = data
+        emit('loaded', data)
       } catch (e) { fail(e) }
     })
 

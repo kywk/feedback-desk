@@ -65,6 +65,7 @@ func testPMDrafts(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, admin
 		get(path, team)
 		return call(want, "POST", path+"/actions", team, "", *tag, body)
 	}
+	testResolution(t, pool, q, devID, ws, reporter, team, tag, call)
 	override := object{"action": "classify", "severity": "S2", "priority": "P0", "reason": "review"}
 	get(path, reporter)
 	call(403, "POST", path+"/actions", reporter, "", *tag, override)

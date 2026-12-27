@@ -41,8 +41,12 @@ suite('V27 看板移動', async ({ login, tickets, page, button, width }) => {
     await move.selectOption('takeover')
   }
   await drawer.waitFor()
-  await button('取消').focus()
-  await page.keyboard.press('Tab')
+  const cancel = button('取消')
+  await cancel.focus()
+  assert.equal(await cancel.evaluate(el => el === document.activeElement), true)
+  // macOS WebKit uses Option+Tab to include buttons in keyboard navigation.
+  const macWebKit = process.platform === 'darwin' && page.context().browser().browserType().name() === 'webkit'
+  await page.keyboard.press(macWebKit ? 'Alt+Tab' : 'Tab')
   assert.equal(await confirm.evaluate(el => el === document.activeElement), true)
   await page.keyboard.press('Escape')
   await page.locator('.board select:focus').waitFor()

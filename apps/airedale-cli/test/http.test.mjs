@@ -78,6 +78,18 @@ test('獨立產物只走公開 HTTP，憑證與錯誤本文不進輸出', async 
   const login = { body: { login: 'sample', password } }
   const principal = { userId, displayName: 'Sample', kind: 'human', platformAdmin: false }
   const headers = { etag }
+  const connectionId = id()
+  await run('listSources', { workspaceId, limit: 2 }, 'GET', base + '/sources?limit=2', page, { headers })
+  const history = { workspaceId, connectionId, 'If-Match': etag, 'Idempotency-Key': 'import-1',
+    body: { from: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' } }
+  const recorded = { operationId: id(), resourceId: id(), state: 'recorded' }
+  await run('importSource', history, 'POST', base + '/sources/' + connectionId + '/imports', recorded)
+  await run('readOperation', { workspaceId, operationId: recorded.operationId }, 'GET',
+    base + '/operations/' + recorded.operationId, { ...recorded, receiptId: recorded.operationId,
+      actorRef: userId, action: 'importSource', updatedAt: expiresAt }, { headers })
+  const link = { ...ticket, 'If-Match': etag, body: { action: 'confirm', caseId: id() } }
+  await run('changeCaseLink', link, 'POST', item + '/case-links', { ...recorded, resourceId: ticketId }, { status: 202 })
+  await cli('changeCaseLink', { ...link, 'If-Match': undefined }, { fail: true })
   const auth = '/api/v1/auth/session'
   await run('loginLocal', login, 'POST', '/api/v1/auth/local',
     { ...credential, userId }, { issue: true, anonymous: true })

@@ -39,7 +39,8 @@ migrate receiver
 admin -d receiver <<'SQL'
 SET ROLE receiver_migrator;
 INSERT INTO routes (id,connection_ref,provider,verify_secret_ref,consumer_ref,enabled)
-VALUES ('01940000-0000-7000-8000-000000000001','01940000-0000-7000-8000-000000000002','gitlab','ref','worker',true);
+VALUES ('01940000-0000-7000-8000-000000000001','01940000-0000-7000-8000-000000000002','gitlab','ref','worker',true),
+       ('01940000-0000-7000-8000-000000000003','01940000-0000-7000-8000-000000000004','jira','jira-ref','jira-worker',true);
 SQL
 go test -count=1 -v ./internal/relay ./cmd/receiver
 receiver_pg="$pg"

@@ -110,7 +110,15 @@ func (q *request) authorize(scope string) {
 		require(review || canIssue(q.roles, []string{scope}), 403)
 		check(q.row("SELECT coalesce(default_product_id::text,'') FROM workspaces WHERE id=$1", q.ws).Scan(&q.product))
 	}
-	q.nativeBinding()
+	// A disabled native source must not hide independent external bindings.
+	switch q.op {
+	case "createPublicTicket", "deleteTicket", "createSubscription", "readSubscription", "revokeSubscription", "listNotifications", "replayNotification":
+		q.nativeBinding()
+	default:
+		if q.op == "createTicket" && q.input["connectionId"] == nil || uploadOperation(q.op) || q.kind == "inspection" {
+			q.nativeBinding()
+		}
+	}
 	if tid := q.r.PathValue("ticketId"); tid != "" && q.op != "deleteTicket" {
 		q.visible(tid)
 	}
@@ -132,8 +140,17 @@ func (q *request) nativeBinding() {
 }
 
 func (q *request) visible(tid string) {
-	var ok bool
-	check(q.row(`SELECT true FROM reports r JOIN source_refs s ON s.report_id=r.id JOIN source_bindings b ON b.id=s.binding_id
- JOIN tickets t ON t.source_ref_id=s.id AND t.id=r.id
- WHERE r.id=$1 AND r.deleted_at IS NULL AND b.kind='native' AND b.enabled AND ($2 OR r.reporter_ref=$3) FOR SHARE OF b`, tid, q.team(), q.actor).Scan(&ok))
+	e, ok := q.ticketAccess(tid)
+	require(ok, 404)
+	q.external = e
+	if e == nil {
+		q.nativeBinding()
+		return
+	}
+	q.binding = e.binding.ID
+	switch q.op {
+	case "changeCaseLink", "markRead", "readTicket", "readOperation", "createTicket", "listMessages", "postMessage", "listAttachments", "downloadAttachment", "controlTicket", "reconcileOperation", "listTicketReceipts", "listTicketEvents", "listTicketJobs", "readResolution":
+	default:
+		require(false, 403)
+	}
 }

@@ -26,6 +26,8 @@ import (
 
 type object = map[string]any
 type request struct {
+	external                         *externalTicket
+	afterCommit                      func()
 	vault                            *secrets.Vault
 	secretProof                      string
 	array                            []object
@@ -130,6 +132,11 @@ func handlerWithVault(p *pgxpool.Pool, vault *secrets.Vault) http.Handler {
 	registerConversation(route)
 	registerWorkflow(route)
 	registerNotifications(route)
+	registerSources(route)
+	registerExternalAccounts(route)
+	registerChanges(route)
+	registerCases(route)
+	registerKnowledge(route)
 	return mux
 }
 
@@ -172,12 +179,24 @@ func transaction(q *request, p *pgxpool.Pool, fn func(), writer ...http.Response
 	if len(writer) > 0 {
 		q.parse(writer[0])
 	}
-	return pgx.BeginTxFunc(q.ctx, p, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
-		q.tx = tx
-		q.exec("SET LOCAL TIME ZONE 'UTC'")
-		fn()
-		return nil
-	})
+	run := func(step func()) error {
+		return pgx.BeginTxFunc(q.ctx, p, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+			q.tx = tx
+			q.exec("SET LOCAL TIME ZONE 'UTC'")
+			step()
+			return nil
+		})
+	}
+	// Persist the outbound intent before attempting delivery. The second
+	// transaction must establish its own tenant scope and recheck access.
+	if err := run(fn); err != nil {
+		return err
+	}
+	if next := q.afterCommit; next != nil {
+		q.afterCommit = nil
+		return run(next)
+	}
+	return nil
 }
 
 func statusOf(err error) int {
@@ -240,7 +259,7 @@ var uuid = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-
 func (q *request) parse(w http.ResponseWriter) {
 	r := q.r
 	require(r.Method != "HEAD", 405)
-	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId", "taskId", "providerId", "connectionId", "grantId", "repositoryId", "secretId", "id"} {
+	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId", "taskId", "providerId", "connectionId", "grantId", "repositoryId", "secretId", "accountId", "knowledgeId", "id"} {
 		if v := r.PathValue(k); v != "" {
 			require(uuid7.MatchString(v), 400)
 			r.SetPathValue(k, strings.ToLower(v))
@@ -271,9 +290,9 @@ func (q *request) parse(w http.ResponseWriter) {
 			n, e := strconv.Atoi(v[0])
 			require(e == nil && n >= 1 && n <= 100, 400)
 			q.limit = n
-			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets", 400)
+			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "searchKnowledge", 400)
 		case "cursor":
-			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges", 400)
+			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges" || q.op == "searchKnowledge", 400)
 		case "kind":
 			require(q.op == "listDecisions", 400)
 		case "role", "phase":
@@ -289,7 +308,9 @@ func (q *request) parse(w http.ResponseWriter) {
 			require(q.op == "listTicketJobs", 400)
 		case "operationId":
 			require(q.op == "listTicketReceipts" && uuid7.MatchString(v[0]), 400)
-		case "reportedByMe", "overdue", "criticalOrOverdue", "awaitingHuman", "sourceKind", "connectionId", "projectRef", "sourceState", "control", "progress", "issueType", "label", "priority", "component", "keyword", "status", "assigneeId", "unread", "replyNeeded":
+		case "keyword":
+			require(q.op == "listTickets" || q.op == "searchKnowledge", 400)
+		case "reportedByMe", "overdue", "criticalOrOverdue", "awaitingHuman", "sourceKind", "connectionId", "projectRef", "sourceState", "control", "progress", "issueType", "label", "priority", "component", "status", "assigneeId", "unread", "replyNeeded":
 			require(q.op == "listTickets", 400)
 		default:
 			require(false, 400)
@@ -334,7 +355,7 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		require(e == nil && ok && !exists, 400)
 		var raw json.RawMessage
 		require(d.Decode(&raw) == nil, 400)
-		integer := depth == 0 && slices.Contains([]string{"size", "instructionRevision", "concurrency", "leaseToken", "exitCode",
+		integer := depth == 0 && slices.Contains([]string{"intervalSeconds", "size", "instructionRevision", "concurrency", "leaseToken", "exitCode",
 			"version", "policyVersion", "maxTokens", "maxCost", "maxRounds", "questionsPerRound", "autoScore", "maxRisk", "maxAttempts", "minutes", "maxParallel", "tokenBudget", "costLimit", "tokenLimit", "priority"}, k) ||
 			depth == 1 && (k == "riskFloor" || k == "priority" || k == "tokenLimit" || k == "costLimit")
 		rpcInteger := rpc && (depth == 0 && k == "id" ||
@@ -414,10 +435,10 @@ func fields(m object, required, optional string) {
 		case "bases", "rules":
 			a, ok := v.([]object)
 			require(ok && len(a) > 0, 400)
-		case "coverage", "actions", "stack", "dependencies", "sources", "modules", "keywords", "roles", "scopes", "labels", "attachmentIds":
+		case "coverage", "actions", "stack", "dependencies", "sources", "modules", "keywords", "roles", "scopes", "labels", "attachmentIds", "ticketIds", "sourceRefs":
 			_, ok := v.([]string)
 			require(ok, 400)
-		case "size", "limit", "riskFloor":
+		case "intervalSeconds", "size", "limit", "riskFloor":
 			_, ok := v.(int64)
 			require(ok, 400)
 		case "manual", "environment", "params", "arguments", "report", "acceptance", "clientInfo", "capabilities":

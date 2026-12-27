@@ -186,6 +186,10 @@ func workflow(q *request) {
 	}
 	tid := q.r.PathValue("ticketId")
 	current := q.readTicket(tid)
+	if q.external != nil {
+		q.reconcileExternalTicket(tid)
+		return
+	}
 	action := q.workflowAction(current)
 	q.status = 202
 	if q.replay(tid) {

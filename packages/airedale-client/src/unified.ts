@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: f3dd31767f21af304f80d9b16cb753769b9ad2fb3896da35235269fe62b121bb
+// SHA-256: 5f8838f60f40de3a8f3262a4e32468a7fbf93be01e684995aa72c906555b2c2b
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -9395,7 +9395,16 @@ export interface operations {
                 "application/json": {
                     /** @enum {unknown} */
                     webhookEvent: "jira:issue_created" | "jira:issue_updated" | "jira:issue_deleted" | "comment_created" | "comment_updated" | "comment_deleted";
+                    /** @description 毫秒時間戳。刪單或缺少對應事件時間時必填。 */
+                    timestamp?: number;
                     issue: {
+                        fields: {
+                            project: {
+                                id: number | string;
+                            } | {
+                                key: string;
+                            };
+                        };
                         id: number | string;
                     } & {
                         [key: string]: unknown;
@@ -9462,6 +9471,7 @@ export interface operations {
                         [key: string]: unknown;
                     };
                     object_attributes: {
+                        updated_at: string;
                         id: number | string;
                         iid: number | string;
                         /** @enum {unknown} */
@@ -9480,6 +9490,9 @@ export interface operations {
                         [key: string]: unknown;
                     };
                     object_attributes: {
+                        updated_at: string;
+                        /** @enum {unknown} */
+                        action?: "create" | "update" | "" | null;
                         id: number | string;
                         /** @constant */
                         noteable_type: "Issue";

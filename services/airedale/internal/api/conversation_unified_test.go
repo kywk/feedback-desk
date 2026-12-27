@@ -199,6 +199,7 @@ func TestConversationPostgres(t *testing.T) {
 	testQueue(t, ws, reporter, team, &tag, call)
 	testInspection(t, pool, fixture, devID, ws, reporter, team, &tag, call)
 	testAssistant(t, ws, reporter, team, &tag, call)
+	team = testKnowledge(t, ws, devID, manager, reporter, team, &tag, call, func() string { return login(dev) })
 	stoppedPath := testControl(t, pool, fixture, ownerID, ws, reporter, team, &tag, call)
 	report := object{"summary": "test", "description": "original"}
 	created := call(202, "POST", ws+"/tickets", reporter, "", "", report)
@@ -337,6 +338,7 @@ func TestConversationPostgres(t *testing.T) {
 	if get(expiredPath, reporter)["closureReason"] != "expired" {
 		t.Fatal("expiry")
 	}
+	assertExpiredNotKnowledge(t, pool, fixture, devID, overdue["ticketId"].(string))
 	reopened := call(202, "POST", expiredPath+"/acceptance", reporter, "", tag, objection)
 	if reopened["round"] != float64(2) || reopened["inputRevision"] != "i3" || reopened["control"] != "paused" {
 		t.Fatal("expired objection")

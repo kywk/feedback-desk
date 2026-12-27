@@ -128,8 +128,6 @@ func readOperation(q *request) {
 				check(err)
 			}
 		}
-		require(canIssue(q.roles, []string{"tickets:read"}), 404)
-		q.nativeBinding()
 	} else {
 		q.authorize("tickets:read")
 	}
@@ -145,6 +143,8 @@ const stoppingOperation = `o.action IN ('cancelTask','controlTicket','acceptTick
 
 const operationStatus = `CASE WHEN ` + stoppingOperation + ` THEN
  jsonb_build_object('state','reconciling','recovery',jsonb_build_object('phase','stopping','retryAllowed',false))
+ WHEN o.action='postMessage' AND o.state='reconciling' THEN
+ jsonb_build_object('state',o.state,'recovery',jsonb_build_object('phase','sent_unknown','retryAllowed',false))
  ELSE jsonb_build_object('state',o.state) END`
 
 func readAuthorizedOperation(q *request) {
@@ -152,6 +152,18 @@ func readAuthorizedOperation(q *request) {
 	check(q.row(`SELECT action,target_ref,jsonb_build_object('operationId',operation_id,'receiptId',id,
  'resourceId',result->>'resourceId','actorRef',actor_ref,'action',action,'updatedAt',updated_at) || `+operationStatus+`
  FROM operation_receipts o WHERE operation_id=$1 AND actor_ref=$2 AND result?'resourceId'`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
+	switch action {
+	case "deleteSource", "importSource":
+		q.sourceReceipt(action, target)
+		return
+	case "unbindExternalAccount":
+		q.externalAccountReceipt(action, target)
+		return
+	case "createCase", "changeCaseLink":
+		q.caseReceipt(action, target)
+		return
+	}
+	require(q.kind != "session" || canIssue(q.roles, []string{"tickets:read"}), 404)
 	switch action {
 	case "createTicket", "createPublicTicket":
 		target = q.output["resourceId"].(string)
@@ -174,15 +186,11 @@ func readAuthorizedOperation(q *request) {
 		require(q.kind == "session" && q.editor(), 404)
 	case "cancelTask", "reconcileOperation":
 		require(q.editor(), 404)
-	case "postMessage", "editMessage", "withdrawMessage":
-		mid, ok := q.output["resourceId"].(string)
-		require(ok, 404)
-		var visible bool
-		check(q.row("SELECT true FROM messages WHERE id=$1 AND (visibility='public' OR $2)", mid, q.team()).Scan(&visible))
 	case "revokeSubscription", "replayNotification":
+		q.nativeBinding()
 		q.notificationReceipt(action, target)
 		return
-	case "markRead", "acceptTicket", "updateTicket", "supplementTicket":
+	case "postMessage", "editMessage", "withdrawMessage", "markRead", "acceptTicket", "updateTicket", "supplementTicket":
 	default:
 		require(false, 404)
 	}
@@ -190,5 +198,11 @@ func readAuthorizedOperation(q *request) {
 	tid := target[:36]
 	require(q.kind != "ticket" || q.boundTicket == tid, 404)
 	q.visible(tid)
+	if action == "editMessage" || action == "withdrawMessage" || (action == "postMessage" && q.external == nil) {
+		mid, ok := q.output["resourceId"].(string)
+		require(ok, 404)
+		var visible bool
+		check(q.row("SELECT true FROM messages WHERE id=$1 AND (visibility='public' OR $2)", mid, q.team()).Scan(&visible))
+	}
 	q.output["ticketId"] = tid
 }

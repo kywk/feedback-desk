@@ -74,6 +74,9 @@ func (q *request) visibility() []any {
 }
 
 func (q *request) readTicket(tid string) object {
+	if q.external != nil {
+		return q.externalDetail(tid)
+	}
 	if q.r.Method != "GET" && q.op != "readTicket" && q.op != "listMessages" {
 		// Lock before computing the ETag so a concurrent control or expiry
 		// cannot commit between validation and the report update.
@@ -97,6 +100,9 @@ func (q *request) presentReporter(m object) {
 }
 
 func (q *request) present(m object, detail bool) object {
+	if m["sourceKind"] != "builtin" {
+		return m
+	}
 	actions := []string{}
 	waiting, next := "team", "等待團隊處理"
 	switch m["progress"] {
@@ -289,6 +295,7 @@ func tickets(q *request) {
 		after, last = at, parts[1]
 	}
 	items := collect[object](q, projection+" FROM visible v WHERE "+listFilter, append(q.visibility(), filters, after, last, q.limit+1)...)
+	items = q.mergeExternal(items, filters, after, last)
 	q.output = object{}
 	if len(items) > q.limit {
 		items = items[:q.limit]

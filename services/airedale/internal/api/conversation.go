@@ -29,6 +29,10 @@ func conversation(q *request) {
 	}
 
 	current := q.readTicket(tid)
+	if q.external != nil {
+		q.externalConversation(current)
+		return
+	}
 	if read {
 		q.etag = ""
 		q.children(tid)

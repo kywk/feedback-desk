@@ -2,9 +2,9 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
-## U6-02 本機掛載狀態
+## U7 本機掛載狀態
 
-170 個 HTTP 操作中，**128 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**42 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。兩種狀態均不表示實站可用。
+170 個 HTTP 操作中，**154 個 `local`**，其中 [Airedale API](../../services/airedale/internal/api/http.go) 掛載 147 項，[Receiver](../../services/webhook-receiver/internal/relay/http.go) 獨立掛載 7 項。**16 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。兩種狀態均不表示實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -31,8 +31,12 @@
 | 程式庫 | `listRepositories`、`createRepository`、`readRepository`、`replaceRepository` |
 | 交付與驗收 | `readResolution`、`verifyDeployment`、`inviteAcceptance` |
 | 初判與政策 | `readAnalysis`、`readAnalysisPolicy`、`replaceAnalysisPolicy` |
+| 來源與變更 | `listSources`、`createSource`、`readSource`、`updateSource`、`deleteSource`、`importSource`、`listVisibleSources`、`readChanges` |
+| 外部帳號 | `bindExternalAccount`、`listExternalAccounts`、`readExternalAccount`、`unbindExternalAccount` |
+| 案例與知識 | `listCases`、`createCase`、`changeCaseLink`、`searchKnowledge`、`proposeKnowledge`、`readKnowledge`、`reviewKnowledge` |
+| Receiver | `receivejira`、`receivegitlab`、`pullDeliveries`、`readDelivery`、`ackDelivery`、`quarantineDelivery`、`replayDelivery` |
 
-`x-status` 以路由為單位。隔離 PostgreSQL 已驗證本機登入、切換、撤權與服務權杖，OIDC 使用合成供應者。範本套用與外部帳號綁定仍待整合。保存政策的獨立授權測試不計入掛載。各操作的完整選項、用戶端與實站證據須分別驗收。
+`x-status` 以路由為單位。隔離 PostgreSQL 已驗證本機登入、切換、撤權與服務權杖，OIDC 使用合成供應者。範本套用仍待整合。保存政策的獨立授權測試不計入掛載。各操作的完整選項、用戶端與實站證據須分別驗收。
 
 [驗證器](verify.cjs) 只追蹤入口呼叫的註冊函式，雙向核對 HTTP 方法、完整路徑、operationId 與 `x-status`。新增路由時同步更新契約和本表，再重產用戶端。清單按歷史來源展開，統計時以 target 去重。
 
@@ -152,7 +156,7 @@ readSession、switchWorkspace 與 logout 限真人工作階段。以 readSession
 
 ## U6-02 修復詳情
 
-開發者用 readResolution 讀取逐庫交付及驗證紀錄。cases 保留空陣列，changeCaseLink 留待 U7。查詢不觸發遠端觀測。兩個寫入限開發者登入工作階段，使用這份詳情的 ETag 及唯一 Idempotency-Key。202 後重讀詳情，重試原操作須沿用原標頭和內容。
+開發者用 readResolution 讀取逐庫交付及驗證紀錄。cases 依權限列出人工確認的關聯及一跳有效修復交付。changeCaseLink 使用 readResolution 的 ETag。驗證及邀驗仍限原單。查詢不觸發遠端觀測。三個寫入限開發者登入工作階段，使用這份詳情的 ETag 及唯一 Idempotency-Key。202 後重讀詳情，重試原操作須沿用原標頭和內容。
 
 先以 inspect 核對全部程式庫，再以 manual 或 whippet 登錄同輪證據。只有全單最新一輪通過才能 inviteAcceptance，version 填 deploymentDigest，另附 evidenceDigest。summary、version 和 steps 會公開給報案人。邀請啟動既有確認提醒，報案人用 acceptTicket 回應。
 

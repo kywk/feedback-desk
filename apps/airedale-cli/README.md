@@ -16,6 +16,12 @@ pnpm --filter @airedale/airedale-cli test
 `local` 表示本機已掛載路由，實際權限由服務逐次重驗。`planned` 尚未掛載，CLI 會在 stderr 提醒，
 仍向指定站點送出契約請求，供隔離測試使用。兩者均不代表實站驗收通過。
 
+## 外部來源與案例
+
+工作區成員用 `listVisibleSources` 查詢可見來源。管理員用 `listSources`、`createSource`、`readSource`、`updateSource`、`deleteSource` 及 `importSource` 管理綁定。更新、撤銷及歷史匯入使用 `readSource` 的 ETag。歷史匯入只登記區間，不觸發初判。以回傳的 operationId 呼叫 `readOperation` 查收據。
+
+開發者用 `readResolution` 取得原單 ETag，再以 `changeCaseLink` 建立、確認或解除關聯。重試須沿用原 Idempotency-Key、If-Match 及內容。外部留言收據若為 `sent_unknown`，只做對帳，勿換鍵重送。
+
 ## AI 初判
 
 工作區管理員可用 readAgentProvider、listAgentCatalog 查核服務，並用 readAgentRules 依 role、phase、state 讀取規則。readBudget 與 readAnalysisPolicy 分別提供預算和政策的 ETag，替換時傳回對應的 If-Match。工程師用 readAnalysis 查閱目前輸入的結果與缺口。查無初判時可繼續人工處理。試跑與派工可能連線至核准的服務，隔離驗證只用本機合成服務。

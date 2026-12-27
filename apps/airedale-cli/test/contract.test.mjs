@@ -50,3 +50,14 @@ test('U6 連線與程式庫已掛載，密鑰管理限 Web 與 API', () => {
   assert.equal(Object.hasOwn(routes.probeConnection.input.properties, 'body'), false)
   assert.ok(routes.probeConnection.input.required.includes('If-Match'))
 })
+
+test('U7 依契約公開來源與案例操作', () => {
+  assert.deepEqual(Object.keys(routes).filter(name => routes[name].wave === 'U7').sort(), [
+    'changeCaseLink', 'createSource', 'deleteSource', 'importSource', 'listSources',
+    'listVisibleSources', 'readSource', 'updateSource',
+  ])
+  for (const route of Object.values(routes).filter(route => route.wave === 'U7'))
+    assert.equal(route.availability, 'local')
+  for (const name of ['bindExternalAccount', 'listExternalAccounts', 'readExternalAccount', 'unbindExternalAccount'])
+    assert.equal(Object.hasOwn(routes, name), false, name)
+})

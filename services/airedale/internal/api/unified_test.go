@@ -26,6 +26,12 @@ func TestUnifiedRoutes(t *testing.T) {
 		status             int
 	}{
 		{"GET", "/workspaces", "", 404},
+		{"GET", "/workspaces/" + id() + "/external-accounts/invalid", "", 400},
+		{"GET", "/workspaces/" + id() + "/knowledge/invalid", "", 400},
+		{"GET", "/workspaces/" + id() + "/knowledge?keyword=x&keyword=y", "", 400},
+		{"GET", "/workspaces/" + id() + "/cases?keyword=x", "", 400},
+		{"GET", "/workspaces/" + id() + "/changes?limit=2", "", 400},
+		{"POST", "/workspaces/" + id() + "/sources", `{"intervalSeconds":1.5}`, 400},
 		{"GET", "/projects", "", 404},
 		{"GET", "/organizations/" + id() + "/secrets/invalid", "", 400},
 		{"POST", "/organizations/" + id() + "/secrets", `{"value":"hidden","value":"other"}`, 400},
@@ -57,9 +63,21 @@ func TestUnifiedRoutes(t *testing.T) {
 	}
 }
 
+func TestKnowledgeQuery(t *testing.T) {
+	r := httptest.NewRequest("GET", "/?keyword=label&cursor=page&limit=2", nil)
+	q := request{op: "searchKnowledge", r: r}
+	q.parse(httptest.NewRecorder())
+	if q.limit != 2 || q.query.Get("keyword") != "label" || q.query.Get("cursor") != "page" {
+		t.Fatal("knowledge search parameters")
+	}
+}
+
 func TestManagementInputs(t *testing.T) {
 	for _, tc := range []struct{ op, body, required string }{
 		{"probeConnection", "", ""},
+		{"createSource", `{"intervalSeconds":60}`, "intervalSeconds"},
+		{"proposeKnowledge", `{"sourceRefs":["ticket"]}`, "sourceRefs"},
+		{"createCase", `{"ticketIds":["first","second"]}`, "ticketIds"},
 		{"grantConnection", `{"actions":["read"]}`, "actions"},
 		{"updateConnection", `{"enabled":false}`, "enabled"},
 		{"createRepository", `{"stack":[],"dependencies":[],"rules":[{"riskFloor":0,"sources":[],"modules":[],"keywords":[]}]}`, "stack dependencies rules"},

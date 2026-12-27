@@ -1,9 +1,11 @@
 package api
 
 import (
+	"fmt"
 	"strings"
 
 	"airedale/internal/automation"
+	"airedale/internal/knowledge"
 )
 
 func registerAssist(add routes) {
@@ -27,14 +29,24 @@ func assistTicket(q *request) {
 	check(q.row(`SELECT r.takeover AND t.write_blocked AND r.revision::text=t.source_revision
  FROM reports r JOIN tickets t ON t.id=r.id WHERE r.id=$1`, tid).Scan(&fenced))
 	require(fenced, 409)
-	if q.replay(tid) {
-		return
-	}
 	report, err := automation.CurrentReport(q.ctx, q.tx, tid)
 	check(err)
-	q.output = object{"kind": kind, "method": "local_rules", "inputRevision": current["inputRevision"],
-		"body": assistantBody(kind, report)}
-	q.finish(false)
+	if !q.replay(tid) {
+		q.output = object{"kind": kind, "method": "local_rules", "inputRevision": current["inputRevision"],
+			"body": assistantBody(kind, report)}
+		q.finish(false)
+	}
+	// Keep references out of receipts and drafts. Even replay is a new
+	// disclosure, so retrieve only the versions this engineer can still read.
+	if kind == "analysis" && strings.TrimSpace(report.Title) != "" {
+		matches, err := knowledge.Search(q.ctx, q.tx, q.ws, "", report.Title, 3, q.canReadTicket)
+		check(err)
+		body := q.output["body"].(string)
+		for _, v := range matches {
+			body += fmt.Sprintf("\n內部知識引用 %s（版本 %d）", v.ID, v.Revision)
+		}
+		q.output["body"] = body
+	}
 }
 
 // Only fixed observations and questions may enter the receipt. No quoted

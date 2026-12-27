@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Airedale
   version: 1.0.0
-  description: x-status 的 local 表示已掛載於本機 Airedale API，planned 表示尚未掛載。兩者均不代表實站可用。先驗身分、範圍、來源及工作區授權再查收據。帶 {workspaceId} 的路徑除 readWorkspace 外須符合憑證目前工作區，未選或不符回 403，失權不可見回 404。
+  description: x-status 的 local 表示已掛載於本機 Airedale API 或 Receiver，planned 表示尚未掛載。兩者均不代表實站可用。先驗身分、範圍、來源及工作區授權再查收據。帶 {workspaceId} 的路徑除 readWorkspace 外須符合憑證目前工作區，未選或不符回 403，失權不可見回 404。
 security:
   - bearer: []
 paths:
@@ -1079,7 +1079,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: read
@@ -1130,7 +1130,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: operation-key
@@ -1179,7 +1179,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: read
@@ -1236,7 +1236,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: operation-key
@@ -1287,7 +1287,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: operation-key
@@ -1345,7 +1345,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: operation-key
@@ -1444,7 +1444,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-member
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: read
@@ -3168,7 +3168,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: self
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -3217,7 +3217,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: self
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -3266,7 +3266,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: self
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -3317,7 +3317,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: self
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -5378,7 +5378,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: authorized-source
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: read
@@ -6533,11 +6533,34 @@ paths:
                     - comment_created
                     - comment_updated
                     - comment_deleted
+                timestamp:
+                  type: integer
+                  minimum: 1
+                  description: 毫秒時間戳。刪單或缺少對應事件時間時必填。
                 issue:
                   type: object
                   required:
                     - id
+                    - fields
                   properties:
+                    fields:
+                      type: object
+                      required: [project]
+                      properties:
+                        project:
+                          type: object
+                          anyOf:
+                            - type: object
+                              required: [id]
+                              properties:
+                                id:
+                                  oneOf:
+                                    - { type: integer, minimum: 1 }
+                                    - { type: string, pattern: '^[1-9][0-9]*$' }
+                            - type: object
+                              required: [key]
+                              properties:
+                                key: { type: string, pattern: '\S' }
                     id:
                       oneOf:
                         - type: integer
@@ -6558,6 +6581,7 @@ paths:
                           pattern: ^[1-9][0-9]*$
                   additionalProperties: true
               additionalProperties: true
+              description: 建立與更新依事件讀取 issue.fields.created、issue.fields.updated 或 comment.created、comment.updated，時間缺漏時使用 timestamp。刪單必須提供 timestamp。專案須符合受信任綁定。
               if:
                 properties:
                   webhookEvent:
@@ -6572,7 +6596,7 @@ paths:
         - jira: []
       x-access: verified-provider
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: binding-event
@@ -6681,7 +6705,9 @@ paths:
                         - id
                         - iid
                         - action
+                        - updated_at
                       properties:
+                        updated_at: { type: string, pattern: '\S' }
                         id:
                           oneOf:
                             - type: integer
@@ -6728,7 +6754,10 @@ paths:
                       required:
                         - id
                         - noteable_type
+                        - updated_at
                       properties:
+                        updated_at: { type: string, pattern: '\S' }
+                        action: { enum: [create, update, "", null] }
                         id:
                           oneOf:
                             - type: integer
@@ -6762,7 +6791,7 @@ paths:
         - gitlab: []
       x-access: verified-provider
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: binding-event
@@ -6894,7 +6923,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: receiver-service
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: read
@@ -6986,7 +7015,7 @@ paths:
               additionalProperties: false
       x-access: receiver-service
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: operation-key
@@ -7067,7 +7096,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: receiver-operator
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: read
@@ -7160,7 +7189,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: receiver-operator
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: operation-key
@@ -7251,7 +7280,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: receiver-operator
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E10
       x-idempotency: operation-key
@@ -8006,7 +8035,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U7
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E09
       x-idempotency: operation-key
@@ -8801,7 +8830,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
         - web
@@ -8908,7 +8937,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - web
@@ -9000,7 +9029,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
         - web
@@ -9118,7 +9147,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - web
@@ -9197,7 +9226,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
         - web
@@ -9283,7 +9312,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - web

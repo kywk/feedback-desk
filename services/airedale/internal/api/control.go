@@ -140,11 +140,15 @@ func reconcileOperation(q *request) {
 	q.authorize("tickets:write")
 	require(q.editor(), 403)
 	op := q.r.PathValue("operationId")
-	var tid string
-	check(q.row(`SELECT left(target_ref,36) FROM operation_receipts
- WHERE operation_id=$1 AND actor_ref=$2 AND action IN ('cancelTask','controlTicket','acceptTicket')`, op, q.actor).Scan(&tid))
+	var tid, action string
+	check(q.row(`SELECT left(target_ref,36),action FROM operation_receipts
+ WHERE operation_id=$1 AND actor_ref=$2 AND action IN ('cancelTask','controlTicket','acceptTicket','postMessage')`, op, q.actor).Scan(&tid, &action))
 	q.visible(tid)
-	q.readTicket(tid)
+	if action == "postMessage" {
+		require(q.external != nil, 404)
+	} else {
+		q.readTicket(tid)
+	}
 	q.status = 202
 	if q.replay(tid + op) {
 		return
@@ -152,15 +156,19 @@ func reconcileOperation(q *request) {
 	readAuthorizedOperation(q)
 	q.tag(q.output)
 	q.precondition()
-	ids := collect[string](q, `SELECT a.id FROM task_attempts a JOIN tasks k ON k.id=a.task_id
+	if action == "postMessage" {
+		q.reconcileExternalPost(op)
+	} else {
+		ids := collect[string](q, `SELECT a.id FROM task_attempts a JOIN tasks k ON k.id=a.task_id
  JOIN operation_receipts o ON o.operation_id=$2
  WHERE k.ticket_id=$1 AND k.control_version < (o.result->>'controlVersion')::bigint
  AND (o.action<>'cancelTask' OR k.id::text=o.result->>'resourceId')
  AND a.phase IN ('claimed','sent_unknown','running','stopping','committed_unacked') ORDER BY k.id`, tid, op)
-	for _, attempt := range ids {
-		check(automation.Reconcile(q.ctx, q.tx, q.org, q.ws, attempt))
+		for _, attempt := range ids {
+			check(automation.Reconcile(q.ctx, q.tx, q.org, q.ws, attempt))
+		}
 	}
-	// The original receipt is immutable. Record this observation separately,
+	// The original control receipt is immutable. Record this observation separately,
 	// without scheduling an outbox delivery or issuing a new dispatch.
 	readAuthorizedOperation(q)
 	q.output = q.one(`UPDATE operation_receipts SET state='recorded',checked_at=clock_timestamp(),

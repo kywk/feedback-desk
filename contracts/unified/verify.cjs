@@ -74,6 +74,20 @@ function mountedOperations() {
     }
   }
   assert(mounted.size, 'No unified API routes found')
+
+  const relay = read('../../services/webhook-receiver/internal/relay/http.go')
+  const receiver = relay.match(/^func New\(.*?\{\n([\s\S]*?)^\}/m)?.[1]
+  assert(receiver?.includes('mux.Handle(pattern, &handler)') && receiver.includes('return mux, nil'),
+    'Check Receiver entry point')
+  const registrations = receiver.split('\n').map(line => line.trim()).filter(line => line.startsWith('add('))
+  assert.equal(registrations.length, 7, 'Receiver operations')
+  for (const call of registrations) {
+    const match = call.match(/^add\("([A-Z]+) (\/[^"]+)", "(\w+)", s\)$/)
+    assert(match, 'Unsupported Receiver route: ' + call)
+    const [, method, path, id] = match
+    assert(!mounted.has(id), 'Duplicate mounted operation: ' + id)
+    mounted.set(id, { method, path })
+  }
   return mounted
 }
 const mounted = mountedOperations()
@@ -92,6 +106,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     assert(!routes.has(route), route)
     routes.add(route)
     assert.equal(op['x-status'], mounted.has(id) ? 'local' : 'planned', id + ' x-status')
+    if (op['x-wave'] === 'U7' || path.includes('/external-accounts')) assert(mounted.has(id), id)
     assert.match(op['x-wave'], /^U[1-9]$/)
     assert(op['x-access'] && op['x-callers'].length && op['x-acceptance'].length, id)
     for (const test of op['x-acceptance']) assert.match(test, /^E(0[1-9]|1[0-2])$/)
@@ -113,7 +128,8 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     assert.equal(header('Idempotency-Key'), policy === 'operation-key', id)
     if (['put', 'patch', 'delete'].includes(method) ||
         ['switchWorkspace', 'acceptTicket', 'postMessage', 'supplementTicket', 'controlTicket', 'assistTicket', 'inspectTicketAction', 'cancelTask',
-          'reconcileOperation', 'completeUpload', 'reviewKnowledge', 'replayNotification'].includes(id)) {
+          'reconcileOperation', 'completeUpload', 'reviewKnowledge', 'changeCaseLink', 'importSource',
+          'quarantineDelivery', 'replayDelivery', 'replayNotification'].includes(id)) {
       assert(header('If-Match'), id)
     }
     const errors = [400, 401, 403, 404, 409, 422, 429, 503]

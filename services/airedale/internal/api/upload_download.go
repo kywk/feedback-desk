@@ -1,5 +1,10 @@
 package api
 
+import (
+	"airedale/internal/tracker"
+	"errors"
+)
+
 // conversation has authorized tickets:read and read the parent ticket
 // in this transaction. Use the same visibility predicate for both routes.
 func (q *request) attachments(tid string) {
@@ -24,4 +29,26 @@ func (q *request) attachments(tid string) {
 	check(q.row("SELECT o.bucket,o.object_key,o.bytes,o.digest,o.mime"+visible+" AND a.id=$3", tid, team, aid).Scan(&f.bucket, &f.key, &f.size, &f.digest, &f.mime))
 	q.binary = f.get(q)
 	q.tag(aid, f.digest)
+}
+
+func (q *request) downloadExternal(a tracker.Attachment) {
+	e := q.external
+	err := q.withExternalConfig(e.binding, func(cfg tracker.Config) error {
+		if cfg.ActorID != e.actor {
+			return tracker.ErrDenied
+		}
+		cfg.ExpectedRevision = e.issue.Revision
+		data, err := tracker.Download(q.ctx, cfg, e.issue.ID, a.ID)
+		if err != nil {
+			return err
+		}
+		if int64(len(data)) != a.Size {
+			return tracker.ErrConflict
+		}
+		q.binary = data
+		return nil
+	})
+	require(!errors.Is(err, tracker.ErrConflict), 412)
+	require(err == nil, 404)
+	q.tag(e.tid, a.ID, q.binary)
 }

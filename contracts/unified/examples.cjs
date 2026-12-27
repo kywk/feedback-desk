@@ -11,6 +11,14 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const at = '2026-12-27T01:00:00Z'
   const workspace = { workspaceId: id(2) }
   const scope = { organizationId: id(1), ...workspace }
+  const jira = { webhookEvent: 'jira:issue_created', issue: { id: 1, fields: { project: { key: 'TEST' }, created: at } } }
+  valid(request('receivejira'), jira)
+  reject(request('receivejira'), { ...jira, issue: { id: 1 } })
+  const gitlab = { object_kind: 'issue', project: { id: 1 }, object_attributes: { id: 2, iid: 1, action: 'open' } }
+  reject(request('receivegitlab'), gitlab)
+  valid(request('receivegitlab'), { ...gitlab, object_attributes: { ...gitlab.object_attributes, updated_at: at } })
+  valid(request('ackDelivery'), { receiptId: id(3), leaseToken: 'synthetic' })
+  reject(request('ackDelivery'), { receiptId: id(3) })
   const metadata = { secretId: id(4), provider: 'builtin', keyVersion: id(5) }
   for (const op of ['createSecret', 'rotateSecret']) {
     valid(request(op), { provider: 'builtin', value: 'synthetic' })

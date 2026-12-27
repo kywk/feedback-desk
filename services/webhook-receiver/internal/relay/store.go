@@ -133,9 +133,6 @@ func (s *session) operationDigest(parts ...string) string {
 	return digest(b)
 }
 func (s *session) write(action, key, match, op string, data map[string]string) error {
-	if strings.TrimSpace(op) == "" || len(op) > 512 {
-		return bad
-	}
 	reason := data["reason"]
 	token := data["leaseToken"]
 	receipt := data["receiptId"]
@@ -146,9 +143,6 @@ func (s *session) write(action, key, match, op string, data map[string]string) e
 		}
 		sum = s.operationDigest(action, key, token, receipt)
 	} else {
-		if match == "" {
-			return required
-		}
 		if len(data) != 1 || action == "replay" && reason != "reviewed" || action == "quarantine" && reason != "unverifiable" && reason != "retry_exhausted" && reason != "invalid_hint" {
 			return invalid
 		}

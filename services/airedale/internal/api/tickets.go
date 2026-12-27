@@ -81,6 +81,10 @@ func createTicket(q *request) {
 	public := q.op == "createPublicTicket"
 	q.authorize("tickets:write")
 	q.status = 202
+	if q.input["connectionId"] != nil {
+		q.acceptExternal()
+		return
+	}
 	report(q.input)
 	if v, ok := q.input["productId"].(string); ok {
 		require(strings.ToLower(v) == q.product, 403)

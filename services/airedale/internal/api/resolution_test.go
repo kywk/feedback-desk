@@ -70,7 +70,7 @@ func testResolution(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, rep
 	}
 	fixture(func() {
 		q.exec(`INSERT INTO repair_plans(organization_id,workspace_id,id,ticket_id,round,source_revision,input_revision,control_version,binding_version,policy_version,plan_revision,scope,bases,evidence,risk)
- SELECT organization_id,workspace_id,$2,id,round,source_revision,input_revision,control_version,1,0,'v1','fixture',$3,'{}','R1' FROM tickets WHERE id=$1`, tid, s.PlanID, []object{{"repositoryId": repo, "revision": digest("base")}})
+ SELECT organization_id,workspace_id,$2,id,round,source_revision,input_revision,control_version,(SELECT row_version FROM source_bindings WHERE kind='native'),0,'v1','fixture',$3,'{}','R1' FROM tickets WHERE id=$1`, tid, s.PlanID, []object{{"repositoryId": repo, "revision": digest("base")}})
 		q.exec("INSERT INTO repositories(organization_id,workspace_id,id,mode,config) VALUES($1,$2,$3,'local','{}')", q.org, q.ws, repo)
 		q.exec(`INSERT INTO repair_deliveries(organization_id,workspace_id,ticket_id,plan_id,repository_id,id,deploy_order,branch,base_commit,head_commit,request_digest)
  VALUES($1,$2,$3,$4,$5,$6,1,'repair/synthetic',$7,$8,$9)`, q.org, q.ws, tid, s.PlanID, repo, id(), digest("base"), digest("head"), d)
@@ -93,6 +93,9 @@ func testResolution(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, rep
 	old = *tag
 	// Missing approved chain must still block a forged passing row.
 	call(409, "POST", path+"/invitations", team, "", old, invite)
+	checkPeer := testCases(t, q, fixture, ws, reporter, team, tid, s.PlanID, tag, call)
+	read()
+	old = *tag
 	key := id()
 	r := httptest.NewRequest("POST", path+"/invitations", nil)
 	r.Header.Set("Authorization", "Bearer "+team)
@@ -142,4 +145,5 @@ func testResolution(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, rep
 		t.Fatal("missing stop")
 	}
 	call(409, "POST", path+"/verifications", team, "", *tag, inspect)
+	checkPeer()
 }

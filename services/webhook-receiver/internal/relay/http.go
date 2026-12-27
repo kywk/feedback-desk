@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -24,26 +25,29 @@ type failure struct {
 func (f failure) Error() string { return f.code }
 
 var (
-	bad      = failure{400, "invalid_request"}
-	unauth   = failure{401, "unauthenticated"}
-	missing  = failure{404, "not_found"}
-	conflict = failure{409, "conflict"}
-	lost     = failure{409, "lease_lost"}
-	stale    = failure{412, "stale_version"}
-	invalid  = failure{422, "invalid_event"}
-	required = failure{428, "version_required"}
+	operationKey = regexp.MustCompile(`^[!-~]{1,128}$`)
+	strongTag    = regexp.MustCompile(`^"[^"\s]+"$`)
+	bad          = failure{400, "bad_request"}
+	unauth       = failure{401, "unauthenticated"}
+	missing      = failure{404, "hidden"}
+	conflict     = failure{409, "conflict"}
+	lost         = failure{409, "lease_lost"}
+	stale        = failure{412, "stale"}
+	invalid      = failure{422, "invalid"}
+	required     = failure{428, "precondition_required"}
 )
 
 func uuid(v string) bool { var u pgtype.UUID; return u.Scan(v) == nil && u.Valid && u.String() == v }
 
 type server struct {
-	pool   *pgxpool.Pool
-	routes map[string]Route
-	lease  time.Duration
+	pool      *pgxpool.Pool
+	routes    map[string]Route
+	lease     time.Duration
+	operation string
 }
 
 func New(pool *pgxpool.Pool, routes []Route) (http.Handler, error) {
-	s := &server{pool, map[string]Route{}, time.Minute}
+	s := server{pool: pool, routes: map[string]Route{}, lease: time.Minute}
 	used := map[string]bool{}
 	if pool == nil || len(routes) == 0 {
 		return nil, bad
@@ -62,17 +66,24 @@ func New(pool *pgxpool.Pool, routes []Route) (http.Handler, error) {
 		s.routes[r.Binding] = r
 	}
 	mux := http.NewServeMux()
-	mux.Handle("POST /webhooks/{provider}/{binding}", s)
-	const path = "/api/v1/connections/{binding}/deliveries"
-	mux.Handle("GET "+path, s)
-	mux.Handle("GET "+path+"/{id}", s)
-	mux.Handle("POST "+path+"/{id}/{action}", s)
+	// Each handler holds its operation and shares the immutable route map.
+	add := func(pattern, operation string, handler server) {
+		handler.operation = operation
+		mux.Handle(pattern, &handler)
+	}
+	add("POST /webhooks/jira/{connectionId}", "receivejira", s)
+	add("POST /webhooks/gitlab/{connectionId}", "receivegitlab", s)
+	add("GET /api/v1/connections/{connectionId}/deliveries", "pullDeliveries", s)
+	add("GET /api/v1/connections/{connectionId}/deliveries/{deliveryId}", "readDelivery", s)
+	add("POST /api/v1/connections/{connectionId}/deliveries/{deliveryId}/ack", "ackDelivery", s)
+	add("POST /api/v1/connections/{connectionId}/deliveries/{deliveryId}/quarantine", "quarantineDelivery", s)
+	add("POST /api/v1/connections/{connectionId}/deliveries/{deliveryId}/replay", "replayDelivery", s)
 	return mux, nil
 }
 func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	x := &session{Context: r.Context(), Route: s.routes[r.PathValue("binding")], lease: s.lease}
+	x := &session{Context: r.Context(), Route: s.routes[r.PathValue("connectionId")], lease: s.lease}
 	err := s.run(x, r)
 	if err != nil {
 		var f failure
@@ -95,19 +106,29 @@ func (s *server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(x.result)
 }
 func (s *server) run(x *session, r *http.Request) error {
-	if r.TLS == nil || !single(r.Header) {
+	if r.TLS == nil || r.URL.RawQuery != "" || !single(r.Header) {
 		return bad
 	}
 	if x.Binding == "" {
 		return missing
 	}
-	provider, key, action := r.PathValue("provider"), r.PathValue("id"), r.PathValue("action")
+	key := r.PathValue("deliveryId")
+	var provider, action string
+	switch s.operation {
+	case "receivejira", "receivegitlab":
+		provider = strings.TrimPrefix(s.operation, "receive")
+	case "ackDelivery", "quarantineDelivery", "replayDelivery":
+		action = strings.TrimSuffix(s.operation, "Delivery")
+	case "readDelivery", "pullDeliveries":
+	default:
+		return missing
+	}
 	if provider != "" {
 		if provider != x.Provider {
 			return missing
 		}
 	} else {
-		if r.Method == "HEAD" || key != "" && !uuid(key) || action != "" && action != "ack" && action != "quarantine" && action != "replay" {
+		if r.Method == "HEAD" || key != "" && !uuid(key) {
 			return missing
 		}
 		token := x.PullToken
@@ -116,6 +137,20 @@ func (s *server) run(x *session, r *http.Request) error {
 		}
 		if !same("Bearer "+token, r.Header.Get("Authorization")) {
 			return unauth
+		}
+		if action != "" {
+			if !operationKey.MatchString(r.Header.Get("Idempotency-Key")) {
+				return bad
+			}
+			if action != "ack" {
+				match := r.Header.Get("If-Match")
+				if match == "" {
+					return required
+				}
+				if !strongTag.MatchString(match) {
+					return bad
+				}
+			}
 		}
 	}
 	var event, sum string
@@ -127,7 +162,7 @@ func (s *server) run(x *session, r *http.Request) error {
 			return bad
 		}
 		if len(raw) > limit {
-			return failure{413, "payload_too_large"}
+			return failure{413, "too_large"}
 		}
 		if provider != "" {
 			event, h, e = x.verify(r.Header, raw)

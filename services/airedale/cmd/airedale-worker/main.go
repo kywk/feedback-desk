@@ -12,6 +12,7 @@ import (
 	"airedale/internal/automation"
 	"airedale/internal/delivery"
 	"airedale/internal/platform"
+	"airedale/internal/sourcesync"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -34,6 +35,24 @@ func main() {
 	cancel()
 	if err != nil {
 		log.Fatal("database verification failed")
+	}
+	syncOnly := os.Getenv("AIREDALE_SOURCE_SYNC") == "1"
+	if syncOnly {
+		vault, reader, err := loadVault(ctx, pool.Config(), os.Getenv("AIREDALE_VAULT_CONFIG_FILE"), os.Getenv("AIREDALE_VAULT_DATABASE_URL"))
+		if err != nil || vault == nil {
+			log.Fatal("source synchronization requires a dedicated vault reader")
+		}
+		defer reader.Close()
+		for {
+			if err := sourcesync.Run(ctx, pool, scope, vault); err != nil && ctx.Err() == nil {
+				log.Print("source synchronization incomplete")
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(15 * time.Second):
+			}
+		}
 	}
 	ticker := time.NewTicker(15 * time.Second)
 	defer ticker.Stop()

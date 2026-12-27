@@ -98,6 +98,7 @@ func testResolution(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, rep
 	old = *tag
 	key := id()
 	r := httptest.NewRequest("POST", path+"/invitations", nil)
+	r.SetPathValue("ticketId", tid)
 	r.Header.Set("Authorization", "Bearer "+team)
 	inviteRequest := &request{ctx: t.Context(), ws: q.ws, op: "inviteAcceptance", r: r, key: key, match: old, input: invite, receipt: id(), trace: id()}
 	// Exercise only the post-gate transaction and then retry through real HTTP.

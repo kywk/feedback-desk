@@ -1,6 +1,12 @@
 packages:
-  - 'apps/*'
-  - 'packages/*'
+  - apps/airedale-web
+  - apps/airedale-cli
+  - packages/airedale-client
+  - packages/ui
+  # Frozen lockfile also supports explicit legacy regression runs.
+  - apps/collie-web
+  - apps/collie-cli
+  - packages/collie-client
 
 allowBuilds:
   esbuild: true

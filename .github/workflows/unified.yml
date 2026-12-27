@@ -1,0 +1,29 @@
+name: Airedale unified
+on: [push, pull_request]
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.15.1'
+      - uses: pnpm/action-setup@v4
+        with:
+          version: '12.30.1'
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - run: |
+          unset GOROOT
+          make bootstrap
+          make verify-unified
+          make generate
+          git diff --exit-code
+          make build-unified

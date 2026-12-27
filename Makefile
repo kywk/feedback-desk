@@ -4,7 +4,8 @@ GO ?= $(or $(wildcard $(HOME)/.local/share/mise/installs/go/1.27/bin/go),go)
 unexport GOROOT
 
 projects := airedale-web collie-web airedale-cli collie-cli ui airedale-client collie-client
-clients := --filter @airedale/airedale-client --filter @airedale/collie-client
+client := --filter @airedale/airedale-client
+unified_ts := $(client) --filter @airedale/ui --filter @airedale/airedale-web --filter @airedale/airedale-cli
 single := $(addprefix build-,$(projects))
 go_modules := dbcheck airedale collie webhook-receiver
 go_tests := $(addprefix test-,$(go_modules))
@@ -14,6 +15,8 @@ probe_builds := build-airedale-dbprobe build-collie-dbprobe build-webhook-receiv
 service_builds := build-airedale build-webhook-receiver build-dbcheck build-collie-vault \
                   $(collie_builds) $(probe_builds)
 runtimes := agent-runtime agent-bridge repair-runner
+unified_modules := services/airedale services/dbcheck services/webhook-receiver $(addprefix runtimes/,$(runtimes))
+unified_go := $(addsuffix /...,$(addprefix ./,$(unified_modules)))
 runtime_builds := $(addprefix build-,$(runtimes))
 runtime_tests := $(addprefix test-,$(runtimes))
 SERVICE ?= all
@@ -23,9 +26,10 @@ R2_PROJECT ?= dev
 .PHONY: bootstrap build build-ts $(service_builds) $(single) generate \
         check-generated check-boundaries lint test $(go_tests) verify db-init db-manifest
 
-bootstrap_modules := $(addprefix services/,$(go_modules)) $(addprefix runtimes/,$(runtimes))
-
-bootstrap:
+.PHONY: bootstrap-legacy
+bootstrap: bootstrap_modules := $(unified_modules)
+bootstrap-legacy: bootstrap_modules := $(unified_modules) services/collie
+bootstrap bootstrap-legacy:
 	@node -e 'if (!/^26\.15\./.test(process.versions.node)) throw Error("需要 Node 26.15.x")'
 	@test "$$(pnpm --version)" = 12.30.1 || { echo '需要 pnpm 12.30.1'; exit 1; }
 	pnpm install --frozen-lockfile $(if $(filter 1,$(OFFLINE)),--offline)
@@ -37,7 +41,29 @@ else
 	@set -e; for module in $(bootstrap_modules); do $(GO) -C "$$module" mod download; done
 endif
 
-build: build-ts $(service_builds) $(runtime_builds)
+# U1 compiles the current Go packages without publishing pre-migration commands.
+.PHONY: build-unified verify-unified test-build build-legacy verify-legacy check-legacy-generated
+build: build-unified
+verify: verify-unified
+
+bootstrap build-unified verify-unified: export GOWORK := $(CURDIR)/go.unified.work
+build-unified: check-boundaries
+	pnpm $(unified_ts) --fail-if-no-match run build
+	$(GO) build $(unified_go)
+
+verify-unified: check-boundaries check-generated test-contracts test-build
+	pnpm $(unified_ts) --fail-if-no-match run typecheck
+	$(GO) test $(unified_go)
+	pnpm $(unified_ts) --fail-if-no-match --if-present run test
+
+test-build:
+	node --test scripts/build/*.test.mjs
+
+# Dual-site regression only. Keep the historical workspace and frozen clients.
+build-legacy: build-ts $(service_builds) $(runtime_builds)
+
+check-legacy-generated: check-generated
+	pnpm --filter @airedale/collie-client --fail-if-no-match run check:generated
 
 build-ts: check-boundaries
 	pnpm -r run build
@@ -68,13 +94,13 @@ build-agent-bridge build-repair-runner: build-%:
 	$(GO) -C runtimes/$* build -o dist/$* .
 
 generate:
-	pnpm $(clients) --fail-if-no-match run generate
+	pnpm $(client) --fail-if-no-match run generate
 
 check-generated:
-	pnpm $(clients) --fail-if-no-match run check:generated
+	pnpm $(client) --fail-if-no-match run check:generated
 
 check-boundaries:
-	node scripts/build/check-boundaries.mjs
+	GO="$(GO)" node scripts/build/check-boundaries.mjs
 
 lint: check-boundaries
 	pnpm -r run typecheck
@@ -100,8 +126,8 @@ db-init:
 db-manifest:
 	GO="$(GO)" bash scripts/r2/db-init.sh snapshot "$(SERVICE)"
 
-verify: lint
-	$(MAKE) check-generated
+verify-legacy: lint
+	$(MAKE) check-legacy-generated
 	$(MAKE) test
 
 .PHONY: e2e e2e-r3

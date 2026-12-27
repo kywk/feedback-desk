@@ -1,0 +1,12 @@
+go 1.27.5
+
+toolchain go1.27.5
+
+use (
+	./runtimes/agent-bridge
+	./runtimes/agent-runtime
+	./runtimes/repair-runner
+	./services/airedale
+	./services/dbcheck
+	./services/webhook-receiver
+)

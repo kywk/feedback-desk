@@ -1,3 +1,6 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { parse, parseAllDocuments } from 'yaml';
 import { globSync, readFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import ts from 'typescript';
@@ -13,10 +16,28 @@ const projects = [
     'packages/ui', 'packages/airedale-client', 'packages/collie-client',
 ];
 
+const workspace = parse(read('pnpm-workspace.yaml'));
+assert.deepEqual(workspace.packages.sort(), [...projects].sort(), 'pnpm 工作區清單不符');
+const lock = parseAllDocuments(read('pnpm-lock.yaml')).at(-1).toJS();
+assert.deepEqual(Object.keys(lock.importers).sort(), ['.', ...projects].sort(), '鎖檔工作區清單不符');
+
+const work = JSON.parse(execFileSync(process.env.GO || 'go', ['work', 'edit', '-json', 'go.unified.work']));
+assert.equal(work.Toolchain, 'go1.27.5');
+assert.deepEqual(work.Replace ?? [], [], '整併工作區不得覆寫模組來源');
+assert.deepEqual(work.Use.map(entry => entry.DiskPath).sort(), [
+    './runtimes/agent-bridge', './runtimes/agent-runtime', './runtimes/repair-runner',
+    './services/airedale', './services/dbcheck', './services/webhook-receiver',
+], '整併 Go 工作區清單不符');
+
+const legacy = /^(?:apps|packages)\/collie-/;
 function check(file, specifier, options = {}) {
     const path = specifier.replace(/^(file|link|portal):/, '').replaceAll('\\', '/');
     const resolved = ts.resolveModuleName(path, resolve(file), options, ts.sys).resolvedModule;
     const target = resolved?.resolvedFileName ?? resolve(dirname(file), path);
+    if (!legacy.test(file) && (legacy.test(relative('.', target)) ||
+        /^(?:@airedale\/)?collie(?:-|\/|$)/.test(path))) {
+        throw Error(`${file} 不得引用舊 Collie 套件 ${specifier}`);
+    }
     const privateRoot = /^(services|runtimes|src\/worker)(\/|$)/;
     if (/^(src|client|migrations)(\/|$)/.test(relative('.', target))) {
         throw Error(`${file} 不得引用已退役的根目錄模組 ${specifier}`);
@@ -41,6 +62,7 @@ for (const project of projects) {
     for (const group of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
         for (const [name, version] of Object.entries(pkg[group] ?? {})) {
             check(manifest, name);
+            if (/^(workspace|npm):/.test(version)) check(manifest, version.slice(version.indexOf(':') + 1));
             if (/^(file:|link:|portal:|\.)/.test(version)) check(manifest, version);
         }
     }

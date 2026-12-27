@@ -1,12 +1,13 @@
 import { createApp, defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import '@airedale/ui/style.css'
 import './unified/style.css'
-import { ApiError, directory, id, identity, request, uuid, verify, type Schema } from './unified/api.ts'
+import { ApiError, directory, id, identity, organizationAdmin, request, scopedRequest, uuid, verify, type Schema } from './unified/api.ts'
 import { button, select } from './unified/controls.ts'
 import { PublicEntry, type WorkspaceRequest } from './unified/intake.ts'
 import { Sidebar, groups } from './unified/navigation.ts'
-import { pages, pageFor, permitted, publicRoute, resolve, type Page } from './unified/routes.ts'
-import { content, defaultKey, loginView, title, type PageContext } from './unified/views.ts'
+import { pages, pageFor, permitted, preferredPage, publicRoute, resolve, type Page } from './unified/routes.ts'
+import { content, defaultKey, loginView, title, type AdminContext, type SetupContext } from './unified/views.ts'
+import { WorkspaceSetup } from './unified/workspace.ts'
 
 const Shell = defineComponent({
   setup() {
@@ -16,8 +17,9 @@ const Shell = defineComponent({
     const orgs = shallowRef<Schema['Organization'][]>([])
     const spaces = shallowRef<Schema['WorkspaceSummary'][]>([])
     const org = ref('')
-    const context = shallowRef<PageContext>()
-    let desk: PageContext['desk'] = {}
+    const context = shallowRef<AdminContext>()
+    const setup = shallowRef<SetupContext>()
+    let desk: AdminContext['desk'] = {}
     let session: Schema['Session'] | undefined
     let scope = new AbortController()
     let expiry: number | undefined
@@ -38,6 +40,7 @@ const Shell = defineComponent({
       scope.abort()
       scope = new AbortController()
       context.value = undefined
+      setup.value = undefined
       checking = false
       phase.value = 'busy'
       error.value = ''
@@ -79,7 +82,34 @@ const Shell = defineComponent({
       clearTimeout(expiry)
       expiry = window.setTimeout(() => clear('工作階段已到期，請重新登入。'), remaining)
     }
+    function denied(e: ApiError) {
+      if (e.status === 401) fail(e)
+      else void refresh(true)
+    }
+    function access(signal: AbortSignal, principal: Schema['Principal'], orgAdmin: boolean): SetupContext {
+      const organization = orgs.value.find(o => o.organizationId === org.value)
+      const sendOrg = organization && scopedRequest(signal, session!, '/organizations/' + id(organization.organizationId), denied)
+      const blocked: WorkspaceRequest = async () => { throw new ApiError(403) }
+      return {
+        principal, organization, orgAdmin, signal,
+        orgRequest: (path, options) => sendOrg && (orgAdmin || (principal.platformAdmin && path === ''))
+          ? sendOrg(path, options) : blocked(path, options),
+        platformRequest: principal.platformAdmin ? scopedRequest(signal, session!, '', denied) : blocked,
+        refreshDirectory: () => { if (!signal.aborted) transition(loadDirectory) },
+        invalidate: () => { if (!signal.aborted) fail(new ApiError(401)) },
+      }
+    }
+    async function loadDirectory(signal: AbortSignal) {
+      const rows = await directory<Schema['Organization']>(signal, '/organizations', session!.accessToken)
+      signal.throwIfAborted()
+      orgs.value = rows
+      await choose(signal, rows.find(o => o.organizationId === org.value)?.organizationId ?? rows[0]?.organizationId ?? '')
+    }
     async function choose(signal: AbortSignal, organizationId: string) {
+      desk = {}
+      const { principal } = await identity(signal, session!)
+      const orgAdmin = await organizationAdmin(signal, session!, organizationId)
+      signal.throwIfAborted()
       spaces.value = []
       org.value = organizationId
       if (organizationId) {
@@ -91,10 +121,13 @@ const Shell = defineComponent({
         } catch (e) {
           // A platform administrator can list an organization without being a member.
           if (signal.aborted || !(e instanceof ApiError) || ![403, 404].includes(e.status)) throw e
-          orgs.value = orgs.value.filter(o => o.organizationId !== organizationId)
-          org.value = ''
+          if (!principal.platformAdmin) {
+            orgs.value = orgs.value.filter(o => o.organizationId !== organizationId)
+            org.value = ''
+          }
         }
       }
+      setup.value = access(signal, principal, orgAdmin && !!org.value)
       replace('#/choose')
       phase.value = 'choose'
     }
@@ -104,10 +137,7 @@ const Shell = defineComponent({
         const { data } = await request<Schema['Session']>(signal, path, { method: 'POST', body })
         signal.throwIfAborted()
         install(data)
-        const rows = await directory<Schema['Organization']>(signal, '/organizations', data.accessToken)
-        signal.throwIfAborted()
-        orgs.value = rows
-        await choose(signal, rows[0]?.organizationId ?? '')
+        await loadDirectory(signal)
       })
     }
     function oidc(providerId: string) {
@@ -130,9 +160,21 @@ const Shell = defineComponent({
         if (!signal.aborted) clear()
       })
     }
+    function workspaceTransition(run: (signal: AbortSignal) => Promise<void>) {
+      transition(async signal => {
+        try {
+          await run(signal)
+        } catch (e) {
+          if (signal.aborted || !(e instanceof ApiError) || ![403, 404].includes(e.status)) throw e
+          pending = ''
+          await loadDirectory(signal)
+          if (!signal.aborted) error.value = '工作區權限已變更或無法進入，請重新選擇。'
+        }
+      })
+    }
     function enter(space: string) {
       if (!spaces.value.some(row => row.workspaceId === space)) return clear()
-      transition(async signal => {
+      workspaceTransition(async signal => {
         const current = session!
         const { match } = await identity(signal, current)
         const { data } = await request<Schema['Session']>(signal, '/auth/session/workspace', {
@@ -141,7 +183,7 @@ const Shell = defineComponent({
         signal.throwIfAborted()
         install(data)
         await open(signal, space, pending)
-        pending = ''
+        if (!signal.aborted) pending = ''
       })
     }
     function go(page: Page, filter?: string, ticketId?: string) {
@@ -152,39 +194,31 @@ const Shell = defineComponent({
       history.pushState(null, '', hash)
       route()
     }
-    function scopedRequest(signal: AbortSignal, space: string, current: Schema['Session']): WorkspaceRequest {
-      const root = '/workspaces/' + space
-      return async (path, options) => {
-        signal.throwIfAborted()
-        const base = '/api/v1' + root
-        const target = new URL(base + path, location.origin)
-        if (!path.startsWith('/') || !target.pathname.startsWith(base + '/')) throw new ApiError(400)
-        try {
-          return await request(signal, root + path, { ...options, token: current.accessToken })
-        } catch (e) {
-          if (!signal.aborted && e instanceof ApiError && [401, 403, 404].includes(e.status)) fail(e)
-          throw e
-        }
-      }
-    }
     async function open(signal: AbortSignal, space: string, hash: string) {
       const current = session!
       const { principal, workspace } = await verify(signal, current, org.value, space)
       signal.throwIfAborted()
-      const allowed = permitted(workspace.roles, principal.platformAdmin)
-      let destination = resolve(hash, space, allowed)
+      const orgAdmin = await organizationAdmin(signal, current, org.value)
+      signal.throwIfAborted()
+      const common = access(signal, principal, orgAdmin)
+      if (!common.organization) throw new ApiError(403)
+      const allowed = permitted(workspace.roles, principal.platformAdmin, orgAdmin)
+      let destination = resolve(hash, space, allowed, orgAdmin)
       if (!destination) {
-        const preferred = localStorage.getItem(defaultKey(current.userId, space)) as Page
-        const page = allowed.has(preferred) ? preferred : 'home'
-        destination = { page }
-        replace('#/' + space + '/' + page)
+        const preferred = localStorage.getItem(defaultKey(current.userId, space))
+        const page = preferredPage(allowed, preferred)
+        const fallback = '#/' + space + '/' + page
+        destination = resolve(fallback, space, allowed, orgAdmin)!
+        replace(fallback)
       } else if (location.hash !== hash) {
         // A deep link survives login and workspace selection. Restore its history entry too.
         replace(hash)
       }
-      context.value = { ...destination, desk, workspace, principal, allowed, signal,
+      context.value = { ...destination, ...common, organization: common.organization, desk, workspace, allowed,
+        workspaceAdmin: workspace.roles.includes('workspace_admin'),
+        reload: () => { if (!signal.aborted) route() },
         go: (...args) => { if (!signal.aborted) go(...args) },
-        request: scopedRequest(signal, space, current) }
+        request: scopedRequest(signal, current, '/workspaces/' + id(space), denied) }
       phase.value = 'workspace'
     }
     function route() {
@@ -203,24 +237,33 @@ const Shell = defineComponent({
         transition(signal => choose(signal, org.value))
       } else {
         const space = context.value.workspace.workspaceId
-        transition(signal => open(signal, space, hash))
+        workspaceTransition(signal => open(signal, space, hash))
       }
     }
-    async function refresh() {
-      const ctx = context.value
-      if (!ctx || checking || document.hidden) return
+    async function refresh(force = false) {
+      const active = context.value
+      const ctx = active ?? setup.value
+      if (!ctx || checking || (!force && document.hidden)) return
       checking = true
       try {
-        const { principal, workspace } = await verify(ctx.signal, session!, org.value, ctx.workspace.workspaceId)
+        const { principal, workspace } = active
+          ? await verify(ctx.signal, session!, org.value, active.workspace.workspaceId)
+          : { ...await identity(ctx.signal, session!), workspace: undefined }
+        const orgAdmin = await organizationAdmin(ctx.signal, session!, org.value)
         ctx.signal.throwIfAborted()
-        if (principal.platformAdmin !== ctx.principal.platformAdmin ||
-            workspace.roles.join() !== ctx.workspace.roles.join()) throw new ApiError(403)
+        if (principal.platformAdmin !== ctx.principal.platformAdmin || orgAdmin !== ctx.orgAdmin)
+          throw new ApiError(403)
+        if (active && workspace?.roles.join() !== active.workspace.roles.join())
+          throw new ApiError(403)
       } catch (e) {
-        if (!ctx.signal.aborted) fail(e)
+        if (ctx.signal.aborted) return
+        if (e instanceof ApiError && [403, 404].includes(e.status)) transition(loadDirectory)
+        else fail(e)
       } finally {
         if (!ctx.signal.aborted) checking = false
       }
     }
+    const onFocus = () => refresh()
     const leave = () => clear('', false)
     const restore = (event: PageTransitionEvent) => {
       if (event.persisted) route()
@@ -228,10 +271,10 @@ const Shell = defineComponent({
     const interval = window.setInterval(refresh, 60000)
     onMounted(() => {
       window.addEventListener('hashchange', route)
-      window.addEventListener('focus', refresh)
+      window.addEventListener('focus', onFocus)
       window.addEventListener('pagehide', leave)
       window.addEventListener('pageshow', restore)
-      document.addEventListener('visibilitychange', refresh)
+      document.addEventListener('visibilitychange', onFocus)
       const params = new URLSearchParams(location.search)
       if (params.has('code') || params.has('state') || params.has('error')) {
         replace('#/login')
@@ -245,10 +288,10 @@ const Shell = defineComponent({
       clearTimeout(expiry)
       clearInterval(interval)
       window.removeEventListener('hashchange', route)
-      window.removeEventListener('focus', refresh)
+      window.removeEventListener('focus', onFocus)
       window.removeEventListener('pagehide', leave)
       window.removeEventListener('pageshow', restore)
-      document.removeEventListener('visibilitychange', refresh)
+      document.removeEventListener('visibilitychange', onFocus)
     })
 
     const organizations = () => orgs.value.map(o => ({ value: o.organizationId, label: o.name }))
@@ -259,11 +302,14 @@ const Shell = defineComponent({
       if (phase.value === 'busy') return h('main', { role: 'status' }, '正在確認身分與權限…')
       if (phase.value === 'choose') return h('main', { class: 'public stack' }, [
         title('選擇工作區'),
+        error.value && h('p', { role: 'alert', class: 'notice' }, error.value),
         orgs.value.length ? h('label', ['組織', select('組織', org.value,
           org.value ? organizations() : [{ value: '', label: '請選擇其他組織' }, ...organizations()], switchOrg)]) : h('p', '沒有可用的組織。'),
         spaces.value.length ? h('section', { class: 'panel stack' },
           spaces.value.map(s => button(s.name + ' · ' + s.slug, () => enter(s.workspaceId))))
-          : h('p', '沒有可用的工作區，請聯絡管理者。'),
+          : h('p', setup.value?.orgAdmin ? '尚無工作區，可在下方建立。' : '沒有可用的工作區，請聯絡管理者。'),
+        setup.value && (setup.value.orgAdmin || setup.value.principal.platformAdmin) &&
+          h(WorkspaceSetup, { ctx: setup.value }),
         button('登出', logout),
       ])
       const ctx = context.value!
@@ -273,7 +319,8 @@ const Shell = defineComponent({
         page: pages[ctx.page], org: org.value, organizations: organizations(), groups: menu,
         space: ctx.workspace.workspaceId, spaceName: ctx.workspace.name,
         spaces: spaces.value.map(s => ({ value: s.workspaceId, label: s.name })),
-        onOrg: switchOrg, onSpace: enter, onLogout: logout, onGo: (label: string) => go(pageFor(label)!),
+        canChoose: ctx.allowed.has('system'),
+        onOrg: switchOrg, onChoose: () => transition(loadDirectory), onSpace: enter, onLogout: logout, onGo: (label: string) => go(pageFor(label)!),
       }, () => h('main', { class: 'stack' }, [title(pages[ctx.page]), content(ctx)]))
     }
   },

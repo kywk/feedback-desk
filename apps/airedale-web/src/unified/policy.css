@@ -1,0 +1,12 @@
+.policy { overflow-wrap: anywhere; min-width: 0 }
+.policy h2 { font-size: 18px; margin: 0 }
+.policy form, .policy fieldset { min-width: 0; max-width: 690px; width: 100%; box-sizing: border-box }
+.policy fieldset { margin: 0; padding: 16px; border: 1px solid var(--line, #ccd9d7); border-radius: 8px }
+.policy fieldset.policy-body { padding: 0; border: none }
+.policy .policy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 252px), 1fr)); gap: 12px }
+.policy label { margin: 0 }
+.policy select { display: block; width: 100%; margin-top: 6px }
+.policy .policy-flag { display: flex; align-items: center; gap: 8px; min-height: 40px }
+.policy input[type=checkbox] { margin: 0; width: 20px; height: 20px }
+.policy button { justify-self: start; white-space: normal }
+.policy small { display: block; margin-bottom: 12px }

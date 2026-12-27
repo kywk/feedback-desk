@@ -1,0 +1,27 @@
+.members-item {
+  padding-block: 12px;
+  border-top: 1px solid var(--color-border);
+}
+.members-item .grow {
+  flex-basis: 18rem;
+}
+.members-item small {
+  display: block;
+}
+.members-item button {
+  min-height: 32px;
+}
+.members-roles {
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+.members-roles label {
+  min-height: 36px;
+}
+.members-roles input {
+  width: 20px;
+  min-height: 20px;
+  accent-color: var(--color-brand-primary);
+}

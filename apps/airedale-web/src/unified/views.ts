@@ -3,13 +3,22 @@ import { loginPoster } from '@airedale/ui'
 import art from '../brand/login-art.png'
 import mark from '../brand/mark.svg'
 import { button, field, select } from './controls.ts'
-import { deskPages, homeSections, pages, pageFor, type Page, type Destination } from './routes.ts'
+import { homeSections, pages, pageFor, partitions, preferredPage, sectionsFor, type Page, type Destination } from './routes.ts'
 import { Desk, type DeskMemory } from './desk.ts'
 import { Intake, type WorkspaceRequest } from './intake.ts'
 import { Sources, SourceProfile } from './sources.ts'
 import { Cases } from './cases.ts'
 import { Knowledge } from './knowledge.ts'
 import { ApiError, externalSources, id, type Schema } from './api.ts'
+import { Metrics } from './metrics.ts'
+import { Monitor } from './monitor.ts'
+import { Workspace } from './workspace.ts'
+import { Members } from './members.ts'
+import { Integration } from './integration.ts'
+import { Providers } from './providers.ts'
+import { Identity } from './identity.ts'
+import { Policy } from './policy.ts'
+import { Vault } from './vault.ts'
 
 export const title = (label: string) => h('h1', { tabindex: -1 }, label)
 export function loginView(error: string, submit: (body: Schema['LocalLogin']) => void, oidc: (providerId: string) => void) {
@@ -57,12 +66,47 @@ export type PageContext = Destination & {
   desk: DeskMemory
 }
 
+export type SetupContext = {
+  principal: Schema['Principal']
+  organization?: Schema['Organization']
+  orgAdmin: boolean
+  signal: AbortSignal
+  orgRequest: WorkspaceRequest
+  platformRequest: WorkspaceRequest
+  refreshDirectory: () => void
+  invalidate: () => void
+}
+
+export type AdminContext = PageContext & SetupContext & {
+  organization: Schema['Organization']
+  workspaceAdmin: boolean
+  reload: () => void
+}
+
+const panels = {
+  workspace: Workspace, members: Members, integration: Integration, providers: Providers,
+  policy: Policy, identity: Identity, vault: Vault,
+}
+
 export function defaultKey(user: string, space: string) {
   return 'airedale.home.' + user + '.' + space
 }
 
-export function content(ctx: PageContext) {
+export function content(ctx: AdminContext) {
   const { page, workspace, principal, allowed, go } = ctx
+  if (page === 'metrics') return h(Metrics, { ctx })
+  if (page === 'tasks' || page === 'runs') return h(Monitor, { ctx })
+  if (page === 'settings' || page === 'system') {
+    const options = sectionsFor(page, ctx.orgAdmin)
+    const current = options.find(key => key === ctx.filter) ?? 'workspace'
+    return [
+      h('div', { class: 'row', role: 'group', 'aria-label': pages[page] + '分區' },
+        options.map(key => h('button', {
+          type: 'button', 'aria-pressed': key === current, onClick: () => go(page, key),
+        }, partitions[key]))),
+      h(panels[current], { ctx, key: current }),
+    ]
+  }
   if (page === 'sources') return h(Sources, { ctx })
   if (page === 'cases') return h(Cases, { ctx })
   if (page === 'knowledge' || page === 'documents') return h(Knowledge, { ctx, key: page })
@@ -70,37 +114,27 @@ export function content(ctx: PageContext) {
     track: (ticketId: string) => go('reports', undefined, ticketId) })]
   if (page === 'home' || page === 'profile') {
     const key = defaultKey(principal.userId, workspace.workspaceId)
-    const preferred = localStorage.getItem(key) as Page
+    const preferred = preferredPage(allowed, localStorage.getItem(key))
     return [
       h('div', { class: 'row' }, [
         h('strong', principal.displayName), h('span', workspace.name), h('div', { class: 'grow' }),
         allowed.has('new') && button('我要報案', () => go('new'), true),
       ]),
       page === 'profile' && h(SourceProfile, { ctx }),
+      page === 'profile' && h(Identity, { ctx }),
       page === 'home' && homeSections(allowed).map(section =>
         h('section', { class: 'panel stack' }, [
           h('h2', section.title),
-          h('div', { class: 'row' }, section.actions.filter(([, target]) => allowed.has(target))
+          h('div', { class: 'row' }, section.actions
             .map(([label, target, filter]) => button(label, () => go(target, filter)))),
         ])),
       h('label', { class: 'narrow' }, ['預設首頁',
-        select('預設首頁', pages[allowed.has(preferred) ? preferred : 'home'],
+        select('預設首頁', pages[preferred],
           Array.from(allowed, k => pages[k]), label => localStorage.setItem(key, pageFor(label)!)),
       ]),
     ]
   }
-  return workspacePage(ctx)
-}
-
-// U2-03 consumes the scoped request and abort signal. Never retain credentials in page state.
-function workspacePage(ctx: PageContext) {
-  if (deskPages.includes(ctx.page)) return h(Desk, { ctx })
-  return h('section', { class: 'panel stack' }, [
-    ctx.filter && h('strong', homeSections(ctx.allowed).flatMap(s => s.actions)
-      .find(([, page, filter]) => page === ctx.page && filter === ctx.filter)?.[0]),
-    h('p', '此功能尚未開放。'),
-    button('回工作區首頁', () => ctx.go('home')),
-  ])
+  return h(Desk, { ctx })
 }
 
 const ExternalIntake = defineComponent({

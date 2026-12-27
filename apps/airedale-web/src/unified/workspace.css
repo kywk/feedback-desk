@@ -1,0 +1,30 @@
+.workspace-admin :is(h2, p, ul) { margin: 0 }
+.workspace-admin h2 { font-size: 18px }
+.workspace-admin label { display: grid; gap: 4px }
+.workspace-admin label:has(input[type=checkbox]) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+.workspace-admin input[type=checkbox] {
+  min-height: 20px;
+  width: 20px;
+  accent-color: var(--color-brand-primary);
+}
+.workspace-admin fieldset, .workspace-admin .ws-pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 168px), 1fr));
+  gap: 8px;
+}
+.workspace-admin fieldset { border: 1px solid var(--color-border); border-radius: 8px }
+.workspace-admin summary { cursor: pointer; padding-block: 8px }
+.workspace-admin button { justify-self: start }
+.workspace-admin .ws-action > summary {
+  font-weight: 600;
+  color: var(--color-brand-hover);
+  padding: 12px 16px;
+  background: var(--color-brand-subtle);
+  border-radius: 8px;
+}
+.workspace-admin .ws-action[open] > summary { margin-bottom: 8px }

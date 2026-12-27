@@ -20,16 +20,16 @@ export function publicRoute(hash: string) {
   return { lookup: mode === 'lookup', space, product }
 }
 
-export function permitted(roles: Schema['Workspace']['roles'], platformAdmin: boolean) {
+export function permitted(roles: Schema['Workspace']['roles'], platformAdmin: boolean, orgAdmin = false) {
   const allowed = new Set<Page>(['home', 'profile'])
   const add = (...keys: Page[]) => keys.forEach(key => allowed.add(key))
   if (roles.includes('reporter') || roles.includes('developer')) add('new', 'reports')
   if (roles.includes('developer') || roles.includes('reviewer') || roles.includes('viewer'))
-    add('tickets', 'knowledge', 'documents')
+    add('tickets', 'knowledge', 'documents', 'metrics')
   if (roles.includes('developer')) add('todo', 'handoffs', 'tasks', 'cases')
   if (roles.includes('reviewer')) add('reviews')
-  if (roles.includes('workspace_admin')) add('settings', 'sources', 'metrics', 'tasks', 'runs')
-  if (platformAdmin) add('system')
+  if (roles.includes('workspace_admin')) add('settings', 'sources', 'runs')
+  if (platformAdmin || orgAdmin) add('system')
   return allowed
 }
 
@@ -37,12 +37,31 @@ export function pageFor(label: string) {
   return (Object.keys(pages) as Page[]).find(key => pages[key] === label)
 }
 
-export function resolve(hash: string, space: string, allowed: Set<Page>): Destination | undefined {
+export const partitions = {
+  workspace: '概況與範本', members: '成員與角色', integration: '連線與授權',
+  providers: 'AI 服務與 Agent', policy: 'AI 政策與預算', identity: '權杖與通知', vault: '秘密與主金鑰',
+}
+export type Partition = keyof typeof partitions
+export function sectionsFor(page: 'settings' | 'system', orgAdmin: boolean): Partition[] {
+  if (page === 'settings') return ['workspace', 'members', 'integration', 'providers', 'policy', 'identity']
+  return orgAdmin ? ['workspace', 'members', 'integration', 'vault'] : ['workspace', 'vault']
+}
+
+export function preferredPage(allowed: Set<Page>, value: string | null): Page {
+  return allowed.has(value as Page) ? value as Page : 'home'
+}
+
+export function resolve(hash: string, space: string, allowed: Set<Page>, orgAdmin = false): Destination | undefined {
   const [path, query] = hash.split('?')
   const [root, workspaceId, key, ticketId, ...rest] = path.split('/')
   if (root !== '#' || workspaceId !== space || !allowed.has(key as Page) || rest.length) return
   if (ticketId !== undefined && (!uuid.test(ticketId) || !deskPages.includes(key))) return
   const filter = new URLSearchParams(query).get('filter') ?? undefined
+  if (key === 'settings' || key === 'system') {
+    const section = filter ?? 'workspace'
+    if (!sectionsFor(key, orgAdmin).includes(section as Partition)) return
+    return { page: key, filter: section }
+  }
   if (filter && !homeSections(allowed).some(s => s.actions.some(([, target, f]) => target === key && f === filter))) return
   return { page: key as Page, ticketId, filter }
 }
@@ -58,8 +77,10 @@ export function homeSections(allowed: Set<Page>) {
   if (allowed.has('reports')) sections.push({ title: '報案中心', actions: [
     ['待補件', 'reports', 'waiting_input'], ['待驗收', 'reports', 'waiting_confirmation'], ['最近報案', 'reports'],
   ] })
-  if (allowed.has('settings')) sections.push({ title: '工作區管理', actions: [
-    ['工作區概況', 'settings'], ['處理效率', 'metrics'], ['AI 用量與成本', 'metrics', 'usage'], ['來源健康', 'sources'],
+  if (allowed.has('settings') || allowed.has('metrics') || allowed.has('system')) sections.push({ title: '工作區管理', actions: [
+    ['工作區概況', 'settings'], ['處理效率', 'metrics'], ['AI 用量與成本', 'metrics', 'usage'], ['來源健康', 'runs'],
+    ['系統管理', 'system'],
   ] })
+  for (const section of sections) section.actions = section.actions.filter(([, page]) => allowed.has(page))
   return sections
 }

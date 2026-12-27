@@ -1,0 +1,29 @@
+.providers .providers-line {
+  border-top: 1px solid var(--color-border);
+  padding-top: 12px;
+}
+.providers code {
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.providers summary {
+  cursor: pointer;
+  padding-block: 8px;
+  font-weight: 600;
+}
+.providers .providers-check {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.providers .providers-check input {
+  min-height: 20px;
+  width: 20px;
+}
+.providers fieldset {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+.providers .stack > button {
+  justify-self: start;
+}

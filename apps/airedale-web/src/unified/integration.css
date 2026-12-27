@@ -1,0 +1,32 @@
+.integration article {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border);
+}
+.integration fieldset {
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 12px;
+}
+.integration .integration-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+}
+.integration input[type="checkbox"] {
+  width: 18px;
+  min-height: 18px;
+  accent-color: var(--color-brand-primary);
+}
+.integration textarea {
+  min-height: 64px;
+}
+.integration .stack > button {
+  justify-self: start;
+}
+.integration [role="status"]:empty {
+  display: none;
+}

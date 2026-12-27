@@ -1,0 +1,226 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { registerHooks } from 'node:module'
+import { setImmediate as settle } from 'node:timers/promises'
+import { createRenderer, h } from 'vue'
+import { ApiError } from './src/unified/api.ts'
+
+const css = registerHooks({
+  load(url, ctx, next) {
+    return url.endsWith('/members.css') ? { format: 'module', source: '', shortCircuit: true } : next(url, ctx)
+  },
+})
+const { Members } = await import('./src/unified/members.ts')
+css.deregister()
+
+const id = () => crypto.randomUUID()
+const userId = id(), organizationId = id(), workspaceId = id()
+const human = { userId, displayName: '測試員', kind: 'human', role: 'member', state: 'active' }
+const member = { userId, displayName: human.displayName, roles: ['viewer'] }
+const service = { userId: id(), displayName: '自動化', state: 'disabled' }
+const result = data => ({ data, etag: '"v3"' })
+const page = (...items) => result({ items, nextCursor: null })
+
+async function mount(t, route, handler, overrides = {}) {
+  const make = text => ({ text, children: [], props: {} })
+  const root = make('')
+  const host = createRenderer({
+    createElement: tag => ({ ...make(''), tag }), createText: make, createComment: () => make(''),
+    setText(el, text) { el.text = text }, setElementText(el, text) { el.text = text; el.children = [] },
+    patchProp(el, key, _, value) { el.props[key] = value },
+    insert(el, parent, before) {
+      el.parent = parent
+      parent.children.splice(before ? parent.children.indexOf(before) : parent.children.length, 0, el)
+    },
+    remove(el) { const list = el.parent.children; list.splice(list.indexOf(el), 1) },
+    parentNode: el => el.parent,
+    nextSibling(el) { const list = el.parent.children; return list[list.indexOf(el) + 1] },
+  })
+  const controller = new AbortController()
+  const calls = []
+  const send = area => async (url, options) => {
+    calls.push({ area, url, ...options })
+    return handler(url, options)
+  }
+  const ctx = {
+    page: route, principal: { userId: id(), kind: 'human', platformAdmin: true },
+    workspace: { organizationId, workspaceId, roles: ['workspace_admin'], state: 'active' },
+    organization: { organizationId, state: 'active' }, orgAdmin: route === 'system', workspaceAdmin: route === 'settings',
+    signal: controller.signal, orgRequest: send('org'), request: send('workspace'), ...overrides,
+  }
+  host.render(h(Members, { ctx }), root)
+  t.after(() => host.render(null, root))
+  await settle()
+  const walk = el => [el, ...el.children.flatMap(walk)]
+  const find = label => walk(root).find(el => el.tag === 'button' && el.text === label)
+  const inputs = () => walk(root).filter(el => el.tag === 'input')
+  return {
+    calls, controller, find, inputs, text: () => walk(root).map(el => el.text).join(''),
+    async click(label) {
+      const el = find(label)
+      assert.ok(el && !el.props.disabled, label)
+      el.props.onClick()
+      await settle()
+    },
+    async submit(fields) {
+      const original = globalThis.FormData
+      let reset = false
+      try {
+        globalThis.FormData = class extends Map { constructor() { super(Object.entries(fields)) } }
+        const form = { reset() { reset = true } }
+        walk(root).find(el => el.tag === 'form').props.onSubmit({ preventDefault() {}, currentTarget: form })
+      } finally { globalThis.FormData = original }
+      await settle()
+      return reset
+    },
+  }
+}
+
+test('平台或另一層管理權不能開啟名單', async t => {
+  for (const route of ['settings', 'system']) {
+    const ui = await mount(t, route, () => page(human), { orgAdmin: route !== 'system', workspaceAdmin: route !== 'settings' })
+    assert.equal(ui.calls.length, 0)
+    assert.match(ui.text(), /沒有成員管理權限/)
+  }
+})
+
+test('工作區逐頁讀取、確認多角色寫入，過期後清除舊資料且不重送', async t => {
+  let reloads = 0
+  const ui = await mount(t, 'settings', (url, opts) => {
+    if (opts.method) throw new ApiError(412)
+    if (url === '/members') return result({ items: [], nextCursor: 'a+b' })
+    return url.includes('?') ? page(member) : result(member)
+  }, { reload() { reloads++ } })
+  assert.equal(ui.calls[1].url, '/members?cursor=a%2Bb')
+  await ui.click('管理 測試員')
+  assert.ok(ui.find('更新角色').props.disabled)
+  ui.inputs()[1].props.onChange({ target: { checked: true } })
+  await settle()
+  await ui.click('更新角色')
+  assert.match(ui.text(), /撤銷.*API 權杖/)
+  assert.equal(ui.calls.length, 3)
+  await ui.click('確認更新角色')
+  const write = ui.calls.at(-1)
+  assert.deepEqual(write.body, { roles: ['viewer', 'developer'] })
+  assert.equal(write.match, '"v3"')
+  assert.equal(write.method, 'PUT')
+  assert.ok(ui.calls.every(c => c.area === 'workspace'))
+  assert.doesNotMatch(ui.text(), /測試員/)
+  await ui.click('重新讀取')
+  assert.equal(reloads, 1)
+  assert.equal(ui.calls.length, 4)
+})
+
+test('查詢可加入資格並加入組織，停用須揭露跨工作區影響', async t => {
+  const ui = await mount(t, 'system', (url, opts) => {
+    if (url === '/members') return page(human)
+    if (opts.method) return result(human)
+    return result(ui.calls.length === 2 ? { userId, displayName: human.displayName, state: 'eligible' } : human)
+  })
+  ui.inputs()[0].props.onInput({ target: { value: userId } })
+  await settle()
+  await ui.click('查詢資格')
+  assert.equal(ui.find('撤銷成員資格'), undefined)
+  await ui.click('加入成員')
+  await ui.click('確認加入成員')
+  assert.deepEqual(ui.calls[2].body, { role: 'member', state: 'active' })
+  await ui.click('管理 測試員')
+  await ui.click('停用')
+  assert.match(ui.text(), /所有工作區資格/)
+  await ui.click('確認停用')
+  assert.deepEqual(ui.calls.at(-2).body, { role: 'member', state: 'disabled' })
+  assert.ok(ui.calls.every(c => c.area === 'org'))
+})
+
+test('服務帳號只從專用端點建立與啟用，沒有組織角色編輯', async t => {
+  const ui = await mount(t, 'system', (url, opts) => {
+    if (opts.method === 'POST') return result({ ...service, ...opts.body, userId: id(), state: 'active' })
+    if (opts.method === 'PUT') return result({ ...service, ...opts.body })
+    if (url === '/members') return page({ ...service, kind: 'service', role: 'member' })
+    return url === '/service-accounts' ? page(service) : result(service)
+  })
+  await ui.click('前往服務帳號')
+  await ui.click('管理 自動化')
+  assert.doesNotMatch(ui.text(), /組織角色/)
+  await ui.click('重新啟用')
+  await ui.click('確認重新啟用')
+  assert.deepEqual(ui.calls.at(-2).body, { state: 'active' })
+  assert.equal(ui.calls.at(-2).url, '/service-accounts/' + service.userId)
+  await ui.click('新增服務帳號')
+  await ui.submit({ displayName: '合成服務' })
+  assert.equal(ui.calls.at(-2).method, 'POST')
+  assert.deepEqual(ui.calls.at(-2).body, { displayName: '合成服務' })
+  assert.equal(ui.calls.at(-1).url, '/service-accounts')
+  assert.match(ui.text(), /已建立 合成服務/)
+})
+
+test('本機密碼只送建立請求，提交清除欄位且不顯示回傳錯誤內容', async t => {
+  const fields = { displayName: human.displayName, login: 'synthetic', password: id() }
+  const ui = await mount(t, 'system', url => {
+    if (url === '/users') throw Error(fields.password)
+    return page()
+  })
+  await ui.click('新增本機使用者')
+  assert.equal(ui.inputs().at(-1).props.type, 'password')
+  assert.equal(await ui.submit({ ...fields, password: 'short' }), false)
+  assert.equal(ui.calls.length, 1)
+  assert.ok(await ui.submit(fields))
+  assert.deepEqual(ui.calls.at(-1).body, fields)
+  assert.equal(ui.calls.at(-1).url, '/users')
+  assert.ok(!ui.text().includes(fields.password))
+})
+
+test('撤銷自身工作區資格後重新驗權，不再查詢舊名單', async t => {
+  let reloaded = false
+  const ui = await mount(t, 'settings', (url, opts) => opts.method
+    ? result({ resourceId: userId, state: 'recorded', operationId: id() })
+    : url === '/members' ? page(member) : result(member),
+  { principal: { userId, kind: 'human' }, reload() { reloaded = true } })
+  await ui.click('管理 測試員')
+  await ui.click('撤銷成員資格')
+  await ui.click('確認撤銷成員資格')
+  assert.equal(ui.calls.at(-1).method, 'DELETE')
+  assert.equal(ui.calls.at(-1).match, '"v3"')
+  assert.ok(reloaded)
+  assert.doesNotMatch(ui.text(), /測試員/)
+})
+
+test('失權、目標不符、缺少版本或切頁均封鎖舊寫入', async t => {
+  for (const reply of [() => { throw new ApiError(403) }, () => result({ ...member, userId: id() }),
+    () => ({ data: member, etag: '' })]) {
+    const ui = await mount(t, 'settings', url => url === '/members' ? page(member) : reply())
+    await ui.click('管理 測試員')
+    assert.doesNotMatch(ui.text(), /測試員|更新角色/)
+    assert.equal(ui.calls.length, 2)
+  }
+  const ui = await mount(t, 'settings', url => url === '/members' ? page(member) : result(member))
+  await ui.click('管理 測試員')
+  await ui.click('撤銷成員資格')
+  const old = ui.find('確認撤銷成員資格')
+  ui.controller.abort()
+  old.props.onClick()
+  await settle()
+  assert.equal(ui.calls.length, 2)
+  assert.doesNotMatch(ui.text(), /測試員/)
+})
+
+test('成員名稱篩選不擴大讀取，重複確認只送一次，最後一位管理員衝突須重讀', async t => {
+  const ui = await mount(t, 'system', (url, opts) => {
+    if (opts.method) throw new ApiError(409)
+    return url === '/members' ? page(human, { ...human, displayName: '另一位', userId: id() }) : result(human)
+  })
+  ui.inputs()[1].props.onInput({ target: { value: '測試員' } })
+  await settle()
+  assert.doesNotMatch(ui.text(), /另一位/)
+  assert.equal(ui.calls.length, 1)
+  await ui.click('管理 測試員')
+  await ui.click('撤銷成員資格')
+  const confirm = ui.find('確認撤銷成員資格').props.onClick
+  confirm()
+  confirm()
+  await settle()
+  assert.equal(ui.calls.length, 3)
+  assert.equal(ui.calls.at(-1).method, 'DELETE')
+  assert.match(ui.text(), /至少一位/)
+  assert.doesNotMatch(ui.text(), /測試員/)
+})

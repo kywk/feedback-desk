@@ -49,7 +49,7 @@ export async function request<T>(signal: AbortSignal, path: string, options: Opt
   })
   signal.throwIfAborted()
   if (response.status !== expected) throw new ApiError(response.status)
-  const data: T = options.download ? await response.blob() as T : await response.json()
+  const data: T = expected === 204 ? undefined as T : options.download ? await response.blob() as T : await response.json()
   signal.throwIfAborted()
   return { data, etag: response.headers.get('ETag') ?? '' }
 }
@@ -85,6 +85,38 @@ export async function verify(signal: AbortSignal, session: Schema['Session'], or
 }
 
 export type WorkspaceRequest = <T>(path: string, options?: Options) => Promise<{ data: T; etag: string }>
+
+export async function organizationAdmin(signal: AbortSignal, session: Schema['Session'], org: string) {
+  if (!org) return false
+  try {
+    const path = '/organizations/' + id(org) + '/members/' + id(session.userId)
+    const { data } = await request<Schema['OrganizationMember']>(signal, path, { token: session.accessToken })
+    return data.userId === session.userId && data.kind === 'human' &&
+      data.state === 'active' && data.role === 'organization_admin'
+  } catch (e) {
+    // Non-admins cannot read even their own membership. Never infer this grant from other roles.
+    signal.throwIfAborted()
+    if (e instanceof TypeError || (e instanceof ApiError && [403, 404].includes(e.status))) return false
+    throw e
+  }
+}
+
+export function scopedRequest(signal: AbortSignal, session: Schema['Session'], root: string,
+  onDenied: (error: ApiError) => void): WorkspaceRequest {
+  return async (path, options) => {
+    signal.throwIfAborted()
+    const resource = path.split('?')[0]
+    const unsafe = (resource !== '' && !resource.startsWith('/')) || /[\\#%\s]|(?:^|\/)\.{1,2}(?:\/|$)/.test(resource)
+    if (unsafe || (!root && !['/organizations', '/master-key', '/master-key/rotate'].includes(resource)))
+      throw new ApiError(400)
+    try {
+      return await request(signal, root + path, { ...options, token: session.accessToken })
+    } catch (e) {
+      if (!signal.aborted && e instanceof ApiError && [401, 403, 404].includes(e.status)) onDenied(e)
+      throw e
+    }
+  }
+}
 
 // A public grant is bound to one report. Keep it and its uploads across uncertain retries only.
 export function reportSender(signal: AbortSignal, space: string,

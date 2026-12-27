@@ -1,0 +1,35 @@
+.monitor h2,
+.monitor p,
+.monitor-list {
+  margin: 0;
+}
+.monitor h2 {
+  margin-inline-end: auto;
+  font-size: 18px;
+}
+.monitor-list {
+  list-style: none;
+  padding: 0;
+  font-variant-numeric: tabular-nums;
+}
+.monitor-list li {
+  display: grid;
+  grid-template-columns: minmax(10rem, 1fr) minmax(0, 2fr) auto;
+  align-items: start;
+  border-top: 1px solid var(--color-border);
+  padding-block: 16px;
+  gap: 12px;
+}
+.monitor-list li > div:first-of-type {
+  color: #495c70;
+}
+.monitor-list button {
+  min-height: 32px;
+  padding-block: 4px;
+}
+@media (max-width: 68rem) {
+  .monitor-list li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+}

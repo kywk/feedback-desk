@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { acceptanceSender, ApiError, directory, publicDetail, reportSender, request, ticketRequest, verify } from './src/unified/api.ts'
-import { permitted, publicRoute, resolve } from './src/unified/routes.ts'
+import { acceptanceSender, ApiError, directory, organizationAdmin, scopedRequest, publicDetail, reportSender, request, ticketRequest, verify } from './src/unified/api.ts'
+import { homeSections, permitted, preferredPage, publicRoute, resolve } from './src/unified/routes.ts'
 
 const space = crypto.randomUUID()
 const org = crypto.randomUUID()
@@ -303,4 +303,78 @@ test('引用原單只列可見外部來源，依工作區綁定去重，撤權�
     if (path.includes('?')) throw new ApiError(403)
     return send(path)
   }, signal), { status: 403 })
+})
+
+test('U8 報表、執行紀錄、AI 任務及預設頁逐一核對所有工作區角色組合', () => {
+  const roles = ['developer', 'reviewer', 'viewer', 'reporter', 'workspace_admin']
+  for (let mask = 1; mask < 32; mask++) {
+    const selected = roles.filter((_, i) => mask & (1 << i))
+    const allowed = permitted(selected, false)
+    for (const [page, grant] of [['metrics', 7], ['runs', 16], ['tasks', 1], ['settings', 16], ['system', 0]]) {
+      const visible = Boolean(mask & grant)
+      assert.equal(allowed.has(page), visible)
+      assert.equal(preferredPage(allowed, page), visible ? page : 'home')
+      assert.equal(!!resolve('#/' + space + '/' + page, space, allowed), visible)
+    }
+    for (const { actions } of homeSections(allowed)) {
+      for (const [, page, filter] of actions) {
+        const hash = '#/' + space + '/' + page + (filter ? '?filter=' + filter : '')
+        assert.equal(resolve(hash, space, allowed)?.page, page)
+      }
+    }
+  }
+})
+
+test('U8 管理分區禁止跨權限直連，平台權限不授予組織或工作區管理', () => {
+  const platform = permitted(['viewer'], true)
+  const manager = permitted(['reporter'], false, true)
+  const admin = permitted(['workspace_admin'], false)
+  const route = (key, allowed, orgAdmin = false) => resolve('#/' + space + '/' + key, space, allowed, orgAdmin)
+  for (const name of ['members', 'integration']) {
+    assert.equal(route('system?filter=' + name, platform), undefined)
+    assert.equal(route('system?filter=' + name, manager, true).filter, name)
+  }
+  assert.equal(route('system?filter=vault', platform).filter, 'vault')
+  assert.equal(route('settings?filter=policy', manager, true), undefined)
+  assert.equal(route('settings?filter=vault', admin), undefined)
+  assert.equal(route('settings', admin).filter, 'workspace')
+  assert.equal(route('metrics?filter=usage', platform).filter, 'usage')
+})
+
+test('U8 組管以目前組織本人的有效人員紀錄為準', async t => {
+  const row = { userId, kind: 'human', state: 'active', role: 'organization_admin' }
+  let result = row
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.equal(url, '/api/v1/organizations/' + org + '/members/' + userId)
+    return typeof result === 'number' ? new Response(null, { status: result }) : Response.json(result)
+  })
+  assert.equal(await organizationAdmin(signal, session, org), true)
+  for (result of [403, 404, { ...row, userId: org }, { ...row, role: 'member' },
+    { ...row, kind: 'service' }, { ...row, state: 'disabled' }])
+    assert.equal(await organizationAdmin(signal, session, org), false)
+  result = 401
+  await assert.rejects(organizationAdmin(signal, session, org), { status: 401 })
+})
+
+test('U8 管理請求鎖定範圍、支援 204，拒絕後只通知一次且不自動重送', async t => {
+  const calls = [], denied = []
+  let status = 204
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(options.headers.get('Authorization'), 'Bearer ' + session.accessToken)
+    calls.push(url)
+    return new Response(null, { status })
+  })
+  const root = '/organizations/' + org
+  const send = scopedRequest(signal, session, root, e => denied.push(e.status))
+  const platform = scopedRequest(signal, session, '', e => denied.push(e.status))
+  for (const path of ['x', '/../other', '/%2e%2e/other', '/..\\other', '/.\n./other'])
+    await assert.rejects(send(path), { status: 400 })
+  await assert.rejects(platform(root), { status: 400 })
+  await send('', { method: 'PUT', expected: 204 })
+  await platform('/master-key/rotate', { method: 'POST', expected: 204 })
+  assert.deepEqual(calls, ['/api/v1' + root, '/api/v1/master-key/rotate'])
+  for (status of [404, 403, 401, 412])
+    await assert.rejects(send('/members?cursor=a%2Bb'), { status })
+  assert.deepEqual(denied, [404, 403, 401])
+  assert.equal(calls.length, 6)
 })

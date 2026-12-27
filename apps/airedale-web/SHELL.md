@@ -18,16 +18,16 @@
 
 ## 工作台接點
 
-在 [views.ts](src/unified/views.ts) 的 `workspacePage(ctx: PageContext)` 接入工作台。正式版只使用 `@airedale/airedale-client/unified` 型別。清單、看板與明細使用工作區請求，其餘未供應功能保留未開放提示，不產生示範案件或計數。
+[views.ts](src/unified/views.ts) 的 `content(ctx: AdminContext)` 掛載正式頁面。AdminContext 延伸工作台的 PageContext，合成預覽沿用原有介面。正式版使用 `@airedale/airedale-client/unified` 型別。
 
 - `#/{workspaceId}/{page}` 的頁名與角色映射見 [routes.ts](src/unified/routes.ts)。reports、todo、tickets、handoffs、reviews 可再接 `/{ticketId}`。首頁捷徑以 `?filter=` 傳入 waiting_input、waiting_confirmation、urgent、attention、usage。這些是畫面篩選意圖，須依操作契約轉成查詢。
 - 用 `ctx.go(page, filter?, ticketId?)` 導覽。新頁由外殼提供標題與焦點。清單若要在返回時恢復位置，可把捲動位置與非敏感的畫面選項保留在同一筆 history state。避免保存案件或草稿。
-- `ctx.request<T>('/tickets', options)` 自動限定目前工作區與 Bearer，回傳 data、etag。寫入依操作傳 method、body、expected、key、match。仍須由來源與服務端逐單驗權。401、403、404 清除目前工作階段。412 由功能頁封鎖舊寫入並要求重讀。
+- `ctx.request<T>('/tickets', options)` 自動限定目前工作區與 Bearer，回傳 data、etag。寫入依操作傳 method、body、expected、key、match。仍須由來源與服務端逐單驗權。401 清除工作階段。403、404 由子頁清除受影響內容或呈現合法空狀態，外殼重驗身分與權限，不重送原操作。角色變更或工作區已無權進入時返回選區。412 由功能頁封鎖舊寫入並要求重讀。
 - 換頁、切區、登出及失權會中止 `ctx.signal`，丟棄晚到結果。功能頁須一起取消自訂計時器與訂閱。視窗回焦、分頁恢復與前景每 60 秒重驗角色。
 
 ### 工作台驗收
 
-未掛載回 404 時仍套用外殼失權處理。清單每次讀 50 筆，只保留本頁資料與前頁游標。我的報案使用 `reportedByMe`，我的待辦與待人工介入可從決策佇列切到工單篩選，分別查本人受派及 `awaitingHuman`。重大及逾期入口使用 `criticalOrOverdue=true`，包含嚴重度 S1 或有效逾期案件。另可單獨查逾期或優先度 P0、P1。
+清單每次讀 50 筆，只保留本頁資料與前頁游標。我的報案使用 `reportedByMe`，我的待辦與待人工介入可從決策佇列切到工單篩選，分別查本人受派及 `awaitingHuman`。重大及逾期入口使用 `criticalOrOverdue=true`，包含嚴重度 S1 或有效逾期案件。另可單獨查逾期或優先度 P0、P1。
 
 - 開啟詳情先取得原單及全部可見對話，再用原單 ETag 和 updatedAt 推進已讀。412 須重新讀取。報案檢視排除內部對話及內部附件，所有檢視排除草稿附件。回覆與補件依原單授權顯示。
 - 清單與看板共用搜尋、來源、進度和未讀篩選。單頁返回重查原頁，歷史紀錄只存隨機識別，位置和查詢留在工作階段記憶體。附件可用左右鍵切換，Esc 先關預覽再關詳情或面板。
@@ -41,3 +41,12 @@
 - 工程師可指導 AI 無法判定的案件。報案人要求真人時，指派只改負責人。接手後可用本機規則草擬回覆，編修後存為團隊草稿。交回 AI 前須確認停止、釋放與對帳結果。
 - 審查人員須展開證據和決策影響、填寫理由。送出前重讀方案並核對輸入、政策和儲存庫基準。核准只記錄決策，不啟動修復。
 - 在隔離副本的 Web 目錄執行 `pnpm build:preview`，再執行 `node --test decisions.test.cjs`。沿用 `desk-browser.cjs` 的雙引擎、三種寬度和離線環境，僅提供預覽靜態檔。情境 11 使用記憶體合成資料，切換角色會清除草稿與指導內容。切到單頁可模擬收到停止與釋放收據，或在審查期間模擬方案改版。重整即重建情境。
+
+
+## U8-02 管理與營運
+
+- 選區時可依身分建立組織與首個工作區。組織管理權以目前組織的 `/members/{userId}` 查詢本人，須為啟用中的人員且具有 organization_admin。平台管理員可管理組織與主金鑰，無法由平台或工作區角色推定組織管理權。
+- `metrics` 限 developer、reviewer、viewer。AI 任務 `tasks` 限 developer。執行紀錄 `runs` 的來源健康、稽核與用量限 workspace_admin。個人設定保留來源帳號、個人權杖和預設首頁。首頁捷徑、側欄、網址與登入後的預設頁依同一組權限篩選，偏好失效時回首頁。
+- 工作區管理員可進入 `settings?filter=workspace|members|integration|providers|policy|identity`。原有來源管理保留在 `sources`。組織管理員可進入 `system?filter=workspace|members|integration|vault`。只有平台管理權時系統管理僅開放 workspace 與 vault 分區，分區內依實際身分限制操作。未指定分區時顯示概況與範本。
+- `ctx.orgRequest` 固定目前組織，`ctx.request` 固定目前工作區，空字串指向該資源本身。`ctx.platformRequest` 限組織集合與主金鑰操作。權限或目錄異動可用 `ctx.refreshDirectory()` 返回選區重讀，`ctx.reload()` 重驗本頁，`ctx.invalidate()` 清除登入狀態。
+- 在 Web 目錄以 Node 26 執行 `node --test shell.test.mjs`，涵蓋 31 種非空工作區角色組合、分區直連、組管辨識、失權通知與路徑限制。

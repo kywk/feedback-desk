@@ -42,9 +42,10 @@ export const Sidebar = defineComponent({
     preferenceKey: { type: String, default: 'airedale.sidebar' },
     organizations: { type: Array as PropType<Option[]>, required: true },
     spaceName: String,
+    canChoose: Boolean,
     spaces: { type: Array as PropType<Option[]>, required: true },
   },
-  emits: ['go', 'org', 'space', 'logout'],
+  emits: ['go', 'org', 'space', 'logout', 'choose'],
   setup(p, { emit, slots }) {
     const mobile = matchMedia('(max-width:960px)')
     const wide = matchMedia('(min-width:1280px)')
@@ -113,6 +114,7 @@ export const Sidebar = defineComponent({
     const choices = () => [
       select('組織', p.org, p.organizations, (v) => emit('org', v)),
       select('工作區', p.space, p.spaces, (v) => emit('space', v)),
+      p.canChoose && button('返回選區管理', () => emit('choose')),
     ]
     const nav = (small: boolean) =>
       h('nav', { class: ['rail', { compact: small }], 'aria-label': '主導覽' }, [

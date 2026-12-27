@@ -1,0 +1,45 @@
+.metrics-group p {
+  color: var(--color-text-secondary);
+  margin: 4px 0 12px;
+}
+.metrics-group table {
+  border-collapse: collapse;
+  width: 100%;
+  table-layout: fixed;
+  font-variant-numeric: tabular-nums;
+}
+.metrics-group :is(th, td) {
+  padding: 12px 8px;
+  text-align: right;
+}
+.metrics-group th:first-child {
+  width: 32%;
+  text-align: left;
+}
+.metrics-group thead {
+  background: var(--color-brand-subtle);
+}
+.metrics-group tbody tr + tr {
+  border-top: 1px solid var(--color-border);
+}
+.metrics-group td:first-of-type {
+  font-weight: 600;
+}
+.metrics-track {
+  display: block;
+  height: 6px;
+  margin-top: 4px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--color-brand-subtle);
+}
+.metrics-track span {
+  display: block;
+  height: 100%;
+  background: var(--color-brand-primary);
+}
+@media (max-width: 560px) {
+  .metrics-group :is(th, td) {
+    padding: 8px 4px;
+  }
+}

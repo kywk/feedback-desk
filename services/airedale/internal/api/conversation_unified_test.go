@@ -79,7 +79,7 @@ func TestServiceExpiryObjection(t *testing.T) {
 		{"reopened", "paused", "owner", "unresolved", false},
 	} {
 		t.Run(tc.status+"_"+tc.control+"_"+tc.reporter+"_"+tc.action, func(t *testing.T) {
-			current := object{"status": tc.status, "control": tc.control, "reporterRef": tc.reporter}
+			current := object{"sourceKind": "builtin", "status": tc.status, "control": tc.control, "reporterRef": tc.reporter}
 			if tc.status == "expired" || tc.status == "closed" {
 				current["sourceState"], current["completedAt"], current["progress"] = "closed", "now", "completed"
 			}

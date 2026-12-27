@@ -2,9 +2,9 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
-## U3-01 本機掛載狀態
+## U3-02 本機掛載狀態
 
-169 個 HTTP 操作中，**60 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**109 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，仍為 `planned`。兩種狀態均不表示實站可用。
+169 個 HTTP 操作中，**67 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**102 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。兩種狀態均不表示實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -19,7 +19,8 @@
 | 內建報案與查詢 | `startPublicReport`、`createPublicTicket`、`createTicket`、`readTicket`、`listTickets`、`updateTicket`、`deleteTicket`、`readOperation` |
 | 附件 | `startUpload`、`readUpload`、`uploadContent`、`completeUpload`、`listAttachments`、`downloadAttachment` |
 | 對話與草稿 | `postMessage`、`listMessages`、`editMessage`、`withdrawMessage`、`markRead`、`listDrafts`、`createDraft`、`updateDraft`、`actOnDraft` |
-| 確認與驗收 | `controlTicket`、`acceptTicket`、`listAcceptances` |
+| 接單與驗收 | `listHandoffs`、`supplementTicket`、`controlTicket`、`acceptTicket`、`listAcceptances` |
+| 狀態通知 | `createSubscription`、`readSubscription`、`revokeSubscription`、`listNotifications`、`replayNotification` |
 
 `x-status` 以路由為單位。隔離 PostgreSQL 已驗證本機登入、切換、撤權與服務權杖，OIDC 使用合成供應者。範本套用與外部帳號綁定仍待整合。保存政策的獨立授權測試不計入掛載。各操作的完整選項、用戶端與實站證據須分別驗收。
 
@@ -29,13 +30,19 @@
 
 工作區管理員以 updateWorkspace 設定 publicReporting 與 defaultProductId。未開放或未指定產品時，公開入口回 404。startPublicReport 無本文，每個工作區每個直連 IP 每分鐘最多 20 次。15 分鐘內可上傳並送出一單，首次回應提供 30 天限單 Bearer。相同操作鍵及內容重送 createPublicTicket 只回非機密收據。startPublicReport 和 startUpload 的一次性憑證不重發，同鍵回 409。
 
-createTicket 目前只受理 DirectReport。產品由工作區帶入，客端不得指定其他產品。更新後以 currentReport 顯示最新內容，original 保留首次提交的原文。清單游標綁定主體、工作區與篩選條件，內建單沒有外部 projectRef 或 component。控制動作目前只提供 request_confirmation。readOperation 只提供仍有原單權限的操作人查詢內建報案、對話、草稿及驗收收據。外部接入、訂閱通知與自動派工仍待後續波次。
+createTicket 目前只受理 DirectReport。產品由工作區帶入，客端不得指定其他產品。更新後以 currentReport 顯示最新內容，original 保留首次提交的原文。清單游標綁定主體、工作區與篩選條件，內建單沒有外部 projectRef 或 component。外部接入與自動派工仍待後續波次。
 
-## U3-01 MCP 可用範圍
+## U3-02 人工流程
+
+- controlTicket 支援 U3 的八個動作。claim 限未指派，assign 與 handoff 使用 listWorkspaceMembers 的 userId，僅能指派給有效開發者。交接本文限開發者查詢。share 不增加原單權限。takeover 轉人工並阻寫，assign 不解除暫停。
+- request_confirmation 需正式解答，可帶 preventAutoClose。每次重新提出都重算提醒。報案人可在開啟中的單要求 help。待確認或逾期結案後可用 unresolved 重開原單。逾期結案在清單為 closed，詳情 closureReason 為 expired。重開不自動解除封鎖。
+- 寫入前重讀 readTicket 的強 ETag。403 停止寫入，412 重新檢視最新狀態，均不得自動重送。readOperation 限原操作人，重驗原單或訂閱權限。
+
+## U3-02 MCP 可用範圍
 
 兩個入口都用 POST，操作鍵與修訂放在工具參數，拒絕額外的 Idempotency-Key 與 If-Match 標頭。`local` 表示已掛載入口，`x-wave` 仍標出業務工具預計供應的波次。
 
-- 報案只走 `/mcp`。每次重驗工作區 api／cli 權杖與成員資格，另須 `mcp`。具 reporter、developer、reviewer 或 viewer 角色可為自己申請此範圍，用於握手和查詢獲准工具。一般工單權杖不得代用。讀取工具另需 tickets:read，寫入另需 tickets:write。目前供應 create_ticket、read_ticket、list_messages、post_message、edit_message、withdraw_message、accept_ticket 與開發者的 request_confirmation。read_ticket 的文字結果含 etag，寫入帶回 ifMatch。supplement_ticket 仍待 U3-02。
+- 報案只走 `/mcp`。每次重驗工作區 api／cli 權杖與成員資格，另須 `mcp`。具 reporter、developer、reviewer 或 viewer 角色可為自己申請此範圍，用於握手和查詢獲准工具。一般工單權杖不得代用。讀取工具另需 tickets:read，寫入另需 tickets:write。目前供應 create_ticket、read_ticket、list_messages、post_message、edit_message、withdraw_message、supplement_ticket、accept_ticket 與開發者的 request_confirmation。read_ticket 的文字結果含 etag，寫入帶回 ifMatch。supplement_ticket 要帶 body，可附 attachmentIds，與 HTTP 補件共用收據。
 - 領件只走 `/api/v1/agents/claims`。U4 配對驗證尚未交付，連探索也拒絕。工作區權杖、登入工作階段均不能領件。
 - Bridge 的 `-endpoint` 指向完整領件 URL。配對用 `-pair -instance-ref <UUIDv7>` 和標準輸入的一次性碼，送往同站 `/api/v1/agent-pairings/exchange`。清理送往同站 `/api/v1/agents/cleanup`，重送沿用 releaseRef 作為冪等鍵，取得 202 和 reconciling 收據才移除待送紀錄。這兩條路由仍為 planned，只用合成服務驗證接線。
 
@@ -98,7 +105,8 @@ import type { CreateTicket, WorkflowEvent } from '@airedale/airedale-client/unif
 1. x-access 是最低操作身分。每次取主體用途、組織、工作區、產品、來源綁定、原單及可見範圍的交集。管理權不授予原單權，服務身分不得互動登入或核准。限單 Bearer 只讀寫本人該單獲准內容，不得列舉。先驗權再查收據或回快取。時效、失權、切換、收回及來源關閉須阻擋晚到寫入。
 2. Idempotency-Key 依主體、工作區、操作、目標隔離，登入綁交易。內容和預期版本相同回原收據，異內容 409，不重發明文憑證。既有資源用對應 GET 的強 ETag，工單動作用 readTicket，任務取消用 readTask，對帳用 readOperation。缺少 428，過期 412。租約 ACK 另核對有效租約、原收據與資料庫時間，失租 409 lease_lost。
 3. 400 格式、401 未驗證、403 已知目標禁止、404 不可見、413 超限、422 語意不符。429 或 503 依 Retry-After 或退避原鍵重試。結果不明先對帳。拒絕重複鍵，錯誤與日誌不回顯原文、憑證或可用網址。202 只表示持久受理。收據、狀態、稽核與 Outbox 同交易。
-4. 來源事件依組織、工作區、綁定、事件 ID 去重，異內容 409。SourceEvent 的 bindingId 即受信任綁定所解析的 connectionId。外部事件只提示重讀。WorkflowEvent 是內部事件。外送 StatusNotification 只到驗證且獲授權的端點，簽章覆蓋時間戳與原始本文，驗時間窗後依事件識別去重並回查。撤權停送，重播不換事件 ID。簽章演算法、時窗及金鑰輪替在 U3 串接前固定。
+4. 來源事件依組織、工作區、綁定、事件 ID 去重，異內容 409。SourceEvent 的 bindingId 即受信任綁定所解析的 connectionId。外部事件只提示重讀。WorkflowEvent 是內部事件。外送 StatusNotification 只到驗證且獲授權的端點，簽章覆蓋時間戳與原始本文，驗時間窗後依事件識別去重並回查。撤權停送，重播不換事件 ID。外送限 HTTPS 或本機迴環 HTTP，禁轉址。僅 204 視為成功。
+5. 端點以 secret_ref 對應 `AIREDALE_WEBHOOK_KEY_<secret_ref>`，金鑰至少 32 位元組。以 UTC RFC3339Nano 的 X-Timestamp、半形句點及原始本文串接，計算 HMAC-SHA256。X-Signature 使用 `sha256=` 加小寫十六進位值。接收端以固定時間比對並拒絕超過正負五分鐘的請求。輪替時先讓接收端接受新舊金鑰，再切換外送端參照，超過時間窗後移除舊金鑰。
 
 ### U1-03 工作區切換
 

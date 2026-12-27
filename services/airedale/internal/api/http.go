@@ -100,6 +100,7 @@ func handler(p *pgxpool.Pool) http.Handler {
 	registerUploads(route)
 	registerConversation(route)
 	registerWorkflow(route)
+	registerNotifications(route)
 	return mux
 }
 
@@ -210,7 +211,7 @@ var uuid = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-
 func (q *request) parse(w http.ResponseWriter) {
 	r := q.r
 	require(r.Method != "HEAD", 405)
-	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId"} {
+	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId"} {
 		if v := r.PathValue(k); v != "" {
 			require(uuid7.MatchString(v), 400)
 			r.SetPathValue(k, strings.ToLower(v))
@@ -356,7 +357,7 @@ func fields(m object, required, optional string) {
 		case "confirmationPolicy":
 			policy, ok := v.(object)
 			require(ok && len(policy) == 2 && policy["expireAfterDays"] != nil && policy["reminderDays"] != nil, 400)
-		case "shared", "publicReporting", "autoTriage":
+		case "preventAutoClose", "shared", "publicReporting", "autoTriage":
 			_, ok := v.(bool)
 			require(ok, 400)
 		default:

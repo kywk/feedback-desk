@@ -45,6 +45,7 @@ func (q *request) event(tid string, rev int64, kind string, message any, payload
 	q.exec(`INSERT INTO report_events(id,organization_id,workspace_id,report_id,revision,kind,actor_ref,occurred_at,message_id,payload)
  VALUES($1,$2,$3,$4,$5,$6,$7,clock_timestamp(),$8,$9)`, id(), q.org, q.ws, tid, rev, kind, q.actor, message, payload)
 	q.exec("UPDATE tickets SET source_revision=$2 WHERE id=$1", tid, strconv.FormatInt(rev, 10))
+	q.enqueueNotifications(tid, rev, kind)
 }
 
 // Upload IDs become attachment IDs. V1's trigger consumes the upload in
@@ -154,17 +155,18 @@ func detail(q *request) {
 	require(current["sourceState"] != "closed" && (q.kind != "service" || current["control"] == "active"), 409)
 	var revision int64
 	if deleting {
-		check(q.row("UPDATE reports SET deleted_at=clock_timestamp(),status='deleted',revision=revision+1 WHERE id=$1 RETURNING revision", tid).Scan(&revision))
+		check(q.row("UPDATE reports SET deleted_at=clock_timestamp(),status='deleted',confirmation_started_at=NULL,revision=revision+1 WHERE id=$1 RETURNING revision", tid).Scan(&revision))
 		q.exec("UPDATE tickets SET control='paused',write_blocked=true,control_version=control_version+1 WHERE id=$1", tid)
 		q.event(tid, revision, "ticket.deleted", nil, object{})
 	} else {
 		require(hash(current["latest"]) != hash(q.input), 422)
 		check(q.row(`UPDATE reports SET issue_type=m->>'issueType',priority=m->>'priority',labels=ARRAY(SELECT jsonb_array_elements_text(m->'labels')),
  reporter_name=m->>'reporterName',environment_name=m#>>'{environment,name}',environment_version=m#>>'{environment,version}',
+ confirmation_started_at=NULL,status=CASE WHEN status='waiting' THEN 'in_progress' ELSE status END,
  page_url=m->>'pageUrl',category=m->>'category',revision=revision+1,latest_activity_at=clock_timestamp()
  FROM (SELECT $2::jsonb m) input WHERE id=$1 RETURNING revision`, tid, q.input).Scan(&revision))
 		q.claim(tid, revision)
-		q.exec("UPDATE tickets SET input_revision='i'||(substring(input_revision FROM 2)::bigint+1) WHERE id=$1", tid)
+		q.confirmationControl(tid, "supplement", inputProgress(current))
 		q.event(tid, revision, "ticket.updated", nil, q.input)
 	}
 	q.record(tid)

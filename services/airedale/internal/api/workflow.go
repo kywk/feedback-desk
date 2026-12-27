@@ -1,6 +1,8 @@
 package api
 
 func registerWorkflow(add routes) {
+	add("GET /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/handoffs", "listHandoffs", handoffs)
+	add("POST /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/supplements", "supplementTicket", workflow)
 	add("POST /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/actions", "controlTicket", workflow)
 	add("POST /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/acceptance", "acceptTicket", workflow)
 	add("GET /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/acceptance", "listAcceptances", history)
@@ -18,7 +20,6 @@ func history(q *request) {
 	q.authorize("tickets:read")
 	tid := q.r.PathValue("ticketId")
 	q.requireReporter(q.readTicket(tid))
-	q.etag = ""
 	items := collect[object](q, `SELECT jsonb_strip_nulls(jsonb_build_object('id',id,'outcome',outcome,'reporterRef',reporter_ref,'revision',revision::text,'comment',comment,'occurredAt',created_at))
  FROM report_acceptances WHERE report_id=$1 AND id::text>$2 ORDER BY id LIMIT $3`, tid, q.cursor(), q.limit+1)
 	q.page(items, "id")
@@ -26,6 +27,7 @@ func history(q *request) {
 		delete(m, "id")
 		q.presentReporter(m)
 	}
+	q.tag(q.output)
 }
 
 func requireOpenReport(current object) {
@@ -37,44 +39,119 @@ func requireOpenReport(current object) {
 	}
 }
 
-func workflow(q *request) {
-	q.authorize("tickets:write")
-	tid := q.r.PathValue("ticketId")
-	current := q.readTicket(tid)
-	var action string
+func handoffs(q *request) {
+	q.authorize("tickets:read")
+	require(q.editor(), 403)
+	items := collect[object](q, `SELECT jsonb_strip_nulls(jsonb_build_object('handoffId',h.id,'authorRef',h.author_id,
+ 'authorName',u.display_name,'occurredAt',h.created_at,'body',h.body,'assigneeId',o2.user_id))
+ FROM handoff_notes h JOIN workspace_members w ON w.id=h.author_id
+ JOIN organization_members o ON o.id=w.member_id JOIN users u ON u.id=o.user_id
+ LEFT JOIN workspace_members a ON a.id=h.assignee_id LEFT JOIN organization_members o2 ON o2.id=a.member_id
+ WHERE h.report_id=$1 AND h.id::text>$2 ORDER BY h.id LIMIT $3`, q.r.PathValue("ticketId"), q.cursor(), q.limit+1)
+	q.page(items, "handoffId")
+	q.tag(q.output)
+}
+
+func (q *request) workflowAction(current object) string {
 	switch q.op {
 	case "acceptTicket":
 		q.requireReporter(current)
 		fields(q.input, "outcome", "comment")
-		action = q.input["outcome"].(string)
+		action := q.input["outcome"].(string)
 		choices([]string{action}, "resolved unresolved help")
+		return action
+	case "supplementTicket":
+		if !q.editor() {
+			q.requireReporter(current)
+		}
+		fields(q.input, "body", "attachmentIds")
+		return "supplement"
 	case "controlTicket":
 		require(q.editor(), 403)
-		fields(q.input, "action body", "")
-		action = q.input["action"].(string)
-		require(action == "request_confirmation", 400)
-	default:
-		require(false, 400)
+		action, _ := q.input["action"].(string)
+		switch action {
+		case "assign":
+			fields(q.input, "action assigneeId", "")
+		case "handoff":
+			fields(q.input, "action assigneeId body", "")
+		case "share":
+			fields(q.input, "action shared", "")
+		case "request_confirmation":
+			fields(q.input, "action body", "preventAutoClose")
+		case "claim", "takeover", "close", "reopen":
+			fields(q.input, "action", "")
+		default:
+			require(false, 400)
+		}
+		return action
 	}
+	require(false, 400)
+	return ""
+}
+
+// Public assignee IDs come from listWorkspaceMembers. Persist the scoped
+// membership key only after checking that the developer is still active.
+func (q *request) assignee(action string, current object) any {
+	switch action {
+	case "claim":
+		require(current["assigneeId"] == nil, 409)
+		return q.member
+	case "takeover":
+		return q.member
+	case "assign", "handoff":
+		user := q.input["assigneeId"].(string)
+		require(uuid7.MatchString(user), 400)
+		var member string
+		check(q.row(`SELECT w.id FROM workspace_members w JOIN organization_members o ON o.id=w.member_id
+ JOIN users u ON u.id=o.user_id JOIN member_roles r ON r.member_id=w.id
+ WHERE u.id=$1 AND u.kind='human' AND u.disabled_at IS NULL AND o.state='active'
+ AND w.state='active' AND r.role='developer' FOR SHARE OF w,o,u`, user).Scan(&member))
+		return member
+	}
+	return nil
+}
+
+func workflow(q *request) {
+	q.authorize("tickets:write")
+	tid := q.r.PathValue("ticketId")
+	current := q.readTicket(tid)
+	action := q.workflowAction(current)
 	q.status = 202
 	if q.replay(tid) {
 		return
 	}
 	q.precondition()
-	requireOpenReport(current)
+	if q.kind == "service" {
+		require(current["control"] == "active", 409)
+	}
+	if action == "reopen" {
+		require(current["sourceState"] == "closed", 409)
+	} else if action != "unresolved" || current["status"] != "expired" {
+		requireOpenReport(current)
+	}
 	status, progress, event := confirmationState(current, action)
+	member := q.assignee(action, current)
 	var rev int64
 	check(q.row(`UPDATE reports SET status=$2,revision=revision+1,
- completed_at=CASE WHEN $2='resolved' THEN clock_timestamp() END,
- latest_activity_at=clock_timestamp() WHERE id=$1 RETURNING revision`, tid, status).Scan(&rev))
+ completed_at=CASE WHEN $2 IN ('resolved','closed') THEN clock_timestamp() END,
+ confirmation_started_at=CASE WHEN $3='request_confirmation' THEN clock_timestamp() WHEN $2='waiting' THEN confirmation_started_at END,
+ reminded_days=CASE WHEN $3='request_confirmation' THEN '{}'::integer[] ELSE reminded_days END,
+ auto_close_blocked=coalesce($4,auto_close_blocked),assignee_id=coalesce($5,assignee_id),
+ shared=coalesce($6,shared),takeover=takeover OR $3='takeover',
+ latest_activity_at=clock_timestamp() WHERE id=$1 RETURNING revision`, tid, status, action, q.input["preventAutoClose"], member, q.input["shared"]).Scan(&rev))
 	stopping := q.confirmationControl(tid, action, progress)
-	if action == "request_confirmation" {
-		q.message(tid, rev, q.input["body"].(string), "public")
-	} else {
+	switch action {
+	case "request_confirmation", "supplement":
+		mid := q.message(tid, rev, q.input["body"].(string), "public")
+		q.attach(tid, rev, mid, nil, "public")
+	case "handoff":
+		q.exec(`INSERT INTO handoff_notes(id,organization_id,workspace_id,report_id,author_id,assignee_id,body)
+ VALUES($1,$2,$3,$4,$5,$6,$7)`, id(), q.org, q.ws, tid, q.member, member, q.input["body"])
+	case "resolved", "unresolved", "help":
 		q.exec(`INSERT INTO report_acceptances(id,organization_id,workspace_id,report_id,revision,reporter_ref,outcome,comment,receipt_id)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id(), q.org, q.ws, tid, rev, current["reporterRef"], action, q.input["comment"], q.receipt)
 	}
-	q.event(tid, rev, event, nil, object{})
+	q.event(tid, rev, event, nil, object{"action": action, "previousStatus": current["status"], "status": status, "progress": progress, "receiptId": q.receipt})
 	q.record(tid)
 	if stopping {
 		q.output["state"] = "stopping"
@@ -82,23 +159,29 @@ func workflow(q *request) {
 	q.finish(false)
 }
 
-// A reporter can close their own report directly. Only a pending answer
-// can be disputed or escalated. A new round never releases human control.
+func inputProgress(current object) string {
+	if current["control"] != "active" {
+		return "manual"
+	}
+	return "received"
+}
+
 func confirmationState(current object, action string) (status, progress, event string) {
 	switch action {
+	case "assign", "claim", "handoff", "share":
+		return current["status"].(string), current["progress"].(string), "ticket.updated"
 	case "request_confirmation":
 		return "waiting", "waiting_confirmation", "ticket.updated"
+	case "close":
+		return "closed", "completed", "ticket.closed"
 	case "resolved":
 		return "resolved", "completed", "ticket.closed"
-	case "unresolved":
-		require(current["status"] == "waiting", 409)
-		progress = "received"
-		if current["control"] != "active" {
-			progress = "manual"
-		}
-		return "reopened", progress, "ticket.reopened"
-	case "help":
-		require(current["status"] == "waiting", 409)
+	case "unresolved", "reopen":
+		require(action == "reopen" || current["status"] == "waiting" || current["status"] == "expired", 409)
+		return "reopened", inputProgress(current), "ticket.reopened"
+	case "supplement":
+		return "in_progress", inputProgress(current), "ticket.updated"
+	case "help", "takeover":
 		return "in_progress", "manual", "ticket.updated"
 	default:
 		require(false, 400)
@@ -107,18 +190,19 @@ func confirmationState(current object, action string) (status, progress, event s
 }
 
 func (q *request) confirmationControl(tid, action, progress string) bool {
-	// Lock the dispatch authority before inspecting attempts. The dispatch
-	// trigger takes a conflicting share lock, including on a late claim.
-	var version int64
-	check(q.row(`UPDATE tickets SET progress=$2,
- control=CASE WHEN $3='resolved' THEN 'paused'
+	// Fence dispatch before requesting cancellation. Reopening never implicitly
+	// returns a paused or manually controlled ticket to automation.
+	block := action == "resolved" || action == "close" || action == "help" || action == "takeover"
+	round := action == "unresolved" || action == "reopen"
+	q.exec(`UPDATE tickets SET progress=$2,
+ control=CASE WHEN $3 IN ('resolved','close') THEN 'paused' WHEN $3='takeover' THEN 'manual_takeover'
  WHEN $3='help' AND control<>'manual_takeover' THEN 'awaiting_human' ELSE control END,
- write_blocked=write_blocked OR $3 IN ('resolved','help'),
- control_version=control_version+CASE WHEN $3 IN ('resolved','help') THEN 1 ELSE 0 END,
- round=round+CASE WHEN $3='unresolved' THEN 1 ELSE 0 END,
- input_revision=CASE WHEN $3='unresolved' THEN 'i'||(substring(input_revision FROM 2)::numeric+1)::text ELSE input_revision END
- WHERE id=$1 RETURNING control_version`, tid, progress, action).Scan(&version))
-	if action != "resolved" && action != "help" {
+ write_blocked=write_blocked OR $4,
+ control_version=control_version+CASE WHEN $4 THEN 1 ELSE 0 END,
+ round=round+CASE WHEN $5 THEN 1 ELSE 0 END,
+ input_revision=CASE WHEN $5 OR $3='supplement' THEN 'i'||(substring(input_revision FROM 2)::numeric+1)::text ELSE input_revision END
+ WHERE id=$1`, tid, progress, action, block, round)
+	if !block {
 		return false
 	}
 	q.exec(`UPDATE task_attempts SET phase='stopping' WHERE task_id IN

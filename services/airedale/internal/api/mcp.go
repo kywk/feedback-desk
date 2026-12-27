@@ -81,6 +81,7 @@ var reportTools = []reportTool{
 	{"edit_message", "editMessage", "workspaceId ticketId idempotencyKey ifMatch commentId body", "", conversation},
 	{"withdraw_message", "withdrawMessage", "workspaceId ticketId idempotencyKey ifMatch commentId", "", conversation},
 	{"request_confirmation", "controlTicket", "workspaceId ticketId idempotencyKey ifMatch body", "", workflow},
+	{"supplement_ticket", "supplementTicket", "workspaceId ticketId idempotencyKey ifMatch body", "attachmentIds", workflow},
 	{"accept_ticket", "acceptTicket", "workspaceId ticketId idempotencyKey ifMatch acceptance", "", workflow},
 }
 
@@ -153,8 +154,11 @@ func (q *request) callTool(name string, args object) object {
 			q.input = args["acceptance"].(object)
 		case "controlTicket":
 			q.input = object{"action": "request_confirmation", "body": args["body"]}
-		case "postMessage":
-			q.input = object{"body": args["body"], "visibility": "public"}
+		case "postMessage", "supplementTicket":
+			q.input = object{"body": args["body"]}
+			if tool.op == "postMessage" {
+				q.input["visibility"] = "public"
+			}
 			if files, ok := args["attachmentIds"]; ok {
 				q.input["attachmentIds"] = files
 			}
@@ -171,7 +175,7 @@ func (q *request) callTool(name string, args object) object {
 		q.status = 200
 		return object{"isError": false, "content": []object{{"type": "text", "text": string(b)}}}
 	}
-	require(name != "supplement_ticket", 403)
+
 	require(false, 400)
 	return nil
 }

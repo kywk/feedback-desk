@@ -166,6 +166,13 @@ func TestReportPostgres(t *testing.T) {
 			t.Fatal(filter)
 		}
 	}
+	current = tool("read_ticket", object{"ticketId": ticketID})
+	args := object{"ticketId": ticketID, "body": "new evidence", "ifMatch": current["etag"], "idempotencyKey": "supplement"}
+	supplement := tool("supplement_ticket", args)
+	if supplement["inputRevision"] != "i2" || tool("supplement_ticket", args)["receiptId"] != supplement["receiptId"] {
+		t.Fatal("supplement replay")
+	}
+	call(412, "POST", ws+"/tickets/"+ticketID.(string)+"/supplements", api, "", current["etag"].(string), object{"body": "stale"})
 	change("UPDATE source_bindings SET enabled=false WHERE kind='native'")
 	call(404, "GET", ws+"/operations/"+created["operationId"].(string), api, "", "", nil)
 	call(404, "POST", ws+"/tickets", api, "mcp", "", report)

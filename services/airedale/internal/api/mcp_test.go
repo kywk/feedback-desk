@@ -81,7 +81,7 @@ func TestMCPAccess(t *testing.T) {
 		t.Fatal("notification leaked principal")
 	}
 	store.kind = "api"
-	if got := run("reportMcp", token, list, 200).output; got["id"] != int64(1) || len(got["result"].(object)["tools"].([]object)) != 7 {
+	if got := run("reportMcp", token, list, 200).output; got["id"] != int64(1) || len(got["result"].(object)["tools"].([]object)) != 8 {
 		t.Fatal("unavailable tools")
 	}
 	run("reportMcp", token, strings.Replace(init, "2025-06-18", "old", 1), 400)

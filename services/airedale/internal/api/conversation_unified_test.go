@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -37,7 +38,7 @@ func TestConfirmationState(t *testing.T) {
 		{"waiting", "active", "unresolved", "reopened", "received", "ticket.reopened"},
 		{"waiting", "manual_takeover", "unresolved", "reopened", "manual", "ticket.reopened"},
 		{"waiting", "active", "help", "in_progress", "manual", "ticket.updated"},
-		{"open", "active", "help", "", "", ""}, {"open", "active", "unresolved", "", "", ""},
+		{"open", "active", "help", "in_progress", "manual", "ticket.updated"}, {"open", "active", "unresolved", "", "", ""},
 		{"closed", "paused", "resolved", "", "", ""}, {"resolved", "paused", "request_confirmation", "", "", ""},
 	} {
 		t.Run(tc.status+"_"+tc.action, func(t *testing.T) {
@@ -139,7 +140,8 @@ func TestConversationPostgres(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	member := ws + "/members/" + get("/me", team)["userId"].(string)
+	devID := get("/me", team)["userId"].(string)
+	member := ws + "/members/" + devID
 	get(member, manager)
 	call(200, "PUT", member, manager, "", tag, object{"roles": []string{"developer"}})
 	team = login(dev)
@@ -213,7 +215,72 @@ func TestConversationPostgres(t *testing.T) {
 	if len(items("/messages", reporter)) != 0 || len(items("/attachments", team)) != 0 {
 		t.Fatal("withdraw")
 	}
+	claim := object{"action": "claim"}
+	call(428, "POST", path+"/actions", team, "", "", claim)
+	write(403, "POST", "/actions", reporter, claim)
+	get(path, team)
+	stale := tag
+	codes := make(chan int, 2)
+	for range 2 {
+		go func() {
+			r := httptest.NewRequest("POST", "/api/v1"+path+"/actions", bytes.NewBufferString(`{"action":"claim"}`))
+			r.Header.Set("Authorization", "Bearer "+team)
+			r.Header.Set("Idempotency-Key", id())
+			r.Header.Set("If-Match", stale)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			codes <- w.Code
+		}()
+	}
+	if a, b := <-codes, <-codes; !(a == 202 && b == 412 || a == 412 && b == 202) {
+		t.Fatalf("concurrent claim %d/%d", a, b)
+	}
+	write(409, "POST", "/actions", team, claim)
+	write(404, "POST", "/actions", team, object{"action": "assign", "assigneeId": ownerID})
+	write(202, "POST", "/actions", team, object{"action": "handoff", "assigneeId": devID, "body": "private"})
+	call(403, "GET", path+"/handoffs", reporter, "", "", nil)
+	if rows := items("/handoffs", team); len(rows) != 1 || rows[0].(object)["assigneeId"] != devID {
+		t.Fatal("handoff")
+	}
 	confirm := object{"action": "request_confirmation", "body": "verify"}
+	// The timer loses to a newer input. If expiry commits first, an
+	// objection requires the new ETag and opens a fresh round on the same ID.
+	overdue := call(202, "POST", ws+"/tickets", reporter, "", "", report)
+	expiredPath := ws + "/tickets/" + overdue["ticketId"].(string)
+	answer := func() {
+		get(expiredPath, team)
+		call(202, "POST", expiredPath+"/actions", team, "", tag, confirm)
+		get(expiredPath, reporter)
+	}
+	sweep := func() {
+		if err := runReminders(t.Context(), pool, fixture.org, fixture.ws, time.Now().Add(15*24*time.Hour)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	answer()
+	call(202, "POST", expiredPath+"/supplements", reporter, "", tag, object{"body": "new input"})
+	sweep()
+	if get(expiredPath, reporter)["sourceState"] == "closed" {
+		t.Fatal("stale expiry")
+	}
+	answer()
+	call(202, "POST", expiredPath+"/messages", reporter, "", tag, object{"body": "reply", "visibility": "public"})
+	sweep()
+	if get(expiredPath, reporter)["sourceState"] == "closed" {
+		t.Fatal("expired after reply")
+	}
+	answer()
+	beforeExpiry := tag
+	sweep()
+	objection := object{"outcome": "unresolved"}
+	call(412, "POST", expiredPath+"/acceptance", reporter, "", beforeExpiry, objection)
+	if get(expiredPath, reporter)["closureReason"] != "expired" {
+		t.Fatal("expiry")
+	}
+	reopened := call(202, "POST", expiredPath+"/acceptance", reporter, "", tag, objection)
+	if reopened["round"] != float64(2) || reopened["inputRevision"] != "i3" || reopened["control"] != "paused" {
+		t.Fatal("expired objection")
+	}
 	for _, outcome := range []string{"unresolved", "help", "resolved"} {
 		write(202, "POST", "/actions", team, confirm)
 		if outcome == "help" {
@@ -247,6 +314,16 @@ func TestConversationPostgres(t *testing.T) {
 		if outcome == "help" && (first["control"] != "awaiting_human" || first["state"] != "stopping") {
 			t.Fatal("help")
 		}
+		if outcome == "help" {
+			if tasks := get(path, reporter)["tasks"].([]any); len(tasks) != 1 || tasks[0].(object)["state"] != "stopping" {
+				t.Fatal("in-flight attempt")
+			}
+			assigned := write(202, "POST", "/actions", team, object{"action": "assign", "assigneeId": devID})
+			taken := write(202, "POST", "/actions", team, object{"action": "takeover"})
+			if assigned["control"] != "awaiting_human" || taken["control"] != "manual_takeover" || taken["state"] != "stopping" {
+				t.Fatal("takeover fence")
+			}
+		}
 		if outcome == "resolved" && first["control"] != "paused" {
 			t.Fatal("close")
 		}
@@ -256,6 +333,11 @@ func TestConversationPostgres(t *testing.T) {
 	}
 	write(409, "POST", "/messages", reporter, object{"body": "late", "visibility": "public"})
 	write(409, "POST", "/drafts", team, draft)
+	write(202, "POST", "/actions", team, object{"action": "reopen"})
+	write(202, "POST", "/actions", team, object{"action": "close"})
+	if row := get(path, reporter); row["closureReason"] != "manual" || len(row["timeline"].([]any)) < 10 {
+		t.Fatal("manual history")
+	}
 	get(member, manager)
 	call(200, "PUT", member, manager, "", tag, object{"roles": []string{"reporter"}})
 	call(404, "POST", path+"/messages", team, key, version, private)

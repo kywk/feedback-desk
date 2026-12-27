@@ -718,7 +718,7 @@ paths:
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/actions:
     post:
       operationId: controlTicket
-      x-local-actions: [request_confirmation]
+      x-local-actions: [assign, claim, handoff, takeover, close, reopen, share, request_confirmation]
       summary: 指派不解鎖。接手先阻寫再取消。交回與重試須停止、回收、對帳及重驗。方案決策限真人 Reviewer。
       parameters:
         - name: workspaceId
@@ -5495,7 +5495,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: read
@@ -8111,7 +8111,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - web
@@ -8266,7 +8266,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - web
@@ -8339,7 +8339,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
         - web
@@ -8415,7 +8415,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - web
@@ -8505,7 +8505,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
         - web
@@ -8601,7 +8601,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - web
@@ -18134,6 +18134,9 @@ components:
               type: string
               minLength: 1
               pattern: \S
+            preventAutoClose:
+              type: boolean
+              description: 工程師禁止本單逾期自動結案。省略時沿用既有設定。
           required:
             - action
             - body
@@ -19396,6 +19399,7 @@ webhooks:
     post:
       operationId: notifyTicketStatus
       summary: 簽章涵蓋時間戳與原始本文，核對時間窗後按事件去重並回查。
+      description: X-Signature 為 sha256= 加上 HMAC-SHA256 小寫十六進位值，輸入為 UTC RFC3339Nano 的 X-Timestamp、半形句點和原始本文。接收端拒絕時間差超過五分鐘的請求。
       security:
         - signature: []
       parameters:
@@ -19422,7 +19426,7 @@ webhooks:
       x-access: verified-endpoint
       x-acceptance:
         - E04
-      x-status: planned
+      x-status: local
 x-events:
   source:
     $ref: "#/components/schemas/SourceEvent"

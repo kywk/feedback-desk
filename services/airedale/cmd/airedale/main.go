@@ -53,5 +53,14 @@ func main() {
 	}
 	server := http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	telemetry.Instrument(&server)
+	scopes, err := parseSchedule(os.Getenv("AIREDALE_SCHEDULE_WORKSPACES"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if len(scopes) == 0 {
+		log.Print("AIREDALE_SCHEDULE_WORKSPACES unset: reminders and notification dispatch disabled")
+	} else {
+		go schedule(context.Background(), pool, scopes)
+	}
 	log.Fatal(server.ListenAndServe())
 }

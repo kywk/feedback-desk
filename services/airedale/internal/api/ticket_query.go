@@ -11,14 +11,14 @@ import (
 // Scope first. Internal messages, unpublished drafts and withdrawn files
 // must not affect a reporter's counts or unread status.
 const projection = `WITH visible AS (
- SELECT r.*,t.input_revision,t.source_revision,t.control,t.control_version,t.progress,t.round,
+ SELECT r.*,assignee.user_id AS assigned_user,t.input_revision,t.source_revision,t.control,t.control_version,t.progress,t.round,
  t.row_version AS ticket_version, b.id AS binding,
- CASE WHEN r.status IN ('resolved','closed') THEN 'closed' WHEN r.status='reopened' THEN 'reopened' ELSE 'open' END AS source_state,
- CASE WHEN r.status='reopened' THEN 'open' ELSE r.status END AS normalized,
+ CASE WHEN r.status IN ('resolved','closed','expired') THEN 'closed' WHEN r.status='reopened' THEN 'reopened' ELSE 'open' END AS source_state,
+ CASE WHEN r.status='reopened' THEN 'open' WHEN r.status='expired' THEN 'closed' ELSE r.status END AS normalized,
  greatest(r.latest_activity_at, t.updated_at, last_message.created_at) AS activity,
- t.due_at IS NOT NULL AND t.due_at<statement_timestamp() AND r.status NOT IN ('resolved','closed') AS overdue,
+ t.due_at IS NOT NULL AND t.due_at<statement_timestamp() AND r.status NOT IN ('resolved','closed','expired') AS overdue,
  coalesce(t.severity='S1',false) AS critical,
- t.control='awaiting_human' AND r.status NOT IN ('resolved','closed') AS awaiting,
+ t.control='awaiting_human' AND r.status NOT IN ('resolved','closed','expired') AS awaiting,
  coalesce(last_message.author_ref<>$1,r.reporter_ref<>$1) AND NOT EXISTS
  (SELECT FROM read_positions p WHERE p.report_id=r.id AND p.viewer_ref=$1 AND p.last_read_at>=coalesce(last_message.created_at,r.created_at)) AS unread,
  CASE WHEN $2 THEN r.status IN ('open','reopened','in_progress') AND coalesce(
@@ -27,6 +27,7 @@ const projection = `WITH visible AS (
  original.payload AS original, coalesce(edit.payload, original.payload) AS latest
  FROM reports r JOIN source_refs s ON s.report_id=r.id JOIN tickets t ON t.source_ref_id=s.id AND t.id=r.id
  JOIN source_bindings b ON b.id=s.binding_id AND b.enabled AND b.kind='native'
+ LEFT JOIN workspace_members aw ON aw.id=r.assignee_id LEFT JOIN organization_members assignee ON assignee.id=aw.member_id
  JOIN report_events original ON original.report_id=r.id AND original.kind='ticket.created'
  LEFT JOIN LATERAL (SELECT payload FROM report_events e WHERE e.report_id=r.id AND e.kind='ticket.updated'
  AND e.payload?'summary' ORDER BY sequence DESC LIMIT 1) edit ON true
@@ -36,7 +37,7 @@ const projection = `WITH visible AS (
  ) SELECT jsonb_strip_nulls(jsonb_build_object('ticketId',id,'displayKey',display_key,'summary',latest->>'summary',
  'sourceKind','builtin','sourceState',source_state,'sourceRevision',source_revision,'inputRevision',input_revision,
  'controlVersion',control_version,'round',round,'control',control,'progress',progress,'productId',product_id,
- 'reporterRef',reporter_ref,'status',status,'assigneeId',assignee_id,'completedAt',completed_at,'createdAt',created_at,
+ 'reporterRef',reporter_ref,'status',status,'assigneeId',assigned_user,'preventAutoClose',auto_close_blocked,'completedAt',completed_at,'createdAt',created_at,
  'updatedAt',activity,'latestActivityAt',activity,'shared',shared,'unread',unread,'original',original,'latest',latest,
  'version',CASE WHEN $2 THEN row_version::text ELSE source_revision END||'.'||ticket_version::text,
  'messageCount',(SELECT count(*) FROM messages m WHERE m.report_id=v.id AND m.deleted_at IS NULL AND ($2 OR m.visibility='public')),
@@ -51,7 +52,16 @@ func (q *request) visibility() []any {
 }
 
 func (q *request) readTicket(tid string) object {
+	if q.r.Method != "GET" && q.op != "readTicket" && q.op != "listMessages" {
+		// Lock before computing the ETag so a concurrent control or expiry
+		// cannot commit between validation and the report update.
+		var locked bool
+		check(q.row(`SELECT true FROM reports r JOIN tickets t ON t.id=r.id WHERE r.id=$1 AND r.deleted_at IS NULL FOR UPDATE OF r,t`, tid).Scan(&locked))
+	}
 	m := q.one(projection+"id=$4", append(q.visibility(), tid)...)
+	m["tasks"] = collect[object](q, `SELECT jsonb_build_object('taskId',t.id,'state','stopping','blocked',true)
+ FROM tasks t WHERE t.ticket_id=$1 AND EXISTS(SELECT FROM task_attempts a WHERE a.task_id=t.id AND a.phase='stopping')
+ ORDER BY t.id`, tid)
 	q.tag(m, q.actor, q.kind)
 	return m
 }
@@ -68,21 +78,48 @@ func (q *request) present(m object, detail bool) object {
 	switch m["progress"] {
 	case "completed":
 		waiting, next = "none", "案件已結案"
-		m["closureReason"] = "confirmed"
+		switch m["status"] {
+		case "expired":
+			m["closureReason"] = "expired"
+		case "closed":
+			m["closureReason"] = "manual"
+		default:
+			m["closureReason"] = "confirmed"
+		}
 	case "waiting_confirmation":
 		waiting, next = "reporter", "請確認處理結果"
+	case "manual":
+		next = "人工處理中"
+		if m["control"] == "awaiting_human" {
+			next = "等待人工接手"
+		}
 	}
-	if m["sourceState"] != "closed" && (q.kind == "session" || q.kind == "ticket" || slices.Contains(q.scopes, "tickets:write")) {
-		if (q.editor() || !q.team() || slices.Contains(q.roles, "reviewer")) && (q.kind != "service" || m["control"] == "active") {
+	canWrite := q.kind == "ticket" || (q.kind == "session" || slices.Contains(q.scopes, "tickets:write")) && canIssue(q.roles, []string{"tickets:write"})
+	reporter := m["reporterRef"] == q.actor
+	if m["sourceState"] == "closed" {
+		if canWrite && q.editor() {
+			actions = append(actions, "reopen")
+		}
+		if canWrite && reporter && m["status"] == "expired" && q.kind != "service" {
+			actions = append(actions, "unresolved")
+		}
+	} else if q.kind != "service" || m["control"] == "active" {
+		if canWrite || q.kind == "session" && slices.Contains(q.roles, "reviewer") {
 			actions = append(actions, "reply")
 		}
-		if q.editor() {
-			actions = append(actions, "request_confirmation")
+		if canWrite && q.editor() {
+			actions = append(actions, "assign", "handoff", "takeover", "close", "share", "request_confirmation")
+			if m["assigneeId"] == nil {
+				actions = append(actions, "claim")
+			}
 		}
-		if m["reporterRef"] == q.actor && (q.kind == "ticket" || canIssue(q.roles, []string{"tickets:write"})) {
-			actions = append(actions, "resolved")
+		if canWrite && (reporter || q.editor()) {
+			actions = append(actions, "supplement")
+		}
+		if canWrite && reporter {
+			actions = append(actions, "resolved", "help")
 			if m["status"] == "waiting" {
-				actions = append(actions, "unresolved", "help")
+				actions = append(actions, "unresolved")
 			}
 		}
 	}
@@ -91,17 +128,17 @@ func (q *request) present(m object, detail bool) object {
 		if m["latest"] != nil && hash(m["latest"]) != hash(m["original"]) {
 			m["currentReport"] = m["latest"]
 		}
-		m["waitingFor"], m["nextStep"], m["tasks"] = waiting, next, []object{}
-		timeline := []object{{"at": m["createdAt"], "progress": "received", "origin": "human", "text": "已收到報案"}}
-		if m["progress"] != "received" {
-			timeline = append(timeline, object{"at": m["updatedAt"], "progress": m["progress"], "origin": "human", "text": next})
-		}
-		m["timeline"] = timeline
+		m["waitingFor"], m["nextStep"] = waiting, next
+		m["timeline"] = q.timeline(m["ticketId"].(string))
 		delete(m, "status")
 	} else {
 		if m["status"] == "reopened" {
 			m["status"] = "open"
 		}
+		if m["status"] == "expired" {
+			m["status"] = "closed"
+		}
+		delete(m, "preventAutoClose")
 		delete(m, "original")
 		delete(m, "closureReason")
 	}
@@ -119,7 +156,7 @@ const listFilter = `($4::jsonb->>'status' IS NULL OR normalized=$4->>'status')
  AND (NOT $4?'control' OR control=$4->>'control')
  AND (NOT $4?'progress' OR progress=$4->>'progress')
  AND (NOT $4?'keyword' OR strpos(lower((latest->>'summary')||' '||(latest->>'description')||' '||display_key),lower($4->>'keyword'))>0)
- AND (NOT $4?'assigneeId' OR assignee_id::text=lower($4->>'assigneeId'))
+ AND (NOT $4?'assigneeId' OR assigned_user::text=lower($4->>'assigneeId'))
  AND (NOT $4?'issueType' OR issue_type=$4->>'issueType')
  AND (NOT $4?'priority' OR priority=$4->>'priority')
  AND (NOT $4?'label' OR ($4->>'label')=ANY(labels))
@@ -185,4 +222,23 @@ func tickets(q *request) {
 		items = []object{}
 	}
 	q.output["items"] = items
+}
+
+// Never project event payloads verbatim. Only public milestones enter the
+// reporter timeline, including a separate entry for each reopened round.
+func (q *request) timeline(tid string) []object {
+	return collect[object](q, `SELECT jsonb_build_object('at',occurred_at,'origin','human',
+ 'progress',coalesce(payload->>'progress',CASE kind WHEN 'ticket.closed' THEN 'completed'
+ WHEN 'ticket.reminded' THEN 'waiting_confirmation' ELSE 'received' END),
+ 'text',CASE kind WHEN 'ticket.created' THEN '已收到報案'
+ WHEN 'ticket.reopened' THEN '已重新開啟'
+ WHEN 'ticket.reminded' THEN '提醒確認處理結果'
+ WHEN 'ticket.closed' THEN CASE WHEN payload->>'closureReason'='expired' THEN '逾期結案'
+ WHEN payload->>'action'='resolved' THEN '已確認解決' ELSE '人工結案' END
+ ELSE CASE payload->>'action' WHEN 'request_confirmation' THEN '已提出解答，等待確認'
+ WHEN 'takeover' THEN '已由工程師接手' WHEN 'help' THEN '已要求人工協助'
+ WHEN 'supplement' THEN '已收到補件' WHEN 'claim' THEN '已接單'
+ WHEN 'assign' THEN '已指派' WHEN 'handoff' THEN '已交接' ELSE '已更新報案' END END)
+ FROM report_events WHERE report_id=$1 AND kind IN ('ticket.created','ticket.updated','ticket.reminded','ticket.closed','ticket.reopened')
+ ORDER BY sequence`, tid)
 }

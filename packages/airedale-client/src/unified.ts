@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 2a2c0ad868cc2d11cdbcb4da4b14e31678e322a2c7af403fab36b36c8dace5c8
+// SHA-256: faab8e8e09a4d563f4e87e4a0a9ebb9d04c8569b41084d14ef650698aab7eba6
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -2275,7 +2275,10 @@ export interface webhooks {
         };
         get?: never;
         put?: never;
-        /** 簽章涵蓋時間戳與原始本文，核對時間窗後按事件去重並回查。 */
+        /**
+         * 簽章涵蓋時間戳與原始本文，核對時間窗後按事件去重並回查。
+         * @description X-Signature 為 sha256= 加上 HMAC-SHA256 小寫十六進位值，輸入為 UTC RFC3339Nano 的 X-Timestamp、半形句點和原始本文。接收端拒絕時間差超過五分鐘的請求。
+         */
         post: operations["notifyTicketStatus"];
         delete?: never;
         options?: never;
@@ -4292,6 +4295,8 @@ export interface components {
             /** @enum {string} */
             action: "request_confirmation";
             body: string;
+            /** @description 工程師禁止本單逾期自動結案。省略時沿用既有設定。 */
+            preventAutoClose?: boolean;
         } | {
             /** @enum {string} */
             action: "close";

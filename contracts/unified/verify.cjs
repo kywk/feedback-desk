@@ -142,7 +142,7 @@ for (const op of maintenance) {
   op.operationId + ' requires mutual TLS on every authorization path')
 }
 const webhook = doc.webhooks.ticketStatus.post
-assert.equal(webhook['x-status'], 'planned', webhook.operationId)
+assert.equal(webhook['x-status'], 'local', webhook.operationId)
 assert.deepEqual(webhook.security, [{ signature: [] }])
 assert(webhook.parameters.some(p => p.required && p.name === 'X-Timestamp'))
 media(webhook.requestBody)
@@ -191,10 +191,11 @@ const actions = doc.components.schemas.Control.oneOf.flatMap(branch => {
   return action.enum || [action.const]
 })
 assert.deepEqual(Object.values(ops.get('controlTicket')['x-action-waves']).flat().sort(), actions.sort())
+assert.deepEqual(ops.get('controlTicket')['x-local-actions'], ops.get('controlTicket')['x-action-waves'].U3)
 const tools = ops.get('reportMcp')['x-tools']
 const names = doc.components.schemas.ReportingMcpRequest.oneOf.at(-1).properties.params.oneOf
 assert.deepEqual(names.map(x => x.properties.name.enum[0]).sort(), Object.keys(tools).sort())
 for (const target of Object.values(tools)) assert(ops.get(target)['x-callers'].includes('mcp'))
 require('./examples.cjs')({ doc, ops, compile, resolve })
 console.log('Unified contract:', ops.size, 'operations,', mounted.size, 'local,', ops.size - mounted.size,
-  'planned, 1 planned webhook,', manifestCount, 'mapped operations +', extra.size, 'historical routes')
+  'planned, 1 local webhook,', manifestCount, 'mapped operations +', extra.size, 'historical routes')

@@ -37,7 +37,7 @@ func (q *request) replay(target string) bool {
 
 func (q *request) record(resource string) {
 	switch q.op {
-	case "createTicket", "createPublicTicket", "postMessage", "acceptTicket", "controlTicket":
+	case "createTicket", "createPublicTicket", "postMessage", "acceptTicket", "controlTicket", "supplementTicket":
 		tid := q.r.PathValue("ticketId")
 		creating := tid == ""
 		if creating {
@@ -116,7 +116,10 @@ func readOperation(q *request) {
 		require(ok, 404)
 		var visible bool
 		check(q.row("SELECT true FROM messages WHERE id=$1 AND (visibility='public' OR $2)", mid, q.team()).Scan(&visible))
-	case "markRead", "acceptTicket", "updateTicket":
+	case "revokeSubscription", "replayNotification":
+		q.notificationReceipt(action, target)
+		return
+	case "markRead", "acceptTicket", "updateTicket", "supplementTicket":
 	default:
 		require(false, 404)
 	}

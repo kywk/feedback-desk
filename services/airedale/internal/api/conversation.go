@@ -94,9 +94,30 @@ func conversation(q *request) {
 	} else {
 		requireOpenReport(current)
 		public := visibility == "public"
+		// A reporter reply ends the no-response timer. Changing a supplement
+		// also fences work based on its previous body or attachments.
+		changedInput, answer := false, false
+		if public && mid != "" {
+			check(q.row(`SELECT EXISTS(SELECT FROM report_events e JOIN report_events c USING(report_id,revision)
+ WHERE e.report_id=$1 AND c.message_id=$2 AND c.kind='comment.created' AND e.payload->>'action'='supplement'),
+ EXISTS(SELECT FROM report_events c WHERE c.report_id=$1 AND c.message_id=$2 AND c.kind='comment.created'
+ AND c.revision=(SELECT max(revision) FROM report_events WHERE report_id=$1 AND payload->>'action'='request_confirmation'))`, tid, mid).Scan(&changedInput, &answer))
+		}
+		answered := current["status"] == "waiting" && (answer || changedInput || q.op == "postMessage" && current["reporterRef"] == q.actor)
 		var rev int64
 		check(q.row(`UPDATE reports SET revision=revision+CASE WHEN $2 THEN 1 ELSE 0 END,
- latest_activity_at=CASE WHEN $3 THEN clock_timestamp() ELSE latest_activity_at END WHERE id=$1 RETURNING revision`, tid, public, public && mid == "").Scan(&rev))
+ status=CASE WHEN $4 THEN 'in_progress' ELSE status END,
+ confirmation_started_at=CASE WHEN $4 THEN NULL ELSE confirmation_started_at END,
+ latest_activity_at=CASE WHEN $3 THEN clock_timestamp() ELSE latest_activity_at END WHERE id=$1 RETURNING revision`, tid, public, public && mid == "", answered).Scan(&rev))
+		if changedInput || answered {
+			action := "reply"
+			if changedInput {
+				action = "supplement"
+			}
+			progress := inputProgress(current)
+			q.confirmationControl(tid, action, progress)
+			q.event(tid, rev, "ticket.updated", nil, object{"action": action, "progress": progress, "receiptId": q.receipt})
+		}
 		switch q.op {
 		case "postMessage":
 			mid = q.message(tid, rev, q.input["body"].(string), visibility)

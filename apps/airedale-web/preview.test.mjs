@@ -134,11 +134,11 @@ test('Vite 預覽及正式模組分離，正式輸出不含情境或切換入口
       preview,
     )
     assert.equal(
-      modules.some((m) => m.endsWith('/src/api.ts')),
+      modules.some((m) => m.endsWith('/src/unified/api.ts')),
       !preview,
     )
     assert.equal(
-      chunks.some((c) => /airedale\.preview|模擬撤權|合成預覽/.test(c.code)),
+      chunks.some((c) => /airedale\.preview|模擬撤權|合成預覽|晨光實驗室|遠山設計|合成檔名/.test(c.code)),
       preview,
     )
   }

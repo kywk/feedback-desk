@@ -1,545 +1,276 @@
-import { computed, createApp, h, nextTick, ref, shallowRef, watch } from 'vue'
-import { album, ApiError, login, readTicket, submission, uuid, type Project, type Ticket } from './api'
-import { button, collection, date, detail, type View } from './tickets'
-import { useTicketPages } from './ticket-pages'
-import { picker, RowAlbum } from './media'
-import { openThread, thread } from './thread'
-import { choices, workflow } from './workflow'
-import { loginPoster } from '@airedale/ui'
+import { createApp, defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import '@airedale/ui/style.css'
-import mark from './brand/mark.svg'
-import art from './brand/login-art.png'
-import './style.css'
+import './unified/style.css'
+import { ApiError, directory, id, identity, request, uuid, verify, type Schema } from './unified/api.ts'
+import { button, select } from './unified/controls.ts'
+import { PublicEntry, type WorkspaceRequest } from './unified/intake.ts'
+import { Sidebar, groups } from './unified/navigation.ts'
+import { pages, pageFor, permitted, publicRoute, resolve, type Page } from './unified/routes.ts'
+import { content, defaultKey, loginView, title, type PageContext } from './unified/views.ts'
 
-const entries = ['公開報案', '限單查詢', '登入'] as const
-const paths = {
-  公開報案: 'M12 5v14M5 12h14',
-  限單查詢: 'M16 16l5 5M18 10a8 8 0 1 1-16 0 8 8 0 1 1 16 0',
-  登入: 'M14 4h6v16h-6M3 12h12M10 7l5 5-5 5',
-  案件: 'M4 5h16v14H4zM8 10h8M8 14h5',
-  新增報案: 'M12 5v14M5 12h14',
-}
-
-function icon(d: string) {
-  return h('svg', {
-    width: 20, height: 20, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
-    'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true,
-  }, [h('path', { d })])
-}
-
-type Screen = typeof entries[number] | '案件' | '新增報案' | '已受理'
-
-function field(label: string, name: string, attrs: Record<string, unknown> = {}) {
-  return h('label', { key: name }, [label, h(name === 'description' ? 'textarea' : 'input',
-    { name, required: true, autocomplete: 'off', ...attrs })])
-}
-
-const messages: Record<number, string> = {
-  400: '請確認輸入格式。', 401: '登入資訊或憑證無效，請重新確認。',
-  403: '目前無權執行此操作。', 404: '找不到專案或案件，或您沒有查看權限。',
-  409: '這次操作可能已受理，請先確認，避免重複送單。',
-  412: '案件已更新，請重新開啟。', 422: '請檢查欄位內容。',
-  413: '附件過大，請縮小後重試。', 428: '無法確認版本，請重新讀取。', 429: '操作過於頻繁，請稍後再試。',
-}
-
-createApp({
+const Shell = defineComponent({
   setup() {
-    const screen = ref<Screen>('公開報案')
-    const busy = ref(false)
+    const phase = ref<'login' | 'public' | 'busy' | 'choose' | 'workspace'>('login')
     const error = ref('')
-    const auth = shallowRef<Awaited<ReturnType<typeof login>>>()
-    const projects = shallowRef<Project[]>([])
-    const project = ref('')
-    const projectSelect = ref<HTMLSelectElement>()
-    const ticketPages = useTicketPages(cursor => auth.value!.ticketPage(project.value, cursor))
-    const { rows } = ticketPages
-    const pageSummary = ref<HTMLElement>()
-    const board = ref(false)
-    const view = ref<View>('詳情')
-    const selected = shallowRef<Awaited<ReturnType<typeof readTicket>>>()
-    const result = shallowRef<Awaited<ReturnType<ReturnType<typeof submission>>>>()
-    let pending: ReturnType<typeof submission> | undefined
-    const attachments = picker(() => { pending = undefined })
-    const conversation = shallowRef<Awaited<ReturnType<typeof thread>>>()
-    const currentProject = computed(() => projects.value.find(p => p.workspaceId === project.value))
-    const team = () => !!currentProject.value?.roles?.some(r => r !== 'reporter')
+    const entry = ref({ space: '', product: '', lookup: false })
+    const orgs = shallowRef<Schema['Organization'][]>([])
+    const spaces = shallowRef<Schema['WorkspaceSummary'][]>([])
+    const org = ref('')
+    const context = shallowRef<PageContext>()
+    let session: Schema['Session'] | undefined
+    let scope = new AbortController()
     let expiry: number | undefined
-    let opener: HTMLElement | undefined
+    let pending = location.hash
+    let checking = false
 
-    const notice = ref('')
-    const actions = workflow(run,
-      ticket => choices(ticket, currentProject.value?.roles ?? [], !auth.value, auth.value?.session.userId),
-      async ticket => {
-        if (selected.value?.data === ticket) return selected.value
-        if (!auth.value || !rows.value.some(row => row === ticket)) throw new ApiError(403)
-        return readTicket(project.value, ticket.ticketId, auth.value.token)
-      },
-      async (current, accepted) => {
-        notice.value = accepted ? '已受理驗收結果，請以最新案件狀態為準。' : '已記錄操作。'
-        const detailOpen = selected.value === current
-        const account = auth.value
-        const list = rows.value
-        if (detailOpen) {
-          conversation.value = undefined
-          selected.value = undefined
-        }
+    function replace(hash: string) {
+      history.replaceState(null, '', location.pathname + hash)
+    }
+    function focus() {
+      nextTick(() => {
+        const heading = document.querySelector('h1')
+        document.title = heading ? heading.textContent + '｜Airedale' : 'Airedale'
+        heading?.focus()
+      })
+    }
+    function resetPage() {
+      scope.abort()
+      scope = new AbortController()
+      context.value = undefined
+      checking = false
+      phase.value = 'busy'
+      error.value = ''
+      return scope.signal
+    }
+    function clear(message = '', redirect = true) {
+      resetPage()
+      clearTimeout(expiry)
+      session = undefined
+      orgs.value = []
+      spaces.value = []
+      org.value = ''
+      pending = ''
+      error.value = message
+      phase.value = 'login'
+      if (redirect) replace('#/login')
+      focus()
+    }
+    function fail(e: unknown) {
+      clear(e instanceof ApiError && [401, 403, 404, 412].includes(e.status)
+        ? '身分或工作區權限無法確認，請重新登入。' : '無法連線或驗證回應，請重新登入。')
+    }
+    async function transition(run: (signal: AbortSignal) => Promise<void>) {
+      const signal = resetPage()
+      try {
+        await run(signal)
+        if (!signal.aborted) focus()
+      } catch (e) {
+        if (!signal.aborted) fail(e)
+      }
+    }
+    function install(next: Schema['Session']) {
+      const remaining = Date.parse(next.expiresAt) - Date.now()
+      if (!(remaining > 0) || !next.accessToken || !next.userId || (session && next.userId !== session.userId))
+        throw new ApiError(401)
+      session = next
+      clearTimeout(expiry)
+      expiry = window.setTimeout(() => clear('工作階段已到期，請重新登入。'), remaining)
+    }
+    async function choose(signal: AbortSignal, organizationId: string) {
+      spaces.value = []
+      org.value = organizationId
+      if (organizationId) {
+        const path = '/organizations/' + id(organizationId) + '/workspaces'
         try {
-          const updated = await current.reload()
-          if (auth.value !== account || rows.value !== list) return
-          if (detailOpen) await load(updated)
-          else updateRow(updated.data)
+          const rows = await directory<Schema['WorkspaceSummary']>(signal, path, session!.accessToken)
+          signal.throwIfAborted()
+          spaces.value = rows.filter(row => row.organizationId === organizationId && uuid.test(row.workspaceId))
         } catch (e) {
-          ticketPages.clear()
+          // A platform administrator can list an organization without being a member.
+          if (signal.aborted || !(e instanceof ApiError) || ![403, 404].includes(e.status)) throw e
+          orgs.value = orgs.value.filter(o => o.organizationId !== organizationId)
+          org.value = ''
+        }
+      }
+      replace('#/choose')
+      phase.value = 'choose'
+    }
+    function login(body: Schema['LocalLogin'] | Schema['OidcCallback']) {
+      return transition(async signal => {
+        const path = 'login' in body ? '/auth/local' : '/auth/oidc/callback'
+        const { data } = await request<Schema['Session']>(signal, path, { method: 'POST', body })
+        signal.throwIfAborted()
+        install(data)
+        const rows = await directory<Schema['Organization']>(signal, '/organizations', data.accessToken)
+        signal.throwIfAborted()
+        orgs.value = rows
+        await choose(signal, rows[0]?.organizationId ?? '')
+      })
+    }
+    function oidc(providerId: string) {
+      return transition(async signal => {
+        const { data } = await request<Schema['OidcChallenge']>(signal, '/auth/oidc/start',
+          { method: 'POST', body: { providerId: id(providerId) } })
+        const url = new URL(data.authorizationUrl)
+        if (url.protocol !== 'https:' || !data.state || url.searchParams.get('state') !== data.state)
+          throw new ApiError(403)
+        signal.throwIfAborted()
+        location.assign(url)
+      })
+    }
+    function logout() {
+      const current = session!
+      clear()
+      transition(async signal => {
+        const { match } = await identity(signal, current)
+        await request(signal, '/auth/session', { method: 'DELETE', token: current.accessToken, match })
+        if (!signal.aborted) clear()
+      })
+    }
+    function enter(space: string) {
+      if (!spaces.value.some(row => row.workspaceId === space)) return clear()
+      transition(async signal => {
+        const current = session!
+        const { match } = await identity(signal, current)
+        const { data } = await request<Schema['Session']>(signal, '/auth/session/workspace', {
+          method: 'POST', token: current.accessToken, match, body: { workspaceId: space },
+        })
+        signal.throwIfAborted()
+        install(data)
+        await open(signal, space, pending)
+        pending = ''
+      })
+    }
+    function go(page: Page, filter?: string, ticketId?: string) {
+      const ctx = context.value
+      if (!ctx || !ctx.allowed.has(page)) return
+      const hash = '#/' + ctx.workspace.workspaceId + '/' + page + (ticketId ? '/' + id(ticketId) : '')
+        + (filter ? '?filter=' + encodeURIComponent(filter) : '')
+      history.pushState(null, '', hash)
+      route()
+    }
+    function scopedRequest(signal: AbortSignal, space: string, current: Schema['Session']): WorkspaceRequest {
+      const root = '/workspaces/' + space
+      return async (path, options) => {
+        signal.throwIfAborted()
+        const base = '/api/v1' + root
+        const target = new URL(base + path, location.origin)
+        if (!path.startsWith('/') || !target.pathname.startsWith(base + '/')) throw new ApiError(400)
+        try {
+          return await request(signal, root + path, { ...options, token: current.accessToken })
+        } catch (e) {
+          if (!signal.aborted && e instanceof ApiError && [401, 403, 404].includes(e.status)) fail(e)
           throw e
         }
-      }, ticket => {
-        if (selected.value?.data.ticketId === ticket.ticketId) {
-          conversation.value = undefined
-          selected.value = undefined
-          opener = undefined
-        }
-        rows.value = rows.value.filter(row => row.ticketId !== ticket.ticketId)
-        notice.value = '已刪除案件 ' + ticket.displayKey
-        // Wait for run() to re-enable the fieldset before restoring focus.
-        watch(busy, () => projectSelect.value?.focus(), { once: true, flush: 'post' })
-      })
-
-    function updateRow(data: Ticket) {
-      rows.value = rows.value.map(row => row.ticketId === data.ticketId ?
-        { ...row, ...data, assigneeId: data.assigneeId, assigneeName: data.assigneeName } : row)
-    }
-
-    watch([notice, busy], ([value, working], _, cleanup) => {
-      if (!value || working) return
-      const timer = setTimeout(() => { notice.value = '' }, 3000)
-      cleanup(() => clearTimeout(timer))
-    })
-
-    const menu = ref<'pages' | 'account'>()
-    function dismiss(restoreFocus = true) {
-      if (!menu.value) return
-      if (restoreFocus) document.querySelector<HTMLElement>('header [aria-expanded=true]')?.focus()
-      menu.value = undefined
-    }
-    function toggle(kind: 'pages' | 'account') {
-      if (menu.value === kind) return dismiss()
-      menu.value = kind
-      nextTick(() => document.querySelector<HTMLElement>('header .open button')?.focus())
-    }
-    document.addEventListener('click', event => {
-      if (event.target instanceof Element && !event.target.closest('header .open, header [aria-expanded]')) {
-        dismiss(document.activeElement === document.body || !!document.activeElement?.closest('header .open'))
-      }
-    }, true)
-    matchMedia('(max-width: 800px)').addEventListener('change', () => dismiss())
-
-    function navigate(target: Screen) {
-      dismiss()
-      if (busy.value) return
-      if (!auth.value) clearTimeout(expiry)
-      actions.clear()
-      notice.value = ''
-      conversation.value = undefined
-      selected.value = undefined
-      opener = undefined
-      result.value = undefined
-      pending = undefined
-      attachments.files.value = []
-      screen.value = target
-      error.value = ''
-    }
-
-    function clearSession() {
-      auth.value = undefined
-      projects.value = []
-      project.value = ''
-      ticketPages.clear()
-      board.value = false
-      busy.value = false
-      navigate('登入')
-    }
-
-    function deny(status: number) {
-      actions.clear()
-      notice.value = ''
-      conversation.value = undefined
-      selected.value = undefined
-      ticketPages.clear()
-      pending = undefined
-      if (auth.value && status === 401) clearSession()
-      if (result.value?.receipt) {
-        clearTimeout(expiry)
-        result.value = undefined
-        screen.value = '限單查詢'
       }
     }
-
-    function mediaError(e: unknown) {
-      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
-        deny(e.status)
-        error.value = messages[e.status]
-      } else error.value = '附件讀取失敗，請重新整理。'
-    }
-
-    async function run(action: () => Promise<void>) {
-      if (busy.value) return
-      if (auth.value && Date.parse(auth.value.session.expiresAt) <= Date.now()) return expire()
-      if (result.value?.receipt && Date.parse(result.value.receipt.expiresAt) <= Date.now()) {
-        deny(401)
-        error.value = messages[401]
-        return
+    async function open(signal: AbortSignal, space: string, hash: string) {
+      const current = session!
+      const { principal, workspace } = await verify(signal, current, org.value, space)
+      signal.throwIfAborted()
+      const allowed = permitted(workspace.roles, principal.platformAdmin)
+      let destination = resolve(hash, space, allowed)
+      if (!destination) {
+        const preferred = localStorage.getItem(defaultKey(current.userId, space)) as Page
+        const page = allowed.has(preferred) ? preferred : 'home'
+        destination = { page }
+        replace('#/' + space + '/' + page)
       }
-      busy.value = true
-      notice.value = ''
-      error.value = ''
-      try {
-        await action()
-      } catch (e) {
-        const status = e instanceof ApiError ? e.status : 0
-        if ([401, 403, 404, 412, 428].includes(status)) deny(status)
-        error.value = messages[status] || '無法確認結果，請稍後再試。'
-      } finally {
-        busy.value = false
-        if (auth.value && Date.parse(auth.value.session.expiresAt) <= Date.now()) expire()
-      }
+      context.value = { ...destination, workspace, principal, allowed, signal,
+        go: (...args) => { if (!signal.aborted) go(...args) },
+        request: scopedRequest(signal, space, current) }
+      phase.value = 'workspace'
     }
-
-    function scheduleExpiry() {
-      const deadline = auth.value?.session.expiresAt ?? result.value?.receipt?.expiresAt
-      if (!deadline) return
-      const delay = Date.parse(deadline) - Date.now()
-      if (delay > 0) expiry = window.setTimeout(scheduleExpiry, Math.min(delay, 2_147_483_647))
-      else if (auth.value) expire()
-      else {
-        deny(401)
-        error.value = messages[401]
+    function route() {
+      const hash = location.hash
+      const external = publicRoute(hash)
+      if (external) {
+        clear('', false)
+        replace(hash)
+        entry.value = external
+        phase.value = 'public'
+        focus()
+      } else if (!session || hash === '#/login') {
+        clear()
+        if (/^#\/[a-f0-9-]{36}\//i.test(hash)) pending = hash
+      } else if (hash === '#/choose' || !context.value) {
+        transition(signal => choose(signal, org.value))
+      } else {
+        const space = context.value.workspace.workspaceId
+        transition(signal => open(signal, space, hash))
       }
     }
-
-    function expire() {
-      if (busy.value) {
-        deny(403)
-        return
-      }
-      clearSession()
-      error.value = '登入已逾時，請重新登入。'
-    }
-
     async function refresh() {
-      ticketPages.clear()
-      const account = auth.value!
-      projects.value = await account.projects()
-      if (!projects.value.some(p => p.workspaceId === project.value))
-        project.value = projects.value[0]?.workspaceId ?? ''
-      if (project.value) await ticketPages.first()
-    }
-
-    async function load(current: Awaited<ReturnType<typeof readTicket>>, previous?: string[], mark = false) {
-      selected.value = current
-      conversation.value = undefined
-      updateRow(current.data)
+      const ctx = context.value
+      if (!ctx || checking || document.hidden) return
+      checking = true
       try {
-        const build = (ticket: typeof current) => thread(ticket, team(), auth.value?.session.userId ?? ticket.data.reporterRef,
-          run, reload, mediaError, previous ?? current.data.attachmentIds ?? [])
-        const opened = await openThread(current, build, () => mark && selected.value === current)
-        if (selected.value !== current) return
-        selected.value = opened.current
-        updateRow(opened.current.data)
-        conversation.value = opened.value
+        const { principal, workspace } = await verify(ctx.signal, session!, org.value, ctx.workspace.workspaceId)
+        ctx.signal.throwIfAborted()
+        if (principal.platformAdmin !== ctx.principal.platformAdmin ||
+            workspace.roles.join() !== ctx.workspace.roles.join()) throw new ApiError(403)
       } catch (e) {
-        if (!(e instanceof ApiError && e.status === 404)) throw e
-        // T06 can serve the ticket before child routes are registered. Revalidate access first.
-        const checked = await current.reload()
-        if (selected.value === current) {
-          selected.value = checked
-          error.value = '目前無法載入對話與附件。'
-        }
+        if (!ctx.signal.aborted) fail(e)
+      } finally {
+        if (!ctx.signal.aborted) checking = false
       }
     }
-
-    async function reload() {
-      const current = selected.value
-      if (!current) return
-      const previous = conversation.value?.ids
-      conversation.value = undefined
-      const updated = await current.reload()
-      if (selected.value === current) await load(updated, previous)
+    const leave = () => clear('', false)
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) route()
     }
-
-    function open(id: string, token = auth.value?.token, trigger?: HTMLElement) {
-      if (!token) return
-      opener = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : undefined)
-      return run(async () => {
-        view.value = '詳情'
-        const list = rows.value
-        const before = rows.value.find(row => row.ticketId === id)
-        const current = await readTicket(project.value, id, token)
-        if (rows.value === list && (auth.value?.token === token || !auth.value)) await load(current, before?.attachmentIds, true)
-      })
-    }
-
-    function close() {
-      if (busy.value) return
-      const id = selected.value?.data.ticketId
-      actions.clear()
-      notice.value = ''
-      conversation.value = undefined
-      selected.value = undefined
-      error.value = ''
-      nextTick(() => {
-        if (opener?.isConnected) opener.focus()
-        else (document.querySelector<HTMLElement>(`button[data-ticket="${id}"]`) ??
-          document.querySelector<HTMLElement>('main button, main input'))?.focus()
-        opener = undefined
-      })
-    }
-
-    function markRead() {
-      const current = selected.value
-      if (!current?.markRead) return
-      run(() => load(current, conversation.value?.ids, true))
-    }
-
-    function submit(event: Event) {
-      event.preventDefault()
-      if (busy.value) return
-      const form = event.target as HTMLFormElement
-      const fields = new FormData(form)
-      const get = (name: string) => String(fields.get(name) ?? '')
-      if (screen.value === '登入') {
-        run(async () => {
-          form.reset()
-          auth.value = await login({ login: get('login').trim(), password: get('password') })
-          project.value = ''
-          scheduleExpiry()
-          screen.value = '案件'
-          await refresh()
-        })
-        return
-      }
-      if (!auth.value) project.value = get('project').trim()
-      if (screen.value === '限單查詢') {
-        const token = get('token').trim()
-        const ticketId = get('ticket').trim()
-        const input = form.elements.namedItem('token') as HTMLInputElement
-        input.value = ''
-        open(ticketId, token)
-        return
-      }
-      const summary = get('summary')
-      const description = get('description')
-      if (!summary.trim() || !description.trim()) {
-        error.value = '請填寫標題與問題說明。'
-        return
-      }
-      run(async () => {
-        pending ??= submission(project.value, {
-          summary, description, reporterName: get('reporterName').trim() || undefined,
-          category: get('category').trim() || undefined,
-        }, auth.value?.token, attachments.files.value)
-        result.value = await pending()
-        attachments.files.value = []
-        pending = undefined
-        screen.value = '已受理'
-        if (result.value.receipt) scheduleExpiry()
-      })
-    }
-
-    function entry() {
-      const mode = screen.value
-      const lookup = mode === '限單查詢'
-      const signingIn = mode === '登入'
-      const action = signingIn ? '登入' : lookup ? '查詢案件' : '送出報案'
-      return h('form', { class: signingIn ? 'login-form' : 'sheet', key: mode, onSubmit: submit, onInput: () => { pending = undefined } }, [
-        h('h1', signingIn ? '登入 Airedale' : mode),
-        h('p', signingIn ? '使用本機帳號查看授權專案與案件。' : lookup ?
-          '請輸入受理時取得的三項資料，僅能查看該案。' :
-          auth.value ? currentProject.value?.name :
-          '無須登入。送出後請保存限單憑證，方便日後查詢。'),
-        signingIn ? [
-          field('帳號', 'login', { autocomplete: 'username', pattern: '.*\\S.*' }),
-          field('密碼', 'password', { type: 'password', autocomplete: 'current-password' }),
-        ] : [
-          !auth.value && field('專案 ID', 'project', { pattern: uuid.source, defaultValue: project.value || undefined,
-            placeholder: '請填入專案提供的 UUID' }),
-          lookup ? [
-            field('案件 ID', 'ticket', { pattern: uuid.source }),
-            field('限單憑證', 'token', { type: 'password', pattern: '\\S+' }),
-          ] : [
-            field('標題', 'summary', { placeholder: '簡短描述發生的問題' }),
-            field('問題說明', 'description', { rows: 6, placeholder: '您做了哪些操作？預期和實際結果有何不同？' }),
-            attachments.render(),
-            h('div', { class: 'pair' }, [field('報案人（選填）', 'reporterName', { required: false }),
-              field('分類（選填）', 'category', { required: false })]),
-          ],
-        ],
-        h('div', { class: 'tools' }, [auth.value && button('返回案件', back), h('button', { class: 'primary', type: 'submit' }, action)]),
-      ])
-    }
-
-    function back() {
-      navigate('案件')
-      run(refresh)
-    }
-
-    function receipt() {
-      const { ticketId, receipt } = result.value!
-      return h('section', { class: 'sheet' }, [
-        h('h1', '報案已受理'), h('p', receipt ? '限單憑證只顯示這一次。請先妥善保存以下資料，再繼續報案。' :
-          '案件可能需要一點時間才會出現在清單中。'),
-        h('dl', [
-          h('dt', '專案 ID'), h('dd', project.value), h('dt', '案件 ID'), h('dd', ticketId),
-          receipt && [h('dt', '案件編號'), h('dd', receipt.displayKey),
-            h('dt', '限單憑證'), h('dd', { class: 'secret' }, receipt.ticketToken),
-            h('dt', '有效期限'), h('dd', date(receipt.expiresAt))],
-        ]),
-        h('div', { class: 'tools' }, [
-          button('查看案件', () => open(ticketId, receipt?.ticketToken)),
-          auth.value && button('返回案件', back),
-          button('繼續報案', () => navigate(auth.value ? '新增報案' : '公開報案'), true),
-        ]),
-      ])
-    }
-
-    async function turnPage(move: () => Promise<void>) {
-      await run(move)
-      await nextTick()
-      const target = error.value ? document.querySelector<HTMLElement>('main .error') : pageSummary.value
-      target?.focus()
-      target?.scrollIntoView({ block: 'start' })
-    }
-
-    function cases() {
-      const previous = ticketPages.number.value > 1
-      const paginated = previous || ticketPages.hasNext.value
-      const label = '第 ' + ticketPages.number.value + ' 頁'
-      function pager(top: boolean) {
-        return h('div', { class: 'case-pager', role: 'group', 'aria-label': top ? '案件分頁上方' : '案件分頁下方' }, [
-          top && h('p', { ref: pageSummary, class: 'page-summary', tabindex: -1 },
-            label + ' · 本頁 ' + rows.value.length + ' 筆' + (board.value ? ' · 各欄僅計本頁' : '')),
-          previous && button('上一頁', () => turnPage(ticketPages.previous)),
-          !top && h('span', label),
-          ticketPages.hasNext.value && button('下一頁', () => turnPage(ticketPages.next)),
-        ])
-      }
-      return [
-        h('div', { class: 'tools' }, [
-          h('h1', '我的案件'), projects.value.length > 0 && h('select', {
-            ref: projectSelect, value: project.value, 'aria-label': '專案',
-            onChange: (event: Event) => {
-              project.value = (event.target as HTMLSelectElement).value
-              run(refresh)
-            },
-          }, projects.value.map(p => h('option', { value: p.workspaceId }, p.name))),
-          project.value && h('div', { class: 'quick-report' }, [button('新增報案', () => navigate('新增報案'), true)]),
-        ]),
-        h('div', { class: 'tools view-tabs', role: 'group', 'aria-label': '案件檢視' }, [
-          ...[false, true].map(isBoard => h('button', {
-            type: 'button', class: board.value === isBoard ? 'primary' : '',
-            'aria-pressed': board.value === isBoard, onClick: () => { board.value = isBoard },
-          }, isBoard ? '看板' : '清單')),
-          button('重新整理', () => run(refresh)),
-        ]),
-        paginated && pager(true),
-        (rows.value.length > 0 || (!busy.value && !error.value)) && (!project.value ? h('p', { class: 'empty' }, '尚無可用專案。') :
-          collection(rows.value, board.value, (id, trigger) => open(id, undefined, trigger), row => [actions.controls(row), row.attachmentCount > 0 && selected.value?.data.ticketId !== row.ticketId && h(RowAlbum, {
-            key: project.value + row.ticketId + row.version,
-            load: () => album(project.value, row.ticketId, auth.value!.token, team()),
-            fail: mediaError,
-          })])),
-        paginated && rows.value.length > 0 && pager(false),
-      ]
-    }
-
-    window.addEventListener('keydown', event => {
-      if (event.key === 'Escape' && menu.value) return dismiss()
-      if (event.key === 'Tab' && !event.defaultPrevented && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
-        // WebKit can skip buttons when focus starts on the dialog itself.
-        const target = event.target
-        let first: HTMLElement | null = null
-        if (target instanceof HTMLDialogElement && target.open)
-          first = target.querySelector('button:enabled, input:enabled, select:enabled, textarea:enabled')
-        else if (target === document.body && !document.querySelector('dialog[open]'))
-          first = document.querySelector('header .pages-toggle:enabled')?.getClientRects().length
-            ? document.querySelector('header .pages-toggle') : document.querySelector('header nav button:enabled')
-        if (first) {
-          event.preventDefault()
-          first.focus()
-        }
-      }
-      if (event.key === 'Escape' && selected.value && view.value === '單頁') close()
+    const interval = window.setInterval(refresh, 60000)
+    onMounted(() => {
+      window.addEventListener('hashchange', route)
+      window.addEventListener('focus', refresh)
+      window.addEventListener('pagehide', leave)
+      window.addEventListener('pageshow', restore)
+      document.addEventListener('visibilitychange', refresh)
+      const params = new URLSearchParams(location.search)
+      if (params.has('code') || params.has('state') || params.has('error')) {
+        replace('#/login')
+        const code = params.get('code'), state = params.get('state')
+        if (code && state && !params.has('error')) login({ code, state })
+        else clear('組織登入未完成，請重試。')
+      } else route()
     })
-    window.addEventListener('pageshow', event => { if (event.persisted) location.reload() })
+    onUnmounted(() => {
+      scope.abort()
+      clearTimeout(expiry)
+      clearInterval(interval)
+      window.removeEventListener('hashchange', route)
+      window.removeEventListener('focus', refresh)
+      window.removeEventListener('pagehide', leave)
+      window.removeEventListener('pageshow', restore)
+      document.removeEventListener('visibilitychange', refresh)
+    })
 
+    const organizations = () => orgs.value.map(o => ({ value: o.organizationId, label: o.name }))
+    const switchOrg = (value: string) => transition(signal => choose(signal, value))
     return () => {
-      const alert = error.value ? h('p', { class: 'error', role: 'alert', tabindex: -1 }, error.value) :
-        (busy.value || notice.value) && h('p', { class: busy.value ? 'notice' : 'success-toast', role: 'status' }, busy.value ? '處理中…' : notice.value)
-      const single = selected.value && view.value === '單頁'
-      if (screen.value === '登入') return h('fieldset', { disabled: busy.value }, [
-        h('main', { class: 'login-shell' }, [
-          loginPoster('Airedale', '報案與案件追蹤', art),
-          h('section', { class: 'login-card' }, [
-            alert, entry(),
-            h('nav', { 'aria-label': '其他入口' }, [
-              button('公開報案', () => navigate('公開報案')),
-              button('限單查詢', () => navigate('限單查詢')),
-            ]),
-          ]),
-        ]),
+      if (phase.value === 'login') return loginView(error.value, login, oidc)
+      if (phase.value === 'public') return h(PublicEntry, { ...entry.value, key: location.hash })
+      if (phase.value === 'busy') return h('main', { role: 'status' }, '正在確認身分與權限…')
+      if (phase.value === 'choose') return h('main', { class: 'public stack' }, [
+        title('選擇工作區'),
+        orgs.value.length ? h('label', ['組織', select('組織', org.value,
+          org.value ? organizations() : [{ value: '', label: '請選擇其他組織' }, ...organizations()], switchOrg)]) : h('p', '沒有可用的組織。'),
+        spaces.value.length ? h('section', { class: 'panel stack' },
+          spaces.value.map(s => button(s.name + ' · ' + s.slug, () => enter(s.workspaceId))))
+          : h('p', '沒有可用的工作區，請聯絡管理者。'),
+        button('登出', logout),
       ])
-      const signedIn = !!auth.value
-      const pages: readonly (keyof typeof paths)[] = !signedIn ? entries :
-        project.value ? ['案件', '新增報案'] : ['案件']
-      const home = () => {
-        if (single) close()
-        else if (screen.value === (signedIn ? '案件' : '公開報案')) dismiss()
-        else if (signedIn) back()
-        else navigate('公開報案')
-      }
-      return h('fieldset', { disabled: busy.value }, [
-        h('header', [
-          !single && h('button', {
-            class: 'pages-toggle', 'aria-label': '切換導覽選單', 'aria-expanded': menu.value === 'pages',
-            onClick: () => toggle('pages'),
-          }, [icon('M3 6h18M3 12h18M3 18h18')]),
-          h('button', { class: 'brand', onClick: home }, [h('img', { src: mark, alt: '' }), 'Airedale']),
-          !single && h('nav', { class: menu.value === 'pages' ? 'open' : '', 'aria-label': '主導覽' },
-            pages.map(mode => h('button', {
-              'aria-current': screen.value === mode ? 'page' : undefined,
-              onClick: () => {
-                if (screen.value === mode) dismiss()
-                else if (mode === '案件') home()
-                else navigate(mode)
-              },
-            }, [icon(paths[mode]), mode]))),
-          !single && auth.value && h('div', { class: 'account' }, [
-            h('button', { 'aria-label': '更多功能', 'aria-expanded': menu.value === 'account',
-              onClick: () => toggle('account') }, [
-              h('span', auth.value.session.displayName), icon('M6 9l6 6 6-6'),
-            ]),
-            menu.value === 'account' && h('div', { class: 'open' }, [
-              h('strong', '個人'),
-              button('登出', () => run(async () => {
-                const account = auth.value!
-                clearSession()
-                busy.value = true
-                try { await account.logout() }
-                catch { error.value = '已清除本頁資料，但無法確認伺服器是否已登出。' }
-              })),
-            ]),
-          ]),
-        ]),
-        h('main', [
-          !selected.value && alert,
-          !single && (screen.value === '案件' ? cases() : screen.value === '已受理' ? receipt() : entry()),
-          selected.value && detail(selected.value.data, view.value, v => {
-            if (conversation.value?.albumPage.value) conversation.value.toggle()
-            view.value = v
-          }, close,
-            selected.value.markRead ? markRead : undefined, alert, conversation.value, actions.controls(selected.value.data)),
-          actions.dialog(error.value),
-        ]),
-      ])
+      const ctx = context.value!
+      const menu = Object.fromEntries(Object.entries(groups(true, true)).map(([group, items]) =>
+        [group, items.filter(label => ctx.allowed.has(pageFor(label)!))]))
+      return h(Sidebar, {
+        page: pages[ctx.page], org: org.value, organizations: organizations(), groups: menu,
+        space: ctx.workspace.workspaceId, spaceName: ctx.workspace.name,
+        spaces: spaces.value.map(s => ({ value: s.workspaceId, label: s.name })),
+        onOrg: switchOrg, onSpace: enter, onLogout: logout, onGo: (label: string) => go(pageFor(label)!),
+      }, () => h('main', { class: 'stack' }, [title(pages[ctx.page]), content(ctx)]))
     }
   },
-}).mount('#app')
+})
+
+createApp(Shell).mount('#app')

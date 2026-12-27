@@ -5,7 +5,7 @@
   "scripts": {
     "build": "vite build",
     "build:preview": "vite build --config vite.preview.config.ts",
-    "test": "node --test contract.test.mjs preview.test.mjs",
+    "test": "node --test shell.test.mjs contract.test.mjs preview.test.mjs",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {

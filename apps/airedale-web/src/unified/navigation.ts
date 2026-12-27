@@ -1,5 +1,5 @@
 import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, type PropType } from 'vue'
-import { button, select } from './controls.ts'
+import { button, select, type Option } from './controls.ts'
 import mark from '../brand/mark.svg'
 
 const icons = {
@@ -39,7 +39,10 @@ export const Sidebar = defineComponent({
     org: { type: String, required: true },
     space: { type: String, required: true },
     groups: { type: Object as PropType<Record<string, string[]>>, required: true },
-    spaces: { type: Array as PropType<string[]>, required: true },
+    preferenceKey: { type: String, default: 'airedale.sidebar' },
+    organizations: { type: Array as PropType<Option[]>, required: true },
+    spaceName: String,
+    spaces: { type: Array as PropType<Option[]>, required: true },
   },
   emits: ['go', 'org', 'space', 'logout'],
   setup(p, { emit, slots }) {
@@ -48,7 +51,7 @@ export const Sidebar = defineComponent({
     const drawer = ref<HTMLDialogElement>()
     const toggle = ref<HTMLButtonElement>()
     const narrow = ref(mobile.matches)
-    const preference = () => sessionStorage.getItem('airedale.preview.sidebar')
+    const preference = () => sessionStorage.getItem(p.preferenceKey)
     const compact = ref(preference() ? preference() === 'compact' : !wide.matches)
     const picker = ref<HTMLDialogElement>()
     function resize() {
@@ -61,11 +64,15 @@ export const Sidebar = defineComponent({
       onMounted(() => query.addEventListener('change', resize))
       onUnmounted(() => query.removeEventListener('change', resize))
     }
+    let navigating = false
+    const pickerTrigger = ref<HTMLButtonElement>()
     function switchNav() {
-      if (narrow.value) drawer.value?.showModal()
-      else {
+      if (narrow.value) {
+        navigating = false
+        drawer.value?.showModal()
+      } else {
         compact.value = !compact.value
-        sessionStorage.setItem('airedale.preview.sidebar', compact.value ? 'compact' : 'full')
+        sessionStorage.setItem(p.preferenceKey, compact.value ? 'compact' : 'full')
       }
     }
     function link(label: string, click: () => void, small: boolean) {
@@ -73,10 +80,12 @@ export const Sidebar = defineComponent({
       return h(
         'button',
         {
+          ref: label === '切換組織與工作區' ? pickerTrigger : undefined,
           title: label,
           'aria-label': label,
           'aria-current': p.page === label ? 'page' : undefined,
           onClick: () => {
+            navigating = true
             drawer.value?.close()
             click()
           },
@@ -102,7 +111,7 @@ export const Sidebar = defineComponent({
       )
     }
     const choices = () => [
-      select('組織', p.org, ['晨光實驗室', '遠山設計'], (v) => emit('org', v)),
+      select('組織', p.org, p.organizations, (v) => emit('org', v)),
       select('工作區', p.space, p.spaces, (v) => emit('space', v)),
     ]
     const nav = (small: boolean) =>
@@ -113,6 +122,7 @@ export const Sidebar = defineComponent({
             class: 'brand',
             'aria-label': 'Airedale 工作區首頁',
             onClick: () => {
+              navigating = true
               drawer.value?.close()
               emit('go', '首頁')
             },
@@ -139,7 +149,9 @@ export const Sidebar = defineComponent({
                 ref: drawer,
                 class: 'drawer',
                 'aria-label': '導覽',
-                onClose: () => nextTick(() => toggle.value?.focus()),
+                onClose: () => {
+                  if (!navigating) nextTick(() => toggle.value?.focus())
+                },
                 onClick: (e: MouseEvent) => {
                   if (e.target === drawer.value) drawer.value?.close()
                 },
@@ -147,7 +159,7 @@ export const Sidebar = defineComponent({
               [nav(false)],
             )
           : nav(compact.value),
-        h('dialog', { ref: picker, 'aria-label': '切換組織與工作區' }, [
+        h('dialog', { ref: picker, onClose: () => pickerTrigger.value?.focus(), 'aria-label': '切換組織與工作區' }, [
           h('div', { class: 'stack' }, [...choices(), button('完成', () => picker.value?.close())]),
         ]),
         h('div', { class: 'body' }, [
@@ -162,7 +174,7 @@ export const Sidebar = defineComponent({
               },
               '☰',
             ),
-            h('strong', p.space),
+            h('strong', p.spaceName ?? p.space),
             h('span', '／ ' + p.page),
             h('div', { class: 'grow' }),
             button('登出', () => emit('logout')),

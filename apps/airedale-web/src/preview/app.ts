@@ -7,7 +7,7 @@ import { Sidebar, groups } from '../unified/navigation.ts'
 import { ReportForm, button, field, progress, select, status, taskLabels } from '../unified/controls.ts'
 import { analysis, monitor, review, simulation } from './operations.ts'
 import { lookup, pause, record, seed, submit, supplement, type Case, type Space, type Report } from './model.ts'
-import './style.css'
+import '../unified/style.css'
 
 const scenarios = [
   '01 登入與公開入口',
@@ -202,7 +202,7 @@ function intake() {
   return [
     title(state.page),
     h('p', state.workspace + ' ／ 雲端主控台 · 請僅使用合成資料'),
-    h(ReportForm, { send: create }),
+    h(ReportForm, { send: create, attachmentHint: '貼上截圖或拖放影片、附件（僅記錄合成檔名）' }),
   ]
 }
 function publicPage() {
@@ -582,6 +582,8 @@ export const Preview = defineComponent({
               org: state.org,
               space: state.workspace,
               groups: space().access ? menu() : {},
+              organizations: ['晨光實驗室', '遠山設計'],
+              preferenceKey: 'airedale.preview.sidebar',
               spaces: state.org === '晨光實驗室' ? ['星港', '燈塔'] : ['山嵐', '溪谷'],
               onGo: go,
               onSpace: (v: string) => enter(state.role, v),

@@ -5,7 +5,8 @@ type Report = components['schemas']['DirectReport']
 export function button(label: string, onClick: () => void, primary = false, disabled = false) {
   return h('button', { type: 'button', onClick, class: { primary }, disabled }, label)
 }
-export function select(label: string, value: string, items: string[], change: (v: string) => void) {
+export type Option = string | { value: string; label: string }
+export function select(label: string, value: string, items: Option[], change: (v: string) => void) {
   return h(
     'select',
     {
@@ -14,7 +15,10 @@ export function select(label: string, value: string, items: string[], change: (v
       'aria-label': label,
       onChange: (e: Event) => change((e.target as HTMLSelectElement).value),
     },
-    items.map((item) => h('option', { value: item }, item)),
+    items.map((item) => {
+      const { value, label } = typeof item === 'string' ? { value: item, label: item } : item
+      return h('option', { value }, label)
+    }),
   )
 }
 export function field(label: string, value: string, change: (v: string) => void, multiline = false) {
@@ -27,7 +31,7 @@ export function field(label: string, value: string, change: (v: string) => void,
   ])
 }
 export const ReportForm = defineComponent({
-  props: { send: { type: Function as PropType<(r: Report, files: string[]) => void>, required: true } },
+  props: { attachmentHint: String, busy: Boolean, send: { type: Function as PropType<(r: Report, files: string[]) => void>, required: true } },
   setup(props) {
     const form = reactive<Report>({ summary: '', description: '' })
     const occurred = ref('')
@@ -42,7 +46,7 @@ export const ReportForm = defineComponent({
           tabindex: 0,
           class: 'panel stack narrow',
           onPaste(e: ClipboardEvent) {
-            if (e.clipboardData?.files.length) {
+            if (props.attachmentHint && e.clipboardData?.files.length) {
               e.preventDefault()
               add(e.clipboardData.files)
             }
@@ -50,18 +54,18 @@ export const ReportForm = defineComponent({
           onDragover: (e: DragEvent) => e.preventDefault(),
           onDrop(e: DragEvent) {
             e.preventDefault()
-            add(e.dataTransfer?.files)
+            if (props.attachmentHint) add(e.dataTransfer?.files)
           },
           onSubmit(e: Event) {
             e.preventDefault()
-            if (form.summary.trim() && form.description.trim()) props.send({ ...form }, [...files.value])
+            if (!props.busy && form.summary.trim() && form.description.trim()) props.send({ ...form }, [...files.value])
           },
         },
         [
           field('標題', form.summary, (v) => (form.summary = v)),
           field('問題描述', form.description, (v) => (form.description = v), true),
-          h('label', { class: 'drop' }, [
-            '貼上截圖或拖放影片、附件（僅記錄合成檔名）',
+          props.attachmentHint && h('label', { class: 'drop' }, [
+            props.attachmentHint,
             h('input', {
               type: 'file',
               multiple: true,
@@ -98,7 +102,7 @@ export const ReportForm = defineComponent({
           ]),
           h(
             'button',
-            { class: 'primary', disabled: !form.summary.trim() || !form.description.trim() },
+            { class: 'primary', disabled: props.busy || !form.summary.trim() || !form.description.trim() },
             '送出報案',
           ),
         ],

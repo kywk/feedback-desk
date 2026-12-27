@@ -63,7 +63,7 @@ const ownerLabel = "collie.repair.create"
 func sandbox(ctx context.Context, tmp string, s snapshot) (report []byte, passed []string, reclaimed bool) {
 	docker := func(c context.Context, in []byte, args ...string) ([]byte, error) {
 		cmd := exec.CommandContext(c, "/usr/local/bin/docker", append([]string{"--host=unix:///var/run/docker.sock", "--config=" + tmp}, args...)...)
-		cmd.Env = []string{"HOME=" + tmp, "PATH=/usr/bin:/bin"}
+		cmd.Env = []string{"HOME=" + tmp, "TMPDIR=" + tmp, "PATH=/usr/bin:/bin"}
 		cmd.Stdin = bytes.NewReader(in)
 		var stdout bounded
 		cmd.Stdout = &stdout

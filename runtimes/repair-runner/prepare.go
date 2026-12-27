@@ -27,7 +27,7 @@ type snapshot struct {
 
 func directory(p string, mode os.FileMode) bool {
 	s, e := os.Lstat(p)
-	return e == nil && s.IsDir() && s.Mode().Perm() == mode
+	return e == nil && s.Mode() == os.ModeDir|mode && s.Sys().(*syscall.Stat_t).Uid == uint32(os.Geteuid())
 }
 func input(p string) []byte {
 	s, e := os.Lstat(p)
@@ -88,7 +88,7 @@ func prepare(ctx context.Context, tmp, dir string, r Request) (snapshot, bool) {
 	git := func(data []byte, args ...string) ([]byte, bool) {
 		cmd := exec.CommandContext(ctx, "/usr/bin/git", args...)
 		cmd.Dir = tmp
-		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + tmp, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=", "GIT_NO_REPLACE_OBJECTS=1"}
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "HOME=" + tmp, "TMPDIR=" + tmp, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_ALLOW_PROTOCOL=", "GIT_NO_REPLACE_OBJECTS=1"}
 		cmd.Stdin = bytes.NewReader(data)
 		b, e := cmd.Output()
 		return b, e == nil

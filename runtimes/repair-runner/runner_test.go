@@ -38,6 +38,9 @@ func TestRegression(t *testing.T){if Filter(2)!=2{t.Fatal()}}
 func fixture(t *testing.T, body string) (string, Request) {
 	t.Helper()
 	root := t.TempDir()
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
 	patch := []byte("diff --git a/src/filter.go b/src/filter.go\n--- a/src/filter.go\n+++ b/src/filter.go\n@@ -1,2 +1,2 @@\n package src\n-func Filter(x int) int { return 0 }\n+func Filter(x int) int { " + body + " }\n")
 	tree := []byte{}
 	for _, file := range []struct{ name, b string }{{"filter.go", before}, {"filter_test.go", suite}} {
@@ -326,5 +329,57 @@ func TestCreateTimeout(t *testing.T) {
 				t.Fatalf("removed=%t reclaimed=%t", removed, reclaimed)
 			}
 		})
+	}
+}
+
+func TestPrivateRoot(t *testing.T) {
+	root, r := fixture(t, "return x")
+	alias := t.TempDir() + "/link"
+	if err := os.Symlink(root, alias); err != nil {
+		t.Fatal(err)
+	}
+	if !privateRoot(root) {
+		t.Fatal("private root denied")
+	}
+	for _, bad := range []string{"", ".", root + "/.", alias, alias + "/" + r.AttemptID} {
+		if privateRoot(bad) {
+			t.Fatal("accepted", bad)
+		}
+	}
+	if err := os.Chmod(root, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if privateRoot(root) {
+		t.Fatal("shared root")
+	}
+	// Invalid digest also prevents reaching any container operation.
+	r.PatchDigest = digest(nil)
+	attempt := root + "/" + r.AttemptID
+	if out := run(t.Context(), root, r); out.Status != "blocked" {
+		t.Fatal(out)
+	}
+	if _, err := os.Lstat(attempt + "/out/evidence"); !os.IsNotExist(err) {
+		t.Fatal("wrote before validating root")
+	}
+	if err := os.Chmod(root, 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TMPDIR", root+"/missing")
+	tmp, err := scratch(attempt)
+	if err != nil || !strings.HasPrefix(tmp, attempt+"/repair-") || !directory(tmp, 0700) {
+		t.Fatal("scratch escaped attempt", tmp, err)
+	}
+	if err := os.Remove(tmp); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := scratch(alias + "/" + r.AttemptID); err == nil {
+		t.Fatal("scratch followed symlink")
+	}
+	if out := run(t.Context(), root, r); out.Status != "blocked" || !out.Reclaimed {
+		t.Fatal(out)
+	}
+	entries, err := os.ReadDir(attempt)
+	if err != nil || len(entries) != 4 || !directory(attempt+"/out/evidence", 0700) {
+		t.Fatal("scratch not reclaimed or prepare skipped", entries, err)
 	}
 }

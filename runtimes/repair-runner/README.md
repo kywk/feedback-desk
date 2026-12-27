@@ -5,7 +5,10 @@
 ```sh
 unset GOROOT
 export GOWORK=off GOPROXY=off
-go build -o /tmp/repair-runner-local .
+TMPDIR="$(mktemp -d "$HOME/workspace/repair-runner.XXXXXXXX")" || exit 1
+export TMPDIR
+export GOCACHE="$TMPDIR/cache" GOMODCACHE="$TMPDIR/mod"
+go build -o "$TMPDIR/repair-runner-local" .
 go vet ./...
 go test ./...
 LIVE=1 go test -count=1 -v -run '^TestLive$'
@@ -15,7 +18,7 @@ LIVE=1 go test -count=1 -v -run '^TestLive$'
 
 ## 交接
 
-可信啟動器以唯一參數傳入私有根目錄，stdin 寫入一筆 Request 後關閉。啟動前依 attemptId 建立以下結構，處理期間禁止其他寫入者。只交付已確認不含機密的完整原始碼快照，禁止提供工作樹或 Git 物件庫。輸入檔為 0400 一般檔，拒絕連結。
+可信啟動器以唯一參數傳入節點專用根目錄（正規絕對路徑、無符號連結、執行者持有、0700）。主機在各 attempt 下建立隨機 repair-* 暫存目錄，供 Git 與 Docker CLI 使用，結束時核對回收。容器內維持獨立 tmpfs。啟動時，stdin 寫入一筆 Request 後關閉。啟動前依 attemptId 建立以下結構，處理期間禁止其他寫入者。只交付已確認不含機密的完整原始碼快照，禁止提供工作樹或 Git 物件庫。輸入檔為 0400 一般檔，拒絕連結。
 
 ```text
 <root>/<attemptId>/           0700

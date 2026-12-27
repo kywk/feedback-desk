@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -84,6 +85,23 @@ func decode(in io.Reader) (Request, bool) {
 		match("^([0-9a-f]{40}|[0-9a-f]{64})$", r.BaseCommit) && match("^sha256:[0-9a-f]{64}$", r.PatchDigest) && unique(r.AllowedPaths) && unique(r.Checks)
 }
 
+// The node supplies a canonical root. No path component may redirect scratch
+// files through a symlink, even when the leaf itself has private permissions.
+func privateRoot(root string) bool {
+	if !filepath.IsAbs(root) || filepath.Clean(root) != root || root == "/" {
+		return false
+	}
+	resolved, err := filepath.EvalSymlinks(root)
+	return err == nil && resolved == root && directory(root, 0700)
+}
+
+func scratch(attempt string) (string, error) {
+	if !privateRoot(attempt) {
+		return "", os.ErrPermission
+	}
+	return os.MkdirTemp(attempt, "repair-")
+}
+
 func run(parent context.Context, root string, r Request) (out Output) {
 	start := time.Now()
 	out = Output{Version: r.Version, AttemptID: r.AttemptID, BaseCommit: r.BaseCommit, Status: "blocked", ChangedPaths: []string{}, PassedChecks: []string{}, Reclaimed: true}
@@ -112,7 +130,7 @@ func run(parent context.Context, root string, r Request) (out Output) {
 		return
 	}
 	attempt := root + "/" + r.AttemptID
-	if !directory(attempt, 0700) || !directory(attempt+"/out", 0700) {
+	if !privateRoot(root) || !directory(attempt, 0700) || !directory(attempt+"/out", 0700) {
 		return
 	}
 	archive := attempt + "/out/"
@@ -120,7 +138,7 @@ func run(parent context.Context, root string, r Request) (out Output) {
 	if e != nil || len(entries) != 0 || os.Mkdir(archive+"evidence", 0700) != nil {
 		return
 	}
-	tmp, e := os.MkdirTemp("/tmp", "repair-")
+	tmp, e := scratch(attempt)
 	if e != nil {
 		return
 	}

@@ -1,6 +1,6 @@
 # Airedale V1.0 契約
 
-U1-01 唯一目標為[整併契約](unified/README.md)與[OpenAPI 3.1](unified/openapi.yaml)。新版只產生 `@airedale/airedale-client/unified`，兩個既有套件根入口凍結於 `253adb7`。根目錄執行 `node contracts/verify.cjs` 驗證歷史回歸及新版正反例。所有 U 版操作均待服務實作。
+新版以[整併契約](unified/README.md)與[OpenAPI 3.1](unified/openapi.yaml) 為準。只產生 `@airedale/airedale-client/unified`，兩個既有套件根入口凍結於 `253adb7`。根目錄執行 `node contracts/verify.cjs` 驗證歷史回歸及新版正反例。U1-03 已掛載 32 個本機操作（`local`），其餘 137 個 HTTP 操作與 1 個外送 Webhook 仍為 `planned`。詳見[本機掛載狀態](unified/README.md#u1-03-本機掛載狀態)。掛載狀態不代表實站可用。
 
 ## 舊版跨專案契約回歸索引
 

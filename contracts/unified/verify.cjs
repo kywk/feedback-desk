@@ -43,6 +43,43 @@ function media(item) {
 const ops = new Map()
 const routes = new Set()
 const byTarget = new Map()
+// Follow only registrars wired into the unified handler. Historical handlers
+// still compile, so scanning every add() in the package would overstate coverage.
+function mountedOperations() {
+  const api = '../../services/airedale/internal/api/'
+  const entry = read(api + 'http.go')
+  const handler = entry.match(/^func handler\(.*?\{\n([\s\S]*?)^\}/m)?.[1]
+  assert(handler && entry.includes('return handler(p), nil'), 'Check unified API entry point')
+  const sources = fs.readdirSync(__dirname + '/' + api)
+    .filter(file => file.endsWith('.go') && !file.endsWith('_test.go'))
+    .map(file => read(api + file)).join('\n')
+  const mounted = new Map()
+  for (const line of handler.split('\n').map(line => line.trim())) {
+    if (!line || line.startsWith('//')) continue
+    if (line.startsWith('mux.Handle("GET /readyz",') || line.startsWith('mux.HandleFunc(pattern,')) continue
+    if (!/\b(?:route|mux)\b/.test(line) || /^(mux|route) := /.test(line) || line === 'return mux') continue
+    const name = line.match(/^(register\w+)\(route\)$/)?.[1]
+    assert(name, 'Unsupported API registration: ' + line)
+    const body = sources.match(new RegExp('^func ' + name + '\\(add routes\\) \\{\\n([\\s\\S]*?)^\\}', 'm'))?.[1]
+    assert(body, 'Missing registrar: ' + name)
+    for (const raw of body.trim().split('\n')) {
+      const call = raw.trim()
+      if (!call || call.startsWith('//')) continue
+      const match = call.match(/^add\("([A-Z]+) (\/[^"]+)", "(\w+)", \w+\)$/)
+      assert(match, 'Unsupported route in ' + name + ': ' + call)
+      const [, method, path, id] = match
+      assert(!mounted.has(id), 'Duplicate mounted operation: ' + id)
+      mounted.set(id, { method, path })
+    }
+  }
+  assert(mounted.size, 'No unified API routes found')
+  return mounted
+}
+const mounted = mountedOperations()
+const localTable = read('README.md').split('| 範圍 | 已掛載的 operationId |')[1]?.split('\n\n')[0]
+assert(localTable, 'Missing local operation inventory')
+const documented = Array.from(localTable.matchAll(/`(\w+)`/g), match => match[1])
+assert.deepEqual(documented.sort(), [...mounted.keys()].sort(), 'Local operation inventory')
 const unauthenticated = ['loginLocal', 'startOidc', 'finishOidc', 'startPublicReport', 'exchangeAgentPairing']
 for (const [path, methods] of Object.entries(doc.paths)) {
   for (const [method, op] of Object.entries(methods)) {
@@ -53,7 +90,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     const route = method + ' ' + path.replace(/\{\w+\}/g, '{}')
     assert(!routes.has(route), route)
     routes.add(route)
-    assert.equal(op['x-status'], 'planned', id)
+    assert.equal(op['x-status'], mounted.has(id) ? 'local' : 'planned', id + ' x-status')
     assert.match(op['x-wave'], /^U[1-9]$/)
     assert(op['x-access'] && op['x-callers'].length && op['x-acceptance'].length, id)
     for (const test of op['x-acceptance']) assert.match(test, /^E(0[1-9]|1[0-2])$/)
@@ -87,6 +124,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     if (method === 'get') assert(resolve(op.responses[200]).headers.ETag.required, id)
   }
 }
+for (const [id, route] of mounted) assert.deepEqual(byTarget.get(id), route, 'Mounted route: ' + id)
 assert.deepEqual(byTarget.get('switchWorkspace'), { path: '/api/v1/auth/session/workspace', method: 'POST' })
 const switchOp = ops.get('switchWorkspace')
 assert.deepEqual(switchOp.security ?? doc.security, [{ bearer: [] }])
@@ -104,6 +142,7 @@ for (const op of maintenance) {
   op.operationId + ' requires mutual TLS on every authorization path')
 }
 const webhook = doc.webhooks.ticketStatus.post
+assert.equal(webhook['x-status'], 'planned', webhook.operationId)
 assert.deepEqual(webhook.security, [{ signature: [] }])
 assert(webhook.parameters.some(p => p.required && p.name === 'X-Timestamp'))
 media(webhook.requestBody)
@@ -157,4 +196,5 @@ const names = doc.components.schemas.ReportingMcpRequest.oneOf.at(-1).properties
 assert.deepEqual(names.map(x => x.properties.name.enum[0]).sort(), Object.keys(tools).sort())
 for (const target of Object.values(tools)) assert(ops.get(target)['x-callers'].includes('mcp'))
 require('./examples.cjs')({ doc, ops, compile, resolve })
-console.log('Unified contract:', ops.size, 'operations, 1 webhook,', manifestCount, 'mapped operations +', extra.size, 'routes')
+console.log('Unified contract:', ops.size, 'operations,', mounted.size, 'local,', ops.size - mounted.size,
+  'planned, 1 planned webhook,', manifestCount, 'mapped operations +', extra.size, 'historical routes')

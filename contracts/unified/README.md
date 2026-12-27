@@ -1,6 +1,24 @@
 # Airedale 整併契約
 
-[OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。所有操作均為 **planned**。波次表示預定開始供應的能力，服務、資料庫、工具、實站均未由本卡驗收。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
+[OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
+
+## U1-03 本機掛載狀態
+
+169 個 HTTP 操作中，**32 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**137 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，仍為 `planned`。兩種狀態均不表示實站可用。
+
+| 範圍 | 已掛載的 operationId |
+| --- | --- |
+| 登入與工作階段 | `loginLocal`、`readSession`、`logout`、`switchWorkspace`、`readPrincipal`、`startOidc`、`finishOidc` |
+| 組織 | `listOrganizations`、`createOrganization`、`readOrganization`、`updateOrganization` |
+| 本機使用者與組織成員 | `createLocalUser`、`listOrganizationMembers`、`readOrganizationMember`、`putOrganizationMember`、`removeOrganizationMember` |
+| 工作區成員 | `listWorkspaceMembers`、`readWorkspaceMember`、`putWorkspaceMember`、`removeWorkspaceMember` |
+| 服務帳號 | `listServiceAccounts`、`createServiceAccount`、`readServiceAccount`、`updateServiceAccount` |
+| 工作區 | `listWorkspaces`、`createWorkspace`、`readWorkspace`、`updateWorkspace` |
+| 工作區權杖 | `issueToken`、`listTokens`、`readToken`、`revokeToken` |
+
+`x-status` 以路由為單位。隔離 PostgreSQL 已驗證本機登入、切換、撤權與服務權杖，OIDC 使用合成供應者。範本套用、外部帳號綁定及原單讀取仍待整合。保存政策的獨立授權測試不計入掛載。各操作的完整選項、用戶端與實站證據須分別驗收。
+
+[驗證器](verify.cjs) 只追蹤入口呼叫的註冊函式，雙向核對 HTTP 方法、完整路徑、operationId 與 `x-status`。新增路由時同步更新契約和本表，再重產用戶端。清單按歷史來源展開，統計時以 target 去重。
 
 ## 操作對照與產生
 
@@ -29,7 +47,7 @@ make check-generated
 import type { CreateTicket, WorkflowEvent } from '@airedale/airedale-client/unified'
 ```
 
-兩個套件的 `src/index.ts` 凍結於 `253adb7`，既有套件根入口只供尚未搬移的 Web、CLI 使用。產生和檢查時各套件驗證自己的凍結檔摘要，拒絕漂移且不改寫。現行 Makefile 仍呼叫兩個目標，舊處理端只檢查凍結檔。U1-05 可將共同目標縮至 `@airedale/airedale-client`，對應 `node packages/generate.mjs airedale` 與附加 `--check` 的檢查命令。舊根入口與 R9 讀取器待消費端搬完再移除。
+兩個套件的 `src/index.ts` 凍結於 `253adb7`，既有套件根入口只供尚未搬移的 Web、CLI 使用。產生和檢查時各套件驗證自己的凍結檔摘要，拒絕漂移且不改寫。新版產生與檢查指令分別對應 `node packages/generate.mjs airedale` 與附加 `--check` 的檢查命令。舊根入口與 R9 讀取器待消費端搬完再移除。
 
 ## 權限、修訂與錯誤
 

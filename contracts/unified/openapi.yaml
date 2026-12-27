@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Airedale
   version: 1.0.0
-  description: 整併設計契約。所有入口待實作。先驗身分、範圍、來源及工作區授權再查收據。帶 {workspaceId} 的路徑除 readWorkspace 外須符合憑證目前工作區，未選或不符回 403，失權不可見回 404。
+  description: x-status 的 local 表示已掛載於本機 Airedale API，planned 表示尚未掛載。兩者均不代表實站可用。先驗身分、範圍、來源及工作區授權再查收據。帶 {workspaceId} 的路徑除 readWorkspace 外須符合憑證目前工作區，未選或不符回 403，失權不可見回 404。
 security:
   - bearer: []
 paths:
@@ -1610,7 +1610,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: login-transaction
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -1662,7 +1662,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: login-transaction
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -1714,7 +1714,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: login-transaction
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -1762,7 +1762,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: self
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -1810,7 +1810,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: self
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -1860,7 +1860,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: self
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -1917,7 +1917,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: self
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -1966,7 +1966,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: principal-or-delegated-service
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -2016,7 +2016,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: platform-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -2064,7 +2064,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: principal-or-delegated-service
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -2120,7 +2120,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: platform-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -2172,7 +2172,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -2222,7 +2222,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -2271,7 +2271,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -2328,7 +2328,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -2379,7 +2379,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -2429,7 +2429,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -2479,7 +2479,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -2537,7 +2537,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -2589,7 +2589,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -2639,7 +2639,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -2690,7 +2690,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -2739,7 +2739,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -2796,7 +2796,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -2846,7 +2846,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: principal-or-delegated-service
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -2897,7 +2897,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -2946,7 +2946,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: principal-or-delegated-service
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -3002,7 +3002,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -3255,7 +3255,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: principal-or-delegated-service
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -3305,7 +3305,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: principal-or-delegated-service
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -3355,7 +3355,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: principal-or-delegated-service
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -3407,7 +3407,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: principal-or-delegated-service
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key

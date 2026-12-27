@@ -1,36 +1,87 @@
 # Airedale CLI
 
-使用根工作區的 Node 22.23.x、pnpm 11.25.0 和固定依賴。在本目錄執行
-`pnpm run typecheck`、`pnpm run build`、`pnpm test`。測試會啟動本機回送 HTTP 替身。
-建置時讀取公開 OpenAPI，用工作區的 YAML、Ajv 和 ajv-formats 產生及打包驗證邏輯。
-發行只需 Node 和可執行的 `dist/index.js`。
-
-## 操作
-
-將 AIREDALE_URL 設為可信任的 HTTPS 站點根網址。本機測試才用 HTTP 回送位址。
-執行 `./dist/index.js interactive`，輸入 `login` 後依提示輸入帳號和隱藏密碼。
-輸入 `listProjects` 後按 Enter，從結果取得 workspaceId。輸入 exit 結束。
-登入、簽發令牌、開始公開報案、公開送單都會切換目前憑證。離開後不保留，
-如需撤銷登入，先 readSession 取得 etag，再 logout。
-
-批次模式由秘密管理工具注入 AIREDALE_TOKEN。以公開契約 operationId 為命令，
-`help` 列出可用操作，`help actOnTicket` 查看 JSON 結構。標準輸入是單一 JSON 物件。
-路徑、查詢參數與 etag 放在最外層，請求本文放在 body。以下 UUID 為合成範例。
+唯一執行檔為 `airedale`，建置後可直接執行 `apps/airedale-cli/dist/index.js`。
+使用 Node 26.15.x、pnpm 12.30.1，在已安裝固定依賴的工作區根目錄執行下列命令。
+測試使用合成資料與 HTTP 回送替身，暫存目錄須在本次工作區的隔離目錄內。
 
 ```sh
-echo '{"workspaceId":"00000000-0000-4000-8000-000000000001","unread":true}' | ./dist/index.js listTickets
-echo '{"workspaceId":"00000000-0000-4000-8000-000000000001","body":{"summary":"測試","description":"合成案例"}}' | ./dist/index.js createTicket
+unset GOROOT
+make build-airedale-cli
+pnpm --filter @airedale/airedale-cli run typecheck
+pnpm --filter @airedale/airedale-cli test
 ```
 
-- 回應的 data 是授權資料，可能含客戶內容，勿寫入日誌。分頁將 nextCursor 帶入 cursor。
-  收據的 accepted 只代表受理。寫入可指定唯一 key，重試沿用原鍵、本文和版本。省略時自動產生，不自動重試。
-- 原單及子資源寫入帶 readTicket 回傳的 etag，含雙引號。其他資源使用各自單筆讀取版本。
-  巡檢只用 inspectTickets 與 inspectTicketAction，版本取對應列的 etag。412 時重新讀取並核對變更。
-- 公開報案依序使用 startPublicReport、選用 upload、createPublicTicket。換發的單案憑證只供該案。
-  upload 接受 workspaceId、file、mediaType，將整檔讀入記憶體並核對 SHA-256。
-  可用的 attachmentId 放入報案、補件 postMessage 或草稿的 body.attachmentIds。
-  downloadAttachment 另給 file，限新檔，權限 0600。傳輸中斷時勿使用殘檔。
-- 批次簽發需加 --credential-fd3，由呼叫程式建立專用匿名管線或 socket 接收 fd 3 的原始憑證，
-  不加換行。登入 JSON 也透過管線傳入。禁止把機密放進命令列、查詢或一般輸出。
-- mcp-config 只輸出 /mcp 的 HTTP 設定範本。需支援 `${env:AIREDALE_MCP_TOKEN}`
-  代換的用戶端，注入具 mcp 與對應操作範圍的令牌。
+建置從[統一契約](../../contracts/unified/README.md)取操作、權限、路徑、輸入和回應。
+契約或掛載狀態異動後須重建。執行 `airedale help` 查清單，`airedale help switchWorkspace` 查個別結構。
+`local` 表示本機已掛載路由，實際權限由服務逐次重驗。`planned` 尚未掛載，CLI 會在 stderr 提醒，
+仍向指定站點送出契約請求，供隔離測試使用。兩者均不代表實站驗收通過。
+
+## 登入與工作區
+
+設定 `AIREDALE_URL` 為可信任的 HTTPS 站點原點，HTTP 僅供本機回送。
+執行 `airedale interactive` 後依序輸入命令，在 JSON 提示輸入單一物件，空白表示 `{}`。
+
+1. 用 `loginLocal` 輸入帳號及隱藏的密碼。以 `listOrganizations` 查組織，
+   再以 `listWorkspaces` 傳入 `organizationId`。可用 `readWorkspace` 查可見工作區。
+2. 用 `readSession` 取得強 ETag。執行 `switchWorkspace`，保留原值的雙引號，
+   本文僅含 UUIDv7 的 workspaceId。以下為合成輸入。
+
+   ```json
+   {"Idempotency-Key":"switch-01","If-Match":"\"session-1\"","body":{"workspaceId":"01900000-0000-7000-8000-000000000002"}}
+   ```
+
+3. 成功即撤銷舊憑證，互動模式改用記憶體中的新憑證。用 `readPrincipal` 核對組織與工作區。
+   切換失敗會清除互動模式的目前憑證。切換前取得的版本與資料不可直接沿用。
+4. 登出前再讀 `readSession`，把最新 `If-Match` 交給 `logout`。`exit` 只離開程式。
+
+批次命令從 stdin 讀 JSON，最多 1 Mi 個字元。路徑、查詢、`Idempotency-Key` 與 `If-Match`
+放最外層，本文放 `body`。一般 API 由秘密管理工具注入 `AIREDALE_TOKEN`。
+`loginLocal`、`switchWorkspace`、`issueToken`、`startPublicReport`、`createPublicTicket`、
+`issueAgentPairing`、`exchangeAgentPairing` 批次執行須加 `--credential-fd3`，
+由呼叫端預接 fd 3 私有可寫管線或 socket 接收原始憑證或配對碼，無換行。
+切換後由呼叫端換掉舊權杖。不得將機密放入參數、歷史、一般輸出或日誌。
+管理權不授予原單讀取權，服務身分不可切換真人工作階段或核准。
+
+## 報案與處理
+
+U2 尚未掛載原單、附件、來源、派工、分析及邀驗操作。下例僅供合成環境驗證。
+
+```sh
+echo '{"workspaceId":"01900000-0000-7000-8000-000000000002","Idempotency-Key":"report-01","body":{"summary":"測試","description":"合成案例"}}' | airedale createTicket
+```
+
+- 外部參照的 body 僅含 connectionId、externalId、sourceRevision，失敗不可另建內建單。
+  公開流程用 `startPublicReport` 換報案憑證，再用 `createPublicTicket` 換限單憑證，不得列舉。
+- 成功輸出 status、data 及可用的 etag。202 只表示受理。用 workspaceId、ticketId 查 `readTicket`，
+  按 allowedActions 和原單版本執行 `supplementTicket`、`postMessage` 或 `acceptTicket`。
+  求助用 outcome=help，工程師接手用 `controlTicket` 的 action=takeover。真人指派不解除暫停。
+- `upload` 接受 workspaceId、file、mediaType，整檔讀入記憶體後計算 SHA-256，
+  分三步上傳。下載用 `downloadAttachment` 另給 file，限新檔，權限 0600。中斷後勿用殘檔。
+- 需要操作鍵時，省略會產生新鍵。需重試請事先指定並保留原鍵、版本和本文。
+  CLI 不自動重試或跟隨重新導向。409、412 或結果不明時先查現況與 `readOperation`。
+  回應可能含私人資料和租約資訊，僅交給授權接收端。
+
+## 報案 MCP 和領件 MCP
+
+`airedale mcp-config report` 和 `airedale mcp-config claim` 分別輸出一份 HTTP 設定範本，
+用戶端須支援環境變數代換。亦可直接執行下列 operationId，將 JSON-RPC 物件放入 body。
+兩種憑證分開注入，均不回退使用一般 API 權杖。MCP 不加 HTTP 操作鍵或版本標頭。
+
+| 命令 | 路徑 | 憑證 | U2 整合後的限制 |
+| --- | --- | --- | --- |
+| reportMcp | /mcp | AIREDALE_REPORT_TOKEN | api 或 cli 權杖需 mcp scope。僅握手、初始化通知及空工具清單。U3 前拒絕報案工具。 |
+| claimMcp | /api/v1/agents/claims | AIREDALE_CLAIM_TOKEN | 限配對實例。U4 前連查詢也拒絕。 |
+
+若建置用的契約仍標示 MCP 為 planned，兩條路由和 mcp scope 均尚未供應。
+整合後可用 `issueToken` 指定 userId、kind、scopes、expiresAt，service 不可取得 mcp。
+工具另需 tickets:read 或 tickets:write 及原單授權。報案僅限直接報案，留言限公開，
+寫入參數帶 idempotencyKey，異動既有資源加 ifMatch。
+
+```sh
+echo '{"body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}' | airedale reportMcp
+```
+
+配對功能掛載後，管理員用 `readAgentDefinition` 的版本執行 `issueAgentPairing`。
+實例以 resourceId 作 instanceRef，與一次性 code 一起交給 `exchangeAgentPairing`，
+交換時不傳工作階段權杖。領件只接受 task_list、task_claim、task_heartbeat、
+task_tool_call、task_submit，須按契約帶嘗試、租約及操作鍵。

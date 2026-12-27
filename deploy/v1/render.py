@@ -9,12 +9,13 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import secrets
 import stat
 import subprocess
 import sys
 import tempfile
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 
 HERE = Path(__file__).resolve().parent
@@ -31,30 +32,23 @@ BASE_ENV = {**PROXY_ENV, "TZ": "UTC"}
 TLS_ENV = {"SSL_CERT_FILE": CA, "SSL_CERT_DIR": "/run/v1/tls/ca-only"}
 TMP = "/tmp:rw,nosuid,nodev,noexec,mode=1777"
 ROOT_CAPS = ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETGID", "SETUID"]
-METRICS_SERVICES = ("airedale-api", "collie-management", "receiver")
+METRICS_SERVICES = ("airedale-api", "receiver")
 METRICS_ADDR = "127.0.0.1:9464"
 PROMETHEUS_ADDR = "127.0.0.1:9090"
 OBSERVABILITY_ENV = "AIREDALE_V1_OBSERVABILITY"
-WORKSPACE_FIELDS = {"COLLIE_ORG_ID", "COLLIE_WORKSPACE_ID", "COLLIE_WORKER_USER"}
-REVIEW_FIELDS = WORKSPACE_FIELDS | {
-    "COLLIE_NATIVE_CONFIG", "COLLIE_REPOSITORY_ROOT",
-    "COLLIE_RESOLUTION_DIR", "COLLIE_RESOLUTION_VERIFY_KEY",
-}
+WORKSPACE_FIELDS = {"AIREDALE_ORGANIZATION_ID", "AIREDALE_WORKSPACE_ID"}
 SCOPE_FIELDS = {
-    "airedale-api": {"AIREDALE_RETENTION_WORKSPACE_ID", "AIREDALE_RETENTION_SESSION_FILE"},
-    "collie-management": REVIEW_FIELDS | {
-        "COLLIE_AGENT_SERVICES", "COLLIE_TRIAL_PULL", "COLLIE_AI_PROBE_CIDRS",
-        "COLLIE_CONNECTION_ENDPOINTS", "COLLIE_EXTERNAL_VERIFIER_KEY", "COLLIE_NATIVE_GRANTS",
-        "COLLIE_OIDC_PROVIDER_ID", "COLLIE_OIDC_ISSUER", "COLLIE_OIDC_CLIENT_ID",
-        "COLLIE_OIDC_CLIENT_SECRET", "COLLIE_OIDC_REDIRECT_URL",
-        "COLLIE_REVIEW_PROOFS", "COLLIE_DEPLOYMENT_SOURCES", "COLLIE_WHIPPET_ORIGIN",
-        "COLLIE_SOURCE_VERIFY_KEY", "COLLIE_AIREDALE_LOOKUPS",
-        "COLLIE_RETENTION_INTERVAL", "COLLIE_RETENTION_USER",
+    "airedale-api": {
+        "AIREDALE_SCHEDULE_WORKSPACES", "AIREDALE_CONNECTION_ENDPOINTS",
+        "AIREDALE_SOURCE_VERIFIERS", "AIREDALE_EXTERNAL_VERIFIER_KEY",
+        "AIREDALE_EXTERNAL_CREDENTIALS", "AIREDALE_GATEWAY_CONFIG",
+        "AIREDALE_OIDC_PROVIDER_ID", "AIREDALE_OIDC_ISSUER", "AIREDALE_OIDC_CLIENT_ID",
+        "AIREDALE_OIDC_CLIENT_SECRET", "AIREDALE_OIDC_REDIRECT_URL",
+        "AIREDALE_RETENTION_WORKSPACE_ID", "AIREDALE_RETENTION_SESSION_FILE",
     },
-    "collie-worker": REVIEW_FIELDS | {"COLLIE_BINDING_ID", "COLLIE_ANALYSIS_CONFIG"},
-    "collie-native": WORKSPACE_FIELDS,
-    "collie-repair": WORKSPACE_FIELDS | {
-        "COLLIE_REPOSITORY_ROOT", "COLLIE_REPOSITORY_MIRRORS", "COLLIE_REPAIR_MODE", "COLLIE_REPAIR_CONFIG",
+    "airedale-worker": WORKSPACE_FIELDS | {
+        "AIREDALE_SOURCE_SYNC", "AIREDALE_CONNECTION_ENDPOINTS", "AIREDALE_GATEWAY_CONFIG",
+        "AIREDALE_RECEIVER_PULL_TOKENS_FILE", "AIREDALE_GIT_PROJECTS",
     },
     "receiver": {
         "RECEIVER_RETENTION_ADDR", "RECEIVER_RETENTION_CA",
@@ -78,7 +72,7 @@ def bucket_policy(bucket):
         # HEAD of an absent key needs ListBucket to distinguish 404 from 403.
         uuid = "????????-????-????-????-????????????"
         statements.extend([
-            {"Effect": "Allow", "Action": ["s3:GetBucketVersioning", "s3:ListBucket"],
+            {"Effect": "Allow", "Action": ["s3:GetBucketLocation", "s3:GetBucketVersioning", "s3:ListBucket"],
              "Resource": [arn]},
             {"Effect": "Allow", "Action": ["s3:DeleteObject"],
              "Resource": [f"{arn}/{uuid}/{uuid}"]},
@@ -119,22 +113,20 @@ def digest(path):
     return value.hexdigest()
 
 
-def private_dir(path, vault=False):
-    require(path.resolve() == path, f"linked private directory: {path.name}")
+def private_dir(path):
+    require(path.resolve() == path, "linked private directory")
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     info = path.lstat()
-    forbidden = 0o067 if vault else 0o077
-    require(stat.S_ISDIR(info.st_mode) and not info.st_mode & forbidden
-            and (vault or info.st_uid == os.getuid()),
-            f"unsafe private directory: {path.name}")
+    require(stat.S_ISDIR(info.st_mode) and stat.S_IMODE(info.st_mode) == 0o700
+            and info.st_uid == os.getuid(), "unsafe private directory")
     return path
 
 
 def private_file(path):
     info = path.lstat()
     require(stat.S_ISREG(info.st_mode) and info.st_uid == os.getuid()
-            and not info.st_mode & 0o077 and info.st_nlink == 1,
-            f"unsafe private file: {path.name}")
+            and stat.S_IMODE(info.st_mode) in (0o400, 0o600) and info.st_nlink == 1,
+            "unsafe private file")
     return path
 
 
@@ -201,7 +193,8 @@ def scoped_env(path, name):
     values = {}
     for line in private_file(path).read_text().split("\n"):
         key, sep, value = line.partition("=")
-        if sep and key in allowed:
+        if key in allowed or (name == "airedale-api" and re.fullmatch(r"AIREDALE_WEBHOOK_KEY_[a-zA-Z0-9_]+", key)):
+            require(sep and key not in values, "invalid or duplicate service setting")
             values[key] = value
     return values
 
@@ -211,10 +204,6 @@ def bind(source, target, read_only=True):
         "type": "bind", "source": str(source), "target": target, "read_only": read_only,
         "bind": {"create_host_path": False},
     }
-
-
-def volume(source, target):
-    return {"type": "volume", "source": source, "target": target, "volume": {"nocopy": True}}
 
 
 def env_file(path):
@@ -327,36 +316,27 @@ def proxy_location(path, upstream, *, prefix=False, tls_name=None):
     return "\n".join([*lines, "        }"]) + "\n"
 
 
-def gateway_config(sites, direct_webhook, trial_pull=False):
+def gateway_config(direct_webhook):
     config = NGINX_MAIN + "http {\n" + NGINX_HTTP
-    for site in sites:
-        route = LAYOUT["routes"][site]
-        port = LAYOUT["services"]["gateway"]["ports"][site]["port"]
-        config += f"""    server {{
+    route = LAYOUT["routes"]["airedale"]
+    port = LAYOUT["services"]["gateway"]["ports"]["airedale"]["port"]
+    config += f"""    server {{
         listen {port} ssl;
         ssl_certificate /run/v1/tls/server.crt;
         ssl_certificate_key /run/v1/tls/server.key;
         ssl_protocols TLSv1.2 TLSv1.3;
-        root /opt/v1/web/{site};
+        root /opt/v1/web/airedale;
         index index.html;
         location = /healthz {{ default_type text/plain; return 200 "ok\\n"; }}
 """
-        for path in route["paths"]:
-            config += proxy_location(path, route["upstream"], prefix=path.endswith("/"))
-        if site == "collie":
-            agent = LAYOUT["routes"]["agent"]
-            for path in agent["paths"]:
-                config += proxy_location(path, agent["upstream"])
-            if trial_pull:
-                trial = LAYOUT["routes"]["trial"]
-                for path in agent["paths"]:
-                    config += proxy_location(trial["prefix"] + path, trial["upstream"] + path + "$is_args$args")
-            config += "        location /trial/ { return 404; }\n"
-            if direct_webhook:
-                webhook = LAYOUT["routes"]["directWebhook"]
-                for path in webhook["paths"]:
-                    config += proxy_location(path, webhook["upstream"], prefix=True, tls_name="collie-native")
-        config += """        location /api/ { return 404; }
+    routes = [route]
+    if direct_webhook:
+        routes.append(LAYOUT["routes"]["directWebhook"])
+    for item in routes:
+        require(item["upstream"] == "https://airedale-api:8080", "invalid gateway upstream")
+        for path in item["paths"]:
+            config += proxy_location(path, item["upstream"], prefix=path.endswith("/"), tls_name="airedale-api")
+    config += """        location /api/ { return 404; }
         location /mcp { return 404; }
         location /bridge { return 404; }
         location /webhooks/ { return 404; }
@@ -364,13 +344,6 @@ def gateway_config(sites, direct_webhook, trial_pull=False):
     }
 """
     return config + "}\n"
-
-
-def runtime_config():
-    config = NGINX_MAIN + "http {\n" + NGINX_HTTP + "    server {\n        listen 8088;\n"
-    for path in LAYOUT["routes"]["agent"]["paths"]:
-        config += proxy_location(path, "http://127.0.0.1:8087")
-    return config + "        location / { return 404; }\n    }\n}\n"
 
 
 def dmz_config(address):
@@ -393,44 +366,38 @@ class Run:
         require(re.fullmatch(LAYOUT["local"]["runIdPattern"], run_id), "invalid run ID")
         self.run_id = run_id
         self.project = LAYOUT["local"]["project"].format(runId=run_id)
-        self.private = ROOT / ".feedback-desk/v1" / run_id / "private"
+        require(LAYOUT["layoutVersion"] == 2, "unsupported layout")
+        self.contract = runpy.run_path(str(ROOT / "scripts/release/layout.py"))
+        require(self.contract["load_layout"](ROOT) == LAYOUT, "layout mismatch")
+        self.private = ROOT / LAYOUT["local"]["root"].format(runId=run_id) / "private"
         require(self.private.is_dir() and self.private.resolve() == self.private, "missing private run")
         private_dir(self.private)
         self.state = json.loads(private_file(self.private / "state.json").read_text())
         self.uid = os.getuid()
         self.gid = os.getgid()
-        self.vault_uid = 65532 if self.uid != 65532 else 65533
+        require(self.state.get("layoutVersion") == LAYOUT["layoutVersion"] and self.state.get("scenario") in ("airedale", "dmz")
+                and isinstance(self.state.get("storageInitialized"), bool)
+                and self.state["dockerRoot"] == os.environ.get("AIREDALE_DOCKER_ROOT"),
+                "run version, scenario or storage mismatch")
         require(self.uid > 0 and self.state["ownerUid"] == self.uid
                 and self.state["runId"] == run_id and self.state["project"] == self.project,
                 "run owner or identity mismatch")
         self.user = f"{self.uid}:{self.gid}"
         self.scenario = LAYOUT["scenarios"][self.state["scenario"]]
-        self.sites = [site for site in ("airedale", "collie") if site in self.scenario["profiles"]]
         release = Path(self.state["releaseDir"])
-        require(release.is_absolute() and release.is_dir(), "absolute releaseDir required")
+        require(release.is_absolute() and release.is_dir() and release.resolve() == release, "absolute releaseDir required")
         self.release = release.resolve()
         manifest_path = self.release / "manifest.json"
         require(digest(manifest_path) == self.state["manifestSha256"].removeprefix("sha256:"),
                 "release manifest digest mismatch")
-        self.manifest = json.loads(manifest_path.read_text())
+        self.manifest = self.contract["verify_release"](self.release, LAYOUT)
         require(self.manifest["layoutVersion"] == LAYOUT["layoutVersion"]
                 and re.fullmatch("[0-9a-f]{40}", self.state["sha"])
                 and self.manifest["sha"] == self.state["sha"]
                 and self.manifest["platform"] == self.state["platform"] == LAYOUT["release"]["platform"],
                 "release version or platform mismatch")
-        if "collie" in self.sites:
-            self.verify_ai_inputs()
-        self.profiles = ["infra", *self.scenario["profiles"]]
-        if "collie" in self.sites:
-            self.profiles += ["runtime", "runner"]
-        # Infra is a staging profile of the selected scenarios, not a way to
-        # provision databases that were not allocated by local.sh.
-        # The observability entry manages a collector in each enabled HTTP
-        # service's namespace. The main Compose project owns the business
-        # services and their existing networks only.
-        selected = list(self.scenario["profiles"])
-        if "collie" in self.sites:
-            selected += ["runtime", "runner"]
+        selected = [*self.scenario["profiles"], "worker"]
+        self.profiles = ["infra", *selected]
         self.services = {
             name: spec for name, spec in LAYOUT["services"].items()
             if any(name in LAYOUT["profiles"][profile] for profile in selected)
@@ -467,22 +434,17 @@ class Run:
     def check_resources(self):
         resources = self.state["resources"]
         require(resources["labels"] == {OWNER_LABEL: self.run_id}, "run resource labels mismatch")
+        require(set(resources["volumes"]) == set(self.volumes), "unexpected storage inventory")
+        self.mounts = {}
         for name in self.volumes:
-            record = resources["volumes"][name]
-            info = json.loads(docker("volume", "inspect", self.name(name)))[0]
-            require(info["Name"] == self.name(name) and info["Driver"] == "local"
-                    and not info.get("Options") and info["Labels"] == record["labels"] == resources["labels"]
-                    and info["Name"] == record["name"] and info["CreatedAt"] == record["createdAt"],
-                    f"volume owner or driver mismatch: {name}")
+            path = self.contract["docker_path"](self.run_id, name)
+            info = path.lstat()
+            require(stat.S_ISDIR(info.st_mode) and resources["volumes"][name] == {
+                "name": str(path), "device": info.st_dev, "inode": info.st_ino,
+            }, "storage identity mismatch")
+            self.mounts[name] = path
         infos = {}
         active = {network for spec in self.services.values() for network in spec.get("networks", [])}
-        if "airedale" not in self.sites:
-            active.discard("airedale-edge")
-        if "collie" not in self.sites:
-            active.discard("collie-edge")
-        active.add("gateway-publish")
-        if "receiver" in self.services:
-            active.add("receiver-publish")
         require(active <= resources["networks"].keys(), "missing run network")
         for name, record in resources["networks"].items():
             require(name in active, "unexpected run network")
@@ -513,18 +475,6 @@ class Run:
                     and f"{info['Os']}/{info['Architecture']}" == self.state["platform"],
                     f"image ID or platform mismatch: {name}")
 
-    def verify_ai_inputs(self):
-        release = LAYOUT["release"]
-        inputs = json.loads(self.release_path(release["buildInputs"]).read_text())
-        workers = {name: release["artifacts"][name]["path"] for name in release["aiWorkers"]}
-        require(inputs["sha"] == self.manifest["sha"] and inputs["workers"] == workers
-                and inputs.get("aiModules") == release["aiModules"]
-                and set(workers.values()) <= self.manifest["files"].keys()
-                and {"go.work", "go.work.sum", "services/collie/go.mod", "services/collie/go.sum",
-                     "contracts/agents/routing/go.mod"} <= inputs["sha256"].keys()
-                and not any(path.startswith("contracts/agents/corgi/sdks/go/") for path in self.manifest["files"]),
-                "AI worker or dependency inventory mismatch")
-
     def release_path(self, relative):
         path = self.release / relative
         require(path.exists() and path.resolve() == path, "missing or linked release artifact")
@@ -545,36 +495,56 @@ class Run:
     def secret(self, name, length=32):
         path = self.secrets / name
         if not path.exists() and not path.is_symlink():
+            require(not self.state["storageInitialized"] and not (self.private / "compose.yaml").exists(),
+                    "missing storage credential")
             write_private(path, (secrets.token_hex(length) + "\n").encode())
-        return password(path)
-
-    def public_origin(self):
-        endpoints = self.state["endpoints"]
-        gateway = endpoints.get("gateway", {})
-        value = endpoints.get("gateway/collie") or (gateway.get("collie") if isinstance(gateway, dict) else None)
-        if isinstance(value, dict):
-            value = value.get("origin") or value.get("url")
-        if not value:
-            return ""
-        if not value.startswith("https://"):
-            value = "https://" + value
-        parsed = urlsplit(value)
-        require(parsed.hostname == "127.0.0.1" and parsed.port
-                and value == f"https://127.0.0.1:{parsed.port}", "invalid Collie public origin")
+        value = password(path)
+        require(re.fullmatch(r"[0-9a-f]+", value), "invalid storage credential")
         return value
+
+    def prepare_vault(self):
+        path = self.config / "airedale-vault.json"
+        if not path.exists() and not path.is_symlink():
+            require(not self.state["storageInitialized"] and not (self.private / "compose.yaml").exists(),
+                    "missing vault configuration")
+            write_json(path, {
+                "MAC": base64.b64encode(secrets.token_bytes(32)).decode(),
+                "Keys": {"v1": base64.b64encode(secrets.token_bytes(32)).decode()},
+                "External": {},
+            })
+        cfg = json.loads(private_file(path).read_text())
+        keys = cfg["Keys"]
+        require(isinstance(keys, dict) and "v1" in keys
+                and all(re.fullmatch(r"[A-Za-z0-9._-]{1,64}", k) for k in keys), "invalid vault versions")
+        material = [base64.b64decode(v, validate=True) for v in [cfg["MAC"], *keys.values()]]
+        require(all(len(k) == 32 for k in material) and len(set(material)) == len(material),
+                "invalid vault material")
+        external = private_dir(self.config / "vault-external")
+        for entry in external.iterdir():
+            private_file(entry)
+        for versions in cfg.get("External", {}).values():
+            for target in versions.values():
+                require(re.fullmatch(r"/run/v1/vault-external/[A-Za-z0-9_.-]+", target),
+                        "invalid vault external path")
+                private_file(external / Path(target).name)
 
     def prepare(self):
         for directory in (self.env, self.config, self.tls, self.secrets):
             private_dir(directory)
         private_dir(self.private / "journal")
-        private_dir(self.private / "runner")
+        self.prepare_vault()
+        names = {"gateway": (), "airedale-api": (), "airedale-s3": (), "source-fixture": ()}
+        if "receiver" in self.services:
+            names["receiver"] = names["source-fixture"] = ("dmz-egress",)
+        if self.state["storageInitialized"] or (self.private / "compose.yaml").exists():
+            for filename in ("ca.crt", "ca.key"):
+                private_file(self.tls / filename)
+            for name in names:
+                for filename in (("public.crt", "private.key") if name.endswith("-s3") else ("server.crt", "server.key")):
+                    private_file(self.tls / name / filename)
+            if "receiver" in self.services:
+                private_file(self.config / "receiver.json")
         ca_pair(self.tls, self.run_id)
-        names = {"gateway": ()}
-        if "collie" in self.sites:
-            names["source-fixture"] = ("dmz-egress",) if "receiver" in self.services else ()
-        for service in ("airedale-s3", "collie-s3", "collie-native", "receiver"):
-            if service in self.services:
-                names[service] = ("dmz-egress",) if service == "receiver" else ()
         for name, aliases in names.items():
             cert_pair(self.tls / name, self.tls, name, aliases, minio=name.endswith("-s3"))
         for name in ("start.sh", "storage.sh"):
@@ -582,36 +552,14 @@ class Run:
         write_private(self.config / "passwd", (
             f"root:x:0:0:root:/root:/bin/sh\n"
             f"v1service:x:{self.uid}:{self.gid}:service:/tmp:/bin/sh\n"
-            f"v1vault:x:{self.vault_uid}:{self.gid}:vault:/tmp:/bin/sh\n"
         ).encode())
-        group = f"root:x:0:\nv1shared:x:{self.gid}:v1service,v1vault\n"
-        if self.gid == 0:
-            group = "v1shared:x:0:v1service,v1vault\n"
+        group = f"root:x:0:\nv1shared:x:{self.gid}:v1service\n" if self.gid else "v1shared:x:0:v1service\n"
         write_private(self.config / "group", group.encode())
-        if "collie" in self.sites:
-            private_dir(self.private / "runtime/vault", vault=True)
-            private_dir(self.private / "data/collie/uploads")
-            for name in ("native", "airedale-tokens", "vault-external"):
-                private_dir(self.config / name)
-            write_json(self.config / "collie-native.json", [], preserve=True)
-            write_json(self.config / "collie-analysis.json", {}, preserve=True)
-            write_json(self.config / "collie-repair.json", {}, preserve=True)
-            write_json(self.config / "collie-vault.json", {
-                "MAC": base64.b64encode(secrets.token_bytes(32)).decode(),
-                "Keys": {"v1": base64.b64encode(secrets.token_bytes(32)).decode()},
-                "External": {},
-            }, preserve=True)
-            write_private(self.config / "runtime-edge.conf", runtime_config().encode())
         if "receiver" in self.services:
             write_json(self.config / "receiver.json", [], preserve=True)
             write_private(self.config / "dmz-egress.conf", dmz_config(self.dmz_address()).encode())
         direct = self.scenario["nativeIngress"] == "direct"
-        if direct:
-            routes = json.loads(private_file(self.config / "collie-native.json").read_text())
-            direct = any(route.get("Ingress") == "direct" for route in routes)
-        trial = "collie" in self.sites and scoped_env(
-            self.env / "collie-management.env", "collie-management").get("COLLIE_TRIAL_PULL")
-        write_private(self.config / "gateway.conf", gateway_config(self.sites, direct, bool(trial)).encode())
+        write_private(self.config / "gateway.conf", gateway_config(direct).encode())
         if self.metrics_enabled:
             for name in METRICS_SERVICES:
                 if name in self.services:
@@ -622,9 +570,9 @@ class Run:
             write_json(self.config / f"{bucket}-policy.json", bucket_policy(bucket))
 
     def dmz_address(self):
-        network = self.networks["collie-edge"]
+        network = self.networks["airedale-edge"]
         configs = [c for c in network["IPAM"]["Config"] if ":" not in c["Subnet"]]
-        require(len(configs) == 1, "one collie-edge IPv4 subnet required")
+        require(len(configs) == 1, "one airedale-edge IPv4 subnet required")
         ipam = configs[0]
         subnet = ipaddress.ip_network(ipam["Subnet"])
         reserved = {ipam.get("Gateway"), *(ipam.get("AuxiliaryAddresses") or {}).values()}
@@ -632,7 +580,7 @@ class Run:
             address = str(ipaddress.ip_address(number))
             if address not in reserved:
                 return address
-        raise RenderError("collie-edge subnet has no static address")
+        raise RenderError("airedale-edge subnet has no static address")
 
     def postgres(self, name, spec, service):
         db = spec["database"]
@@ -645,7 +593,8 @@ class Run:
             POSTGRES_USER="postgres", POSTGRES_DB=db, POSTGRES_HOST_AUTH_METHOD="scram-sha-256",
             POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C --auth-host=scram-sha-256",
         )
-        service["volumes"].append(volume(LAYOUT["databases"][db]["volume"], LAYOUT["storage"]["postgresMount"]))
+        data = self.mounts[LAYOUT["databases"][db]["volume"]]
+        service["volumes"].append(bind(data, LAYOUT["storage"]["postgresMount"], False))
         service["healthcheck"] = {"test": ["CMD", *spec["health"]["exec"]],
                                   "interval": "2s", "timeout": "3s", "retries": 30}
 
@@ -665,16 +614,16 @@ class Run:
             healthcheck={"test": ["CMD-SHELL", "mc ready v1 >/dev/null 2>&1"]},
         )
         service["volumes"] += [
-            volume(spec["volume"], LAYOUT["storage"]["s3Mount"]),
+            bind(self.mounts[spec["volume"]], LAYOUT["storage"]["s3Mount"], False),
             bind(self.config / "storage.sh", "/run/v1/storage.sh"),
             bind(self.tls / name, "/run/v1/minio-certs"),
             bind(self.tls / "ca.crt", CA),
         ]
 
-    def bootstrap_entrypoint(self, service, mode):
+    def bootstrap_entrypoint(self, service):
         service["user"] = "0:0"
-        service["cap_add"] = ["DAC_OVERRIDE", "SETUID", "SETGID", "NET_ADMIN"] if mode == "isolated" else ROOT_CAPS
-        service["entrypoint"] = ["/bin/sh", "/run/v1/start.sh", mode]
+        service["cap_add"] = ["DAC_OVERRIDE", "SETUID", "SETGID", "NET_ADMIN"]
+        service["entrypoint"] = ["/bin/sh", "/run/v1/start.sh", "isolated"]
         service["volumes"] += [
             bind(self.config / "start.sh", "/run/v1/start.sh"),
             bind(self.config / "passwd", "/etc/passwd"),
@@ -687,128 +636,102 @@ class Run:
             bind(self.tls / name / "server.key", "/run/v1/tls/server.key"),
         ]
 
-    def application(self, name, spec, service):
-        # The nginx base image defaults to SIGQUIT. Go services and the
-        # Vault supervisor need SIGTERM, while nginx keeps its own default.
-        service["stop_signal"] = "SIGTERM"
-        db, role = spec["database"], spec["role"]
+    def database_url(self, db, role):
         login = LAYOUT["databases"][db]["roles"][role]
         secret = quote(password(self.secrets / f"{db}-{role}.txt"), safe="")
-        database_url = f"postgresql://{login}:{secret}@{db}-db:5432/{db}?sslmode=disable"
+        return f"postgresql://{login}:{secret}@{db}-db:5432/{db}?sslmode=disable"
+
+    def application(self, name, spec, service):
+        service["stop_signal"] = "SIGTERM"
+        db = spec["database"]
+        require(spec["role"] == "app", "invalid application role")
         path = self.env / f"{name}.env"
         scope = scoped_env(path, name)
-        require(not scope.get("COLLIE_TRIAL_PULL") or scope.get("COLLIE_AGENT_SERVICES"),
-                "trial pull requires agent services")
-        ai_files = {
-            "COLLIE_AGENT_SERVICES": "collie-agent-services.json",
-            "COLLIE_TRIAL_PULL": "collie-trial-pull.json",
-            "COLLIE_ANALYSIS_CONFIG": "collie-analysis.json",
-            "COLLIE_REPAIR_CONFIG": "collie-repair.json",
+        sync = scope.get("AIREDALE_SOURCE_SYNC", "0")
+        require(sync in ("0", "1"), "invalid worker mode")
+        if name == "airedale-worker":
+            ids = [scope.get(key) for key in WORKSPACE_FIELDS]
+            uuid = r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
+            require((not any(ids) and sync == "0") or all(re.fullmatch(uuid, v or "") for v in ids),
+                    "invalid worker scope")
+            if sync == "1":
+                scope.pop("AIREDALE_GATEWAY_CONFIG", None)
+                scope.pop("AIREDALE_GIT_PROJECTS", None)
+            else:
+                scope.pop("AIREDALE_RECEIVER_PULL_TOKENS_FILE", None)
+        require(bool(scope.get("AIREDALE_RETENTION_WORKSPACE_ID")) ==
+                bool(scope.get("AIREDALE_RETENTION_SESSION_FILE")), "incomplete retention scope")
+        listener = ("RECEIVER_RETENTION_ADDR", "RECEIVER_RETENTION_CA", "RECEIVER_RETENTION_GRANTS")
+        if any(scope.get(key) for key in listener):
+            require(all(scope.get(key) for key in listener), "incomplete retention listener")
+            require(re.fullmatch(r"127\.0\.0\.1:[1-9][0-9]{0,4}", scope["RECEIVER_RETENTION_ADDR"])
+                    and int(scope["RECEIVER_RETENTION_ADDR"].split(":")[1]) <= 65535,
+                    "invalid retention listener")
+        if scope.get("AIREDALE_RECEIVER_PULL_TOKENS_FILE"):
+            require("receiver" in self.services, "receiver pull requires DMZ")
+            scope["AIREDALE_RECEIVER_URL"] = LAYOUT["routes"]["receiverPull"]["origin"]
+        files = {
+            **RETENTION_FILES,
+            "AIREDALE_RECEIVER_PULL_TOKENS_FILE": "receiver-pull-tokens.json",
+            "AIREDALE_GIT_PROJECTS": "git-projects.json",
         }
-        for key, filename in {**RETENTION_FILES, **ai_files}.items():
+        for key, filename in files.items():
             if scope.get(key):
                 target = "/run/v1/config/" + filename
                 require(scope[key] == target, "invalid scoped file path")
                 service["volumes"].append(bind(private_file(self.config / filename), target))
-        if scope.get("COLLIE_AGENT_SERVICES"):
-            keys = private_dir(self.config / "agent-keys")
-            for entry in keys.iterdir():
-                private_file(entry)
-            service["volumes"].append(bind(keys, "/run/v1/agent-keys"))
-        if any(scope.get(key) for key in ai_files):
-            journal = private_dir(self.private / "journal" / name)
-            service["volumes"].append(bind(journal, "/run/v1/journal", False))
-        env = {**scope, **spec.get("env", {})}
+
+        artifact = LAYOUT["release"]["artifacts"][spec["artifact"]]["path"]
+        manifest = LAYOUT["databases"][db]["releaseDir"] + "/manifest.json"
+        env = {**scope, **spec.get("env", {}), **TLS_ENV,
+               "DATABASE_URL": self.database_url(db, "app"), "DB_MANIFEST": "/opt/v1/" + manifest}
+        service["volumes"] += [
+            bind(self.release_path(artifact), "/opt/v1/" + artifact),
+            bind(self.tls / "ca.crt", CA),
+            bind(self.release_path(manifest), env["DB_MANIFEST"]),
+        ]
         if self.metrics_enabled and name in METRICS_SERVICES:
             env["METRICS_ADDR"] = METRICS_ADDR
-        artifact = LAYOUT["release"]["artifacts"][spec["artifact"]]["path"]
-        binary = self.release_path(artifact)
-        manifest = LAYOUT["databases"][db]["releaseDir"] + "/manifest.json"
-        if role == "vault":
-            env["COLLIE_VAULT_URL"] = database_url
-            self.bootstrap_entrypoint(service, "vault")
-            require(binary.stat().st_mode & 0o005 == 0o005, "vault release binary requires read/execute access")
-            # Docker's init process forwards SIGTERM across the Vault UID
-            # boundary. The unprivileged Vault process has no effective caps.
-            service["cap_add"] = [*ROOT_CAPS, "KILL"]
-            service["init"] = True
-            service["tmpfs"].append("/run/v1/config:mode=0700")
+        if name == "airedale-api" or sync == "1":
+            env["AIREDALE_VAULT_DATABASE_URL"] = self.database_url("airedale", "vault")
+            env["AIREDALE_VAULT_CONFIG_FILE"] = "/run/v1/config/vault.json"
             service["volumes"] += [
-                bind(binary, "/opt/v1/bin/collie-vault"),
-                bind(self.config / "collie-vault.json", "/run/v1/bootstrap/vault.json"),
+                bind(private_file(self.config / "airedale-vault.json"), env["AIREDALE_VAULT_CONFIG_FILE"]),
                 bind(self.config / "vault-external", "/run/v1/vault-external"),
-                bind(self.private / "runtime/vault", "/run/v1/vault", False),
             ]
-        else:
-            env.update(TLS_ENV)
-            env["DATABASE_URL"] = database_url
-            env["DB_MANIFEST"] = "/opt/v1/" + manifest
-            service["volumes"] += [bind(binary, "/opt/v1/" + artifact), bind(self.tls / "ca.crt", CA),
-                                   bind(self.release_path(manifest), env["DB_MANIFEST"])]
         if name == "airedale-api":
+            self.service_tls(name, service)
             env.update(AIREDALE_S3_ACCESS_KEY="airedale-attachments",
                        AIREDALE_S3_SECRET_KEY=password(self.secrets / "airedale-attachments.txt"),
                        AIREDALE_S3_REGION=LAYOUT["storage"]["s3Region"])
-        if name in ("collie-management", "collie-worker"):
-            if "airedale" in self.sites:
-                env.update(COLLIE_AIREDALE_ORIGIN="https://gateway:8443",
-                           COLLIE_AIREDALE_TOKEN_DIR="/run/v1/airedale-tokens")
-                service["volumes"].append(bind(self.config / "airedale-tokens", env["COLLIE_AIREDALE_TOKEN_DIR"]))
-        if name in ("collie-management", "collie-worker", "collie-native"):
-            service["volumes"] += [
-                bind(self.config / "collie-native.json", "/run/v1/config/collie-native.json"),
-                bind(self.config / "native", "/run/v1/native"),
-            ]
-        if name == "collie-management":
-            env["COLLIE_PUBLIC_ORIGIN"] = self.public_origin()
             if "receiver" in self.services:
-                env["COLLIE_RECEIVER_ORIGIN"] = "https://receiver:8443"
-            service["volumes"] += [
-                bind(self.private / "runtime/vault", "/run/v1/vault"),
-                bind(self.private / "data/collie/uploads", LAYOUT["storage"]["collieUploadMount"], False),
-            ]
-        if name in ("collie-management", "collie-repair"):
-            bucket = "collie-evidence" if name == "collie-management" else "collie-artifacts"
-            key = "COLLIE_EVIDENCE_SECRET_FILE" if name == "collie-management" else "COLLIE_ARTIFACTS_SECRET_FILE"
-            env.update(COLLIE_S3_ENDPOINT="https://collie-s3:9000",
-                       COLLIE_S3_CA_FILE="/run/secrets/collie-s3-ca.pem")
-            env[key] = "/run/secrets/" + bucket
-            service["volumes"] += [bind(self.tls / "ca.crt", env["COLLIE_S3_CA_FILE"]),
-                                   bind(self.secrets / f"{bucket}.txt", env[key])]
-        if name == "collie-native" and self.scenario["nativeIngress"] == "direct":
-            env.update(COLLIE_NATIVE_ADDR="0.0.0.0:8443",
-                       TLS_CERT="/run/v1/tls/server.crt", TLS_KEY="/run/v1/tls/server.key")
-            self.service_tls(name, service)
+                env["AIREDALE_RECEIVER_ORIGIN"] = "https://receiver:8443"
+            else:
+                env["AIREDALE_WEBHOOK_ORIGIN"] = "https://gateway:8443"
         if name == "receiver":
-            self.bootstrap_entrypoint(service, "isolated")
-            service["volumes"].append(bind(self.config / "receiver.json", env["RECEIVER_ROUTES"]))
+            self.bootstrap_entrypoint(service)
+            service["volumes"].append(bind(private_file(self.config / "receiver.json"), env["RECEIVER_ROUTES"]))
             self.service_tls(name, service)
-        if name == "collie-repair":
-            env["COLLIE_REPAIR_ROOT"] = "/run/v1/runner"
-            service["volumes"] += [
-                bind(self.private / "runner", env["COLLIE_REPAIR_ROOT"], False),
-            ]
         service["env_file"] = [env_file(write_env(path, env))]
 
     def proxy(self, name, service):
         service["volumes"].append(bind(self.config / f"{name}.conf", f"/run/v1/config/{name}.conf"))
         if name == "gateway":
-            self.bootstrap_entrypoint(service, "isolated")
-        if name == "gateway":
+            self.bootstrap_entrypoint(service)
             self.service_tls(name, service)
             service["volumes"].append(bind(self.tls / "ca.crt", CA))
-            for site in self.sites:
-                path = LAYOUT["routes"][site]["webRoot"].rstrip("/")
-                service["volumes"].append(bind(self.release_path(path), "/opt/v1/" + path))
-            probes = [
-                f"curl -fsS --max-time 5 --cacert {CA} https://localhost:{LAYOUT['services'][name]['ports'][site]['port']}/healthz >/dev/null"
-                for site in self.sites
-            ]
-            service["healthcheck"] = {"test": ["CMD-SHELL", " && ".join(probes)]}
+            path = LAYOUT["routes"]["airedale"]["webRoot"].rstrip("/")
+            service["volumes"].append(bind(self.release_path(path), "/opt/v1/" + path))
+            port = LAYOUT["services"][name]["ports"]["airedale"]["port"]
+            service["healthcheck"] = {"test": [
+                "CMD", "curl", "-fsS", "--max-time", "5", "--cacert", CA,
+                f"https://localhost:{port}/healthz", "-o", "/dev/null",
+            ]}
 
     def render(self):
-        self.prepare()
         template = json.loads((HERE / "compose.yaml").read_text())["services"]
+        require(set(template) == set(LAYOUT["services"]), "compose inventory mismatch")
+        self.prepare()
         services = {}
         network_names = set()
         for name, spec in self.services.items():
@@ -821,18 +744,11 @@ class Run:
                 cap_drop=["ALL"], security_opt=["no-new-privileges:true"],
                 tmpfs=[TMP], dns=["127.0.0.1"], environment=dict(BASE_ENV), volumes=[],
             )
-            if "networkMode" not in spec:
-                service["sysctls"] = {"net.ipv4.ip_forward": "0", "net.ipv6.conf.all.disable_ipv6": "1"}
-                networks = [n for n in spec["networks"] if n != "airedale-edge" or "airedale" in self.sites]
-                networks = [n for n in networks if n != "collie-edge" or "collie" in self.sites]
-                if name in ("gateway", "receiver") and f"{name}-publish" not in networks:
-                    networks.append(f"{name}-publish")
-                service["networks"] = {n: {} for n in networks}
-                if name == "dmz-egress":
-                    service["networks"]["collie-edge"]["ipv4_address"] = self.dmz_address()
-                network_names.update(networks)
-            else:
-                service.pop("dns")
+            service["sysctls"] = {"net.ipv4.ip_forward": "0", "net.ipv6.conf.all.disable_ipv6": "1"}
+            service["networks"] = {n: {} for n in spec["networks"]}
+            if name == "dmz-egress":
+                service["networks"]["airedale-edge"]["ipv4_address"] = self.dmz_address()
+            network_names.update(spec["networks"])
             if spec.get("image") == "postgres":
                 self.postgres(name, spec, service)
             elif spec.get("image") == "s3":
@@ -844,7 +760,7 @@ class Run:
             ports = [
                 {"target": value["port"], "published": "0", "host_ip": "127.0.0.1", "protocol": "tcp"}
                 for value in spec["ports"].values()
-                if value["publish"] and ("profile" not in value or value["profile"] in self.sites)
+                if value["publish"]
             ]
             if ports:
                 service["ports"] = ports
@@ -854,12 +770,11 @@ class Run:
                 service["healthcheck"] = health
             services[name] = service
         networks = {
-            name: {"external": True, "name": self.networks.get(name, {}).get("Name", self.name(name))}
+            name: {"external": True, "name": self.networks[name]["Name"]}
             for name in sorted(network_names)
         }
         model = {
             "name": self.project, "services": services, "networks": networks,
-            "volumes": {name: {"external": True, "name": self.name(name)} for name in self.volumes},
         }
         # Compose interpolates YAML values, including shell healthchecks.
         # JSON is a YAML subset and lets the isolated Python use its stdlib.
@@ -895,16 +810,18 @@ class Run:
 
     def storage(self):
         private_file(self.private / "compose.yaml")
-        for service in ("airedale-s3", "collie-s3"):
+        for service in sorted({spec["service"] for spec in self.buckets.values()}):
             buckets = [name for name, spec in self.buckets.items() if spec["service"] == service]
-            if not buckets:
-                continue
             containers = docker("ps", "-q", "--filter", f"label={OWNER_LABEL}={self.run_id}",
                                 "--filter", f"label=com.docker.compose.project={self.project}",
                                 "--filter", f"label=com.docker.compose.service={service}").decode().split()
             require(len(containers) == 1, f"start the run's {service} before storage")
             info = json.loads(docker("inspect", containers[0]))[0]
             require(info["Image"] == LAYOUT["release"]["images"]["s3"]["id"], "storage image mismatch")
+            data = self.mounts[self.services[service]["volume"]]
+            mounts = [m for m in info["Mounts"] if m["Destination"] == LAYOUT["storage"]["s3Mount"]]
+            require(len(mounts) == 1 and mounts[0]["Type"] == "bind" and mounts[0]["Source"] == str(data)
+                    and mounts[0]["RW"], "storage mount mismatch")
             ca = [(self.tls / "ca.crt", CA)]
             self.storage_job(service, "/usr/bin/curl", ca, [
                 "-fsS", "--retry", "10", "--retry-connrefused", "--retry-delay", "1",
@@ -916,7 +833,8 @@ class Run:
                     (self.config / f"{bucket}-policy.json", f"/run/v1/storage/{bucket}.json"),
                     (self.secrets / f"{bucket}.txt", f"/run/v1/storage/{bucket}.txt"),
                 ])
-            self.storage_job(service, "/bin/sh", mounts, ["/run/v1/storage.sh", "init", *buckets],
+            action = "verify" if self.state["storageInitialized"] else "init"
+            self.storage_job(service, "/bin/sh", mounts, ["/run/v1/storage.sh", action, *buckets],
                              root=True, timeout=240)
 
 
@@ -935,7 +853,7 @@ def main():
     except RenderError as error:
         print(f"render: {error}", file=sys.stderr)
         return 1
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError):
         print("render: invalid or unavailable private deployment input", file=sys.stderr)
         return 1
     return 0

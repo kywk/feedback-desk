@@ -12,8 +12,8 @@ if (!root.private || root.bin || root.scripts?.prepare) {
 }
 
 const projects = [
-    'apps/airedale-web', 'apps/collie-web', 'apps/airedale-cli', 'apps/collie-cli',
-    'packages/ui', 'packages/airedale-client', 'packages/collie-client',
+    'apps/airedale-web', 'apps/airedale-cli',
+    'packages/ui', 'packages/airedale-client',
 ];
 
 const workspace = parse(read('pnpm-workspace.yaml'));
@@ -21,7 +21,7 @@ assert.deepEqual(workspace.packages.sort(), [...projects].sort(), 'pnpm 工作�
 const lock = parseAllDocuments(read('pnpm-lock.yaml')).at(-1).toJS();
 assert.deepEqual(Object.keys(lock.importers).sort(), ['.', ...projects].sort(), '鎖檔工作區清單不符');
 
-const work = JSON.parse(execFileSync(process.env.GO || 'go', ['work', 'edit', '-json', 'go.unified.work']));
+const work = JSON.parse(execFileSync(process.env.GO || 'go', ['work', 'edit', '-json', 'go.work']));
 assert.equal(work.Toolchain, 'go1.27.5');
 assert.deepEqual(work.Replace ?? [], [], '整併工作區不得覆寫模組來源');
 assert.deepEqual(work.Use.map(entry => entry.DiskPath).sort(), [
@@ -34,8 +34,8 @@ function check(file, specifier, options = {}) {
     const path = specifier.replace(/^(file|link|portal):/, '').replaceAll('\\', '/');
     const resolved = ts.resolveModuleName(path, resolve(file), options, ts.sys).resolvedModule;
     const target = resolved?.resolvedFileName ?? resolve(dirname(file), path);
-    if (!legacy.test(file) && (legacy.test(relative('.', target)) ||
-        /^(?:@airedale\/)?collie(?:-|\/|$)/.test(path))) {
+    if (legacy.test(relative('.', target)) ||
+        /^(?:@airedale\/)?collie(?:-|\/|$)/.test(path)) {
         throw Error(`${file} 不得引用舊 Collie 套件 ${specifier}`);
     }
     const privateRoot = /^(services|runtimes|src\/worker)(\/|$)/;
@@ -51,12 +51,12 @@ function check(file, specifier, options = {}) {
     }
 }
 
-for (const project of projects) {
+for (const project of ['.', ...projects]) {
     const manifest = join(project, 'package.json');
     const pkg = JSON.parse(read(manifest));
     const scripts = ['build', 'typecheck'];
     if (project.endsWith('-client')) scripts.push('generate', 'check:generated');
-    if (pkg.name !== '@airedale/' + project.split('/')[1] || scripts.some(s => !pkg.scripts?.[s])) {
+    if (project !== '.' && (pkg.name !== '@airedale/' + project.split('/')[1] || scripts.some(s => !pkg.scripts?.[s]))) {
         throw Error(`${manifest} 請確認套件名稱及必要指令 ${scripts.join(', ')}`);
     }
     for (const group of ['dependencies', 'devDependencies', 'peerDependencies', 'optionalDependencies']) {
@@ -67,6 +67,7 @@ for (const project of projects) {
         }
     }
 
+    if (project === '.') continue;
     const config = join(project, 'tsconfig.json');
     const options = ts.sys.fileExists(config)
         ? ts.getParsedCommandLineOfConfigFile(config, {}, {

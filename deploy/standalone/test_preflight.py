@@ -1,4 +1,4 @@
-"""使用合成發行目錄及假 Docker，離線測試部署入口。"""
+"""以合成舊版發行目錄回歸唯讀預檢。"""
 import hashlib
 import os
 from pathlib import Path
@@ -42,7 +42,7 @@ class Preflight(unittest.TestCase):
         (self.root / "SHA256SUMS").write_text("\n".join(lines) + "\n")
 
     def invoke(self, code, *args):
-        result = subprocess.run(["/bin/bash", str(Path(__file__).with_name("deploy.sh")), *args],
+        result = subprocess.run([sys.executable, "-I", "-B", str(Path(__file__).with_name("preflight.py")), *args],
                                 env=self.env, capture_output=True, text=True)
         self.assertEqual(result.returncode, code, result.stderr)
         self.assertNotIn("synthetic-only", result.stdout + result.stderr)
@@ -50,17 +50,16 @@ class Preflight(unittest.TestCase):
 
     def test_read_only(self):
         self.invoke(0)
-        self.invoke(0, "preflight")
-        self.invoke(2, "up", "extra")
-        self.invoke(2, "unknown")
+        for action in ("preflight", "check", "up", "unknown"):
+            self.invoke(2, action)
 
     def test_identity(self):
         self.env["AIREDALE_USER"] = "0:0"
-        self.invoke(1, "up")
+        self.invoke(1)
 
     def test_secrets(self):
         self.runtime.chmod(0o644)
-        self.invoke(1, "check")
+        self.invoke(1)
 
     def test_runtime(self):
         for suffix in ("AIREDALE_S3_BUCKET=x", "DATABASE_URL=x", "OTHER=synthetic-only"):
@@ -79,7 +78,7 @@ class Preflight(unittest.TestCase):
 
     def test_integrity(self):
         (self.root / "web/index.html").write_text("changed")
-        self.invoke(1, "up")
+        self.invoke(1)
 
     def test_inventory(self):
         (self.root / "web/assets/extra.js").write_text("unexpected")

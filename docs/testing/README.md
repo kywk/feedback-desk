@@ -1,5 +1,7 @@
 # R11-01 · T26 同版驗收與證據索引
 
+> 本頁保留 R 系列回歸步驟與證據。雙站發行及三庫初始化入口已退役。整併版依 [U 系列驗收矩陣](../tracking/acceptance-u.md)及 [V1 部署契約](../../deploy/v1/README.md)驗收。
+
 設計基準 `19c2b5060cb1532dbe0855cfb37b4e24d5726553`。本表補充[原矩陣](../tracking/acceptance-matrix.md)的操作與必留證據，兩者由入口合併。歷次 [R2～R9 devlog](../tracking/devlog/) 只供定位反例。[T26](../tracking/handoff/tickets.md) 的正式候選由 R11-02 凍結，另派 R11-QA 驗收。
 
 ## 離線入口
@@ -39,7 +41,7 @@ python3 -IB "$tool" check "$sha" "$folder"
 | V02 | contract | `node contracts/verify.cjs`、`make test-r6-contracts` | 重驗本地參照、租約、重讀、附件作者與可見性，跨模式樣本拒收，附三庫/API 獨立審閱。 |
 | V03 | local | `make bootstrap OFFLINE=1`，逐一 `make build-<name>` 後 `make build` | 依 Makefile single、service_builds、runtime_builds 順序，逐次用 `shasum -a 256` 比較 dist 其他專案及整庫，鎖檔不得漂移。 |
 | V04 | contract local | `make generate check-generated check-boundaries`、`git diff --check` | 另在拋棄式副本更動兩份 API，先驗過期失敗再重生，注入私有匯入須失敗，查現行入口未指向封存。 |
-| V05 | local | `make db-init SERVICE=all R2_PROJECT="${fresh:?}"` 兩輪，另驗 V21 | 三庫 V1 歷史與指紋，故障副本授 secrets 單欄、停強制 RLS、錯版均拒，動態埠重查，固定埠 ready 200→503→200。 |
+| V05 | local | [R2 三庫](../../deploy/r2/README.md)新裝與同版復工（歷史），另驗 V21 | 三庫 V1 歷史與指紋，故障副本授 secrets 單欄、停強制 RLS、錯版均拒，動態埠重查，固定埠 ready 200→503→200。 |
 | V06 | local synthetic ui authorized-oidc authorized-vault | C `sh internal/identity/test-postgres.sh` †，另帶 management、vault | 080d522、303db5b 驗無效 401、同區拒 403、跨組 404，補交易漏範圍、範本、撤權清畫面及輪替前後解密。 |
 | V07 | local ui authorized-s3 | `python3 -I deploy/acceptance/airedale/run.py` | 開窗標讀後回覆不再 412、本人完成不再 409，刪單返回與 WebKit Esc/Option+Tab，草稿隔離及收回後物件拒讀。 |
 | V08 | local authorized-mcp | `make e2e-r3`、`node apps/airedale-cli/dist/index.js --help` | 補巡檢、MCP、Token 撤銷、交接歷史 403 與依賴清單，檢查容器可讀 manifest。 |
@@ -72,7 +74,7 @@ python3 -IB "$tool" check "$sha" "$folder"
 
 ## 串案與維運操作
 
-1. V05 的 `fresh` 先用 `fresh=r11-$(openssl rand -hex 12)` 產生，確認專案全新。依 [R2](../../deploy/r2/README.md) 記下本輪完整容器 ID，最後用 `docker stop "$cid"` 逐一停機留卷。V21 依 [LOCAL](../../scripts/release/LOCAL.md) 各記新 run ID，依序 `scripts/release/local.sh stop "$run_id"`、`scripts/release/local.sh up "$run_id"`，比對卷 ID、V1、合成資料與 ready。故障限新副本。結束再 stop，核對零運行、卷仍在。另跑 `python3 -I scripts/release/dmz.py "$release_dir"`、`python3 -I scripts/release/scoped.py "$release_dir"`。依[維運](../deployment/operations.md)驗 init、bootstrap、recover-account、普通帳號拒絕及請求稽核。回查[併發缺口](../tracking/devlog/R10-v21-qa.md)與[心跳缺口](../deployment/scoped.md)，ready 或 pending 不等於全通。
+1. V05 舊流程以全新隔離專案記錄容器 ID，停機後保留資料卷供同版復工比對。V21 依 [LOCAL](../../scripts/release/LOCAL.md) 各記新 run ID，依序 `scripts/release/local.sh stop "$run_id"`、`scripts/release/local.sh up "$run_id"`，比對卷 ID、V1、合成資料與 ready。故障限新副本。結束再 stop，核對零運行、卷仍在。另跑 `python3 -I scripts/release/dmz.py "$release_dir"`、`python3 -I scripts/release/scoped.py "$release_dir"`。依[維運](../deployment/operations.md)驗 init、bootstrap、recover-account、普通帳號拒絕及請求稽核。回查[併發缺口](../tracking/devlog/R10-v21-qa.md)與[心跳缺口](../deployment/scoped.md)，ready 或 pending 不等於全通。
 2. V22 在本輪 all 以[保存政策](../deployment/retention.md)核對預設停用、用量、preview、execute 與逐項稽核。依[復原手冊](../deployment/recovery.md)停領，執行 `backup_id=$(scripts/ops/v1.sh backup "$run_id" < "$CUSTODY_KEY_FILE")`、`backup_dir="$PWD/.feedback-desk/v1/$run_id/private/backups/$backup_id"`、`new_run_id=$(scripts/release/local.sh new all "$release_dir")`。目的端不得先 up。備妥同版外部秘密後 `scripts/ops/v1.sh restore "$new_run_id" "$backup_dir" < "$CUSTODY_KEY_FILE"`。逐步驗成功才續行。比對三庫三桶、附件按需取得、收據、密鑰及兩端 --review，未明或未經獨立對帳不得 --resume，故障保留 hold。最後兩端 stop 留卷。
 3. V23 本機跑 Airedale 單站與 Collie 內建無 AI 人工流程。另經授權後，對 Airedale、外部 API、四原生站和內建逐一重送、重開、收回、撤權、關單與回聲，交叉三種接入（含雙模型協定及 MCP/Bridge），逐格記來源修訂、領件、追問、接手、失權拒寫、取消、重啟查回、雙庫 MR、部署版本、Whippet/人工驗證、邀驗送達、未解決再分析到再次驗收。按原單與任務 ID 對帳，不得重送或自動合併部署。未接通列 BLOCKED。
 4. V24 對 [layout](../../deploy/v1/layout.json)、manifest.files、images、鎖檔與執行中版本逐項核對。分開查 CLI、設定、映像、路由、庫及發行包有無退役輪詢、舊別名、雙寫、歷史升級與秘密。拒絕測例與歷史文件另列。補使用、管理、API、開發手冊位置及限制。缺實站證據保留阻擋，不由工具或作者簽核。

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""V21 metrics and trace check using one new, same-version all run."""
+"""U9-01 metrics and trace check using one new, same-version DMZ run."""
 
 import copy
 from datetime import datetime, timezone
@@ -15,15 +15,16 @@ import ssl
 import subprocess
 import sys
 import time
-import uuid
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import metrics
 from metrics import local, render
+from local_qa import LocalQA
+from dmz import uuid7
 
 
-ENDPOINTS = {"airedale-api": "gateway/airedale", "collie-management": "gateway/collie", "receiver": "receiver/https"}
+ENDPOINTS = {"airedale-api": "gateway/airedale", "receiver": "receiver/https"}
 TRACE_FIELDS = {"service", "at", "trace_id", "span_id", "request_id", "status", "duration_us"}
 
 
@@ -46,9 +47,8 @@ def trace(run, service, identifier):
     incoming = secrets.token_hex(16)
     incoming_span = secrets.token_hex(8)
     path = "/" + marker if service == "receiver" else "/api/v1/auth/session"
-    # Airedale rejects unknown query keys before authentication. Collie
-    # rejects the synthetic credential and Receiver rejects the unknown route.
-    expected = {"airedale-api": 400, "collie-management": 401, "receiver": 404}[service]
+    # Airedale rejects unknown query keys before authentication. Receiver rejects the unknown route.
+    expected = {"airedale-api": 400, "receiver": 404}[service]
     status, trace_id, request_id, _ = request(run, service, path + "?probe=" + marker, {
         "Authorization": "Bearer " + marker, "X-Request-ID": marker, "X-Trace-ID": incoming,
         "traceparent": f"00-{incoming}-{incoming_span}-01",
@@ -104,40 +104,19 @@ def verify_private_ports(run, service, target):
             local.require(result.returncode in (7, 28) and result.stdout == "0", f"{service} 觀測埠可從非回環連入")
 
 
-class QA:
+class QA(LocalQA):
+    scenario = "dmz"
+    title = "U9-01 HTTP observability"
+    unverified = ["其他部署組合、佇列、Agent、來源健康與外部整合"]
+
     def __init__(self, directory):
-        self.env = dict(local.base_env(), DOCKER_HOST=local.discover_docker())
-        self.release, manifest, digest = local.verify_release(directory, "all")
-        head = local.command(["git", "rev-parse", "HEAD"], "查核 HEAD", self.env).stdout.strip()
-        local.require(manifest["sha"] == head, "發行 SHA 必須等於本工作樹 HEAD")
-        self.run_id = None
-        self.report_path = None
-        self.stage = "new all"
-        self.report = {
-            "acceptance": "V21 T24 HTTP observability", "sha": head, "manifestSha256": digest,
-            "platform": manifest["platform"], "layoutVersion": manifest["layoutVersion"],
-            "images": manifest["images"], "contractVersions": manifest["contractVersions"],
-            "profiles": [*local.LAYOUT["scenarios"]["all"]["profiles"], "observability"],
-            "checks": [], "scrapes": {}, "traces": {}, "result": "running",
-            "unverified": ["其他部署組合及完整 V21/V22", "佇列、Agent、來源健康與外部整合"],
-        }
-
-    def save(self):
-        if self.report_path is not None:
-            local.write_state(self.report_path, self.report)
-
-    def check(self, name, expected, observed):
-        self.stage = name
-        passed = expected == observed
-        self.report["checks"].append({"name": name, "expected": expected, "observed": observed, "passed": passed})
-        self.save()
-        print(f"{'PASS' if passed else 'FAIL'} {name}", flush=True)
-        local.require(passed, f"{name} 驗收失敗")
+        super().__init__(directory)
+        self.report.update(profiles=[*self.report["profiles"], "observability"], scrapes={}, traces={})
 
     def new(self):
-        result = subprocess.run(["scripts/release/local.sh", "new", "all", str(self.release)], cwd=local.ROOT,
+        result = subprocess.run(["scripts/release/local.sh", "new", "dmz", str(self.release)], cwd=local.ROOT,
                                 env=self.env, stdout=subprocess.PIPE, text=True, check=False, timeout=300)
-        local.require(result.returncode == 0, "local.sh new all 失敗")
+        local.require(result.returncode == 0, "local.sh new dmz 失敗")
         self.run_id = result.stdout.strip()
         root = local.run_root(self.run_id)
         local.private_dir(root / "evidence")
@@ -145,10 +124,10 @@ class QA:
         local.require(not os.path.lexists(self.report_path), "新 run 已有觀測驗收報告")
         self.report["runId"] = self.run_id
         self.save()
-        print(f"V21 metrics run {self.run_id}", flush=True)
+        print(f"U9-01 metrics run {self.run_id}", flush=True)
 
     def default(self, run):
-        local.require(run.state["phase"] == "new" and run.state["scenario"] == "all"
+        local.require(run.state["phase"] == "new" and run.state["scenario"] == "dmz"
                       and run.release == self.release and run.state["sha"] == self.report["sha"]
                       and run.state["manifestSha256"] == self.report["manifestSha256"]
                       and not run.resources["containers"] and not run.state["initializedDatabases"], "run 非全新同版")
@@ -166,8 +145,8 @@ class QA:
         local.private_file(route)
         local.require(json.loads(route.read_text()) == [], "Receiver 路由非空白")
         local.write_state(route, [{
-            "Binding": str(uuid.uuid4()), "Provider": "jira", "Endpoint": "https://source-fixture:9443",
-            "Project": "7", "Consumer": "metrics-qa-" + run.id, "SecretRef": str(uuid.uuid4()),
+            "Binding": uuid7(), "Provider": "jira", "Endpoint": "https://source-fixture:9443",
+            "Project": "7", "Consumer": "metrics-qa-" + run.id, "SecretRef": uuid7(),
             "Secret": secrets.token_hex(32), "PullToken": secrets.token_hex(32), "OpsToken": secrets.token_hex(32),
         }])
 
@@ -179,9 +158,9 @@ class QA:
                 self.default(run)
                 self.stage = "同版隔離 up"
                 started, before = metrics.up(run)
-                self.check("三庫已驗、DMZ 反向探針通過", ["airedale", "collie", "receiver"],
+                self.check("主庫與 Receiver 已驗、DMZ 反向探針通過", ["airedale", "receiver"],
                            sorted(run.state["initializedDatabases"]))
-                self.check("三站 Prometheus 實際抓取", sorted(render.METRICS_SERVICES), sorted(started))
+                self.check("API 與 Receiver Prometheus 實際抓取", sorted(render.METRICS_SERVICES), sorted(started))
                 for service, identifier in started.items():
                     self.stage = service + " 私有埠及 trace"
                     target = run.resources["containers"][service]["id"]
@@ -199,7 +178,7 @@ class QA:
                 self.stage = "stop"
                 metrics.stop(run)
                 run.verify_resources()
-                self.check("保留原卷與網路", True, original == {key: run.resources[key] for key in original})
+                self.check("保留原掛載與網路", True, original == {key: run.resources[key] for key in original})
                 self.check("業務及觀測皆停止", True, run.state["phase"] == "stopped" and not run.state["endpoints"]
                            and not metrics.collectors(run) and all(not run.inspect("container", record["id"])["State"]["Running"]
                                                                  for record in run.resources["containers"].values()))
@@ -208,7 +187,7 @@ class QA:
             except (Exception, KeyboardInterrupt) as error:
                 self.report.update(result="failed", failure={"stage": self.stage, "reason": metrics.reason(error)})
                 self.save()
-                print(f"run {run.id} {self.stage} 失敗（{metrics.reason(error)}），交 Astra 查核", file=sys.stderr, flush=True)
+                print(f"run {run.id} {self.stage} 失敗（{metrics.reason(error)}）", file=sys.stderr, flush=True)
                 try:
                     if run.state["phase"] != "stopped":
                         metrics.stop(run)
@@ -227,10 +206,10 @@ def main():
                       "用法：從儲存庫根目錄執行 python3 -I scripts/release/metrics_verify.py <release-dir>")
         qa = QA(Path(sys.argv[1]))
         qa.test()
-        print(f"V21 metrics 通過，證據 {qa.report_path}", flush=True)
+        print(f"U9-01 metrics 通過，證據 {qa.report_path}", flush=True)
         return 0
     except (Exception, KeyboardInterrupt) as error:
-        print(f"V21 metrics 停止（{metrics.reason(error)}），交 Astra 查核", file=sys.stderr)
+        print(f"U9-01 metrics 停止（{metrics.reason(error)}）", file=sys.stderr)
         return 1
 
 

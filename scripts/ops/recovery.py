@@ -21,7 +21,8 @@ from v1 import (DATABASES, HERE, LAYOUT, LOCAL, ROOT, UID, Refused, private_dir,
                 write_new_json)
 
 
-FORMAT = 1
+FORMAT = 2
+VAULT_FILE = "airedale-vault.json"
 BACKUP = LAYOUT["ops"]["backup"]
 HOLD = "recovery-hold.json"
 HEX = re.compile(r"[0-9a-f]{64}")
@@ -233,11 +234,16 @@ def load_manifest(directory, key, run):
     resources = manifest["resources"]
     labels = {LOCAL["ownerLabel"]: source["runId"]}
     require(resources["labels"] == labels, "backup-source-identity")
-    for kind in ("volumes", "networks"):
-        for logical, record in resources[kind].items():
-            singular = kind.removesuffix("s")
-            expected = LOCAL[f"{singular}Name"].format(project=source["project"], **{singular: logical})
-            require(record["name"] == expected and record["labels"] == labels, "backup-source-resource-identity")
+    for logical, record in resources["networks"].items():
+        expected = LOCAL["networkName"].format(project=source["project"], network=logical)
+        require(record["name"] == expected and record["labels"] == labels, "backup-source-resource-identity")
+    # Validate the authenticated source metadata without accessing the old host.
+    for logical, record in resources["volumes"].items():
+        path = PurePosixPath(record["name"])
+        require(path.is_absolute() and ".." not in path.parts
+                and path.parts[-3:] == ("docker", source["runId"], logical)
+                and type(record["device"]) is int and type(record["inode"]) is int,
+                "backup-source-resource-identity")
     for db in dbs:
         require(BACKUP["database"].format(db=db) in inventory["files"], "backup-database-missing")
         system = manifest["systems"][db]
@@ -245,7 +251,7 @@ def load_manifest(directory, key, run):
         volume = resources["volumes"][DATABASES[db]["volume"]]
         network = resources["networks"][f"{db}-data"]
         marker = {"runId": source["runId"], "sha": source["sha"], "manifestSha256": source["manifestSha256"],
-                  "db": db, "volume": volume["name"], "volumeCreatedAt": volume["createdAt"],
+                  "db": db, "volume": volume,
                   "networkId": network["id"], "systemIdentifier": system}
         for stage in ("started", "verified"):
             require(read_private_json(directory / "journal/run" / f"{db}-init.{stage}.json") == marker,
@@ -312,7 +318,7 @@ def materialize_config(archive, directory):
         require(type(mode) is int and not mode & ~0o700, "invalid-private-mode")
         safe_path(root, relative).mkdir(mode=0o700)
     for relative, item in group["files"].items():
-        if relative == "collie-vault.json":
+        if relative == VAULT_FILE:
             continue
         mode = item["mode"]
         require(type(mode) is int and not mode & ~0o700, "invalid-private-mode")
@@ -326,17 +332,17 @@ def materialize_config(archive, directory):
     renderer_spec.loader.exec_module(renderer)
     scoped = directory / "env"
     scoped.mkdir(mode=0o700)
-    for name in ("collie-management", "collie-worker", "collie-native", "collie-repair"):
+    for name, fields in renderer.SCOPE_FIELDS.items():
         item = archive["env"]["files"].get(name + ".env")
         if item is None:
             continue
         lines = base64.b64decode(item["data"], validate=True).decode().splitlines()
-        retained = [line for line in lines if line.partition("=")[0] in renderer.SCOPE_FIELDS]
+        retained = [line for line in lines if line.partition("=")[0] in fields]
         new_bytes(scoped / (name + ".env"), ("\n".join(retained) + "\n").encode())
 
 
 def vault_config(archive):
-    item = archive["config"]["files"]["collie-vault.json"]
+    item = archive["config"]["files"][VAULT_FILE]
     return json.loads(base64.b64decode(item["data"], validate=True))
 
 
@@ -352,6 +358,8 @@ def external_refs(config):
 
 
 def external_values(private, refs):
+    if not refs:
+        return {}
     root = private / "config/vault-external"
     checked_directory(root)
     result = {}
@@ -371,7 +379,7 @@ def external_values(private, refs):
 # unprivileged and isolate even concurrent invocations under the same UID.
 MC_SCRIPT = """
 umask 077
-MC_CONFIG_DIR=$(mktemp -d /tmp/v1-mc.XXXXXXXXXX)
+MC_CONFIG_DIR=$(mktemp -d "${TMPDIR:-/tmp}/v1-mc.XXXXXXXXXX")
 export MC_CONFIG_DIR
 trap 'rm -rf -- "$MC_CONFIG_DIR"' EXIT
 unset MINIO_ROOT_USER MINIO_ROOT_PASSWORD
@@ -410,6 +418,7 @@ class RecoveryRun:
     """
 
     def __init__(self, run):
+        require(LAYOUT["layoutVersion"] == run.state["layoutVersion"] == 2, "recovery-layout-mismatch")
         self.run = run
         self.private = run.private
         self.local = local.Run(run.run_id, run.state)
@@ -421,6 +430,8 @@ class RecoveryRun:
         self.infra = [name for name, spec in self.local.services.items() if spec["stage"] == "infra"]
         self.buckets = {name: spec["service"] for name, spec in LAYOUT["storage"]["buckets"].items()
                         if spec["service"] in self.infra}
+        require(self.dbs in (["airedale"], ["airedale", "receiver"])
+                and set(self.buckets) == {"airedale-attachments"}, "recovery-layout-mismatch")
         self.hold = self.private / HOLD
         self.journal = self.private / "journal"
 
@@ -454,7 +465,7 @@ class RecoveryRun:
 
     def quiesce(self):
         self.local.stop_recorded([name for name in self.local.resources["containers"]
-                                  if name not in self.infra], clean_socket=True)
+                                  if name not in self.infra])
         self.verify()
         self.assert_quiescent()
 
@@ -478,6 +489,7 @@ class RecoveryRun:
     def require_new(self, manifest):
         resources = self.local.resources
         require(self.run.state["phase"] == "new" and not self.run.state["initializedDatabases"]
+                and self.run.state["storageInitialized"] is False
                 and not self.run.state["endpoints"] and not resources["containers"]
                 and absent(self.hold) and not list(self.journal.iterdir()),
                 "restore-requires-new-run")
@@ -491,18 +503,11 @@ class RecoveryRun:
                     "restore-resource-overlap")
         require(absent(self.private / "recovered-config") and absent(self.private / "recovery-source"),
                 "restore-requires-new-run")
-        if "collie" in self.dbs:
-            for relative in ("data/collie/uploads", "runner"):
-                require(not any(self.private.joinpath(relative).iterdir()), "restore-files-not-empty")
-        self.local.verify_pgdata()
-        for service in sorted(set(self.buckets.values())):
-            logical = LAYOUT["services"][service]["volume"]
-            volume = resources["volumes"][logical]["name"]
-            self.local.docker("run", "--rm", "--pull=never", "--network", "none", "--read-only",
-                              "--cap-drop", "ALL", "--label", f"{LOCAL['ownerLabel']}={self.run.run_id}",
-                              "--mount", f"type=volume,source={volume},target=/data,readonly,volume-nocopy",
-                              "--entrypoint", "/bin/sh", LAYOUT["release"]["images"]["s3"]["id"],
-                              "-ec", 'test -z "$(ls -A /data)"', label="fresh storage check")
+        source_dirs = {(v["device"], v["inode"]) for v in old["volumes"].values()}
+        for logical, volume in resources["volumes"].items():
+            require(volume == self.local.volume_identity(logical)
+                    and (volume["device"], volume["inode"]) not in source_dirs, "restore-resource-overlap")
+            require(not any(Path(volume["name"]).iterdir()), "restore-storage-not-empty")
 
     def exec(self, service, arguments, *, stdin=None, stdout=None, data=None, allow_failure=False, user=None):
         record = self.local.resources["containers"][service]
@@ -526,7 +531,7 @@ class RecoveryRun:
 
     def select_db(self, db):
         self.run.database(db)
-        return self.run.passwords(("postgres", "migrator", "app", "vault", "ops"))
+        return self.run.database_passwords()
 
     def sql(self, db, statement):
         require(self.run.db == db, "recovery-database-scope")
@@ -567,10 +572,7 @@ class RecoveryRun:
         require(classification == "empty" and system != source_system, "restore-requires-empty-db")
         marker = dict(self.run.binding, systemIdentifier=system)
         write_new_json(self.run.started, marker)
-        roles = ("migrator", "app", "ops", "vault") if "vault" in DATABASES[db]["roles"] else ("migrator", "app", "ops")
-        self.run.psql((HERE / "v1-roles.sql").read_bytes(), "postgres", passwords["postgres"],
-                      reason="restore-roles-failed", env={f"V1_{role.upper()}_PASSWORD": passwords[role]
-                                                         for role in roles})
+        self.run.create_roles(passwords)
         with os.fdopen(private_file(path), "rb") as stream:
             self.exec(DATABASES[db]["service"], ["pg_restore", "--single-transaction", "--exit-on-error",
                                                 "--no-password", "-U", "postgres", "-d", db], stdin=stream)
@@ -582,20 +584,15 @@ class RecoveryRun:
         return system
 
     def verify_vault(self, crypto, config):
-        if "collie" not in self.dbs:
-            return
-        self.select_db("collie")
-        master = self.sql("collie", "SELECT key_version FROM vault_master;")
-        rows = json.loads(self.sql("collie", """
+        self.select_db("airedale")
+        master = self.sql("airedale", "SELECT key_version FROM vault_master WHERE singleton;")
+        rows = json.loads(self.sql("airedale", """
             SELECT coalesce(jsonb_agg(r), '[]') FROM (
-                SELECT organization_id::text AS "Organization", id::text AS "ID",
-                    provider AS "Provider", key_version AS "Version",
-                    replace(encode(ciphertext,'base64'), E'\\n','') AS "Ciphertext", secret_ref AS "Reference"
-                FROM secrets
-                UNION ALL
-                SELECT v.organization_id::text, v.secret_id::text, s.provider, v.key_version,
-                    replace(encode(v.ciphertext,'base64'), E'\\n',''), v.secret_ref
-                FROM vault_versions v JOIN secrets s ON s.organization_id=v.organization_id AND s.id=v.secret_id
+                SELECT s.organization_id::text AS "Organization", s.id::text AS "ID",
+                    s.provider AS "Provider", v.key_version AS "Version", v.master_version AS "Master",
+                    replace(encode(v.ciphertext,'base64'), E'\\n','') AS "Ciphertext"
+                FROM vault_secrets s LEFT JOIN vault_versions v
+                  ON v.organization_id=s.organization_id AND v.secret_id=s.id
             ) r;
         """))
         crypto("verify-vault", {"Config": config, "Master": master,
@@ -608,8 +605,8 @@ class RecoveryRun:
         volume = self.local.resources["volumes"][LAYOUT["services"][service]["volume"]]["name"]
         mount = LAYOUT["storage"]["s3Mount"]
         data_mounts = [m for m in info["Mounts"] if m["Destination"] == mount]
-        require(len(data_mounts) == 1 and data_mounts[0]["Type"] == "volume"
-                and data_mounts[0]["Name"] == volume and data_mounts[0]["RW"]
+        require(len(data_mounts) == 1 and data_mounts[0]["Type"] == "bind"
+                and data_mounts[0]["Source"] == volume and data_mounts[0]["RW"]
                 and not any(m["Destination"].startswith(mount + "/") for m in info["Mounts"])
                 and any(m["Type"] == "bind" and m["Destination"] == "/run/v1/tls/ca.crt"
                         and not m["RW"] and Path(m["Source"]).resolve() == self.private / "tls/ca.crt"
@@ -714,27 +711,22 @@ class RecoveryRun:
 
 # Tracked ledgers include terminal records too. Their identity digest excludes
 # mutable lease/state/result fields and includes the original operation key.
-RECEIPTS = ("id,organization_id,workspace_id,actor_ref,operation_key,action,target_ref,request_digest",
+RECEIPTS = ("id,organization_id,workspace_id,actor_ref,operation_id,operation_key,action,target_ref,request_digest",
             "state", "NULL", "false", ("recorded", "failed"))
 OUTBOX = ("id,organization_id,workspace_id,event_key,topic",
           "CASE WHEN delivered_at IS NULL THEN 'pending' ELSE 'recorded' END",
           "lease_token", "attempts=0 AND lease_token=0 AND delivered_at IS NULL", ("recorded",))
-TERMINAL = ("completed", "failed", "cancelled", "quarantined")
 LEDGERS = {
-    "airedale": {"operation_receipts": RECEIPTS, "outbox_events": OUTBOX},
-    "collie": {
+    "airedale": {
         "operation_receipts": RECEIPTS, "outbox_events": OUTBOX,
-        "vault_receipts": ("id,organization_id,actor_id,operation_hash,input_mac",
-                           "'recorded'", "NULL", "false", ("recorded",)),
-        "work_items": ("id,organization_id,workspace_id,dedup_key,writer_epoch", "state", "lease_token",
-                       "state='pending' AND attempts=0 AND lease_token=0", TERMINAL),
-        "agent_tasks": ("id,organization_id,workspace_id,operation_key,work_id,input_version_id", "state", "NULL",
-                        "state='pending' AND NOT EXISTS (SELECT FROM agent_attempts a WHERE a.task_id=t.id)", TERMINAL),
-        "agent_attempts": ("id,organization_id,workspace_id,task_id,number,definition_id,instance_id", "state",
-                           "lease_token", "false", TERMINAL),
-        "repair_tasks": ("id,organization_id,workspace_id,target_id,branch", "state", "NULL",
-                         "state='pending' AND receipt_id IS NULL AND mr_ref IS NULL AND commit_ref IS NULL "
-                         "AND NOT EXISTS (SELECT FROM repair_attempts a WHERE a.repair_id=t.id)", TERMINAL),
+        "identity_receipts": ("id,actor_ref,operation_key,action,target_ref,request_digest",
+                              "'recorded'", "NULL", "false", ("recorded",)),
+        "task_attempts": ("id,organization_id,workspace_id,task_id,attempt,holder_ref", "phase",
+                          "lease_token", "false", ("completed", "not_sent", "released")),
+        "notifications": ("id,organization_id,workspace_id,subscription_id,ticket_id,revision", "state",
+                          "NULL", "state='pending' AND attempts=0", ("delivered", "quarantined")),
+        "repair_deliveries": ("id,organization_id,workspace_id,plan_id,repository_id,request_digest",
+                              "state", "NULL", "false", ("open", "stopped")),
     },
     "receiver": {
         "deliveries": ("id,route_id,event_id,digest", "state", "lease_token",
@@ -769,27 +761,18 @@ def database_inventory(recovery, db):
 
 def verify_object_refs(recovery, objects):
     index = {bucket: {obj["key"]: obj for obj in values} for bucket, values in objects.items()}
-    for db in ("airedale", "collie"):
-        if db not in recovery.dbs:
-            continue
-        recovery.select_db(db)
-        rows = json.loads(recovery.sql(db, """
-            SELECT coalesce(jsonb_agg(r), '[]') FROM (
-                SELECT id, bucket, object_key, digest, bytes FROM objects
-                WHERE state='available' AND deleted_at IS NULL
-            ) r;
-        """))
-        for row in rows:
-            if db == "collie" and row["bucket"] in ("local", "repair-local"):
-                path = recovery.private / ("data/collie/uploads" if row["bucket"] == "local" else "runner") / row["id"]
-                os.close(private_file(path))
-                actual, size = sha256(path), path.stat().st_size
-            else:
-                obj = index.get(row["bucket"], {}).get(row["object_key"])
-                require(obj is not None, "referenced-object-missing")
-                actual, size = obj["sha256"], obj["bytes"]
-            require(row["digest"].removeprefix("sha256:") == actual and row["bytes"] == size,
-                    "referenced-object-mismatch")
+    recovery.select_db("airedale")
+    rows = json.loads(recovery.sql("airedale", """
+        SELECT coalesce(jsonb_agg(r), '[]') FROM (
+            SELECT bucket, object_key, digest, bytes FROM objects
+            WHERE deleted_at IS NULL AND (state='available' OR (state='pending' AND row_version=2))
+        ) r;
+    """))
+    for row in rows:
+        obj = index.get(row["bucket"], {}).get(row["object_key"])
+        require(obj is not None, "referenced-object-missing")
+        require(row["digest"].removeprefix("sha256:") == obj["sha256"] and row["bytes"] == obj["bytes"],
+                "referenced-object-mismatch")
 
 
 def execute(run, action, rest):

@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import secrets
 import signal
 import ssl
@@ -22,14 +23,16 @@ from datetime import datetime, timezone
 
 
 ROOT = Path(__file__).resolve().parents[2]
-LAYOUT = json.loads((ROOT / "deploy/v1/layout.json").read_text())
+layout = runpy.run_path(str(ROOT / "scripts/release/layout.py"))
+LAYOUT = layout["load_layout"](ROOT)
 LOCAL = LAYOUT["local"]
 OWNER_LABEL = LOCAL["ownerLabel"]
 PUBLISH_NETWORKS = set(LOCAL["publishNetworks"])
 MASQUERADE = "com.docker.network.bridge.enable_ip_masquerade"
 HOST_BINDING = "com.docker.network.bridge.host_binding_ipv4"
 LOOPBACK = LOCAL["publish"]["host"]
-DB_SECRETS = ("postgres", "migrator", "app", "vault", "ops")
+DB_SECRETS = {db: tuple("postgres" if role == "admin" else role for role in spec["roles"])
+              for db, spec in LAYOUT["databases"].items()}
 WAIT_SECONDS = 120
 
 
@@ -57,6 +60,7 @@ def command(args, label, env, *, timeout=WAIT_SECONDS, check=True):
 def base_env():
     # Do not inherit service targets, proxies, Compose profiles, or Go settings.
     return {
+        LOCAL["dockerRootEnv"]: os.environ.get(LOCAL["dockerRootEnv"], ""),
         "PATH": os.environ.get("PATH", os.defpath), "HOME": str(Path.home()),
         "LANG": "C", "TZ": "UTC", "GOPROXY": "off", "GOSUMDB": "off",
         "GOTOOLCHAIN": "local", "GOTELEMETRY": "off",
@@ -121,7 +125,7 @@ def sha256(path):
 
 
 def service_plan(scenario):
-    profiles = LAYOUT["scenarios"][scenario]["profiles"]
+    profiles = [*LAYOUT["scenarios"][scenario]["profiles"], "worker"]
     names = {name for profile in profiles for name in LAYOUT["profiles"][profile]}
     return {name: service for name, service in LAYOUT["services"].items() if name in names}
 
@@ -135,30 +139,26 @@ def required_images(scenario):
 
 
 def verify_release(directory, scenario):
-    release = LAYOUT["release"]
+    require(scenario in LAYOUT["scenarios"], "未知部署組合")
     path = directory.resolve(strict=True)
-    manifest_path = path / release["manifest"]
+    manifest_path = path / LAYOUT["release"]["manifest"]
     require(manifest_path.is_file() and not manifest_path.is_symlink(), "缺少發行 manifest")
-    raw = manifest_path.read_bytes()
-    manifest = json.loads(raw)
-    require(set(release["manifestFields"]) <= manifest.keys()
-            and manifest["layoutVersion"] == LAYOUT["layoutVersion"]
-            and re.fullmatch(r"[0-9a-f]{40}", manifest["sha"])
-            and manifest["platform"] == release["platform"]
-            and isinstance(manifest["files"], dict) and manifest["files"]
-            and isinstance(manifest["contractVersions"], dict), "發行 manifest 介面不符")
-    files = set()
-    for entry in path.rglob("*"):
-        require(not entry.is_symlink() and (entry.is_file() or entry.is_dir()), "發行包含非一般檔案")
-        if entry.is_file() and entry != manifest_path:
-            relative = entry.relative_to(path).as_posix()
-            require(relative in manifest["files"] and sha256(entry) == manifest["files"][relative],
-                    "發行檔案摘要不符")
-            files.add(relative)
-    require(files == set(manifest["files"]), "發行檔案清單不符")
-    for name in required_images(scenario):
-        require(manifest["images"].get(name) == release["images"][name]["id"], "發行映像版本不符")
-    return path, manifest, hashlib.sha256(raw).hexdigest()
+    digest = sha256(manifest_path)
+    try:
+        manifest = layout["verify_release"](path, LAYOUT)
+    except ValueError:
+        raise LocalError("發行包與單站契約不符") from None
+    require(sha256(manifest_path) == digest, "發行清單已變更")
+    head = command(["git", "rev-parse", "HEAD"], "查核 HEAD", base_env()).stdout.strip()
+    require(manifest["sha"] == head, "發行 SHA 必須等於本工作樹 HEAD")
+    return path, manifest, digest
+
+
+def volume_identity(run_id, logical):
+    path = layout["docker_path"](run_id, logical)
+    info = path.lstat()
+    require(stat.S_ISDIR(info.st_mode), "持久化掛載不是目錄")
+    return {"name": str(path), "device": info.st_dev, "inode": info.st_ino}
 
 
 def db_env(db, password):
@@ -208,6 +208,10 @@ class Run:
         self.state_path = self.root / LOCAL["paths"]["state"]
         self.project = LOCAL["project"].format(runId=run_id)
         self.state = state
+        require(state.get("layoutVersion") == LAYOUT["layoutVersion"]
+                and isinstance(state.get("storageInitialized"), bool)
+                and state.get("dockerRoot") and state["dockerRoot"] == os.environ.get(LOCAL["dockerRootEnv"]),
+                "run 版號、儲存狀態或 Docker 根目錄不符")
         require(state["runId"] == run_id and state["project"] == self.project
                 and state["ownerUid"] == os.getuid() and state["scenario"] in LAYOUT["scenarios"],
                 "run 狀態或所有人不符")
@@ -274,7 +278,7 @@ class Run:
         return command(["docker", *args], label, self.env, **kwargs).stdout.strip()
 
     def compose(self, *args, **kwargs):
-        profiles = [flag for profile in ["infra", *self.scenario["profiles"]]
+        profiles = [flag for profile in ["infra", *self.scenario["profiles"], "worker"]
                     for flag in ("--profile", profile)]
         return self.docker("compose", "-p", self.project, "-f", str(self.private / "compose.yaml"),
                            "--env-file", "/dev/null", *profiles, *args, **kwargs)
@@ -283,7 +287,7 @@ class Run:
         for name in required_images(self.state["scenario"]):
             image = LAYOUT["release"]["images"][name]
             actual = self.docker("image", "inspect", "--format", "{{.Id}} {{.Os}}/{{.Architecture}}",
-                                 image["ref"], label=f"映像 {name} 查核")
+                                 image["id"], label=f"映像 {name} 查核")
             require(actual == f"{image['id']} {self.state['platform']}", f"映像 {name} 版本或架構不符")
 
     def volume_names(self):
@@ -291,11 +295,7 @@ class Run:
             service["volume"] for service in self.services.values() if "volume" in service}
 
     def network_names(self, service):
-        # Gateway listeners exist only for the scenario's selected sites.
-        networks = self.services[service]["networks"]
-        if service == "gateway":
-            networks = [net for net in networks if net in PUBLISH_NETWORKS or net.removesuffix("-edge") in self.dbs]
-        return set(networks)
+        return set(self.services[service]["networks"])
 
     def all_networks(self):
         return set().union(*(self.network_names(name) for name in self.services))
@@ -307,11 +307,8 @@ class Run:
         return json.loads(self.docker(kind, "inspect", identifier, label=f"{kind} 查核"))[0]
 
     def volume_identity(self, logical):
-        name = self.resource_name("volume", logical)
-        info = self.inspect("volume", name)
-        require(info["Name"] == name and info["Driver"] == "local" and not info.get("Options")
-                and info["Labels"] == self.labels, "卷識別、標籤或設定不符")
-        return {"name": name, "createdAt": info["CreatedAt"], "labels": self.labels}
+        require(logical in self.volume_names(), "未知持久化掛載")
+        return volume_identity(self.id, logical)
 
     def network_identity(self, logical, identifier, subnet):
         name = self.resource_name("network", logical)
@@ -325,16 +322,15 @@ class Run:
         return {"name": name, "id": identifier, "subnet": subnet, "internal": internal, "labels": self.labels}
 
     def create_resources(self):
-        for args in (("volume", "ls", "--format", "{{.Name}}"),
-                     ("network", "ls", "--format", "{{.Name}}"), ("ps", "-a", "--format", "{{.Names}}")):
+        for args in (("network", "ls", "--format", "{{.Name}}"), ("ps", "-a", "--format", "{{.Names}}")):
             names = self.docker(*args).splitlines()
             require(not any(name == self.project or name.startswith((self.project + "_", self.project + "-"))
                             for name in names), "新 run 資源名稱已存在")
         require(not self.project_ids(), "新 run 已有 Compose 容器")
-        for logical in sorted(self.volume_names()):
-            name = self.resource_name("volume", logical)
-            require(self.docker("volume", "create", "--driver", "local", "--label",
-                                f"{OWNER_LABEL}={self.id}", name) == name, "卷建立失敗")
+        paths = {key: layout["docker_path"](self.id, key) for key in sorted(self.volume_names())}
+        (Path(self.state["dockerRoot"]) / self.id).mkdir(mode=0o700)
+        for logical, path in paths.items():
+            path.mkdir(mode=0o700)
             self.resources["volumes"][logical] = self.volume_identity(logical)
             self.save()
         occupied = host_ipv4_routes(self.env)
@@ -389,9 +385,9 @@ class Run:
                 and set(self.resources["networks"]) == self.all_networks(), "run 資源清單不完整")
         known = {record["id"] for record in self.resources["containers"].values()}
         for logical, volume in self.resources["volumes"].items():
-            require(volume == self.volume_identity(logical), "原始卷識別不符")
+            require(volume == self.volume_identity(logical), "原始掛載識別不符")
             consumers = self.docker("ps", "-aq", "--no-trunc", "--filter", "volume=" + volume["name"])
-            require(set(consumers.splitlines()) <= known, "卷已由其他容器使用")
+            require(set(consumers.splitlines()) <= known, "掛載已由其他容器使用")
         for logical, network in self.resources["networks"].items():
             require(network == self.network_identity(logical, network["id"], network["subnet"]), "原始網路識別不符")
             info = self.inspect("network", network["id"])
@@ -401,7 +397,7 @@ class Run:
         for directory in ("env", "secrets"):
             (self.private / directory).mkdir()
         for db in self.dbs:
-            passwords = {role: secrets.token_hex(32) for role in DB_SECRETS}
+            passwords = {role: secrets.token_hex(32) for role in DB_SECRETS[db]}
             for role, password in passwords.items():
                 write_new(self.private / "secrets" / f"{db}-{role}.txt", password + "\n")
             write_new(self.private / "env" / f"{db}-db.env", db_env(db, passwords["postgres"]))
@@ -411,7 +407,7 @@ class Run:
             private_dir(self.private / directory)
         used = set()
         for db in self.dbs:
-            for role in DB_SECRETS:
+            for role in DB_SECRETS[db]:
                 path = self.private / "secrets" / f"{db}-{role}.txt"
                 private_file(path)
                 password = path.read_text()
@@ -441,10 +437,11 @@ class Run:
     def compose_config(self):
         private_file(self.private / "compose.yaml")
         config = json.loads(self.compose("config", "--format", "json", label="Compose 設定查核"))
-        for kind in ("volumes", "networks"):
-            for logical, record in self.resources[kind].items():
-                spec = config[kind][logical]
-                require(spec.get("external") is True and spec.get("name") == record["name"], "Compose 外部資源名稱不符")
+        require(not config.get("volumes") and set(config["services"]) == set(self.services),
+                "Compose 不得建立卷或增減服務")
+        for logical, record in self.resources["networks"].items():
+            spec = config["networks"][logical]
+            require(spec.get("external") is True and spec.get("name") == record["name"], "Compose 外部網路名稱不符")
         for name in self.services:
             service = config["services"].get(name)
             require(service is not None, f"Compose 缺少 {name}")
@@ -462,40 +459,36 @@ class Run:
             require(len(ports) == len(expected) and {port["target"] for port in ports} == expected
                     and all(port.get("host_ip") == LOOPBACK and port.get("published") in (None, "", "0", 0)
                             and port.get("protocol", "tcp") == "tcp" for port in ports), f"{name} 發布埠不符")
-            volume = self.service_volume(name)
-            mounts = service.get("volumes", [])
-            expected_mounts = []
-            if volume:
-                mount_key = "postgresMount" if name.endswith("-db") else "s3Mount"
-                expected_mounts.append((volume, LAYOUT["storage"][mount_key]))
-            require([(mount["source"], mount["target"]) for mount in mounts if mount["type"] == "volume"]
-                    == expected_mounts, f"{name} 卷掛載不符")
-            for mount in mounts:
-                require(mount["type"] in ("bind", "volume", "tmpfs"), f"{name} 掛載類型不符")
-                if mount["type"] == "bind":
-                    source = Path(mount["source"]).resolve(strict=True)
-                    require(source.is_relative_to(self.private) or
-                            (source.is_relative_to(self.release) and mount.get("read_only") is True),
-                            f"{name} 掛載超出私有 run 或唯讀發行包")
+            self.verify_mounts(name, service.get("volumes", []))
         return config["services"]
 
-    def owned_vault_socket(self, info):
-        path = self.root / LOCAL["paths"]["vaultSocket"]
-        if not path.exists() and not path.is_symlink():
-            return None
-        entry = path.lstat()
-        directory = path.parent
-        require(directory.resolve(strict=True) == directory and stat.S_ISSOCK(entry.st_mode)
-                and stat.S_IMODE(entry.st_mode) == 0o660 and entry.st_uid == directory.stat().st_uid
-                and any(mount["Type"] == "bind" and Path(mount["Source"]).resolve() == directory
-                        and mount["Destination"] == str(Path(LAYOUT["storage"]["vaultSocket"]).parent)
-                        for mount in info["Mounts"]), "無法確認 Vault socket 歸屬")
-        return path, entry.st_dev, entry.st_ino, entry.st_uid
+    def verify_mounts(self, name, mounts):
+        volume = self.service_volume(name)
+        expected = None
+        if volume:
+            key = "postgresMount" if name.endswith("-db") else "s3Mount"
+            expected = (self.resources["volumes"][volume]["name"], LAYOUT["storage"][key])
+        found = []
+        targets = [mount["target"] for mount in mounts]
+        require(len(set(targets)) == len(targets), f"{name} 重複掛載目標")
+        for mount in mounts:
+            require(mount["type"] in ("bind", "tmpfs"), f"{name} 掛載類型不符")
+            if mount["type"] == "tmpfs":
+                continue
+            source = Path(mount["source"])
+            require(source.resolve(strict=True) == source, f"{name} 掛載路徑不符")
+            if (str(source), mount["target"]) == expected:
+                require(not mount.get("read_only"), f"{name} 持久化掛載唯讀")
+                found.append(expected)
+            else:
+                require(source.is_relative_to(self.private) or
+                        (source.is_relative_to(self.release) and mount.get("read_only") is True),
+                        f"{name} 掛載超出私有 run 或唯讀發行包")
+        require(found == ([expected] if volume else []), f"{name} 持久化掛載不符")
 
-    def stop_recorded(self, names, *, clean_socket=False):
+    def stop_recorded(self, names):
         running = []
         unavailable = []
-        vault_socket = None
         for name in names:
             if name in self.resources["containers"]:
                 identifier = self.resources["containers"][name]["id"]
@@ -507,20 +500,8 @@ class Run:
                     continue
                 if info["State"]["Running"]:
                     running.append(identifier)
-                    if clean_socket and name == "collie-vault":
-                        try:
-                            vault_socket = self.owned_vault_socket(info)
-                        except (LocalError, OSError):
-                            unavailable.append(name)
         if running:
             self.docker("stop", "--time", "20", *running, label="停止本 run 容器")
-        if vault_socket:
-            info = self.inspect("container", self.resources["containers"]["collie-vault"]["id"])
-            require(not info["State"]["Running"], "Vault 尚未停止")
-            current = self.owned_vault_socket(info)
-            if current is not None:
-                require(current == vault_socket, "Vault socket 已變更，保留現場")
-                vault_socket[0].unlink()
         require(not unavailable, "無法確認部分容器的原始識別")
 
     def verify_container(self, name, info, *, running=False):
@@ -533,9 +514,9 @@ class Run:
         require(set(networks) == set(expected) and all(
             value["NetworkID"] == expected[key] or (not info["State"]["Running"] and not value["NetworkID"])
             for key, value in networks.items()), f"{name} 實際網路不符")
-        volume = self.service_volume(name)
-        require([mount["Name"] for mount in info["Mounts"] if mount["Type"] == "volume"] ==
-                ([self.resources["volumes"][volume]["name"]] if volume else []), f"{name} 實際卷不符")
+        self.verify_mounts(name, [{"type": mount["Type"], "source": mount.get("Source"),
+                                   "target": mount["Destination"], "read_only": not mount["RW"]}
+                                  for mount in info["Mounts"]])
         bindings = info["HostConfig"].get("PortBindings") or {}
         require(set(bindings) == {f"{port['port']}/tcp" for port in self.published_ports(name).values()}
                 and all(len(ports) == 1 and ports[0]["HostIp"] == LOOPBACK for ports in bindings.values()),
@@ -573,7 +554,7 @@ class Run:
                      if existing else 'entries=$(ls -A "$PGDATA"); test -z "$entries"')
             self.docker("run", "--rm", "--pull=never", "--network", "none", "--read-only",
                         "--label", f"{OWNER_LABEL}={self.id}", "--mount",
-                        f"type=volume,source={volume},target={mount},readonly,volume-nocopy",
+                        f"type=bind,source={volume},target={mount},readonly",
                         "--entrypoint", "/bin/sh", image, "-ec", probe, label=f"{db} 原始資料目錄查核")
 
     def wait_for(self, label, probe):
@@ -627,21 +608,22 @@ class Run:
 
     def configured_scope(self, config, name):
         env = config[name].get("environment", {})
-        scope = [env.get(key) for key in ("COLLIE_ORG_ID", "COLLIE_WORKSPACE_ID", "COLLIE_WORKER_USER")]
+        scope = [env.get(key) for key in ("AIREDALE_ORGANIZATION_ID", "AIREDALE_WORKSPACE_ID")]
         if not any(scope):
-            require(not env.get("COLLIE_ANALYSIS_CONFIG"), "分析 Worker 缺少工作區身分")
+            require(env.get("AIREDALE_SOURCE_SYNC") != "1", "來源同步缺少工作區身分")
             return False
-        require(all(value and re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", value)
+        require(all(value and re.fullmatch(r"[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", value)
                     for value in scope), f"{name} 工作區身分設定不完整")
         return True
 
     def verify_dmz(self):
-        self.wait_for("DMZ TLS 轉接", lambda: self.exec_probe("collie-management", "curl", "-fsS",
+        self.wait_for("DMZ TLS 轉接", lambda: self.exec_probe("airedale-api", "curl", "-q", "--noproxy", "*", "-fsS",
             "--max-time", "5", "--cacert", "/run/v1/tls/ca.crt", "https://dmz-egress:8443/readyz"))
         require(self.exec_probe("dmz-egress", "sh", "-ec", 'test "$(cat /proc/sys/net/ipv4/ip_forward)" = 0'),
                 "DMZ 轉接仍允許 IP forwarding")
         for name, network, port in (("dmz-egress", "dmz-edge", 8443), ("dmz-egress", "dmz-edge", 9443),
-                                    ("collie-management", "collie-edge", 8080)):
+                                    ("gateway", "airedale-edge", 8443), ("airedale-api", "airedale-edge", 8080),
+                                    ("airedale-db", "airedale-data", 5432)):
             info = self.inspect("container", self.resources["containers"][name]["id"])
             actual = self.resources["networks"][network]
             address = ipaddress.IPv4Address(info["NetworkSettings"]["Networks"][actual["name"]]["IPAddress"])
@@ -649,7 +631,7 @@ class Run:
             # Count TCP connects. An HTTP error or invalid TLS response is not
             # evidence of a blocked reverse connection.
             result = command(["docker", "exec", self.resources["containers"]["receiver"]["id"], "curl",
-                              "--silent", "--output", "/dev/null", "--write-out", "%{num_connects}",
+                              "-q", "--noproxy", "*", "--silent", "--output", "/dev/null", "--write-out", "%{num_connects}",
                               "--connect-timeout", "3", "--max-time", "5", f"http://{address}:{port}/"],
                              "DMZ 反向探針", self.env, timeout=10, check=False)
             require(result.returncode in (7, 28) and result.stdout == "0", "DMZ 反向連線未被拒絕")
@@ -664,8 +646,7 @@ class Run:
         for name, record in self.resources["containers"].items():
             self.verify_container(name, self.inspect("container", record["id"]))
         # Block old service writes before validating the databases again.
-        self.stop_recorded((name for name, service in self.services.items() if service["stage"] != "infra"),
-                           clean_socket=True)
+        self.stop_recorded(name for name, service in self.services.items() if service["stage"] != "infra")
         path, manifest, digest = verify_release(self.release, self.state["scenario"])
         require(path == self.release and manifest["sha"] == self.state["sha"]
                 and manifest["platform"] == self.state["platform"] and digest == self.state["manifestSha256"],
@@ -674,7 +655,9 @@ class Run:
         self.verify_images()
         self.verify_pgdata()
         self.render()
-        self.compose_config()
+        config = self.compose_config()
+        for name in LAYOUT["profiles"]["worker"]:
+            self.configured_scope(config, name)
 
         self.phase("infra")
         infra = [name for name, service in self.services.items() if service["stage"] == "infra"]
@@ -695,6 +678,7 @@ class Run:
                 self.save()
         self.phase("storage")
         self.render("storage")
+        self.state["storageInitialized"] = True
         self.phase("gateway")
         self.start(["gateway"], wait=False)
         self.refresh_endpoints("gateway")
@@ -708,9 +692,7 @@ class Run:
         self.render()
         config = self.compose_config()
         self.phase("api")
-        self.start([name for name in self.services if name == "collie-vault"])
-        self.start([name for name, service in self.services.items()
-                    if service["stage"] == "api" and name != "collie-vault"])
+        self.start([name for name, service in self.services.items() if service["stage"] == "api"])
         for endpoint in self.state["endpoints"]:
             if endpoint.startswith("gateway/"):
                 for path, status, content in (("/healthz", 200, None), ("/readyz", 200, None),
@@ -720,11 +702,6 @@ class Run:
                 self.wait_for("receiver /readyz", lambda: self.https_ready(endpoint, "/readyz"))
 
         pending = self.state["pending"]
-        if "collie-vault" in self.services:
-            socket = LAYOUT["storage"]["vaultSocket"]
-            self.wait_for("Vault socket 權限", lambda: self.exec_probe("collie-management", "sh", "-ec",
-                'test -S "$1" && test "$(stat -c %a "$1")" = 660 && test -w "$1"', "sh", socket))
-            pending["collie-vault"] = "待以授權人員查驗實際 Vault 操作"
         self.phase("scoped")
         if "receiver" in self.services:
             if receiver:
@@ -734,17 +711,12 @@ class Run:
             else:
                 pending["receiver"] = "尚無受控路由"
                 pending["dmz-egress"] = "尚無 Receiver 路由"
-        for name in ("collie-worker", "collie-native"):
-            if name not in self.services:
-                continue
-            enabled = self.configured_scope(config, name)
-            if name == "collie-native":
-                enabled = enabled and self.configured_routes(name) and ("receiver" not in self.services or receiver)
-            if enabled:
+        for name in LAYOUT["profiles"]["worker"]:
+            if self.configured_scope(config, name):
                 self.start([name])
-                pending[name] = "待以核准的探針、佇列與收據查驗實際工作"
+                pending[name] = "待以工作進度與收據查驗實際工作"
             else:
-                pending[name] = "尚無完整工作區身分或來源設定"
+                pending[name] = "尚無完整工作區身分"
         self.verify_resources()
         self.phase("ready")
         print(f"run {self.id} 已完成基礎與啟用的 HTTP 就緒檢查，待驗項目見 private/state.json")
@@ -759,8 +731,10 @@ def new_run(scenario, directory):
     require(scenario in LAYOUT["scenarios"], "未知部署組合")
     require((ROOT / "deploy/v1/render.py").is_file(), "尚缺 deploy/v1/render.py")
     release, manifest, digest = verify_release(Path(directory), scenario)
-    endpoint = discover_docker()
     run_id = secrets.token_hex(12)
+    docker_root = layout["docker_path"](run_id, LAYOUT["databases"]["airedale"]["volume"]).parent.parent
+    require(docker_root.is_dir(), "請先建立本卡 Docker 根目錄")
+    endpoint = discover_docker()
     root = run_root(run_id)
     for parent in (root.parent.parent, root.parent):
         parent.mkdir(exist_ok=True)
@@ -768,11 +742,12 @@ def new_run(scenario, directory):
     root.mkdir()
     for name in ("private", "evidence"):
         (root / name).mkdir()
-    state = {"runId": run_id, "project": LOCAL["project"].format(runId=run_id), "scenario": scenario,
+    state = {"layoutVersion": LAYOUT["layoutVersion"], "dockerRoot": str(docker_root), "storageInitialized": False,
+             "runId": run_id, "project": LOCAL["project"].format(runId=run_id), "scenario": scenario,
              "sha": manifest["sha"], "platform": manifest["platform"], "manifestSha256": digest,
              "releaseDir": str(release), "ownerUid": os.getuid(), "dockerHost": endpoint,
              "phase": "allocating", "endpoints": {}, "initializedDatabases": [],
-             "databaseOperators": {db: f"{db}_operator" for db in LAYOUT["scenarios"][scenario]["databases"]},
+             "databaseOperators": {"airedale": LAYOUT["databases"]["airedale"]["roles"]["ops"]},
              "resources": {"labels": {OWNER_LABEL: run_id}, "volumes": {}, "networks": {}, "containers": {}}}
     run = Run(run_id, state)
     with run.lock():
@@ -828,9 +803,9 @@ def existing_run(action, run_id):
                 run.state["endpoints"] = {}
                 run.phase("stopping")
                 run.record_containers()
-                run.stop_recorded(run.services, clean_socket=True)
+                run.stop_recorded(run.services)
                 run.phase("stopped")
-                print(f"run {run_id} 已停止，保留私有狀態、容器、卷與網路")
+                print(f"run {run_id} 已停止，保留私有狀態、容器、掛載與網路")
             except (Exception, KeyboardInterrupt) as exc:
                 run.failure(exc)
                 raise
@@ -861,7 +836,7 @@ def main():
     elif len(args) == 2 and args[0] in ("up", "stop"):
         existing_run(args[0], args[1])
     else:
-        raise LocalError("用法 local.sh new <airedale|collie|dmz|all> <release-dir> | up <runId> | stop <runId>")
+        raise LocalError("用法 local.sh new <airedale|dmz> <release-dir> | up <runId> | stop <runId>")
 
 
 if __name__ == "__main__":

@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Assemble the complete V1 release from a single committed source tree."""
 
+import argparse
 import contextlib
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import shutil
 import sqlite3
 import stat
@@ -14,6 +16,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import zlib
 
 
 class BuildError(Exception):
@@ -37,11 +40,12 @@ def logged(args, cwd, env, log, label):
         stream.flush()
         result = subprocess.run(args, cwd=cwd, env=env, stdout=stream,
                                 stderr=subprocess.STDOUT)
-    require(result.returncode == 0, f"{label} 失敗（{result.returncode}），詳見 {log}")
+    require(result.returncode == 0, f"{label} 失敗（{result.returncode}）")
 
 
 def relative(value):
     path = Path(value)
+    require(str(path) in (value, value.removesuffix('/')), f'路徑未正規化：{value}')
     require(not path.is_absolute() and path.parts and ".." not in path.parts,
             f"無效的發行相對路徑：{value}")
     return path
@@ -78,21 +82,20 @@ def sha256(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def seed(name):
+    key = "AIREDALE_V1_" + name
+    value = os.environ.get(key)
+    require(value and Path(value).is_absolute(), f"需指定離線快取絕對路徑 {key}")
+    path = Path(value).resolve(strict=True)
+    require(path.is_dir() and path.is_relative_to(Path.home() / "workspace"), f"快取超出工作區：{path}")
+    return path
+
+
 def seed_pnpm(work):
     # pnpm 12 uses a SQLite store index, CAS files and two metadata caches.
     # Seed only the cache data, so each build performs its own policy checks.
-    home = Path.home()
-    if sys.platform == "darwin":
-        default_data = home / "Library/pnpm"
-        default_cache = home / "Library/Caches/pnpm"
-    else:
-        default_data = Path(os.environ.get("XDG_DATA_HOME", home / ".local/share")) / "pnpm"
-        default_cache = home / ".cache/pnpm"
-    if os.environ.get("XDG_CACHE_HOME"):
-        default_cache = Path(os.environ["XDG_CACHE_HOME"]) / "pnpm"
-    store_seed = Path(os.environ.get("AIREDALE_V1_PNPM_STORE",
-                                     Path(os.environ.get("PNPM_HOME", default_data)) / "store"))
-    cache_seed = Path(os.environ.get("AIREDALE_V1_PNPM_CACHE", default_cache))
+    store_seed = seed("PNPM_STORE")
+    cache_seed = seed("PNPM_CACHE")
     if store_seed.name != "v11":
         store_seed /= "v11"
     if cache_seed.name != "v12":
@@ -116,7 +119,8 @@ def seed_pnpm(work):
 
 def image_ids(layout, work, env):
     # Read only the selected local Docker daemon, with an empty client config.
-    endpoint = output(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], work, env)
+    endpoint = output(["docker", "context", "inspect", "--format", "{{.Endpoints.docker.Host}}"],
+                      work, dict(env, HOME=str(Path.home())))
     require(endpoint.startswith("unix:///") and stat.S_ISSOCK(Path(endpoint[7:]).stat().st_mode),
             "僅支援本機 Docker Unix socket")
     config = work / "docker-config"
@@ -136,83 +140,193 @@ def image_ids(layout, work, env):
 
 
 def contract_versions(stage, source, env):
-    paths = regular_files(stage / "contracts")
-    specs = [p for p in paths if p.name == "openapi.yaml" or p.name.endswith(".openapi.yaml")]
-    require(specs, "缺少 OpenAPI 契約")
-    # Parse YAML with the committed workspace dependency, including inline info.
-    versions = json.loads(output(["node", "-e", """
-const fs = require('node:fs');
-const yaml = require('yaml');
-const versions = {};
-for (const file of process.argv.slice(1)) {
-    const version = yaml.parse(fs.readFileSync(file, 'utf8')).info?.version;
-    if (typeof version !== 'string' || !version) throw Error('Missing info.version: ' + file);
-    versions[file] = version;
+    version = output(["node", "-e", """
+const spec = require('yaml').parse(require('node:fs').readFileSync(process.argv[1], 'utf8'));
+console.log(spec.info.version);
+""", str(stage / CONTRACT)], source, env)
+    require(version == "1.0.0", "OpenAPI 版本不符")
+    return {CONTRACT: version}
+
+
+def required(path):
+    require(path.is_file() and not path.is_symlink() and path.stat().st_size,
+            f"缺少必要檔案或內容：{path}")
+    return path
+
+
+def database_inputs(source, databases):
+    for name, module in (("airedale", "airedale"), ("receiver", "webhook-receiver")):
+        db = databases[name]
+        folder = f"services/{module}/db"
+        require(relative(db["sourceDir"]) == Path(folder) and relative(db["releaseDir"]) == Path("db", name),
+                f"{name} 資料庫路徑不符")
+        migration = required(source / folder / "migrations/V1__init.sql")
+        require(regular_files(migration.parent) == [migration], f"{name} 僅准單一 Flyway V1")
+        manifest = required(source / folder / "manifest.json")
+        fingerprint = json.loads(manifest.read_text())
+        # Flyway checks the UTF-8 lines without BOM or line separators.
+        sql = migration.read_text(encoding="utf-8-sig").replace("\n", "")
+        crc = zlib.crc32(sql.encode())
+        checksum = crc if crc < 2**31 else crc - 2**32
+        require(fingerprint["database"] == name and re.fullmatch(r"[0-9a-f]{64}", fingerprint["sha256"])
+                and fingerprint["flywayV1Checksum"] == checksum, f"{name} 指紋或 Flyway 校驗值不符")
+        yield migration, Path(db["releaseDir"]) / "migrations/V1__init.sql"
+        yield manifest, Path(db["releaseDir"]) / "manifest.json"
+
+
+def check_binary(go, origin, source, env, package):
+    details = output([go, "version", "-m", str(required(origin))], source, env).splitlines()
+    require(details and details[0].endswith(" go1.27.5") and f"\tpath\t{package}" in details,
+            f"Go 入口或版本不符：{origin.name}")
+    for setting in ("GOOS=linux", "GOARCH=arm64", "CGO_ENABLED=0"):
+        require(f"\tbuild\t{setting}" in details, f"Go 產物平台不符：{origin.name}")
+
+
+def snapshot(repo, sha, work, env):
+    require(re.fullmatch("[0-9a-f]{40}", sha), "請指定完整 40 位 commit SHA")
+    require(output(["git", "cat-file", "-t", sha], repo, env) == "commit", "SHA 必須指向 commit")
+    archive = work / "source.tar"
+    source = work / "source"
+    source.mkdir()
+    with archive.open("xb") as stream:
+        subprocess.run(["git", "archive", "--format=tar", sha], cwd=repo, env=env,
+                       stdout=stream, check=True)
+    with tarfile.open(archive) as tree:
+        require(tree.pax_headers.get("comment") == sha, "Git 快照 SHA 不符")
+        require(all(item.isfile() or item.isdir() for item in tree), "原始碼快照禁止連結或特殊檔案")
+        tree.extractall(source, filter="data")
+    return source
+
+
+def environment(work):
+    return dict(
+        PATH=os.environ.get("PATH", os.defpath), HOME=str(work),
+        LANG="C", LC_ALL="C", TZ="UTC", CI="true",
+        GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_NO_REPLACE_OBJECTS="1",
+        GIT_NO_LAZY_FETCH="1", GIT_TERMINAL_PROMPT="0", COREPACK_ENABLE_NETWORK="0",
+        XDG_CONFIG_HOME=str(work / "config"), XDG_STATE_HOME=str(work / "state"),
+        XDG_DATA_HOME=str(work / "data"), XDG_CACHE_HOME=str(work / "cache"),
+        PNPM_HOME=str(work / "pnpm-home"), TMPDIR=str(work),
+        pnpm_config_offline="true", pnpm_config_frozen_lockfile="true",
+        npm_config_cache=str(work / "npm-cache"), npm_config_offline="true",
+        GOENV="off", GOTOOLCHAIN="local", GOTELEMETRY="off", GOPROXY="off", GOVCS="*:off",
+        GOSUMDB="off", GOFLAGS="-mod=readonly -trimpath -buildvcs=false",
+        GOOS="linux", GOARCH="arm64", CGO_ENABLED="0", GOCACHE=str(work / "go-cache"),
+        GOTMPDIR=str(work), GOMODCACHE=str(work / "go-mod"),
+    )
+
+
+COMMANDS = {
+    "airedale-api": "services/airedale/cmd/airedale",
+    "airedale-worker": "services/airedale/cmd/airedale-worker",
+    "airedale-admin": "services/airedale/cmd/airedale-admin",
+    "dbcheck": "services/dbcheck/cmd/dbcheck",
+    "receiver": "services/webhook-receiver/cmd/receiver",
+    "agent-bridge": "runtimes/agent-bridge",
+    "repair-runner": "runtimes/repair-runner",
 }
-process.stdout.write(JSON.stringify(versions));
-""", *map(str, specs)], source, env))
-    for path in paths:
-        if path.name.endswith(".schema.json"):
-            version = json.loads(path.read_text())["properties"].get("schema_version", {}).get("const")
-            if version is not None:
-                versions[str(path)] = version
-        elif path.name == "operations.json":
-            versions[str(path)] = json.loads(path.read_text())["version"]
-    return {Path(path).relative_to(stage).as_posix(): version for path, version in versions.items()}
+MODULES = {"services/airedale", "services/dbcheck", "services/webhook-receiver",
+           "runtimes/agent-bridge", "runtimes/agent-runtime", "runtimes/repair-runner"}
+CONTRACT = "contracts/unified/openapi.yaml"
 
 
-def build_inputs(release, source, go, env):
-    workspace = json.loads(output([go, "work", "edit", "-json"], source, env))
-    modules = {relative(item["DiskPath"]) for item in workspace["Use"]}
-    require({Path("contracts/agents/routing"), Path("runtimes/agent-runtime"),
-             Path("services/collie")} <= modules, "Go workspace 缺少 AI 模組")
-    output([sys.executable, "-I", "-B", "contracts/agents/check-sdk.py", go], source, env)
-    inputs = [Path("go.work"), Path("go.work.sum"), Path("pnpm-lock.yaml")]
-    inputs.extend(module / "go.mod" for module in modules)
-    inputs.extend(module / "go.sum" for module in modules if (source / module / "go.sum").is_file())
+def build_inputs(release, source):
+    work = required(source / "go.work").read_text()
+    modules = re.findall(r"^\s*\./(\S+)\s*$", work, re.M)
+    require(sorted(modules) == sorted(MODULES) and "toolchain go1.27.5" in work.splitlines()
+            and not re.search(r"^\s*(use\s+[^\s(]|replace\b)", work, re.M), "Go workspace 不符")
+    paths = ["go.work", "go.work.sum", "pnpm-lock.yaml"]
+    for module in sorted(MODULES):
+        paths.append(module + "/go.mod")
+        if (source / module / "go.sum").exists() or module.startswith("services/"):
+            paths.append(module + "/go.sum")
+    sums = required(source / "services/airedale/go.sum").read_text().splitlines()
+    manifest = {line.strip() for line in required(source / "services/airedale/go.mod").read_text().splitlines()}
+    for module, pin in release["aiModules"].items():
+        require(f'{module} {pin["version"]}' in manifest,
+                f"SDK 版本不符：{module}")
+        require(f'{module} {pin["version"]} {pin["sum"]}' in sums, f"SDK 摘要不符：{module}")
     return {"aiModules": release["aiModules"],
-            "sha256": {str(path): sha256(source / path) for path in inputs},
+            "sha256": {path: sha256(required(source / path)) for path in paths},
             "workers": {name: release["artifacts"][name]["path"] for name in release["aiWorkers"]}}
 
 
-def copy_contracts(release, source, stage):
-    for path in regular_files(source / relative(release["contracts"])):
-        rel = path.relative_to(source)
-        copy_file(path, stage / rel)
+def check_compose(layout, source):
+    path = source / relative(layout["entrypoints"]["compose"])
+    services = json.loads(required(path).read_text())["services"]
+    require(set(services) == set(layout["services"]), "Compose 服務不符")
+    release = layout["release"]
+    for name in ("airedale-api", "airedale-worker", "receiver"):
+        spec = layout["services"][name]
+        database = "receiver" if name == "receiver" else "airedale"
+        folder = layout["databases"][spec["database"]]["releaseDir"]
+        mount = Path(release["runtimeRoot"]) / folder / "manifest.json"
+        require(mount == Path("/opt/v1/db", database, "manifest.json"), f"資料庫指紋路徑不符：{name}")
+        command = "command" if name == "receiver" else "entrypoint"
+        binary = release["artifacts"][spec["artifact"]]["path"]
+        require(services[name][command] == [f'{release["runtimeRoot"]}/{binary}'], f"啟動命令不符：{name}")
+        if name != "airedale-worker":
+            test = services[name]["healthcheck"]["test"]
+            port = spec["ports"]["https"]["port"]
+            require(len(test) == 2 and test[0] == "CMD-SHELL" and "--cacert /run/v1/tls/ca.crt" in test[1]
+                    and f"https://{name}:{port}/readyz" in test[1], f"HTTPS 健康檢查不符：{name}")
+
+
+def validate_source(layout, source, *, clean=True):
+    release = layout["release"]
+    require(layout["layoutVersion"] == 2 and release["platform"] == "linux/arm64"
+            and set(layout["databases"]) == {"airedale", "receiver"}
+            and set(release["artifacts"]) == set(COMMANDS) | {"airedale-web", "airedale-cli"}
+            and release["contractFiles"] == [CONTRACT], "非單站 V1 發行清單")
+    check_compose(layout, source)
+    package = json.loads(required(source / "package.json").read_text())
+    require(package["engines"]["node"] == "26.15.x" and package["packageManager"] == "pnpm@12.30.1"
+            and release["toolchain"] == {"node": "26.15.x", "pnpm": "12.30.1", "go": "1.27.5"},
+            "建置工具鏈不符")
+    require(re.search(r"^info:\n(?:  .*\n)*?  version: 1\.0\.0$", required(source / CONTRACT).read_text(), re.M),
+            "OpenAPI 版本不符")
+    files = [*layout["entrypoints"].values(), "deploy/v1/layout.json", "deploy/v1/render.py",
+             "Makefile", "scripts/build/check-sdk.mjs", "pnpm-workspace.yaml", "package.json", CONTRACT]
+    for directory in COMMANDS.values():
+        main = f"{directory}/main.go"
+        text = required(source / main).read_text()
+        require("package main" in text.splitlines() and re.search(r"^func main\(\) \{", text, re.M),
+                f"缺少 main 命令：{main}")
+        files.append(main)
+    files.append("apps/airedale-web/index.html")
+    for app in ("airedale-web", "airedale-cli"):
+        files.extend([f"apps/{app}/package.json", f"apps/{app}/src/index.ts"])
+    if clean:
+        for artifact in release["artifacts"].values():
+            require(not os.path.lexists(source / relative(artifact["source"])), "快照含既有產物")
+    settings = {path: sha256(required(source / relative(path))) for path in files}
+    settings.update({str(p.relative_to(source)): sha256(p) for p, _ in database_inputs(source, layout["databases"])})
+    return build_inputs(release, source), settings
+
+
+def check_commands(release, source, go, env):
+    for name, directory in COMMANDS.items():
+        binary = source / relative(release["artifacts"][name]["source"])
+        check_binary(go, binary, source, env, directory.split("/", 1)[1])
 
 
 def assemble(layout, sha, source, stage, go, env, images, inputs):
     release = layout["release"]
+    check_commands(release, source, go, env)
     for name, artifact in release["artifacts"].items():
         origin = source / relative(artifact["source"])
-        path = relative(artifact["path"])
-        destination = stage / path
-        if path.parts[0] == "web":
-            require((origin / "index.html").is_file(), f"缺少網站入口：{name}")
+        destination = stage / relative(artifact["path"])
+        if name == "airedale-web":
+            required(origin / "index.html")
             copy_tree(origin, destination)
-        elif path.parts[0] == "cli":
-            require(regular_files(origin) == [origin / "index.js"], f"CLI 產物不符白名單：{name}")
-            copy_file(origin / "index.js", destination / "index.js", 0o755)
+        elif name == "airedale-cli":
+            require(regular_files(origin) == [origin / "index.js"], "CLI 產物不符白名單")
+            copy_file(required(origin / "index.js"), destination / "index.js", 0o755)
         else:
-            require(origin.is_file() and not origin.is_symlink(), f"缺少 Go 產物：{name}")
-            details = output([go, "version", "-m", str(origin)], source, env).splitlines()
-            for setting in ("GOOS=linux", "GOARCH=arm64", "CGO_ENABLED=0"):
-                require(f"\tbuild\t{setting}" in details, f"Go 產物平台不符：{name}")
             copy_file(origin, destination, 0o755)
-
-    for name, database in layout["databases"].items():
-        origin = source / relative(database["sourceDir"])
-        destination = stage / relative(database["releaseDir"])
-        migration = origin / "migrations/V1__init.sql"
-        sql = [p for p in regular_files(migration.parent) if p.suffix.lower() == ".sql"]
-        require(sql == [migration], f"{name} 必須只有 V1__init.sql")
-        fingerprint = json.loads((origin / "manifest.json").read_text())
-        require(fingerprint["database"] == name and re.fullmatch(r"[0-9a-f]{64}", fingerprint["sha256"]),
-                f"{name} 資料庫 manifest 無效")
-        copy_file(migration, destination / "migrations/V1__init.sql")
-        copy_file(origin / "manifest.json", destination / "manifest.json")
-
-    copy_contracts(release, source, stage)
+    for path, destination in database_inputs(source, layout["databases"]):
+        copy_file(path, stage / destination)
+    copy_file(source / CONTRACT, stage / CONTRACT)
     inventory = stage / relative(release["buildInputs"])
     with inventory.open("x") as stream:
         json.dump({"sha": sha, **inputs}, stream, indent=2, sort_keys=True)
@@ -239,102 +353,92 @@ def assemble(layout, sha, source, stage, go, env, images, inputs):
     stage.chmod(0o755)
 
 
-def build(sha):
-    repo = Path.cwd().resolve()
-    env = {"PATH": os.environ.get("PATH", os.defpath), "HOME": str(Path.home()),
-           "LANG": "C", "LC_ALL": "C", "TZ": "UTC", "CI": "true",
-           "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_NOSYSTEM": "1",
-           "GIT_TERMINAL_PROMPT": "0"}
-    require(Path(output(["git", "rev-parse", "--show-toplevel"], repo, env)).resolve() == repo,
-            "請從儲存庫根目錄執行")
-    require(output(["git", "cat-file", "-t", sha], repo, env) == "commit", "SHA 必須指向 commit")
-
-    final = repo / "dist/v1" / sha / "linux-arm64"
-    require(not os.path.lexists(final), f"發行目錄已存在：{final}")
-    work = Path(tempfile.mkdtemp(prefix="airedale-v1-build-"))
-    print(f"私人建置現場：{work}", file=sys.stderr, flush=True)
-    archive = work / "source.tar"
-    source = work / "source"
-    source.mkdir()
-    with archive.open("xb") as stream:
-        subprocess.run(["git", "archive", "--format=tar", sha], cwd=repo, env=env,
-                       stdout=stream, check=True)
-    with tarfile.open(archive) as snapshot:
-        snapshot.extractall(source, filter="data")
-
-    layout = json.loads((source / "deploy/v1/layout.json").read_text())
-    release = layout["release"]
-    require(layout["layoutVersion"] == 1 and release["platform"] == "linux/arm64"
-            and repo / relative(release["root"].format(sha=sha, arch="arm64")) == final,
-            "不支援此發行 layout")
-    for name, artifact in release["artifacts"].items():
-        require(not os.path.lexists(source / relative(artifact["source"])), f"SHA 已含舊產物：{name}")
-        require(artifact["target"] not in release["exclude"], f"退役建置目標：{name}")
-    for module, command in (("airedale", "airedale-admin"), ("collie", "collie-health"), ("collie", "collie-attest")):
-        require((source / "services" / module / "cmd" / command / "main.go").is_file(),
-                f"SHA 缺少必要入口 {command}，待整合後重建")
-
-    # Private pnpm configuration, store, metadata and npm fallback cache.
-    for directory in ("config", "state", "data", "pnpm-home", "tmp", "go-cache", "go-mod"):
-        (work / directory).mkdir()
-    npmrc = work / "npmrc"
-    npmrc.touch()
-    env.update(
-        XDG_CONFIG_HOME=str(work / "config"), XDG_STATE_HOME=str(work / "state"),
-        XDG_DATA_HOME=str(work / "data"), XDG_CACHE_HOME=str(work / "cache"),
-        PNPM_HOME=str(work / "pnpm-home"), TMPDIR=str(work / "tmp"),
-        pnpm_config_npmrc_auth_file=str(npmrc), pnpm_config_offline="true",
-        pnpm_config_frozen_lockfile="true", npm_config_userconfig=str(npmrc),
-        npm_config_cache=str(work / "npm-cache"), npm_config_offline="true",
-        GOENV="off", GOTOOLCHAIN="local", GOTELEMETRY="off", GOPROXY="off", GOVCS="*:off",
-        GOSUMDB="off", GOFLAGS="-mod=readonly -trimpath -buildvcs=false",
-    )
+def compile_targets(source, work, env, layout, cross_only):
     pinned_go = Path.home() / ".local/share/mise/installs/go/1.27/bin/go"
     go = shutil.which(os.environ.get("GO", str(pinned_go) if pinned_go.is_file() else "go"))
-    require(go, "缺少 Go 建置工具")
-    toolchain = release["toolchain"]
-    require(re.fullmatch(r"v" + re.escape(toolchain["node"].removesuffix("x")) + r"\d+",
-                         output(["node", "--version"], work, env)), "Node 版本不符")
-    require(output(["pnpm", "--version"], work, env) == toolchain["pnpm"], "pnpm 版本不符")
-    require(output([go, "version"], work, env).split()[2] == "go" + toolchain["go"], "Go 版本不符")
-    images = image_ids(layout, work, env)
-
-    store, cache = seed_pnpm(work)
-    mod_seed = Path(os.environ.get("AIREDALE_V1_GO_MODCACHE") or output([go, "env", "GOMODCACHE"], work, env))
-    # Use cached module zips as a local file proxy; Go writes only to this build.
-    proxy = mod_seed / "cache/download"
+    if go:
+        go = str(Path(go).resolve())
+    require(go and output([go, "version"], work, env).split()[2] == "go1.27.5", "需 Go 1.27.5")
+    proxy = seed("GO_MODCACHE") / "cache/download"
     require(proxy.is_dir(), f"缺少 Go 離線模組快取：{proxy}")
-    env.update(pnpm_config_store_dir=str(store), pnpm_config_cache_dir=str(cache),
-               GOOS="linux", GOARCH="arm64", CGO_ENABLED="0", GOCACHE=str(work / "go-cache"),
-               GOTMPDIR=str(work / "tmp"), GOMODCACHE=str(work / "go-mod"), GOPROXY=proxy.resolve().as_uri())
-    inputs = build_inputs(release, source, go, env)
+    env.update(GO=go, GOPROXY=proxy.resolve().as_uri(), GOWORK=str(source / "go.work"))
+    artifacts = layout["release"]["artifacts"]
     log = work / "build.log"
-    logged(["pnpm", "install", "--offline", "--frozen-lockfile"], source, env, log, "離線安裝 workspace")
-    targets = [artifact["target"] for artifact in release["artifacts"].values()]
-    fragment = Path(__file__).resolve().with_name("build.mk")
-    logged(["make", "-f", "Makefile", "-f", str(fragment), f"GO={go}", *targets], source, env, log,
-           "執行發行白名單 Make targets")
+    if not cross_only:
+        require(re.fullmatch(r"v26\.15\.\d+", output(["node", "--version"], work, env)), "需 Node 26.15.x")
+        require(output(["pnpm", "--version"], work, env) == "12.30.1", "需 pnpm 12.30.1")
+        store, cache = seed_pnpm(work)
+        env.update(pnpm_config_store_dir=str(store), pnpm_config_cache_dir=str(cache))
+        logged(["pnpm", "install", "--offline", "--frozen-lockfile"], source, env, log, "離線安裝 workspace")
+        logged(["node", "scripts/build/check-sdk.mjs"], source, env, log, "驗證 SDK")
+    targets = [artifacts[name]["target"] for name in (COMMANDS if cross_only else artifacts)]
+    logged(["make", f"GO={go}", *targets], source, env, log, "交叉編譯 Linux arm64")
+    if not cross_only:
+        logged(["node", "scripts/build/check-sdk.mjs"], source, env, log, "複核 SDK")
+    return go
 
-    # Publish atomically in the destination filesystem after every artifact is ready.
+
+def build(repo, sha, work, check_only, cross_only):
+    env = environment(work)
+    require(Path(output(["git", "rev-parse", "--show-toplevel"], repo, env)).resolve() == repo,
+            "請從儲存庫根目錄執行")
+    source = snapshot(repo, sha, work, env)
+    for name in ("layout.py", "build.py", "build.sh"):
+        path = Path("scripts/release") / name
+        require(sha256(required(source / path)) == sha256(required(Path(__file__).with_name(name))),
+                f"執行腳本與指定提交不符：{name}")
+    verifier = runpy.run_path(str(source / "scripts/release/layout.py"))
+    layout = verifier["load_layout"](source)
+    inputs, settings = validate_source(layout, source)
+    targets = [a["target"] for a in layout["release"]["artifacts"].values()]
+    output(["make", "-n", *targets], source, env)
+    if check_only:
+        print(json.dumps(dict(sha=sha, **inputs, settings=settings), sort_keys=True))
+        return
+    final = repo / "dist/v1" / sha / "linux-arm64"
+    if not cross_only:
+        require(not os.path.lexists(final), f"拒絕覆寫：{final}")
+        images = image_ids(layout, work, env)
+    go = compile_targets(source, work, env, layout, cross_only)
+    require((inputs, settings) == validate_source(layout, source, clean=False), "建置期間輸入已變更")
+    if cross_only:
+        check_commands(layout["release"], source, go, env)
+        binaries = {name: sha256(source / layout["release"]["artifacts"][name]["source"])
+                    for name in COMMANDS}
+        print(json.dumps({"sha": sha, "platform": "linux/arm64", "sha256": binaries}, sort_keys=True))
+        return
+    stage = work / sha / "linux-arm64"
+    stage.mkdir(parents=True)
+    assemble(layout, sha, source, stage, go, env, images, inputs)
+    manifest = verifier["verify_release"](stage, layout)
+    require(manifest["sha"] == sha and manifest["images"] == images, "發行包來源或映像不符")
+    digest = sha256(stage / "manifest.json")
     for directory in (repo / "dist", repo / "dist/v1", final.parent):
         require(not directory.is_symlink(), f"拒絕發行目錄的符號連結：{directory}")
         directory.mkdir(exist_ok=True)
-    stage = Path(tempfile.mkdtemp(prefix=".pending-", dir=final.parent))
-    require(inputs == build_inputs(release, source, go, env), "建置期間依賴已變更")
-    assemble(layout, sha, source, stage, go, env, images, inputs)
-    require(not os.path.lexists(final), f"發行目錄已存在：{final}")
+    require(not os.path.lexists(final), f"拒絕覆寫：{final}")
     stage.rename(final)
+    print(f"manifest.json SHA-256 {digest}", file=sys.stderr)
     print(final)
 
 
 def main():
-    if len(sys.argv) != 2 or not re.fullmatch(r"[0-9a-f]{40}", sys.argv[1]):
-        print("用法：scripts/release/build.sh <40 位 commit SHA>", file=sys.stderr)
-        return 2
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check-inputs", action="store_true", help="只驗提交與靜態輸入")
+    mode.add_argument("--cross-compile", action="store_true", help="只交叉編譯並核對 Go 入口")
+    parser.add_argument("sha")
+    args = parser.parse_args()
     os.umask(0o077)
     try:
-        build(sys.argv[1])
-    except (BuildError, OSError, ValueError, KeyError, sqlite3.Error, subprocess.CalledProcessError) as error:
+        repo = Path.cwd().resolve()
+        local = repo / "local"
+        require(repo.is_relative_to(Path.home() / "workspace") and not local.is_symlink(), "請使用工作區內的 local/")
+        local.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=local, prefix="v1-build-") as tmp:
+            build(repo, args.sha, Path(tmp), args.check_inputs, args.cross_compile)
+    except (BuildError, OSError, ValueError, KeyError, TypeError, IndexError, tarfile.TarError,
+            sqlite3.Error, subprocess.CalledProcessError) as error:
         print(f"建置停止：{error}", file=sys.stderr)
         return 1
     return 0

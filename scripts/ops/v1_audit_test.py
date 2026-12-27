@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import v1
@@ -45,7 +46,9 @@ class AuditTest(unittest.TestCase):
             "files": {}, "images": {},
         })
         self.state = {
-            "runId": self.run_id, "ownerUid": v1.UID, "scenario": "all",
+            "runId": self.run_id, "ownerUid": v1.UID, "scenario": "airedale",
+            "initializedDatabases": [], "layoutVersion": v1.LAYOUT["layoutVersion"],
+            "databaseOperators": {"airedale": "airedale_operator"},
             "project": v1.LOCAL["project"].format(runId=self.run_id),
             "resources": {}, "sha": self.sha, "platform": platform,
             "releaseDir": str(self.root), "manifestSha256": hashlib.sha256(self.manifest.read_bytes()).hexdigest(),
@@ -71,18 +74,22 @@ class AuditTest(unittest.TestCase):
 
     def test_busy(self):
         for lock, action, args in (("local", "backup", ()), ("ops", "restore", ("synthetic",)),
-                                   ("ops", "bootstrap", ("airedale", "synthetic"))):
+                                   ("local", "recover-account", ("recover", "synthetic")),
+                                   ("ops", "bootstrap", ("synthetic",))):
             with self.subTest(lock=lock, action=action), (self.private / f"{lock}.lock").open("a") as held:
                 Path(held.name).chmod(0o600)
                 fcntl.flock(held, fcntl.LOCK_EX)
                 self.denied(f"{lock}-busy", self.sha, action, *args)
                 self.assertFalse((self.private / "recovery-hold.json").exists())
                 self.assertEqual(json.loads(self.path.read_bytes()), self.state)
-                if lock == "local":
+                if lock == "local" and action == "backup":
                     self.assertFalse((self.private / "ops.lock").exists())
 
     def test_untrusted_version(self):
-        for change, reason in (({"ownerUid": v1.UID + 1}, "owner-mismatch"),
+        for change, reason in (({"layoutVersion": 0}, "invalid-state"),
+                               ({"scenario": "all"}, "invalid-state"),
+                               ({"databaseOperators": {}}, "invalid-state"),
+                               ({"ownerUid": v1.UID + 1}, "owner-mismatch"),
                                ({"project": "other"}, "run-mismatch"),
                                ({"manifestSha256": "0" * 64}, "release-manifest-mismatch"),
                                ({"sha": "b" * 40}, "release-version-mismatch")):
@@ -101,6 +108,102 @@ class AuditTest(unittest.TestCase):
         with (self.private / "ops.lock").open() as held:
             fcntl.flock(held, fcntl.LOCK_EX)
             self.denied("ops-busy", None)
+
+
+class MaintenanceTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        run = self.run_ops = object.__new__(v1.Run)
+        run.private = Path(temp.name).resolve()
+        run.state = {"phase": "ready", "storageInitialized": True, "initializedDatabases": []}
+        run.started = run.private / "started"
+        run.verified = run.private / "verified"
+        run.db = "airedale"
+        run.binding = {"volume": {"name": "synthetic", "device": 3, "inode": 1}}
+        run.passwords = Mock(side_effect=lambda roles: {role: "synthetic-" + role for role in roles})
+        run.database_files = Mock(return_value=("migration", "manifest", "dbcheck"))
+        run.verify_database = Mock()
+        run.psql = Mock(return_value="42|empty")
+        run.flyway = Mock()
+        run.job = Mock()
+
+    def test_new_and_resume_do_not_repeat_migration(self):
+        run = self.run_ops
+        run.init()
+        self.assertEqual(set(run.psql.call_args.kwargs["env"]),
+                         {"V1_MIGRATOR_PASSWORD", "V1_APP_PASSWORD", "V1_VAULT_PASSWORD", "V1_OPS_PASSWORD"})
+        self.assertEqual(run.initialization(required=True), "42")
+        run.state["initializedDatabases"].append(run.db)
+        run.psql.return_value = "42|history"
+        run.init()
+        run.flyway.assert_called_once_with("migrate", "migration", "synthetic-migrator")
+        self.assertEqual(run.verify_database.call_count, 2)
+        run.binding["volume"]["inode"] += 1
+        with self.assertRaisesRegex(v1.Refused, "init-identity-mismatch"):
+            run.init()
+
+    def test_receiver_uses_only_migration_and_app_credentials_for_creation(self):
+        run = self.run_ops
+        run.db = "receiver"
+        run.init()
+        self.assertEqual(set(run.psql.call_args.kwargs["env"]), {"V1_MIGRATOR_PASSWORD", "V1_APP_PASSWORD"})
+
+    def test_first_install_refuses_unmanaged_and_unbound_history(self):
+        run = self.run_ops
+        for catalog in ("42|unmanaged", "42|history", "42|wrong-postgres", "malformed"):
+            run.psql.return_value = catalog
+            with self.assertRaises(v1.Refused):
+                run.init()
+        run.psql.return_value = "42|empty"
+        run.state["initializedDatabases"].append(run.db)
+        with self.assertRaises(v1.Refused):
+            run.init()
+        run.flyway.assert_not_called()
+        self.assertFalse(run.started.exists())
+
+    def test_failed_verification_leaves_incomplete_journal(self):
+        run = self.run_ops
+        run.verify_database.side_effect = v1.Refused("role-check-mismatch")
+        with self.assertRaisesRegex(v1.Refused, "role-check-mismatch"):
+            run.init()
+        with self.assertRaisesRegex(v1.Refused, "init-incomplete"):
+            run.init()
+        self.assertTrue(run.started.exists())
+        self.assertFalse(run.verified.exists())
+
+    def test_wrong_live_identity_and_privileges_block_recovery_before_job(self):
+        run = self.run_ops
+        run.init()
+        run.state["initializedDatabases"].append(run.db)
+        run.psql.return_value = "43|history"
+        with self.assertRaisesRegex(v1.Refused, "existing-history-mismatch"):
+            run.account("issue-recovery", "synthetic", None)
+        run.psql.return_value = "42|history"
+        run.verify_database.side_effect = v1.Refused("role-check-mismatch")
+        with self.assertRaisesRegex(v1.Refused, "role-check-mismatch"):
+            run.account("recover", "synthetic", None)
+        run.job.assert_not_called()
+
+    def test_single_account_entry_and_hold(self):
+        run = self.run_ops
+        with patch.object(run, "database") as database, patch.object(run, "account") as account:
+            for args in (["init", "id", "other"], ["bootstrap", "id", "airedale", "login"],
+                         ["recover-account", "id", "receiver", "recover", "login"]):
+                with self.assertRaises(v1.Refused) as error:
+                    v1.execute(run, args)
+                self.assertEqual(error.exception.status, 2)
+            run.state["phase"] = "failed"
+            with self.assertRaisesRegex(v1.Refused, "run-not-ready"):
+                v1.execute(run, ["bootstrap", "id", "login"])
+            database.assert_not_called()
+            run.state["phase"] = "ready"
+            v1.execute(run, ["recover-account", "id", "recover", "login"])
+            database.assert_called_once_with("airedale")
+            account.assert_called_once_with("recover", "login", None)
+            (run.private / "recovery-hold.json").touch()
+            with self.assertRaisesRegex(v1.Refused, "recovery-held"):
+                v1.execute(run, ["bootstrap", "id", "login"])
 
 
 if __name__ == "__main__":

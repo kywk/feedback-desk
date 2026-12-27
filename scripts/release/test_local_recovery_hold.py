@@ -18,8 +18,12 @@ class RecoveryHoldTest(unittest.TestCase):
         root = Path(temp.name)
         self.replace(local, "ROOT", root)
         self.run_id = "a" * 24
+        docker_env = patch.dict(os.environ, {"AIREDALE_DOCKER_ROOT": str(root)})
+        docker_env.start()
+        self.addCleanup(docker_env.stop)
         run = local.Run(self.run_id, {
-            "runId": self.run_id, "ownerUid": os.getuid(), "scenario": "all",
+            "runId": self.run_id, "ownerUid": os.getuid(), "scenario": "dmz",
+            "layoutVersion": local.LAYOUT["layoutVersion"], "dockerRoot": str(root), "storageInitialized": False,
             "project": local.LOCAL["project"].format(runId=self.run_id),
             "resources": {"labels": {local.OWNER_LABEL: self.run_id}},
             "releaseDir": str(root), "phase": "stopped", "failure": {"reason": "prior"},

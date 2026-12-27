@@ -74,6 +74,7 @@ def complete(recovery, marker, directory, systems):
 def backup(recovery, key, crypto):
     run = recovery.run
     require(run.state["phase"] in ("ready", "stopped", "recovery-released")
+            and run.state["storageInitialized"] is True
             and set(run.state["initializedDatabases"]) == set(recovery.dbs),
             "backup-requires-initialized-run")
     backup_id = secrets.token_hex(12)
@@ -96,9 +97,6 @@ def backup(recovery, key, crypto):
     objects = snapshot_objects(recovery, directory)
     verify_object_refs(recovery, objects)
     write_new_json(directory / "objects/index.json", objects)
-    if "collie" in recovery.dbs:
-        copy_tree(run.private / "data/collie/uploads", directory / BACKUP["uploads"])
-        copy_tree(run.private / "runner", directory / "files/collie/runner")
     journals = copy_tree(recovery.journal, directory / "journal/run")
     write_new_json(directory / "journal/reconciliation.json", {
         "databases": ledgers, "journals": runtime_journals(journals, recovery.dbs)})
@@ -109,13 +107,10 @@ def backup(recovery, key, crypto):
     write_new_json(directory / "config/index.json", config_index(archive))
     new_bytes(directory / "config/release-manifest.json",
               (run.release / LAYOUT["release"]["manifest"]).read_bytes())
-    refs = {"references": {}, "digests": {}}
-    versions = []
-    if "collie" in recovery.dbs:
-        config = vault_config(archive)
-        recovery.verify_vault(crypto, config)
-        refs = external_inventory(recovery, config, key)
-        versions = sorted(config["Keys"])
+    config = vault_config(archive)
+    recovery.verify_vault(crypto, config)
+    refs = external_inventory(recovery, config, key)
+    versions = sorted(config["Keys"])
     write_new_json(directory / BACKUP["externalRefs"], refs)
     metadata = {"backupId": backup_id, "source": binding(run), "requestId": run.request_id,
                 "layoutVersion": LAYOUT["layoutVersion"], "capturedAt": timestamp(),
@@ -139,10 +134,7 @@ def backup(recovery, key, crypto):
                     "backup-objects-changed")
     require(tree(recovery.journal) == journals and capture_config(run.private) == archive,
             "backup-private-files-changed")
-    if "collie" in recovery.dbs:
-        require(tree(run.private / "data/collie/uploads") == tree(directory / BACKUP["uploads"])
-                and tree(run.private / "runner") == tree(directory / "files/collie/runner")
-                and external_inventory(recovery, config, key) == refs, "backup-private-files-changed")
+    require(external_inventory(recovery, config, key) == refs, "backup-private-files-changed")
     publish_manifest(directory, key, metadata)
     complete(recovery, marker, directory, systems)
     # v1.sh prints only this opaque identifier. The source remains held.

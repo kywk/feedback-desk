@@ -11,6 +11,9 @@ SELECT system_identifier::text || '|' || CASE
         SELECT FROM pg_tablespace WHERE spcname NOT IN ('pg_default', 'pg_global')
     ) THEN 'unmanaged'
     WHEN to_regnamespace('public') IS NULL THEN 'unmanaged'
+    WHEN EXISTS (
+        SELECT FROM pg_database WHERE datname NOT IN ('postgres', 'template0', 'template1', :'db')
+    ) THEN 'unmanaged'
     WHEN to_regclass('public.flyway_schema_history') IS NOT NULL THEN 'history'
     WHEN EXISTS (
         SELECT FROM pg_namespace
@@ -35,8 +38,7 @@ SELECT system_identifier::text || '|' || CASE
         SELECT FROM pg_roles WHERE rolname <> 'postgres' AND rolname !~ '^pg_'
     ) OR EXISTS (
         SELECT FROM pg_database
-        WHERE datname NOT IN ('postgres', 'template0', 'template1', :'db')
-           OR (datname = :'db' AND pg_get_userbyid(datdba) <> 'postgres')
+        WHERE datname = :'db' AND pg_get_userbyid(datdba) <> 'postgres'
     ) THEN 'unmanaged'
     ELSE 'empty'
 END FROM pg_control_system();

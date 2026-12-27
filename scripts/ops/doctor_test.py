@@ -1,6 +1,6 @@
 """Focused synthetic checks: python3 -B -m unittest scripts.ops.doctor_test."""
 
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 import hashlib
 import io
 import json
@@ -19,6 +19,10 @@ class DoctorTest(unittest.TestCase):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name).resolve()
+        docker_root = Path.home() / "workspace/tests/airedale/u9-01-ops/docker"
+        environment = patch.dict(os.environ, AIREDALE_DOCKER_ROOT=str(docker_root))
+        environment.start()
+        self.addCleanup(environment.stop)
         replacement = patch.object(local, "ROOT", self.root)
         replacement.start()
         self.addCleanup(replacement.stop)
@@ -41,11 +45,12 @@ class DoctorTest(unittest.TestCase):
         (self.release / "manifest.json").write_bytes(raw)
         self.state = {
             "runId": self.run_id, "project": local.LOCAL["project"].format(runId=self.run_id),
-            "ownerUid": os.getuid(), "scenario": "collie", "phase": "ready",
+            "layoutVersion": local.LAYOUT["layoutVersion"], "dockerRoot": str(docker_root),
+            "storageInitialized": True, "ownerUid": os.getuid(), "scenario": "airedale", "phase": "ready",
             "sha": sha, "platform": manifest["platform"],
             "manifestSha256": hashlib.sha256(raw).hexdigest(), "releaseDir": str(self.release),
             "resources": {"labels": {local.OWNER_LABEL: self.run_id}, "containers": {}, "networks": {}},
-            "initializedDatabases": [], "databaseOperators": {"collie": "collie_operator"},
+            "initializedDatabases": [], "databaseOperators": {"airedale": "airedale_operator"},
             "endpoints": {},
         }
         self.write_private("state.json", json.dumps(self.state))
@@ -64,7 +69,7 @@ class DoctorTest(unittest.TestCase):
         self.artifact.write_text("changed fixture")
         before = (self.private / "state.json").read_bytes()
         with patch.object(local.Run, "docker_setup") as docker, redirect_stdout(io.StringIO()) as output:
-            self.diagnostic.diagnose(self.run_id, None)
+            self.diagnostic.diagnose(self.run_id)
         docker.assert_not_called()
         self.assertTrue(self.report.failed)
         self.assertIn("FAIL version", output.getvalue())
@@ -74,7 +79,7 @@ class DoctorTest(unittest.TestCase):
     def test_missing_lock_is_never_created(self):
         (self.private / "local.lock").unlink()
         with patch.object(local.Run, "docker_setup") as docker, redirect_stdout(io.StringIO()) as output:
-            self.diagnostic.diagnose(self.run_id, None)
+            self.diagnostic.diagnose(self.run_id)
         docker.assert_not_called()
         self.assertIn("FAIL run", output.getvalue())
         self.assertFalse((self.private / "local.lock").exists())
@@ -82,7 +87,7 @@ class DoctorTest(unittest.TestCase):
     def test_unrecorded_container_is_refused(self):
         run = local.Run(self.run_id, self.state)
         self.diagnostic.run = run
-        run.resources["containers"]["collie-db"] = {"id": "c" * 64}
+        run.resources["containers"]["airedale-db"] = {"id": "c" * 64}
         with patch.object(run, "verify_resources"), patch.object(run, "project_ids", return_value=["d" * 64]), \
                 patch.object(run, "inspect") as inspect:
             with self.assertRaises(v1.Refused):
@@ -92,16 +97,16 @@ class DoctorTest(unittest.TestCase):
     def test_only_actual_loopback_publication_is_accepted(self):
         run = local.Run(self.run_id, self.state)
         binding = {"HostIp": "127.0.0.1", "HostPort": "28081"}
-        info = {"NetworkSettings": {"Ports": {"9443/tcp": [binding]}}}
-        self.assertEqual(doctor.bound_ports(run, "gateway", info), {"gateway/collie": 28081})
+        info = {"NetworkSettings": {"Ports": {"8443/tcp": [binding]}}}
+        self.assertEqual(doctor.bound_ports(run, "gateway", info), {"gateway/airedale": 28081})
         binding["HostIp"] = "0.0.0.0"
         with self.assertRaises(v1.Refused):
             doctor.bound_ports(run, "gateway", info)
 
     def test_probe_diagnoses_stale_saved_endpoint_using_owned_port(self):
-        self.state["endpoints"] = {"gateway/collie": "https://synthetic.invalid/hidden-path"}
+        self.state["endpoints"] = {"gateway/airedale": "https://synthetic.invalid/hidden-path"}
         self.diagnostic.run = local.Run(self.run_id, self.state)
-        self.diagnostic.endpoints = {"gateway/collie": 28081}
+        self.diagnostic.endpoints = {"gateway/airedale": 28081}
         with patch.object(doctor, "https_probe") as probe, redirect_stdout(io.StringIO()) as output:
             self.diagnostic.probes(set())
         self.assertTrue(self.report.failed)
@@ -110,66 +115,76 @@ class DoctorTest(unittest.TestCase):
             (28081, "/healthz", 200), (28081, "/readyz", 200), (28081, "/", 200),
             (28081, "/api/v1/auth/session", 401),
         ])
-        self.assertEqual(self.state["endpoints"]["gateway/collie"], "https://synthetic.invalid/hidden-path")
+        self.assertEqual(self.state["endpoints"]["gateway/airedale"], "https://synthetic.invalid/hidden-path")
 
     def test_optional_unconfigured_services_are_pending(self):
         self.diagnostic.run = local.Run(self.run_id, self.state)
-        self.write_private("config/collie-native.json", "[]")
-        for name in ("collie-worker", "collie-native"):
-            self.write_private(f"env/{name}.env", "")
+        self.diagnostic.run.services["airedale-worker"] = {"stage": "scoped"}
+        (self.private / "config").mkdir(mode=0o700)
+        self.write_private("env/airedale-worker.env", "")
         for name in self.diagnostic.run.services:
-            if name not in ("collie-worker", "collie-native"):
+            if name != "airedale-worker":
                 self.diagnostic.containers[name] = {"State": {"Running": True, "Health": {"Status": "healthy"}}}
         with redirect_stdout(io.StringIO()) as output:
             self.diagnostic.check_services()
         self.assertFalse(self.report.failed)
-        self.assertIn("PENDING collie-worker", output.getvalue())
-        self.assertIn("PENDING collie-native", output.getvalue())
+        self.assertIn("PENDING airedale-worker", output.getvalue())
 
-    def test_health_snapshot_outputs_only_aggregate_metrics(self):
-        snapshot = {
-            "at": "2026-12-20T00:01:00+00:00",
-            "queue": [{"state": "pending", "total": 2, "expired": 0, "earliest": "2026-12-20T00:00:00+00:00"},
-                      {"state": "leased", "total": 1, "expired": 1, "earliest": None}],
-            "sources": [{"id": "synthetic-source-id", "kind": "jira", "errors": 1, "last_success_at": None}],
-            "connections": [{"connection_id": "synthetic-link-id", "health": "degraded"}],
-            "tasks": [{"state": "running", "total": 1, "overdue": 1}],
-            "receipts": [{"state": "reconciling", "total": 3}],
-            "agents": [{"id": "synthetic-agent-id", "last_seen_at": "2026-12-20T00:00:30+00:00"}],
-            "requests": [{"trace_hash": "synthetic-trace"}],
-        }
-        *metrics, attention = doctor.summarize_health(snapshot)
-        text = "\n".join(metrics)
-        self.assertTrue(attention)
-        for expected in ("pending=2", "expired=1", "oldest_wait_seconds=60", "cursor_errors=1",
-                         "degraded=1", "overdue=1", "receipts_to_review=3"):
-            self.assertIn(expected, text)
-        self.assertNotIn("synthetic-", text)
-        snapshot["queue"][0]["state"] = "synthetic-invalid-state"
-        with self.assertRaises(v1.Refused):
-            doctor.summarize_health(snapshot)
-
-    def test_session_input_requires_protected_single_session(self):
-        path = self.write_private("session.txt", "synthetic-session\n")
-        with path.open() as stream, patch.object(doctor.sys, "stdin", stream):
-            self.assertEqual(doctor.session_input(), b"synthetic-session\n")
-        path.chmod(0o644)
-        with path.open() as stream, patch.object(doctor.sys, "stdin", stream), self.assertRaises(v1.Refused):
-            doctor.session_input()
-        path.chmod(0o600)
-        path.write_text("synthetic.api.token\n")
-        with path.open() as stream, patch.object(doctor.sys, "stdin", stream), self.assertRaises(v1.Refused):
-            doctor.session_input()
-
-    def test_missing_verified_database_does_not_read_session(self):
-        scope = ("a" * 36, "b" * 36)
-        with patch.object(doctor, "session_input") as session, redirect_stdout(io.StringIO()) as output:
-            self.diagnostic.health({}, scope)
-        session.assert_not_called()
+    def test_unconfigured_running_worker_is_refused(self):
+        self.diagnostic.run = local.Run(self.run_id, self.state)
+        self.diagnostic.run.services = {"airedale-worker": {"stage": "scoped"}}
+        (self.private / "config").mkdir(mode=0o700)
+        self.write_private("env/airedale-worker.env", "")
+        self.diagnostic.containers["airedale-worker"] = {"State": {"Running": True}}
+        with redirect_stdout(io.StringIO()) as output:
+            self.diagnostic.check_services()
         self.assertTrue(self.report.failed)
-        self.assertIn("FAIL collie-health", output.getvalue())
-        self.assertNotIn(scope[0], output.getvalue())
-        self.assertNotIn(scope[1], output.getvalue())
+        self.assertIn("FAIL airedale-worker", output.getvalue())
+
+    def test_worker_running_with_a_different_scope_is_refused(self):
+        run = local.Run(self.run_id, self.state)
+        run.services["airedale-worker"] = {"stage": "scoped"}
+        (self.private / "config").mkdir(mode=0o700)
+        self.write_private("env/airedale-worker.env", "AIREDALE_ORGANIZATION_ID=synthetic\n"
+                           "AIREDALE_WORKSPACE_ID=synthetic\n")
+        info = {"State": {"Running": True}, "Config": {"Env": ["AIREDALE_WORKSPACE_ID=other"]}}
+        with patch.object(run, "configured_scope", return_value=True), self.assertRaises(v1.Refused):
+            doctor.configured(run, "airedale-worker", info)
+
+    def test_process_health_is_not_progress_or_authorization(self):
+        self.diagnostic.run = local.Run(self.run_id, self.state)
+        with redirect_stdout(io.StringIO()) as output:
+            self.diagnostic.probes({"airedale-api", "airedale-worker"})
+        self.assertIn("PENDING airedale-worker/progress", output.getvalue())
+        self.assertIn("PENDING vault/authorization", output.getvalue())
+
+    def test_database_binds_and_read_only_diagnosis(self):
+        run = local.Run(self.run_id, self.state)
+        run.env = {}
+        (self.private / "journal").mkdir(mode=0o700)
+        volume = {"name": str(self.root / "synthetic"), "device": 1, "inode": 2}
+        run.resources["volumes"] = {"airedale-pgdata": volume}
+        run.resources["networks"]["airedale-data"] = {
+            "name": "data", "id": "a" * 64, "internal": True, "subnet": "192.0.2.0/28"}
+        mount = {"Type": "bind", "RW": True, "Source": volume["name"],
+                 "Destination": local.LAYOUT["storage"]["postgresMount"]}
+        container = {
+            "State": {"Health": {"Status": "healthy"}}, "Mounts": [mount],
+            "NetworkSettings": {"Networks": {"data": {
+                "IPAddress": "192.0.2.2", "NetworkID": "a" * 64, "Aliases": ["airedale-db"]}}},
+        }
+        check = doctor.DatabaseCheck(run, {}, "airedale", container)
+        self.assertEqual(check.binding["volume"], volume)
+        with self.assertRaisesRegex(v1.Refused, "diagnostic-validation-only"):
+            check.job("flyway", ["migrate"], {})
+        for change in ({"Type": "volume"}, {"Source": "foreign"}, {"RW": False}):
+            with patch.dict(mount, change), self.assertRaisesRegex(v1.Refused, "database-volume-mismatch"):
+                doctor.DatabaseCheck(run, {}, "airedale", container)
+
+    def test_rejects_extra_arguments_without_reading_run(self):
+        with patch.object(doctor.Doctor, "diagnose") as diagnose, redirect_stderr(io.StringIO()):
+            self.assertEqual(doctor.main([self.run_id, "1", "org", "workspace"]), 2)
+        diagnose.assert_not_called()
 
 
 if __name__ == "__main__":

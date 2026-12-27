@@ -21,15 +21,18 @@ import uuid
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 UID = os.getuid()
-LAYOUT = json.loads((ROOT / "deploy/v1/layout.json").read_text())
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(ROOT))
+from scripts.release import local
+
+LAYOUT = local.LAYOUT
 LOCAL = LAYOUT["local"]
 DATABASES = LAYOUT["databases"]
-SITES = ("airedale", "collie")
 USAGE = """Usage:
   scripts/ops/v1.sh init RUN_ID DB
-  scripts/ops/v1.sh bootstrap RUN_ID SITE LOGIN < password-file
-  scripts/ops/v1.sh recover-account RUN_ID SITE issue-recovery LOGIN CODE_FILE
-  scripts/ops/v1.sh recover-account RUN_ID SITE recover LOGIN < recovery-input
+  scripts/ops/v1.sh bootstrap RUN_ID LOGIN < password-file
+  scripts/ops/v1.sh recover-account RUN_ID issue-recovery LOGIN CODE_FILE
+  scripts/ops/v1.sh recover-account RUN_ID recover LOGIN < recovery-input
   scripts/ops/v1.sh backup RUN_ID
   scripts/ops/v1.sh restore NEW_RUN_ID BACKUP_DIR
   scripts/ops/v1.sh backup RUN_ID --review BACKUP_DIR
@@ -99,15 +102,6 @@ def sha256(path):
     return digest.hexdigest()
 
 
-def recorded(value, identifier):
-    # The local entrypoint stores full resource identities in its own state.
-    if isinstance(value, dict):
-        return identifier in value or any(recorded(v, identifier) for v in value.values())
-    if isinstance(value, list):
-        return any(recorded(v, identifier) for v in value)
-    return value == identifier
-
-
 def bind_mount(source, target, *, readonly=True):
     fields = ["type=bind", f"source={source}", f"target={target}"]
     if readonly:
@@ -139,20 +133,8 @@ class Audit:
 
 
 class Docker:
-    def __init__(self):
-        # Keep the selected local daemon; discard inherited service and proxy
-        # environment. The Docker client may also have proxy defaults.
-        keys = ("PATH", "HOME", "DOCKER_CONFIG", "DOCKER_CONTEXT",
-                "DOCKER_HOST", "XDG_RUNTIME_DIR")
-        self.env = {key: os.environ[key] for key in keys if key in os.environ}
-        host = self.env.get("DOCKER_HOST", "")
-        if self.env.get("DOCKER_CONTEXT") or not host:
-            context = self.output(["context", "show"], "docker-context").decode().strip()
-            host = self.output(["context", "inspect", context, "--format",
-                                "{{.Endpoints.docker.Host}}"], "docker-context").decode().strip()
-        require(host.startswith("unix:///"), "local-docker-required")
-        self.env.pop("DOCKER_CONTEXT", None)
-        self.env["DOCKER_HOST"] = host
+    def __init__(self, run):
+        self.env = run.env
 
     def call(self, args, *, extra_env=None, data=None, timeout=180):
         env = dict(self.env, **(extra_env or {}))
@@ -164,17 +146,6 @@ class Docker:
             )
         except (OSError, subprocess.TimeoutExpired):
             raise Refused("docker-unavailable-or-timeout", "failed") from None
-
-    def output(self, args, reason):
-        result = self.call(args, timeout=30)
-        if result.returncode:
-            raise Refused(reason, "failed")
-        return result.stdout
-
-    def inspect(self, kind, identifier):
-        items = json.loads(self.output([kind, "inspect", identifier], f"{kind}-inspect"))
-        require(isinstance(items, list) and len(items) == 1, "resource-ambiguous")
-        return items[0]
 
 
 class Run:
@@ -190,7 +161,12 @@ class Run:
                 "owner-mismatch")
         require(self.state.get("runId") == run_id and self.state.get("project") == self.project,
                 "run-mismatch")
-        require(self.state.get("scenario") in LAYOUT["scenarios"]
+        initialized = self.state.get("initializedDatabases")
+        require(self.state.get("layoutVersion") == LAYOUT["layoutVersion"] == 2
+                and self.state.get("scenario") in ("airedale", "dmz")
+                and isinstance(initialized, list) and len(initialized) == len(set(initialized))
+                and set(initialized) <= set(LAYOUT["scenarios"][self.state["scenario"]]["databases"])
+                and self.state.get("databaseOperators") == {"airedale": DATABASES["airedale"]["roles"]["ops"]}
                 and self.state.get("platform") == LAYOUT["release"]["platform"]
                 and isinstance(self.state.get("resources"), dict), "invalid-state")
         release = Path(self.state["releaseDir"])
@@ -221,78 +197,60 @@ class Run:
     def image(self, name):
         locked = LAYOUT["release"]["images"][name]
         require(self.manifest["images"].get(name) == locked["id"], "release-image-mismatch")
-        if name not in self.images:
-            actual = self.docker.inspect("image", locked["ref"])
-            require(actual.get("Id") == locked["id"] and actual.get("Os") == "linux"
-                    and actual.get("Architecture") == "arm64", "image-mismatch")
-            self.images.add(name)
         return locked["id"]
-
-    def owns(self, resource):
-        return (resource.get("Labels") or {}).get(LOCAL["ownerLabel"]) == self.run_id
 
     def database(self, db):
         require(db in LAYOUT["scenarios"][self.state["scenario"]]["databases"], "database-out-of-scope")
+        run = local.Run(self.run_id, self.state)
+        path, manifest, digest = local.verify_release(run.release, self.state["scenario"])
+        require(path == self.release and manifest == self.manifest and digest == self.state["manifestSha256"],
+                "release-manifest-mismatch")
+        run.verify_db_inputs()
+        run.docker_setup()
+        run.verify_images()
+        run.verify_resources()
+        service = DATABASES[db]["service"]
+        identifier = run.resources["containers"][service]["id"]
+        require(re.fullmatch(r"[0-9a-f]{64}", identifier), "invalid-container-id")
+        container = run.inspect("container", identifier)
+        require(container["Id"] == identifier and run.container_service(container) == service,
+                "database-container-mismatch")
+        run.verify_container(service, container, running=True)
+        self.attach_database(run, db, container, create_journal=db not in self.state["initializedDatabases"])
+
+    def attach_database(self, run, db, container, *, create_journal=False):
         self.db = db
         definition = DATABASES[db]
-        self.service = definition["service"]
-        self.db_release = definition["releaseDir"]
-        self.docker = Docker()
-        self.images = set()
-        data_network = LOCAL["networkName"].format(project=self.project, network=f"{db}-data")
-        network = self.docker.inspect("network", data_network)
-        self.network_id = network["Id"]
-        require(self.owns(network) and network["Name"] == data_network
-                and network["Internal"] and network["Driver"] == "bridge"
-                and network["Scope"] == "local"
-                and recorded(self.state["resources"], self.network_id), "network-mismatch")
-        volume_name = LOCAL["volumeName"].format(project=self.project, volume=definition["volume"])
-        volume = self.docker.inspect("volume", volume_name)
-        require(self.owns(volume) and volume["Name"] == volume_name
-                and volume["Driver"] == "local" and not volume.get("Options")
-                and recorded(self.state["resources"], volume_name), "volume-mismatch")
-
-        compose = self.private / "compose.yaml"
-        os.close(private_file(compose))
-        ids = self.docker.output(
-            ["compose", "-p", self.project, "-f", str(compose),
-             "--env-file", "/dev/null", "ps", "-q", "--all", self.service],
-            "compose-ps",
-        ).decode().split()
-        require(len(ids) == 1 and re.fullmatch(r"[0-9a-f]{12,64}", ids[0]), "database-container-missing")
-        container = self.docker.inspect("container", ids[0])
-        labels = container["Config"]["Labels"]
-        require(labels.get(LOCAL["ownerLabel"]) == self.run_id
-                and labels.get("com.docker.compose.project") == self.project
-                and labels.get("com.docker.compose.service") == self.service
-                and container["Image"] == self.image("postgres"), "database-container-mismatch")
-        require(container["State"]["Running"]
-                and container["State"].get("Health", {}).get("Status") == "healthy", "database-not-healthy")
+        self.service, self.db_release = definition["service"], definition["releaseDir"]
+        self.docker = Docker(run)
+        require(container["State"].get("Health", {}).get("Status") == "healthy",
+                "database-not-healthy")
+        network = run.resources["networks"][f"{db}-data"]
         networks = container["NetworkSettings"]["Networks"]
-        require(set(networks) == {data_network}
-                and networks[data_network]["NetworkID"] == self.network_id
-                and self.service in (networks[data_network].get("Aliases") or [])
+        require(set(networks) == {network["name"]} and network["internal"]
                 and not any((container["NetworkSettings"].get("Ports") or {}).values()),
                 "database-network-mismatch")
-        self.db_ip = str(ipaddress.IPv4Address(networks[data_network]["IPAddress"]))
-        pg_mount = LAYOUT["storage"]["postgresMount"]
-        mounts = [m for m in container["Mounts"] if m["Destination"] == pg_mount]
-        require(len(mounts) == 1 and mounts[0]["Type"] == "volume"
-                and mounts[0]["Name"] == volume_name and mounts[0]["RW"]
-                and not any(m["Destination"].startswith(pg_mount + "/") for m in container["Mounts"]),
+        peer = networks[network["name"]]
+        address = ipaddress.IPv4Address(peer["IPAddress"])
+        self.network_id = network["id"]
+        require(peer["NetworkID"] == self.network_id and address in ipaddress.ip_network(network["subnet"])
+                and self.service in (peer.get("Aliases") or []), "database-network-mismatch")
+        self.db_ip = str(address)
+        volume = run.resources["volumes"][definition["volume"]]
+        mount = LAYOUT["storage"]["postgresMount"]
+        mounts = [m for m in container["Mounts"] if m["Destination"] == mount]
+        require(len(mounts) == 1 and mounts[0]["Type"] == "bind"
+                and mounts[0]["Source"] == volume["name"] and mounts[0]["RW"]
+                and not any(m["Type"] == "volume" for m in container["Mounts"])
+                and not any(m["Destination"].startswith(mount + "/") for m in container["Mounts"]),
                 "database-volume-mismatch")
-        attached = self.docker.output(["ps", "-aq", "--no-trunc", "--filter", f"volume={volume_name}"],
-                                      "volume-attachments").decode().split()
-        require(attached == [container["Id"]], "volume-in-use")
-
         self.binding = {
             "runId": self.run_id, "sha": self.state["sha"],
             "manifestSha256": self.state["manifestSha256"], "db": db,
-            "volume": volume_name, "volumeCreatedAt": volume["CreatedAt"],
-            "networkId": self.network_id,
+            "volume": volume, "networkId": self.network_id,
         }
         journal = self.private / "journal"
-        private_dir(journal, create=True)
+        private_dir(journal, create=create_journal)
         self.started = journal / f"{db}-init.started.json"
         self.verified = journal / f"{db}-init.verified.json"
 
@@ -325,7 +283,7 @@ class Run:
 
     def job(self, image, args, env, *, entrypoint=None, mounts=(), data=None):
         command = [
-            "run", "--rm", "-i", "--pull=never", "--network", self.network_id,
+            "run", "--dns=127.0.0.1", "--rm", "-i", "--pull=never", "--network", self.network_id,
             "--add-host", f"{self.service}:{self.db_ip}",
             "--name", f"{self.project}-{self.db}-ops",
             "--label", f"{LOCAL['ownerLabel']}={self.run_id}",
@@ -351,8 +309,8 @@ class Run:
         roles = DATABASES[self.db]["roles"]
         variables = {
             "db": self.db, "migrator": roles["migrator"], "app": roles["app"],
-            "vault": f"{self.db}_vault", "group": f"{self.db}_account_ops",
-            "operator": f"{self.db}_operator", "create_vault": str("vault" in roles).lower(),
+            "vault": roles.get("vault", ""), "group": "airedale_account_ops",
+            "operator": roles.get("ops", ""), "primary_db": str(self.db == "airedale").lower(),
             "pg_mount": LAYOUT["storage"]["postgresMount"],
         }
         args = ["-X", "-w", "-qAt", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse",
@@ -393,10 +351,31 @@ class Run:
             self.image(image)
         return migration, db_manifest, dbcheck
 
+    def database_passwords(self):
+        roles = ("postgres", "migrator", "app")
+        if self.db == "airedale":
+            roles += ("vault", "ops")
+        return self.passwords(roles)
+
+    def create_roles(self, passwords):
+        env = {f"V1_{key.upper()}_PASSWORD": value for key, value in passwords.items() if key != "postgres"}
+        self.psql((HERE / "v1-roles.sql").read_bytes(), DATABASES[self.db]["roles"]["admin"],
+                  passwords["postgres"], reason="role-creation-failed", env=env)
+
+    def verify_existing(self):
+        require(self.db in self.state["initializedDatabases"], "database-not-initialized")
+        system_id = self.initialization(required=True)
+        passwords = self.database_passwords()
+        catalog = self.psql((HERE / "v1-preflight.sql").read_bytes(), DATABASES[self.db]["roles"]["admin"],
+                            passwords["postgres"], reason="preflight-failed")
+        require(catalog == f"{system_id}|history", "existing-history-mismatch")
+        self.verify_database(*self.database_files(), passwords)
+        return passwords
+
     def init(self):
         system_id = self.initialization(required=False)
         migration, db_manifest, dbcheck = self.database_files()
-        passwords = self.passwords(("postgres", "migrator", "app", "vault", "ops"))
+        passwords = self.database_passwords()
         admin = DATABASES[self.db]["roles"]["admin"]
         catalog = self.psql((HERE / "v1-preflight.sql").read_bytes(), admin, passwords["postgres"],
                             reason="preflight-failed")
@@ -405,13 +384,11 @@ class Run:
         require(classification not in ("wrong-postgres", "wrong-database", "wrong-data-directory", "unmanaged"),
                 f"catalog-{classification}")
         if system_id is None:
-            require(classification == "empty", "first-init-requires-empty")
+            require(self.db not in self.state["initializedDatabases"] and classification == "empty",
+                    "first-init-requires-empty")
             marker = dict(self.binding, systemIdentifier=live_id)
             write_new_json(self.started, marker)
-            roles = ("migrator", "app", "ops", "vault") if "vault" in DATABASES[self.db]["roles"] else ("migrator", "app", "ops")
-            env = {f"V1_{role.upper()}_PASSWORD": passwords[role] for role in roles}
-            self.psql((HERE / "v1-roles.sql").read_bytes(), admin, passwords["postgres"],
-                      reason="role-creation-failed", env=env)
+            self.create_roles(passwords)
             self.flyway("migrate", migration, passwords["migrator"])
         else:
             require(live_id == system_id and classification == "history", "existing-history-mismatch")
@@ -432,26 +409,26 @@ class Run:
             raise Refused("dbcheck-failed", "failed")
         require(self.psql((HERE / "v1-role-check.sql").read_bytes(), admin, passwords["postgres"],
                           reason="role-check-failed") == "t", "role-check-mismatch")
-        maintenance_roles = {"ops": f"{self.db}_operator"}
-        if "vault" in DATABASES[self.db]["roles"]:
-            maintenance_roles["vault"] = DATABASES[self.db]["roles"]["vault"]
-        for role, login in maintenance_roles.items():
+        if self.db != "airedale":
+            return
+        for role in ("ops", "vault"):
+            login = DATABASES[self.db]["roles"][role]
             require(self.psql(b"SELECT current_user;", login, passwords[role],
                               reason=f"{role}-login-failed") == login, f"{role}-login-mismatch")
 
     def account(self, operation, login, code_file):
-        self.initialization(required=True)
-        artifact = f"{self.db}-admin"
+        require(self.db == "airedale", "invalid-account-database")
+        passwords = self.verify_existing()
+        artifact = (LAYOUT["ops"]["bootstrap"][self.db]["artifact"] if operation == "bootstrap"
+                    else LAYOUT["ops"]["recoverAccount"][self.db])
         binary = self.artifact(artifact)
         manifest = self.file(f"{self.db_release}/manifest.json")
-        prefix = self.db.upper()
-        passwords = self.passwords(("app", "ops"))
         manifest_mount = f"/opt/v1/{self.db_release}/manifest.json"
         entrypoint = f"/opt/v1/ops/{artifact}"
         env = {
-            f"{prefix}_DATABASE_URL": self.dsn(passwords["app"]),
-            f"{prefix}_OPS_USER": f"{self.db}_operator",
-            f"{prefix}_OPS_PASSWORD": passwords["ops"],
+            "AIREDALE_DATABASE_URL": self.dsn(passwords["app"]),
+            "AIREDALE_OPS_USER": DATABASES[self.db]["roles"]["ops"],
+            "AIREDALE_OPS_PASSWORD": passwords["ops"],
             "DB_MANIFEST": manifest_mount,
         }
         mounts = [bind_mount(binary, entrypoint), bind_mount(manifest, manifest_mount)]
@@ -463,7 +440,7 @@ class Run:
             output_file = Path(code_file).absolute()
             require(output_file.parent == directory and not os.path.lexists(output_file),
                     "recovery-file-must-be-new", status=2)
-            env[f"{prefix}_RECOVERY_FILE"] = f"/run/v1/recovery/{output_file.name}"
+            env["AIREDALE_RECOVERY_FILE"] = f"/run/v1/recovery/{output_file.name}"
             mounts.append(bind_mount(directory, "/run/v1/recovery", readonly=False))
         else:
             data = account_input(operation)
@@ -524,14 +501,13 @@ def execute(run, args):
         import recovery
         return recovery.execute(run, action, rest)
     require(not recovery_held(run.private), "recovery-held")
-    require(rest and rest[0] in DATABASES, "invalid-usage", status=2)
-    db, *parameters = rest
     if action == "init":
-        require(not parameters, "invalid-usage", status=2)
-        run.database(db)
+        require(len(rest) == 1 and rest[0] in ("airedale", "receiver"), "invalid-usage", status=2)
+        run.database(rest[0])
         run.init()
         return None
-    require(db in SITES and action in ("bootstrap", "recover-account"), "invalid-usage", status=2)
+    require(action in ("bootstrap", "recover-account"), "invalid-usage", status=2)
+    parameters = rest
     operation = "bootstrap"
     if action == "recover-account":
         require(parameters and parameters[0] in ("issue-recovery", "recover"), "invalid-usage", status=2)
@@ -539,7 +515,8 @@ def execute(run, args):
     require(len(parameters) == (2 if operation == "issue-recovery" else 1), "invalid-usage", status=2)
     login = parameters[0]
     require(login.strip() and "\n" not in login and "\r" not in login, "invalid-login", status=2)
-    run.database(db)
+    require(run.state["phase"] == "ready" and run.state["storageInitialized"] is True, "run-not-ready")
+    run.database("airedale")
     return run.account(operation, login, parameters[1] if operation == "issue-recovery" else None)
 
 
@@ -560,8 +537,12 @@ def main(args):
             private_dir(directory, private=False)
         evidence = run_root / "evidence"
         private_dir(evidence, create=True)
-        target = args[2] if action in ("init", "bootstrap", "recover-account") and len(args) >= 3 and args[2] in DATABASES else "run"
-        operation = args[3] if action == "recover-account" and len(args) >= 4 and args[3] in ("issue-recovery", "recover") else None
+        target = "airedale" if action in ("bootstrap", "recover-account") else "run"
+        if action == "init" and len(args) >= 3 and args[2] in DATABASES:
+            target = args[2]
+        operation = None
+        if action == "recover-account" and len(args) >= 3 and args[2] in ("issue-recovery", "recover"):
+            operation = args[2]
         if action in ("backup", "restore") and "--resume" in args[2:]:
             operation = "resume"
         elif action in ("backup", "restore") and "--review" in args[2:]:
@@ -571,9 +552,8 @@ def main(args):
                       run_id, target, operation)
         private = run_root / "private"
         private_dir(private)
-        # local up holds local.lock while invoking init. Only recovery takes
-        # both locks, always in local -> ops order.
-        lock_names = ["local.lock", "ops.lock"] if action in ("backup", "restore") else ["ops.lock"]
+        # Local up already holds local.lock while invoking init.
+        lock_names = ["ops.lock"] if action == "init" else ["local.lock", "ops.lock"]
         for name in lock_names:
             lock_fd = private_file(private / name, os.O_WRONLY | os.O_CREAT)
             locks.callback(os.close, lock_fd)

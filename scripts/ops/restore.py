@@ -4,7 +4,7 @@ import base64
 import json
 import os
 from backup import complete, external_inventory, runtime_journals
-from recovery import (BACKUP, CONTENT_TYPE, HEX, OBJECT_KEY, UUID, binding, canonical,
+from recovery import (BACKUP, VAULT_FILE, CONTENT_TYPE, HEX, OBJECT_KEY, UUID, binding, canonical,
                       checked_directory, config_index, copy_file, copy_tree, database_inventory,
                       digest, envelope, load_manifest, materialize_config,
                       new_bytes, private_file, read_bytes, read_private_json,
@@ -51,6 +51,8 @@ def restore_objects(recovery, directory, objects):
             if obj["contentType"] != "application/octet-stream":
                 recovery.mc(service, "cp", "--attr", "Content-Type=" + obj["contentType"], target, target)
     verify_objects(recovery, objects)
+    recovery.run.state["storageInitialized"] = True
+    recovery.local.save()
 
 
 def verify_objects(recovery, objects):
@@ -86,9 +88,6 @@ def restore_files(recovery, directory):
     for relative, mode in reversed(list(inventory["directories"].items())):
         if relative != "recovery" and not relative.startswith("recovery/"):
             safe_path(recovery.journal, relative).chmod(mode)
-    if "collie" in recovery.dbs:
-        copy_tree(directory / BACKUP["uploads"], recovery.private / "data/collie/uploads")
-        copy_tree(directory / "files/collie/runner", recovery.private / "runner")
 
 
 def open_config(recovery, directory, manifest, key, crypto):
@@ -97,17 +96,13 @@ def open_config(recovery, directory, manifest, key, crypto):
     validate_config_archive(archive)
     require(config_index(archive) == read_private_json(directory / "config/index.json"), "backup-config-mismatch")
     original = json.loads(base64.b64decode(archive["deployment"]["files"]["state.json"]["data"], validate=True))
-    require(all(original[name] == value for name, value in manifest["source"].items())
+    require(original["layoutVersion"] == manifest["layoutVersion"] and original["storageInitialized"] is True
+            and all(original[name] == value for name, value in manifest["source"].items())
             and original["resources"] == manifest["resources"], "backup-config-identity-mismatch")
-    config = None
+    config = vault_config(archive)
     refs = read_private_json(directory / BACKUP["externalRefs"])
-    if "collie" in recovery.dbs:
-        config = vault_config(archive)
-        require(sorted(config["Keys"]) == manifest["vaultKeyVersions"]
-                and external_inventory(recovery, config, key) == refs, "external-version-mismatch")
-    else:
-        require(refs == {"references": {}, "digests": {}} and not manifest["vaultKeyVersions"],
-                "backup-external-reference-mismatch")
+    require(sorted(config["Keys"]) == manifest["vaultKeyVersions"]
+            and external_inventory(recovery, config, key) == refs, "external-version-mismatch")
     return archive, config
 
 
@@ -140,14 +135,13 @@ def restore(recovery, directory, key, crypto):
     # The new run's generated DB roles, root S3 credentials, CA and endpoints
     # remain independent. Only the data-bound Vault config is activated.
     materialize_config(archive, recovery.private / "recovered-config")
-    if config is not None:
-        path = recovery.private / "config/collie-vault.json"
-        os.close(private_file(path))
-        staged = path.with_name("collie-vault.restored.json")
-        new_bytes(staged, canonical(config) + b"\n")
-        os.replace(staged, path)
-        sync_directory(path.parent)
-        recovery.verify_vault(crypto, config)
+    path = recovery.private / "config" / VAULT_FILE
+    recovery.verify_vault(crypto, config)
+    os.close(private_file(path))
+    staged = path.with_name(VAULT_FILE + ".restored")
+    new_bytes(staged, canonical(config) + b"\n")
+    os.replace(staged, path)
+    sync_directory(path.parent)
     recovery.verify()
     recovery.assert_quiescent()
     _, final_digest = load_manifest(directory, key, run)
@@ -188,13 +182,12 @@ def current_review(recovery, action, directory, key, crypto):
     objects = object_index(recovery, directory, manifest)
     verify_objects(recovery, objects)
     verify_object_refs(recovery, objects)
-    if "collie" in recovery.dbs:
-        config = read_private_json(recovery.private / "config/collie-vault.json")
-        _, backup_config = open_config(recovery, directory, manifest, key, crypto)
-        require(config["MAC"] == backup_config["MAC"]
-                and all(config["Keys"].get(name) == value for name, value in backup_config["Keys"].items()),
-                "vault-key-history-mismatch")
-        recovery.verify_vault(crypto, config)
+    config = read_private_json(recovery.private / "config" / VAULT_FILE)
+    _, backup_config = open_config(recovery, directory, manifest, key, crypto)
+    require(config["MAC"] == backup_config["MAC"]
+            and all(config["Keys"].get(name) == value for name, value in backup_config["Keys"].items()),
+            "vault-key-history-mismatch")
+    recovery.verify_vault(crypto, config)
     before = read_private_json(directory / "journal/reconciliation.json")
     return marker, manifest_digest, before, {
         "databases": current, "journals": runtime_journals(tree(recovery.journal), recovery.dbs)}

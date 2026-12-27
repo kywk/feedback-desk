@@ -8,24 +8,30 @@ WITH ops AS (
 SELECT
     (SELECT pg_get_userbyid(datdba) = :'migrator'
      FROM pg_database WHERE datname = current_database())
-    AND (SELECT count(*) = CASE WHEN :create_vault THEN 4 ELSE 3 END
+    AND (SELECT count(*) = CASE WHEN :primary_db THEN 5 ELSE 2 END
+         FROM pg_roles WHERE rolname <> 'postgres' AND rolname !~ '^pg_')
+    AND (SELECT count(*) = CASE WHEN :primary_db THEN 4 ELSE 2 END
          FROM pg_authid
-         WHERE rolname IN (:'app', :'migrator', :'vault', :'operator')
+         WHERE (rolname IN (:'app', :'migrator') OR (:primary_db AND rolname IN (:'vault', :'operator')))
+           AND rolinherit = (rolname = :'operator')
+           AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
            AND rolcanlogin AND rolpassword LIKE 'SCRAM-SHA-256$%')
-    AND (SELECT count(*) = 2 FROM ops
-         WHERE rolcanlogin = (rolname = :'operator')
+    AND (SELECT count(*) = CASE WHEN :primary_db THEN 2 ELSE 0 END FROM ops
+         WHERE rolcanlogin = (rolname = :'operator') AND rolinherit = rolcanlogin
            AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls))
-    AND EXISTS (
+    -- The only membership touching release roles is operator -> account_ops.
+    AND (SELECT count(*) = CASE WHEN :primary_db THEN 1 ELSE 0 END
+         FROM pg_auth_members m
+         JOIN pg_roles parent ON parent.oid = m.roleid
+         JOIN pg_roles child ON child.oid = m.member
+         WHERE parent.rolname IN (:'app', :'migrator', :'vault', :'operator', :'group')
+            OR child.rolname IN (:'app', :'migrator', :'vault', :'operator', :'group'))
+    AND (NOT :primary_db OR EXISTS (
         SELECT FROM pg_auth_members
         WHERE member = (SELECT oid FROM ops WHERE rolname = :'operator')
           AND roleid = (SELECT oid FROM ops WHERE rolname = :'group')
-          AND inherit_option AND NOT admin_option
-    )
-    AND (SELECT count(*) = 1 FROM pg_auth_members
-         WHERE member IN (SELECT oid FROM ops))
-    AND NOT EXISTS (
-        SELECT FROM pg_auth_members WHERE roleid = (SELECT oid FROM ops WHERE rolname = :'operator')
-    )
+          AND inherit_option AND set_option AND NOT admin_option
+    ))
     AND NOT EXISTS (
         SELECT FROM pg_database d
         CROSS JOIN LATERAL aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) acl

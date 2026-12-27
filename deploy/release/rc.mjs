@@ -53,7 +53,7 @@ function localCommand(program, args) {
     return execFileSync(program, args, {
       env: {
         PATH: process.env.PATH || '/usr/bin:/bin',
-        HOME: os.homedir(),
+        HOME: os.homedir(), TMPDIR: os.tmpdir(),
         LANG: 'C', LC_ALL: 'C',
         GIT_CONFIG_GLOBAL: os.devNull, GIT_CONFIG_NOSYSTEM: '1', GIT_OPTIONAL_LOCKS: '0',
         GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: '', GIT_TERMINAL_PROMPT: '0',
@@ -117,6 +117,7 @@ function checkContent(bytes, evidence = false) {
     check(!pattern.test(text), `sensitive-${code}`);
   }
   if (evidence) {
+    check(text.trim().length > 0, 'empty-evidence');
     check(!text.includes('\0'), 'evidence-must-be-text');
     check(!/\b(?:https?|wss?|postgres(?:ql)?|mysql|redis):\/\/[^\s"'<>]+/i.test(text),
       'sensitive-evidence-url');
@@ -172,36 +173,61 @@ function releaseFiles(directory, prefix = '') {
   return files;
 }
 
-function contractVersions(files) {
-  const versions = {};
-  for (const [name, bytes] of files) {
-    let version;
-    if (name.endsWith('/openapi.yaml') || name.endsWith('.openapi.yaml')) {
-      version = yaml(bytes).info?.version;
-      check(typeof version === 'string', 'contract-version-required');
-    } else if (name.endsWith('.schema.json')) {
-      version = json(bytes).properties?.schema_version?.const;
-    } else if (name.endsWith('/operations.json')) {
-      version = json(bytes).version;
-      check(typeof version === 'string', 'contract-version-required');
-    }
-    if (version !== undefined) {
-      check(typeof version === 'string' && /^[0-9]+(?:\.[0-9]+){1,2}$/.test(version),
-        'invalid-contract-version');
-      versions[name] = version;
-    }
-  }
-  check(Object.keys(versions).length > 0, 'contract-version-required');
-  return versions;
+const moduleDirs = ['runtimes/agent-bridge', 'runtimes/agent-runtime', 'runtimes/repair-runner',
+  'services/airedale', 'services/dbcheck', 'services/webhook-receiver'];
+const contract = 'contracts/unified/openapi.yaml';
+const artifacts = {
+  'airedale-web': ['apps/airedale-web/dist/', 'web/airedale/'],
+  'airedale-cli': ['apps/airedale-cli/dist/', 'cli/airedale/'],
+  'airedale-api': ['services/airedale/dist/airedale', 'bin/airedale', 'build-airedale'],
+  'airedale-worker': ['services/airedale/dist/airedale-worker', 'bin/airedale-worker'],
+  'airedale-admin': ['services/airedale/dist/airedale-admin', 'ops/airedale-admin'],
+  receiver: ['services/webhook-receiver/dist/receiver', 'bin/receiver', 'build-webhook-receiver'],
+  dbcheck: ['services/dbcheck/dist/dbcheck', 'ops/dbcheck'],
+  'agent-bridge': ['runtimes/agent-bridge/dist/agent-bridge', 'runtime/agent-bridge'],
+  'repair-runner': ['runtimes/repair-runner/dist/repair-runner', 'runtime/repair-runner'],
+};
+
+function keysMatch(object, names) {
+  return equal(Object.keys(object).sort(), [...names].sort());
 }
 
-function dependencyInputs(source, toolchain) {
+function unifiedLayout(layout) {
+  const release = layout.release;
+  check(layout.layoutVersion === 2 && release.platform === platform && release.manifest === 'manifest.json'
+    && equal([...release.manifestFields].sort(), [...manifestFields].sort())
+    && release.buildInputs === 'ops/build-inputs.json' && release.contracts === 'contracts/'
+    && equal(release.contractFiles, [contract]) && keysMatch(layout.scenarios, ['airedale', 'dmz'])
+    && keysMatch(layout.databases, ['airedale', 'receiver'])
+    && keysMatch(release.images, ['postgres', 'flyway', 's3', 'go-service', 'proxy', 'prometheus', 'runner-sandbox'])
+    && equal(release.aiWorkers, ['airedale-api', 'airedale-worker'])
+    && keysMatch(release.aiModules, ['github.com/kywk/rudy', 'github.com/kywk/corgi/sdks/go'])
+    && equal(release.artifacts, Object.fromEntries(Object.entries(artifacts).map(
+      ([key, [source, file, target = 'build-' + key]]) => [key, { source, path: file, target }]))),
+  'unsupported-release-layout');
+  for (const [name, db] of Object.entries(layout.databases)) {
+    const service = name === 'receiver' ? 'webhook-receiver' : name;
+    check(db.sourceDir === 'services/' + service + '/db' && db.releaseDir === 'db/' + name,
+      'unsupported-database-layout');
+  }
+}
+
+function dependencyInputs(source, release) {
+  const { toolchain } = release;
   const roots = ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'go.work', 'go.work.sum',
-    'Makefile', 'scripts/release/build.sh', 'scripts/release/build.py', 'scripts/release/build.mk'];
-  const workspace = source.names.filter(name =>
-    /^(?:apps|packages)\/[^/]+\/package\.json$/.test(name)
-    || /^(?:services|runtimes)\/[^/]+\/go\.(?:mod|sum)$/.test(name));
-  const inputs = new Map([...roots, ...workspace].map(name => [name, source.read(name)]));
+    'Makefile', 'scripts/release/build.sh', 'scripts/release/build.py', 'scripts/release/layout.py'];
+  const workspace = ['apps/airedale-web', 'apps/airedale-cli', 'packages/airedale-client', 'packages/ui']
+    .map(dir => dir + '/package.json');
+  const goFiles = moduleDirs.flatMap(dir => dir.startsWith('services/')
+    ? [dir + '/go.mod', dir + '/go.sum'] : [dir + '/go.mod']);
+  const inputs = new Map([...roots, ...workspace, ...goFiles].map(name => [name, source.read(name)]));
+  const work = decoder.decode(inputs.get('go.work'));
+  const uses = /^use\s*\(([^)]*)\)/m.exec(work);
+  check(uses && equal(uses[1].trim().split(/\s+/).sort(), moduleDirs.map(dir => './' + dir))
+    && !/^\s*(?:replace|use)\b/m.test(work.replace(uses[0], '')), 'go-workspace-mismatch');
+  check([...inputs.values()].every(bytes => bytes.length), 'empty-dependency-input');
+  const members = yaml(inputs.get('pnpm-workspace.yaml')).packages;
+  check(equal([...members].sort(), workspace.map(name => path.posix.dirname(name)).sort()), 'pnpm-workspace-mismatch');
   const inputDigests = Object.fromEntries([...inputs].map(([name, bytes]) => [name, sha256(bytes)]));
   const root = json(inputs.get('package.json'));
   check(root.packageManager === `pnpm@${toolchain.pnpm}` && root.engines?.node === toolchain.node
@@ -209,16 +235,33 @@ function dependencyInputs(source, toolchain) {
   'toolchain-lock-mismatch');
   check(requirePackage('yaml/package.json').version === root.devDependencies.yaml, 'yaml-version-mismatch');
 
-  const lock = yaml(inputs.get('pnpm-lock.yaml'));
-  check(lock.lockfileVersion === '9.0' && lock.packages && Object.keys(lock.packages).length, 'pnpm-lock-mismatch');
+  // pnpm 12 stores the package manager and project in separate YAML documents.
+  const docs = requirePackage('yaml').parseAllDocuments(decoder.decode(inputs.get('pnpm-lock.yaml')));
+  check(docs.length === 2 && docs.every(doc => !doc.errors.length), 'pnpm-lock-mismatch');
+  const [manager, lock] = docs.map(doc => doc.toJS());
+  check(keysMatch(manager.importers, ['.']) && keysMatch(lock.importers, ['.', ...members]), 'pnpm-importers-mismatch');
+  check(manager.importers?.['.']?.packageManagerDependencies?.pnpm?.version === toolchain.pnpm
+    && manager.packages?.[root.packageManager], 'pnpm-manager-mismatch');
   const packages = {};
-  for (const [name, pkg] of Object.entries(lock.packages)) {
-    const split = name.lastIndexOf('@');
-    const integrity = pkg.resolution?.integrity;
-    check(npmName.test(name.slice(0, split)) && semver.test(name.slice(split + 1))
-      && typeof integrity === 'string' && /^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity),
-    'unsupported-pnpm-resolution');
-    packages[name] = integrity;
+  for (const document of [manager, lock]) {
+    check(document.lockfileVersion === '9.0' && Object.keys(document.packages ?? {}).length
+      && document.snapshots, 'pnpm-lock-mismatch');
+    for (const [name, pkg] of Object.entries(document.packages)) {
+      const split = name.lastIndexOf('@');
+      const integrity = pkg.resolution?.integrity;
+      check(npmName.test(name.slice(0, split)) && semver.test(name.slice(split + 1))
+        && typeof integrity === 'string' && /^sha512-[A-Za-z0-9+/]{86}==$/.test(integrity)
+        && (!Object.hasOwn(packages, name) || packages[name] === integrity), 'unsupported-pnpm-resolution');
+      packages[name] = integrity;
+    }
+    for (const [name, entry] of Object.entries(document.snapshots)) {
+      check(document.packages[name.split('(')[0]], 'missing-pnpm-resolution');
+      for (const group of [entry.dependencies, entry.optionalDependencies]) {
+        for (const [dep, version] of Object.entries(group ?? {})) {
+          check(document.snapshots[dep + '@' + version], 'missing-pnpm-snapshot');
+        }
+      }
+    }
   }
   const workspacePackages = {};
   const modules = new Map();
@@ -228,6 +271,21 @@ function dependencyInputs(source, toolchain) {
       const pkg = json(bytes);
       check(typeof pkg.name === 'string' && npmName.test(pkg.name)
         && (pkg.version === undefined || typeof pkg.version === 'string' && semver.test(pkg.version)), 'invalid-package-version');
+      const dir = path.posix.dirname(name);
+      const importer = lock.importers[dir];
+      check(importer, 'missing-pnpm-importer');
+      for (const field of ['dependencies', 'devDependencies', 'optionalDependencies']) {
+        for (const [dep, specifier] of Object.entries(pkg[field] ?? {})) {
+          const entry = importer[field]?.[dep];
+          check(entry?.specifier === specifier, 'pnpm-specifier-mismatch');
+          if (specifier.startsWith('workspace:')) {
+            check(entry.version.startsWith('link:') && json(inputs.get(
+              path.posix.join(dir, entry.version.slice(5), 'package.json'))).name === dep, 'pnpm-link-mismatch');
+          } else {
+            check(lock.snapshots[dep + '@' + entry.version], 'missing-pnpm-snapshot');
+          }
+        }
+      }
       workspacePackages[name] = { name: pkg.name, version: pkg.version ?? null };
     } else if (name.endsWith('/go.mod')) {
       const match = /^module\s+([A-Za-z0-9_.\/-]+)\s*$/m.exec(decoder.decode(bytes));
@@ -241,15 +299,31 @@ function dependencyInputs(source, toolchain) {
       }
     }
   }
-  return { inputs: inputDigests, workspacePackages,
+  for (const dir of moduleDirs) {
+    const mod = decoder.decode(inputs.get(dir + '/go.mod'));
+    const sumsForModule = decoder.decode(inputs.get(dir + '/go.sum') ?? Buffer.alloc(0)).split(/\r?\n/);
+    for (const [, name, version] of mod.matchAll(/^(?:require[ \t]+|[ \t]+)(\S+)[ \t]+(v\S+)/gm)) {
+      check(modules.has(name) || sumsForModule.some(line => line.startsWith(name + ' ' + version + ' ')),
+        'missing-go-dependency-sum');
+    }
+  }
+  const mainMod = decoder.decode(inputs.get('services/airedale/go.mod'));
+  const mainSums = decoder.decode(inputs.get('services/airedale/go.sum')).split(/\r?\n/);
+  for (const [module, pin] of Object.entries(release.aiModules)) {
+    check(shaPattern.test(pin.commit) && semver.test(pin.version.slice(1)) && goSum.test(pin.sum)
+      && mainMod.split(/\r?\n/).some(line => line.trim() === module + ' ' + pin.version)
+      && mainSums.includes(module + ' ' + pin.version + ' ' + pin.sum), 'ai-module-lock-mismatch');
+  }
+  const buildFiles = ['go.work', 'go.work.sum', 'pnpm-lock.yaml', ...goFiles];
+  const buildDigests = Object.fromEntries(buildFiles.map(name => [name, inputDigests[name]]));
+  return { inputs: inputDigests, buildDigests, workspacePackages,
     pnpm: { lockfileVersion: lock.lockfileVersion, packages }, modules, sums };
 }
 
 function goBinary(file, bytes, artifact, toolchain, dependencies) {
   check(bytes.length >= 20 && bytes.subarray(0, 4).equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]))
     && bytes[4] === 2 && bytes[5] === 1 && bytes.readUInt16LE(18) === 183, 'go-elf-platform-mismatch');
-  const pinned = path.join(os.homedir(), '.local/share/mise/installs/go/1.27/bin/go');
-  const go = process.env.GO || (fs.existsSync(pinned) ? pinned : 'go');
+  const go = process.env.GO || 'go';
   const info = json(localCommand(go, ['version', '-m', '-json', file]));
   const settings = new Map(info.Settings?.map(setting => [setting.Key, setting.Value]));
   check(info.GoVersion === `go${toolchain.go}` && settings.get('GOOS') === 'linux'
@@ -259,11 +333,7 @@ function goBinary(file, bytes, artifact, toolchain, dependencies) {
   const moduleDir = artifact.source.split('/dist/')[0];
   const module = [...dependencies.modules].find(([, dir]) => dir === moduleDir)?.[0];
   const command = path.posix.basename(artifact.source);
-  // T24 builds the Vault from its internal command, and the two runtimes from module roots.
-  let expected = module;
-  if (moduleDir.startsWith('services/')) {
-    expected += command === 'vault' ? '/internal/secrets/cmd/vault' : `/cmd/${command}`;
-  }
+  const expected = moduleDir.startsWith('services/') ? module + '/cmd/' + command : module;
   check(module && info.Main?.Path === module && info.Path === expected, 'go-command-mismatch');
   const linked = {};
   for (const dep of info.Deps ?? []) {
@@ -293,20 +363,17 @@ function candidate(sha, directory) {
   const layoutBytes = source.read('deploy/v1/layout.json');
   const layout = json(layoutBytes);
   const release = layout.release;
-  check(layout.layoutVersion === 1 && release.platform === platform && release.manifest === 'manifest.json'
-    && equal([...release.manifestFields].sort(), [...manifestFields].sort()), 'unsupported-release-layout');
-  check(equal(Object.keys(release.toolchain).sort(), ['go', 'node', 'pnpm'])
-    && semver.test(release.toolchain.go) && semver.test(release.toolchain.pnpm)
-    && /^[0-9]+\.[0-9]+\.x$/.test(release.toolchain.node), 'invalid-toolchain-lock');
+  unifiedLayout(layout);
+  check(equal(release.toolchain, { go: '1.27.5', node: '26.15.x', pnpm: '12.30.1' }), 'invalid-toolchain-lock');
   check(fs.lstatSync(directory).isDirectory(), 'regular-release-directory-required');
   directory = fs.realpathSync(directory);
   const inventory = Object.fromEntries(releaseFiles(directory));
   const manifestBytes = readRegular(path.join(directory, 'manifest.json'), 0o644);
   const manifest = json(manifestBytes);
-  check(equal(Object.keys(manifest).sort(), [...manifestFields].sort()) && manifest.layoutVersion === 1
+  check(equal(Object.keys(manifest).sort(), [...manifestFields].sort()) && manifest.layoutVersion === layout.layoutVersion
     && manifest.sha === sha && manifest.platform === platform, 'manifest-identity-mismatch');
   const images = Object.fromEntries(Object.entries(release.images).map(([name, image]) => {
-    check(digestPattern.test(image.id) && typeof image.ref === 'string'
+    check(digestPattern.test(image.id) && !/^sha256:([0-9a-f])\1{63}$/.test(image.id) && typeof image.ref === 'string'
       && /^[A-Za-z0-9._/-]+:[A-Za-z0-9._-]+$/.test(image.ref), 'invalid-image-lock');
     return [name, { ref: image.ref, id: image.id }];
   }));
@@ -316,7 +383,7 @@ function candidate(sha, directory) {
   const required = new Map();
   const web = [];
   const binaries = new Map();
-  const contracts = new Map();
+
   for (const artifact of Object.values(release.artifacts)) {
     const name = artifact.path.replace(/\/$/, '');
     check(safeRelative(name), 'invalid-layout-path');
@@ -336,13 +403,16 @@ function candidate(sha, directory) {
       required.set(name, { mode: 0o644, source: source.read(`${database.sourceDir}/${leaf}`) });
     }
   }
-  for (const name of source.names.filter(name => name.startsWith(release.contracts))) {
-    const bytes = source.read(name);
-    required.set(name, { mode: 0o644, source: bytes });
-    contracts.set(name, bytes);
-  }
-  const dependencies = dependencyInputs(source, release.toolchain);
-  const expectedVersions = contractVersions(contracts);
+  const api = source.read(contract);
+  required.set(contract, { mode: 0o644, source: api });
+  required.set(release.buildInputs, { mode: 0o644 });
+  const dependencies = dependencyInputs(source, release);
+  const expectedInputs = {
+    sha, aiModules: release.aiModules, sha256: dependencies.buildDigests,
+    workers: Object.fromEntries(release.aiWorkers.map(key => [key, release.artifacts[key].path])),
+  };
+  const expectedVersions = { [contract]: yaml(api).info?.version };
+  check(expectedVersions[contract] === '1.0.0', 'invalid-contract-version');
   check(equal(manifest.contractVersions, expectedVersions), 'contract-versions-mismatch');
 
   const names = Object.keys(inventory).filter(name => name !== 'manifest.json').sort();
@@ -359,10 +429,14 @@ function candidate(sha, directory) {
     const rule = required.get(name);
     const file = path.join(directory, name);
     const bytes = readRegular(file, rule?.mode ?? 0o644);
+    check(bytes.length, 'empty-artifact');
     files[name] = sha256(bytes);
     check(files[name] === manifest.files[name], 'artifact-digest-mismatch');
     check(!rule?.source || bytes.equals(rule.source), 'artifact-source-mismatch');
     checkContent(bytes);
+    if (name === release.buildInputs) {
+      check(equal(json(bytes), expectedInputs), 'build-inputs-mismatch');
+    }
     if (binaries.has(name)) {
       goBinaries[name] = goBinary(file, bytes, binaries.get(name), release.toolchain, dependencies);
     }
@@ -370,11 +444,12 @@ function candidate(sha, directory) {
   check(equal(Object.fromEntries(releaseFiles(directory)), inventory)
     && manifestBytes.equals(readRegular(path.join(directory, 'manifest.json'), 0o644)), 'release-changed-during-check');
   const record = {
-    format: 'airedale-v1-rc/1', sha, platform, layoutVersion: layout.layoutVersion,
+    format: 'airedale-v1-rc/2', sha, platform, layoutVersion: layout.layoutVersion,
     layoutSha256: sha256(layoutBytes), manifestSha256: sha256(manifestBytes),
     files, images, contractVersions: expectedVersions, toolchain: release.toolchain,
     artifacts: Object.fromEntries(Object.entries(release.artifacts).map(([name, artifact]) => [name, artifact.path])),
     dependencies: {
+      aiModules: expectedInputs.aiModules, workers: expectedInputs.workers,
       inputs: dependencies.inputs, workspacePackages: dependencies.workspacePackages,
       pnpm: dependencies.pnpm, goBinaries,
     },

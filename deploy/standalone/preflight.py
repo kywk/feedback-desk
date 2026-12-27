@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import stat
+import sys
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 
@@ -107,6 +108,8 @@ def package(root):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 1:
+        raise SystemExit(2)
     try:
         require(re.fullmatch("[a-z0-9][a-z0-9_-]*", setting("AIREDALE_PROJECT")), "專案名稱錯誤")
         require(re.fullmatch("[1-9][0-9]*:[1-9][0-9]*", setting("AIREDALE_USER")), "須為非 root UID:GID")

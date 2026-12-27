@@ -46,7 +46,7 @@ docs/                    跨服務架構、需求與決策
 | 開發建置 | `make build` 或指定目標，如 `make build-collie-web`、`make build-collie-management` |
 | 用戶端與邊界 | `make generate` 更新兩份用戶端，`make check-generated` 比對產物，`make check-boundaries` 檢查匯入 |
 | 驗證 | `make verify` 執行 lint、產物比對與測試，`make e2e` 目前只接 R3 |
-| 隔離驗庫 | `make db-init` 使用 R2 流程，限新隔離專案 |
+| 隔離驗庫 | [R2 三庫入口](../../deploy/r2/README.md)已退役，整併版見 [V1 部署契約](../../deploy/v1/README.md) |
 | V1 離線組裝 | 依[建置說明](../../scripts/release/BUILD.md)執行 `scripts/release/build.sh <完整提交 SHA>`，以該版白名單及發行 manifest 核對產物 |
 
 ## 退役邊界

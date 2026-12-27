@@ -195,6 +195,7 @@ def up(run):
     try:
         # Run.docker_setup supplies a restricted environment. Only this
         # explicit entry enables the listener in each of local.up's renders.
+        local.require(set(render.METRICS_SERVICES) == {"airedale-api", "receiver"}, "觀測服務清單不符")
         stop_collectors(run)
         run.env[render.OBSERVABILITY_ENV] = "1"
         run.up()
@@ -228,9 +229,9 @@ def stop(run):
             stop_collectors(run)
         finally:
             run.record_containers()
-            run.stop_recorded(run.services, clean_socket=True)
+            run.stop_recorded(run.services)
         run.phase("stopped")
-        print(f"run {run.id} 已停止觀測及業務程序，保留卷與私有狀態", flush=True)
+        print(f"run {run.id} 已停止觀測及業務程序，保留掛載與私有狀態", flush=True)
     except (Exception, KeyboardInterrupt) as error:
         run.failure(error)
         raise
@@ -251,7 +252,7 @@ def main():
             (up if sys.argv[1] == "up" else stop)(run)
         return 0
     except (Exception, KeyboardInterrupt) as error:
-        print(f"觀測停止（{reason(error)}），交 Astra 查核", file=sys.stderr)
+        print(f"觀測停止（{reason(error)}）", file=sys.stderr)
         return 1
 
 

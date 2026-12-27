@@ -23,7 +23,7 @@ jobs:
       - run: |
           unset GOROOT
           make bootstrap
-          make verify-unified
+          make verify
           make generate
           git diff --exit-code
-          make build-unified
+          make build

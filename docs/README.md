@@ -3,7 +3,13 @@
 - 開工先讀[交接](tracking/handoff/current.md)、[重建規格](../SPECS.md)、[共同詞彙](../GLOSSARY.md)。
 - 產品與設計見[47 則故事](requirements/product.md)、[Q1～Q35](requirements/unified-airedale.md)、[介面與原型](../DESIGN.md)。
 - 工程依[模組與資料](architecture/unified.md)、[流程與競態](workflows/unified.md)、[交付 ADR](adr/0023-unified-release.md)。
-- 執行依[分波計畫](tracking/roadmap.md)、[任務卡](tracking/tasks/U.md)、[驗收與指標](tracking/acceptance-u.md)、[U0 紀錄](tracking/devlog/U0.md)。
+- 執行依[分波計畫](tracking/roadmap.md)、[任務卡](tracking/tasks/U.md)、[驗收與指標](tracking/acceptance-u.md)、[U9 候選與復原](tracking/tasks/U.md#u9-候選與復原)。
+
+## 單站建置與驗證
+
+1. 依[快速開始](../README.md#快速開始)準備工具鏈，按[整併契約](../contracts/unified/README.md)及[驗證規則](../.agent-rules/verification.md)核對變更。
+2. 依[發行清單](../deploy/v1/layout.json)與[離線建置手冊](../scripts/release/BUILD.md)出包，按[候選手冊](../deploy/release/README.md)凍結與重驗同一 SHA。
+3. 依[單站啟停](architecture/unified.md#單站啟停)驗直連與選配 Receiver。新版候選與實站證據仍待驗，缺口見[交接](tracking/handoff/current.md)。
 
 ## 舊版回歸與證據索引
 

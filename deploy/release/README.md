@@ -1,10 +1,12 @@
-# V1 RC 凍結、核對與維運
+# Airedale V1 單一離線包的凍結與重驗
 
-依 [T24 發行建置](../../scripts/release/BUILD.md)、[部署 layout](../v1/layout.json)、[V23/V24](../../docs/tracking/tasks/R11.md) 及 [R11-02 交接](../../docs/tracking/release/R11-02.md) 執行。PM 另行固定整合版完整 Git SHA 與 RC ID，由獨立 QA 核對。
+依 [ADR 0022](../../docs/adr/0022-modular-airedale.md)、[ADR 0023](../../docs/adr/0023-unified-release.md) 及 [U9](../../docs/tracking/tasks/U.md#u9-候選與復原)，PM 固定一個完整 Git SHA，QA 獨立重驗同一份 Linux arm64 產物。直連與選用 DMZ Receiver 共用這份包。舊雙站候選、合成測試結果與歷史驗收紀錄均不能簽核新版。
 
-## 建置與凍結
+## 凍結前
 
-使用與指定 SHA 相同的乾淨隔離工作樹、鎖版工具鏈及本機離線快取。依 BUILD.md 準備私人 pnpm store/metadata 副本、Go 模組快取與 Linux arm64 映像。建置端執行下列命令，`RC_SHA` 由 PM 提供。
+使用乾淨的同 SHA 工作樹，在根目錄操作。依 [建置手冊](../../scripts/release/BUILD.md) 準備鎖版工具鏈、離線快取及七項映像，完成正式建置。僅檢查輸入、交叉編譯或取得部分映像時，保持待驗，不得補造 manifest、映像 ID 或 RC ID。
+
+工具需 Node 26.15.x、pnpm 12.30.1 鎖檔安裝的 yaml 與 Go 1.27.5。可用 GO 指定 Go 執行檔。只讀本機 Git 物件、指定目錄與檔案，無需啟動服務。Git 不得按需下載物件。建置端另保留去敏的實際工具版本、映像 ID 與架構及同 SHA 建置紀錄。
 
 ```sh
 set -eu
@@ -14,86 +16,41 @@ unset GOROOT
 sha=${RC_SHA:?需指定完整候選 SHA}
 test "$(git rev-parse HEAD)" = "$sha"
 test -z "$(git status --porcelain)"
-release_dir=$(scripts/release/build.sh "$sha")
-rc_dir=$(mktemp -d)
+release_dir="$PWD/dist/v1/$sha/linux-arm64"
+mkdir -p local
+rc_dir=$(mktemp -d "$PWD/local/rc.XXXXXXXX")
+export TMPDIR="$rc_dir"
+node deploy/release/rc.mjs freeze "$sha" "$release_dir" "$rc_dir/rc.json"
 ```
 
-工具需 Node 及同版鎖檔安裝的 `yaml`，另需可讀取 Go build info 的鎖版 Go（可按 BUILD.md 指定 `GO`）。在新的 QA 工作樹以私人快取執行 `pnpm install --offline --frozen-lockfile`，或使用當次 build 私人 `source/` 中的 `deploy/release/rc.mjs` 及其已安裝依賴。執行目錄皆為存有指定 commit 的 Git 儲存庫根目錄。
+成功會以 0600 在包外新建 `rc.json`，拒絕覆寫。PM 獨立保存輸出的 `sha`、`manifestSha256` 與 `rcId`，並把清單交給 QA。`rcId` 為 `sha256:` 加上整份清單 UTF-8 位元組的 SHA-256，包含末尾換行。產物或清單變動時須重新凍結並另列證據。
 
-```sh
-rc_tool=deploy/release/rc.mjs
-node "$rc_tool" freeze "$sha" "$release_dir" "$rc_dir/rc.json"
-shasum -a 256 "$rc_dir/rc.json"
-```
+## 凍結範圍
 
-`freeze` 完整核對後獨占建立 0600 清單，輸出 `sha`、`manifestSha256`、`rcId`。RC ID 為 `sha256:` 加上 `rc.json` 完整 UTF-8 位元組（含末尾換行）的 SHA-256。同一份產物及相同 Git 輸入會產生相同清單。每次重建先使用新隔離目錄，任何摘要變更均重新列候選識別及證據。
-
-| 清單欄位 | 核對來源 |
+| 清單內容 | 核對方式 |
 | --- | --- |
-| `sha`、`layoutVersion`、`layoutSha256`、`platform` | 指定 Git commit 及其部署 layout，Linux arm64 |
-| `manifestSha256`、`files`、`artifacts` | T24 原 manifest 及完整實檔摘要，核對白名單與模式、三份 V1 SQL 及指紋。網站限首頁及 Vite assets 內的網頁資產，CLI 限獨立 index.js，拒絕額外、連結、私有路徑及退役入口 |
-| `images`、`toolchain` | layout 鎖定的映像 ref／ID、同版 layout 指定的 Node、pnpm、Go 版本。逐 Go 產物驗 ELF arm64、GOOS、GOARCH、CGO、trimpath、編譯器及對應命令 |
-| `contractVersions` | 逐份契約與同 SHA 的 Git blob 比對，再解析 OpenAPI、schema 與 operations 版本 |
-| `dependencies` | 同 SHA 的建置入口、workspace package manifests、pnpm 與 Go workspace/module/sum 檔案摘要、套件版本與完整 lock package／integrity 清單、每個 Go 產物實際連結模組及 sum（本庫模組對應相對路徑） |
+| `airedale-v1-rc/2`、SHA、平台、layout 與 manifest 摘要 | 讀取指定 commit 的 [layout](../v1/layout.json)，限定 layoutVersion 2，逐位元組計算兩份 JSON 的摘要 |
+| 產物與模式 | 單一網站與 CLI、API、Worker、管理工具、Receiver、dbcheck、agent-bridge、repair-runner。核對所有實檔、模式與 manifest，拒絕額外入口、連結、空檔及檢查期間變動 |
+| 資料庫與契約 | 主庫與 Receiver 各自的 V1 SQL、指紋及唯一的 contracts/unified/openapi.yaml 與指定 SHA 原文一致。OpenAPI 版本為 1.0.0 |
+| 映像與工具鏈 | manifest 的七項映像 ID 須與 layout 相符。逐支 Go 執行檔驗 ELF arm64、平台、CGO 關閉、trimpath、編譯器、命令及實際連結模組 |
+| `ops/build-inputs.json` | 逐欄驗 SHA、兩項 AI 模組鎖定、API 與 Worker 路徑。從 Git 重算 go.work、go.work.sum、pnpm-lock.yaml、六份 go.mod 及三份服務 go.sum 共 12 筆摘要 |
+| `dependencies` | 保存建置入口、工作區檔案摘要、根與四套件版本、pnpm 兩份 YAML 文件的解析版本與 integrity、Go 連結模組及校驗碼或本庫路徑 |
 
-清單的 pnpm 依賴涵蓋 workspace 完整鎖檔，含其他平台及開發依賴。Node 實際 patch 版及映像的本機觀察值由建置與部署端另留去敏版本證據。Go 發行建置關閉 VCS 嵌入及修剪路徑，因此由可信的同 SHA 建置流程提供原始碼來源證據。清單提供內容一致性與依賴追溯，V01～V24 的驗收及放行仍由獨立 QA 與 PM 完成。
+## 獨立重驗
 
-## 獨立核對及去敏
-
-QA 從 PM 取得獨立固定的 `RC_SHA`、`RC_ID` 與 RC 清單。使用獨立的同版工具與本機 Git 物件，逐項重算；清單可移至另一個隔離環境。
-
-```sh
-rc_record=${RC_RECORD:?需指定已固定的 RC 清單}
-node "$rc_tool" verify "$RC_SHA" "$release_dir" "$rc_record" "$RC_ID"
-node "$rc_tool" scan "$rc_record" "$QA_SUMMARY_FILE"
-```
-
-`rc_record` 為收到的 `rc.json` 路徑，`RC_ID` 必須取自已固定的獨立紀錄。驗證使用原 manifest 位元組及唯讀發行目錄，重新解析 Git 原始契約和鎖檔、比對所有產物及 RC 清單，並檢查清點期間的檔案變動。核對期間須保持發行目錄穩定，部署前再次驗證。任何拒絕均停止交付並保留原檔與去敏原因碼。
-
-工具只讀 Git 已提交的白名單輸入、發行檔與明確指定的摘要，清單使用相對路徑及核准的版本欄位。發行檔掃描常見金鑰、權杖、含憑證 URL 與私有路徑。`scan` 另外檢查明確指定的 UTF-8 文字摘要，拒絕憑證欄位、Bearer、端點 URL 及可疑機密檔名。輸出僅含核對結果、原因碼或內容識別。退出碼 0 為該操作通過，1 為拒絕，2 為用法錯誤。
-
-掃描採固定模式，仍需人工去敏檢視客戶原文、個資、編碼內容、附件及未涵蓋的秘密格式。QA 報告限使用驗收 ID、版本、事件／收據識別碼、去敏預期與觀察、摘要及證據相對索引。建置現場、原始日誌、私有設定、資料庫、物件、金鑰及備份封裝留於受保護位置。
-
-## 安裝、停止與同版復工
-
-依 [本機編排](../../scripts/release/LOCAL.md) 及 [維運手冊](../../docs/deployment/operations.md) 使用新空卷、新 run、隔離網路與合成資料。只選授權的 `airedale`、`collie`、`dmz`、`all` 組合。核對候選並由具權維運者執行。
+QA 從獨立紀錄取得 RC_ID、RC_SHA 和 RC_RECORD。使用同版工具，在隔離工作樹設定 TMPDIR 指向本卡私人目錄，保持發行目錄唯讀。安裝及同版復工前各重驗一次。
 
 ```sh
-scenario=${SCENARIO:?需指定部署組合}
-node "$rc_tool" verify "$RC_SHA" "$release_dir" "$rc_record" "$RC_ID"
-run_id=$(scripts/release/local.sh new "$scenario" "$release_dir")
-scripts/release/local.sh up "$run_id"
-scripts/release/local.sh stop "$run_id"
-node "$rc_tool" verify "$RC_SHA" "$release_dir" "$rc_record" "$RC_ID"
-scripts/release/local.sh up "$run_id"
+unset GOROOT
+release_dir="${RELEASE_DIR:?需指定待驗包目錄}"
+node deploy/release/rc.mjs verify "${RC_SHA:?}" "$release_dir" "${RC_RECORD:?}" "${RC_ID:?}"
+node deploy/release/rc.mjs scan "$RC_RECORD" "${QA_SUMMARY_FILE:?}"
 ```
 
-- `up` 核對本機映像架構／ID、資源歸屬、原庫及 Flyway 歷史、指紋與權限。空庫初始化一次，同版復工唯讀重驗。錯版、探針或權限失敗即停止本 run 可確認的程序並保留卷與故障證據。
-- 透過當次 CA 及實際動態埠驗健康與身分拒絕，檢查 `pending`。未配置 AI 先使用人工功能。來源、Worker、外部執行器及 Runner 各依核准身分設定和隔離驗證。
-- 首位管理員及救援循 [受控維運](../../docs/deployment/accounts.md) 及 `scripts/ops/v1.sh`，憑證經私有 stdin，核對逐次授權、原帳號及稽核。一般 CLI 維持 API 操作。
-- 此版僅支援新裝及同版復工。若初始化中斷、版本漂移或發行重建摘要不同，保持故障現場並重新核對候選或建立新的空隔離 run。舊資料、卷與金鑰依原保管政策保存。
+`verify` 先核對外部固定的 ID，再從 Git 與實檔重建清單並逐位元組比對。`scan` 只檢查指定的非空 UTF-8 文字檔，拒絕常見私鑰、權杖、憑證欄位、端點 URL 與私有路徑。仍須人工核對個資、客戶原文、附件及證據內容。退出碼 0 表示該操作通過，1 表示拒絕，2 表示用法錯誤。失敗時停止交付，保留原件及去敏原因碼。
 
-## 備份與復原
+重驗只能確認內容一致性。實際建置來源、Docker 映像可用性、新裝、同版復工、備份還原及實站能力均需獨立證據。依[本機編排](../../scripts/release/LOCAL.md)與[維運手冊](../../docs/deployment/operations.md)驗收，僅允許 `airedale` 或 `dmz`。QA 限預載映像、合成迴環與本卡專屬掛載。歷史、指紋、結構或權限不符即停，保留現場。依[驗收矩陣](../../docs/tracking/acceptance-u.md)分列模擬、本機、實站及待驗項目。
 
-依 [T25 完整復原手冊](../../docs/deployment/recovery.md) 操作。先以獨立 RC ID 核對來源及目的使用的同 SHA、同 manifest 發行包。備份前封鎖其他節點領件、執行器及寫入，封裝金鑰分離保管。
+## 工具自測
 
-```sh
-backup_id=$(scripts/ops/v1.sh backup "$run_id" < "$CUSTODY_KEY_FILE")
-backup_dir="$PWD/.feedback-desk/v1/$run_id/private/backups/$backup_id"
-new_run_id=$(scripts/release/local.sh new "$scenario" "$release_dir")
-scripts/ops/v1.sh restore "$new_run_id" "$backup_dir" < "$CUSTODY_KEY_FILE"
-```
-
-目的 run 必須是同組合、尚未 up 的新空資源。還原驗備份 HMAC、資料庫、物件、附件、Vault 歷史及外部秘密版本，保留停領狀態。依復原手冊中目的 `restore --review` 或來源 `backup --review` 取得所選 run 的對帳檢視，依原操作鍵、租約、收據及 journal 核對後由具權維運者產生私有 proof。核准單一復工 run 後僅執行對應命令。選定還原目的 run 時執行下列命令。
-
-```sh
-scripts/ops/v1.sh restore "$new_run_id" "$backup_dir" --resume "$PROOF_FILE" < "$CUSTODY_KEY_FILE"
-```
-
-選定原來源 run 時執行下列命令。
-
-```sh
-scripts/ops/v1.sh backup "$run_id" --resume "$backup_dir" "$PROOF_FILE" < "$CUSTODY_KEY_FILE"
-```
-
-通過受控復工閘門及稽核後再次驗 RC，僅對已核准的 run 執行 `local.sh up`。任何未明副作用、驗庫、驗摘要或對帳失敗均維持停領並保留備份、原卷及故障證據。需另建新 run 的還原重試沿用可信同版備份。實站授權及 V21/V22 複驗條件見 [R11-02 交接](../../docs/tracking/release/R11-02.md)。
+在具備 layout v2 的同版工作樹執行 `python3 -I -B deploy/release/test_rc.py "$RC_SHA"`。自測從指定 commit 讀取鎖檔與契約，獨立組裝合成程式與測試清單，實際交叉編譯、凍結、重驗並測試竄改。暫存與快取限本樹 local/，離開時自動清除。舊版 SHA 只測拒絕並以非零退出，無法據此宣告新版通過。

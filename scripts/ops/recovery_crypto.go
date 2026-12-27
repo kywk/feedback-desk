@@ -60,9 +60,8 @@ type vaultConfig struct {
 }
 
 type vaultRecord struct {
-	Organization, ID, Provider, Version string
-	Ciphertext                          []byte
-	Reference                           *string
+	Organization, ID, Provider, Version, Master string
+	Ciphertext                                  []byte
 }
 
 type vaultInput struct {
@@ -95,32 +94,32 @@ func verifyVault(in vaultInput) error {
 		}
 		seen[string(key)] = true
 	}
-	if in.Master != "" && len(cfg.Keys[in.Master]) != 32 || in.Master == "" && len(in.Records) != 0 {
+	if len(cfg.Keys[in.Master]) != 32 {
 		return invalid
 	}
 	for _, record := range in.Records {
-		aad := record.Organization + "/" + record.ID + "/" + record.Provider + "/" + record.Version
+		aad := record.Organization + "/" + record.ID + "/" + record.Provider + "/" + record.Version + "/" + record.Master
+		var enc envelope
+		if json.Unmarshal(record.Ciphertext, &enc) != nil || enc.Master != record.Master {
+			return invalid
+		}
+		dek, err := open(cfg.Keys[record.Master], enc.Wrapped, []byte(aad))
+		if err != nil {
+			return invalid
+		}
+		plain, err := open(dek, enc.Data, []byte(aad))
+		clear(dek)
+		if err != nil || len(plain) == 0 {
+			return invalid
+		}
 		switch record.Provider {
 		case "builtin":
-			var enc envelope
-			if record.Reference != nil || json.Unmarshal(record.Ciphertext, &enc) != nil {
-				return invalid
-			}
-			dek, err := open(cfg.Keys[enc.Master], enc.Wrapped, []byte(aad))
-			if err != nil {
-				return invalid
-			}
-			value, err := open(dek, enc.Data, []byte(aad))
-			clear(dek)
-			if err != nil || len(value) == 0 {
-				return invalid
-			}
-			clear(value)
+			clear(plain)
 		case "external":
 			var ref reference
-			if len(record.Ciphertext) != 0 || record.Reference == nil ||
-				json.Unmarshal([]byte(*record.Reference), &ref) != nil ||
-				cfg.External[record.Organization][ref.Ref] == "" {
+			err = json.Unmarshal(plain, &ref)
+			clear(plain)
+			if err != nil || cfg.External[record.Organization][ref.Ref] == "" {
 				return invalid
 			}
 			value := in.External[record.Organization][ref.Ref]
@@ -134,6 +133,7 @@ func verifyVault(in vaultInput) error {
 				return invalid
 			}
 		default:
+			clear(plain)
 			return invalid
 		}
 	}

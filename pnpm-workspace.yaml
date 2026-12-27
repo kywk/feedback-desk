@@ -3,17 +3,6 @@ packages:
   - apps/airedale-cli
   - packages/airedale-client
   - packages/ui
-  # Frozen lockfile also supports explicit legacy regression runs.
-  - apps/collie-web
-  - apps/collie-cli
-  - packages/collie-client
-
-allowBuilds:
-  esbuild: true
-  workerd: true
-  sharp: true
-  '@parcel/watcher': false
-  core-js-pure: false
 
 minimumReleaseAgeExclude:
   - vite@8.4.5

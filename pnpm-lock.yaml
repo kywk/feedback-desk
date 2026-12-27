@@ -233,51 +233,7 @@ importers:
         specifier: 8.4.5
         version: 8.4.5(@types/node@26.6.12)(yaml@2.9.1)
 
-  apps/collie-cli:
-    dependencies:
-      '@airedale/collie-client':
-        specifier: workspace:*
-        version: link:../../packages/collie-client
-    devDependencies:
-      typescript:
-        specifier: 6.0.3
-        version: 6.0.3
-      vite:
-        specifier: 8.4.5
-        version: 8.4.5(@types/node@26.6.12)(yaml@2.9.1)
-
-  apps/collie-web:
-    dependencies:
-      '@airedale/collie-client':
-        specifier: workspace:*
-        version: link:../../packages/collie-client
-      '@airedale/ui':
-        specifier: workspace:*
-        version: link:../../packages/ui
-      vue:
-        specifier: 3.5.48
-        version: 3.5.48(typescript@6.0.3)
-    devDependencies:
-      typescript:
-        specifier: 6.0.3
-        version: 6.0.3
-      vite:
-        specifier: 8.4.5
-        version: 8.4.5(@types/node@26.6.12)(yaml@2.9.1)
-
   packages/airedale-client:
-    devDependencies:
-      openapi-typescript:
-        specifier: 7.13.0
-        version: 7.13.0(typescript@6.0.3)
-      typescript:
-        specifier: 6.0.3
-        version: 6.0.3
-      yaml:
-        specifier: 2.9.1
-        version: 2.9.1
-
-  packages/collie-client:
     devDependencies:
       openapi-typescript:
         specifier: 7.13.0

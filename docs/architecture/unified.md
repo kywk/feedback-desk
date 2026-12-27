@@ -29,7 +29,38 @@ flowchart TB
   Worker -->|重驗版本及權限| Core
 ```
 
-圖中箭頭表示呼叫或事件流。Receiver 只存放經驗證的通知，內網拉取、先落盤再 ACK，外部通知不能充當有權閱讀的原文。來源介面將回寫送回原持有者。API 不執行任意專案程式，Runner 不持有主庫帳號。保留 [Agent 執行限制](agent-execution.md)、[復原](../deployment/recovery.md)與[維運](../deployment/operations.md)的驗證要求，實際指令由 U9 更新。
+圖中箭頭表示呼叫或事件流。Receiver 只存放經驗證的通知，內網拉取、先落盤再 ACK，外部通知不能充當有權閱讀的原文。來源介面將回寫送回原持有者。API 不執行任意專案程式，Runner 不持有主庫帳號。隔離執行器不得掛載主庫、站台密鑰或 Docker socket。Worker 須同時指定已授權的組織及工作區，另驗程序存活與工作進度。
+
+## 單站啟停
+
+依[離線建置手冊](../../scripts/release/BUILD.md)與[候選手冊](../../deploy/release/README.md)核對完整 SHA、manifest 摘要及預載映像。使用同一提交的 [layout](../../deploy/v1/layout.json)、部署腳本和離線包。在隔離工作樹根目錄操作，先確認本機 Docker 主機與掛載路徑。以下以 `u9-01` 示範，平行驗證各用獨立任務目錄，只放合成資料。
+
+```sh
+unset GOROOT
+umask 077
+export AIREDALE_DOCKER_ROOT="$HOME/workspace/tests/airedale/u9-01/docker"
+mkdir -p "$AIREDALE_DOCKER_ROOT"
+sha=$(git rev-parse HEAD)
+release_dir="$PWD/dist/v1/$sha/linux-arm64"
+run_id=$(scripts/release/local.sh new airedale "$release_dir") &&
+  printf 'Run ID=%s\n' "$run_id" &&
+  scripts/release/local.sh up "$run_id"
+```
+
+- `airedale` 由單一 HTTPS gateway 提供 Web、API、MCP 與直連 Webhook。另驗 DMZ 時將 `new airedale` 換為 `new dmz`，記錄另一組 run ID。DMZ 由 Receiver 收件並使用獨立資料庫，內網主動拉取。對外映射限本機迴圈位址的隨機埠。
+- 也可用 `make up-airedale` 或 `make up-dmz` 代替上述 new 與 up，預設使用 HEAD 的發行目錄。每次都建立新環境。保留輸出的 24 位小寫十六進位 run ID。
+- 執行狀態在 `local/v1/{runId}/private/state.json`，只分享去敏的 `evidence/` 內容。持久資料綁定至 `$AIREDALE_DOCKER_ROOT/{runId}/{volume}`，不得更換掛載或使用符號連結。
+
+啟動成功後，在相同環境逐步診斷、停止及復工。每步確認結果後再繼續。
+
+```sh
+make doctor RUN_ID="$run_id"
+scripts/release/local.sh stop "$run_id"
+scripts/release/local.sh up "$run_id"
+make doctor RUN_ID="$run_id"
+```
+
+每庫只允許空庫新裝或同版復工。發行摘要、掛載識別、Flyway 歷史、結構指紋或權限不符即停，保留工作樹、資料、掛載與憑證。備份還原與實站驗收依[驗收矩陣](../tracking/acceptance-u.md)另列證據。
 
 ## 目標樹與遷移責任
 
@@ -37,9 +68,9 @@ flowchart TB
 | --- | --- |
 | `apps/airedale-web` | 單一 Vue 路由、登入、報案、工作台、審查、管理與報表。取用既有兩站元件，保留清單、看板、面板、附件相簿、草稿隔離與焦點行為。 |
 | `apps/airedale-cli` | 合併報案、工作區、來源、Agent、任務及工單子命令。僅呼叫公開 API，按操作範圍授權。 |
-| `services/airedale/cmd` | api、worker、admin 各自啟動。排程可獨立執行。維運入口負責首位管理員、救援、對帳及健康檢查。 |
+| `services/airedale/cmd` | `airedale`、`airedale-worker`、`airedale-admin` 分別提供 API、背景工作與帳號維運。 |
 | `services/airedale/internal` | 下表各模組擁有寫入與查詢介面。既有兩服務功能逐卡移入，禁止新增跨模組直接查表。 |
-| `services/airedale/db` | 主要業務庫唯一 Flyway V1、結構指紋與權限測試。保留 dbcheck 和選配 webhook-receiver，後者有獨立 V1。 |
+| `services/airedale/db` | 主要業務庫唯一 Flyway V1、結構指紋與權限測試。`services/dbcheck` 負責驗庫。選配 Receiver 的獨立 V1 位於 `services/webhook-receiver/db`。 |
 | `contracts`、`packages` | OpenAPI、事件及 Agent 結構、正反例、產生型別、共用元件。API 與 Web 不互讀內部模組。 |
 | `runtimes`、`deploy`、`scripts` | 保留隔離、領件與模型執行。重建單一安裝包、映像、環境變數、命令白名單與備援手冊。 |
 
@@ -77,9 +108,9 @@ erDiagram
 
 所有租戶資料以組織、工作區建立複合外鍵與 RLS。交易使用已驗證範圍，遺漏即拒絕，背景工作與連線池重用同樣受測。應用帳號不持有遷移、備份或繞過 RLS 權限。原單與處理紀錄即使共庫仍由各自模組寫入。私有物件先暫存、完成時驗所有人和工作區、讀取時另驗可見性。保留期限、保留指定案件、預覽清理與稽核沿用既有規則。
 
-## U1 公開操作草案
+## 公開操作
 
-以下為實作起點，U1-01 凍結版本、欄位、路徑及相容性測試。以單一 API 基址提供版本化操作，範圍從驗證後的主體與綁定解析。不可從請求內容自行擴權。
+版本、欄位、路徑及掛載範圍見[整併契約](../../contracts/unified/README.md)。用戶端使用 `@airedale/airedale-client/unified`。以單一 API 基址提供版本化操作，範圍從驗證後的主體與綁定解析。不可從請求內容自行擴權。
 
 | 操作族 | 輸入與可觀察結果 |
 | --- | --- |
@@ -90,4 +121,4 @@ erDiagram
 | 管理與查核 | 角色、來源、AI 能力、預算、知識審閱、稽核、報表。密鑰僅提供替換操作，不回傳原值。 |
 | 通知與訂閱 | 外送只到已驗證獲准端點，簽章、時間窗、事件識別、原單參照與可見修訂。重送同事件，接收方去重並回查。撤權停止傳送，失敗隔離後可查核重送。 |
 
-沿用[既有契約](../../contracts/README.md)先驗權再查收據。冪等鍵按主體、工作區、操作與目標隔離，綁定內容及預期修訂。同鍵重送回原結果，不重發憑證或重建工作，異內容回 409。既有資源變更要求強 ETag，缺少回 428、過期回 412。格式錯誤 400、未驗證 401、無權操作 403、不可見 404、語意錯誤 422、限流 429、暫不可用 503。202 僅表示持久受理。未確定外部結果先對帳，禁止盲目重送。
+先驗權再查收據。冪等鍵按主體、工作區、操作與目標隔離，綁定內容及預期修訂。同鍵重送回原結果，不重發憑證或重建工作，異內容回 409。既有資源變更要求強 ETag，缺少回 428、過期回 412。格式錯誤 400、未驗證 401、無權操作 403、不可見 404、語意錯誤 422、限流 429、暫不可用 503。202 僅表示持久受理。未確定外部結果先對帳，禁止盲目重送。

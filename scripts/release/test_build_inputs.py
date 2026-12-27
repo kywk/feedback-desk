@@ -1,5 +1,7 @@
-"""R13 offline checks, without invoking a package build or Docker."""
+"""Synthetic single-release checks. No Docker, service, or network access."""
 from contextlib import closing
+import io
+import json
 import os
 from pathlib import Path
 import sqlite3
@@ -8,12 +10,72 @@ import unittest
 from unittest.mock import patch
 
 import build
-import local
+
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class InputsTest(unittest.TestCase):
+    def setUp(self):
+        local = ROOT / "local"
+        self.assertTrue(ROOT.is_relative_to(Path.home() / "workspace") and not local.is_symlink())
+        local.mkdir(exist_ok=True)
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory(dir=local)))
+        self.source = self.root / "source"
+        self.source.mkdir()
+
+    def fixture(self):
+        layout = json.loads((ROOT / "deploy/v1/layout.json").read_text())
+        layout["layoutVersion"] = 2
+        release = layout["release"]
+        artifacts = release["artifacts"]
+        release["artifacts"] = {k: artifacts[k] for k in
+                                ("airedale-web", "airedale-cli", *build.COMMANDS) if k in artifacts}
+        release["artifacts"]["airedale-worker"] = {
+            "source": "services/airedale/dist/airedale-worker",
+            "path": "bin/airedale-worker", "target": "build-airedale-worker"}
+        release["aiWorkers"] = ["airedale-api", "airedale-worker"]
+        release["contractFiles"] = [build.CONTRACT]
+        layout["databases"] = {k: layout["databases"][k] for k in ("airedale", "receiver")}
+        for path in [*layout["entrypoints"].values(), "Makefile", "scripts/build/check-sdk.mjs",
+                     "deploy/v1/render.py", "pnpm-workspace.yaml", "go.work.sum", "pnpm-lock.yaml",
+                     "apps/airedale-cli/package.json", "apps/airedale-web/package.json",
+                     "apps/airedale-web/index.html", "apps/airedale-web/src/index.ts", "apps/airedale-cli/src/index.ts",
+                     *(f"{folder}/main.go" for folder in build.COMMANDS.values())]:
+            target = self.source / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text("package main\nfunc main() {}\n" if path.endswith("main.go") else "fixture")
+        layout["services"] = {}
+        services = {}
+        for name, port in (("airedale-api", 8080), ("receiver", 8443), ("airedale-worker", None)):
+            database = "receiver" if name == "receiver" else "airedale"
+            layout["services"][name] = {"artifact": name, "database": database, "ports": {"https": {"port": port}}}
+            key = "command" if name == "receiver" else "entrypoint"
+            services[name] = {key: ["/opt/v1/" + release["artifacts"][name]["path"]]}
+            if port:
+                cmd = f"curl --cacert /run/v1/tls/ca.crt https://{name}:{port}/readyz"
+                services[name]["healthcheck"] = {"test": ["CMD-SHELL", cmd]}
+        (self.source / "deploy/v1/compose.yaml").write_text(json.dumps({"services": services}))
+        (self.source / "deploy/v1/layout.json").write_text(json.dumps(layout))
+        (self.source / "package.json").write_bytes((ROOT / "package.json").read_bytes())
+        contract = self.source / build.CONTRACT
+        contract.parent.mkdir(parents=True)
+        contract.write_text("info:\n  version: 1.0.0\n")
+        (self.source / "go.work").write_text("go 1.27.5\ntoolchain go1.27.5\nuse (\n" +
+                                            "".join(f"  ./{m}\n" for m in sorted(build.MODULES)) + ")\n")
+        for module in build.MODULES:
+            folder = self.source / module
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / "go.mod").write_bytes((ROOT / module / "go.mod").read_bytes())
+            if module.startswith("services/"):
+                (folder / "go.sum").write_bytes((ROOT / module / "go.sum").read_bytes())
+        for db in layout["databases"].values():
+            for name in ("manifest.json", "migrations/V1__init.sql"):
+                path = Path(db["sourceDir"]) / name
+                build.copy_file(ROOT / path, self.source / path)
+        return layout
+
     def test_pnpm(self):
-        with tempfile.TemporaryDirectory() as tmp:
+        with tempfile.TemporaryDirectory(dir=self.root) as tmp:
             root = Path(tmp)
             store, cache = root / "store/v11", root / "cache/pnpm/v12"
             (store / "files").mkdir(parents=True)
@@ -30,33 +92,119 @@ class InputsTest(unittest.TestCase):
                 self.assertTrue((dest / "v11/files").is_dir())
                 self.assertEqual({f.name for f in (meta / "v12").iterdir()}, {"metadata", "metadata-full"})
 
-    def test_sdk_and_workers(self):
-        release = local.LAYOUT["release"]
-        inputs = build.build_inputs(release, local.ROOT, os.getenv("GO", "go"), os.environ)
-        self.assertEqual(inputs["aiModules"], release["aiModules"])
-        self.assertIn("go.work", inputs["sha256"])
-        self.assertIn("contracts/agents/routing/go.mod", inputs["sha256"])
-        self.assertEqual(set(inputs["workers"]), {"collie-management", "collie-worker", "collie-repair"})
-        with tempfile.TemporaryDirectory() as tmp:
-            stage = Path(tmp)
-            build.copy_contracts(release, local.ROOT, stage)
-            self.assertFalse((stage / "contracts/agents/corgi/sdks/go").exists())
-            self.assertTrue((stage / "contracts/agents/operations.json").is_file())
+    def test_package(self):
+        layout = self.fixture()
+        release = layout["release"]
+        inputs, settings = build.validate_source(layout, self.source)
+        self.assertEqual(set(inputs["workers"]), {"airedale-api", "airedale-worker"})
+        self.assertEqual(len(inputs["sha256"]), 12)
+        self.assertIn("deploy/v1/compose.yaml", settings)
+        for name, spec in release["artifacts"].items():
+            origin = self.source / spec["source"]
+            if name not in build.COMMANDS:
+                origin /= "index.html" if name == "airedale-web" else "index.js"
+            origin.parent.mkdir(parents=True, exist_ok=True)
+            origin.write_text(name)
+        stage = self.root / "stage"
+        sha = "a" * 40
+        images = {name: image["id"] for name, image in release["images"].items()}
 
-    def test_manual_worker(self):
-        name = "collie-worker"
-        env = {}
-        config = {name: {"environment": env}}
-        run = local.Run.__new__(local.Run)
-        self.assertFalse(run.configured_scope(config, name))
-        env["COLLIE_ANALYSIS_CONFIG"] = "/run/v1/config/collie-analysis.json"
-        with self.assertRaises(local.LocalError):
-            run.configured_scope(config, name)
-        env.update(dict.fromkeys(["COLLIE_ORG_ID", "COLLIE_WORKSPACE_ID", "COLLIE_WORKER_USER"],
-                                 "01900000-0000-7000-8000-000000000001"))
-        self.assertTrue(run.configured_scope(config, name))
-        del env["COLLIE_ANALYSIS_CONFIG"]
-        self.assertTrue(run.configured_scope(config, name))
+        def describe(args, cwd, env):
+            if args[0] == "node":
+                return "1.0.0"
+            package = build.COMMANDS[Path(args[-1]).read_text()].split("/", 1)[1]
+            return (f"binary: go1.27.5\n\tpath\t{package}\n\tbuild\tGOOS=linux\n"
+                    "\tbuild\tGOARCH=arm64\n\tbuild\tCGO_ENABLED=0")
+        with patch.object(build, "output", describe):
+            build.assemble(layout, sha, self.source, stage, "go", {}, images, inputs)
+        manifest = json.loads((stage / "manifest.json").read_text())
+        self.assertEqual(manifest["sha"], sha)
+        self.assertEqual(manifest["contractVersions"], {build.CONTRACT: "1.0.0"})
+        self.assertEqual(manifest["images"], images)
+        self.assertEqual(json.loads((stage / release["buildInputs"]).read_text()), dict(sha=sha, **inputs))
+        self.assertEqual(len(manifest["files"]), 15)
+        for path, digest in manifest["files"].items():
+            self.assertEqual(digest, build.sha256(stage / path))
+        self.assertTrue((stage / "bin/airedale-worker").stat().st_mode & 0o111)
+
+    def test_missing_or_changed(self):
+        layout = self.fixture()
+        for name in ("services/airedale/cmd/airedale-worker/main.go", "deploy/v1/compose.yaml",
+                     "services/airedale/go.sum", "services/airedale/db/migrations/V1__init.sql",
+                     "pnpm-lock.yaml", "go.work", build.CONTRACT):
+            with self.subTest(name=name):
+                path = self.source / name
+                original = path.read_bytes()
+                if name.endswith("compose.yaml"):
+                    path.write_bytes(original.replace(b"/opt/v1/bin/airedale-worker", b"/wrong"))
+                elif name.endswith((".sql", ".sum", "openapi.yaml")):
+                    path.write_bytes(b"wrong")
+                else:
+                    path.write_bytes(b"")
+                with self.assertRaises(build.BuildError):
+                    build.validate_source(layout, self.source)
+                path.write_bytes(original)
+        with patch.dict(layout["services"]["airedale-worker"], database="receiver"):
+            with self.assertRaisesRegex(build.BuildError, "指紋路徑"):
+                build.validate_source(layout, self.source)
+        layout["release"]["toolchain"]["pnpm"] = "latest"
+        with self.assertRaises(build.BuildError):
+            build.validate_source(layout, self.source)
+
+    def test_wrong_image(self):
+        layout = self.fixture()
+        with patch.object(build.stat, "S_ISSOCK", return_value=True), patch.object(
+                build, "output", side_effect=[f"unix://{self.root}", "sha256:bad linux/amd64"]) as call:
+            with self.assertRaises(build.BuildError):
+                build.image_ids(layout, self.root, {})
+            self.assertIn("inspect", call.call_args.args[0])
+
+    def test_nonpublishing_modes(self):
+        layout = self.fixture()
+        sha = "a" * 40
+        for name in ("layout.py", "build.py", "build.sh"):
+            # The verifier belongs to the layout card. Stub its interface in this isolated test.
+            path = self.source / "scripts/release" / name
+            path.write_text("fixture")
+        with (patch.object(build, "snapshot", return_value=self.source),
+              patch.object(build, "__file__", str(self.source / "scripts/release/build.py")),
+              patch.object(build.runpy, "run_path", return_value={"load_layout": lambda source: layout}),
+              patch.object(build, "image_ids", side_effect=AssertionError("Docker")),
+              patch.object(build, "output", return_value=str(self.root)),
+              patch.object(build, "compile_targets") as compile_targets,
+              patch.object(build, "check_commands") as check_commands,
+              patch("sys.stdout", new_callable=io.StringIO) as stdout):
+            build.build(self.root, sha, self.root, True, False)
+            compile_targets.assert_not_called()
+            self.assertEqual(json.loads(stdout.getvalue())["sha"], sha)
+            stdout.seek(0)
+            stdout.truncate()
+
+            def compile_go(source, work, env, layout, cross_only):
+                self.assertTrue(cross_only)
+                self.assertNotIn("GOROOT", env)
+                for name in build.COMMANDS:
+                    binary = source / layout["release"]["artifacts"][name]["source"]
+                    binary.parent.mkdir(parents=True, exist_ok=True)
+                    binary.write_text(name)
+                return "go"
+            compile_targets.side_effect = compile_go
+            build.build(self.root, sha, self.root, False, True)
+            check_commands.assert_called_once()
+            self.assertEqual(set(json.loads(stdout.getvalue())["sha256"]), set(build.COMMANDS))
+            self.assertFalse((self.root / "dist").exists())
+
+    def test_short_sha(self):
+        with self.assertRaises(build.BuildError):
+            build.snapshot(ROOT, "fcd6a7d", self.root, {})
+
+    def test_wrong_architecture(self):
+        binary = self.root / "binary"
+        binary.write_text("fixture")
+        with patch.object(build, "output", return_value=(
+                "binary: go1.27.5\n\tpath\tapp\n\tbuild\tGOOS=linux\n\tbuild\tGOARCH=amd64")):
+            with self.assertRaisesRegex(build.BuildError, "平台"):
+                build.check_binary("go", binary, self.source, {}, "app")
 
 
 if __name__ == "__main__":

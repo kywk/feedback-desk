@@ -1,46 +1,33 @@
-# V1 本機隔離編排
+# Airedale 本機安裝與同版復工
 
-依 [部署契約](../../deploy/v1/README.md) 與 [layout.json](../../deploy/v1/layout.json) 執行。需要 macOS 或 Linux、本機 Unix Docker socket、Compose、Python 3.9+，以及已完成且符合 linux/arm64 鎖版的發行包與映像快取。從儲存庫根目錄執行。
+依 [layout](../../deploy/v1/layout.json) 與[建置說明](BUILD.md) 準備目前 HEAD 的 Linux arm64 發行包、本機 Unix Docker socket、Compose、Python 3.11+ 及鎖版映像。限隔離環境及合成資料。從儲存庫根目錄執行，先把範例卡名換成自己的專屬目錄。
 
 ```sh
+unset GOROOT
+umask 077
+export AIREDALE_DOCKER_ROOT="$HOME/workspace/tests/airedale/u9-01-qa/docker"
+mkdir -p "$AIREDALE_DOCKER_ROOT"
 release_dir="dist/v1/$(git rev-parse HEAD)/linux-arm64"
-make up-airedale RELEASE_DIR="$release_dir"
-make up-collie RELEASE_DIR="$release_dir"
-make up-dmz RELEASE_DIR="$release_dir"
-make up-all RELEASE_DIR="$release_dir"
+run_id=$(scripts/release/local.sh new airedale "$release_dir") || exit 1
+scripts/release/local.sh up "$run_id"
 ```
 
-每個 Make target 都建立新 run 並啟動，`RELEASE_DIR` 預設為目前 HEAD 的發行目錄。分段執行或復工時使用下列命令。
+`new airedale` 安裝單站，`new dmz` 另加 Receiver 與獨立庫。成功只輸出 24 位十六進位 run ID。私有設定和證據放在 `local/v1/<runId>/`，目錄 0700、私有檔案 0600。資料只掛載 `$AIREDALE_DOCKER_ROOT/<runId>/{airedale-pgdata,airedale-objects,receiver-pgdata}` 中所選項目，不建立 Docker 卷。主庫另有 Vault 讀取與維運憑證，Receiver 只有 postgres、migrator、app 三組。全程不拉取映像。
+
+## 啟停與復工
 
 ```sh
-run_id=$(scripts/release/local.sh new all "$release_dir")
-scripts/release/local.sh up "$run_id"
 scripts/release/local.sh stop "$run_id"
 scripts/release/local.sh up "$run_id"
 ```
 
-`new` 成功只輸出 24 位十六進位 run ID。失敗及後續操作均以 run ID 識別，私有狀態保存在 `.feedback-desk/v1/<runId>/`。`stop` 用保存的完整容器 ID 及所有權標籤停止程序，保留卷、網路、容器、憑證及紀錄。正常停止執行中的 Vault 時，若仍有 socket，僅在確認原容器已停、掛載及 socket 所有人與 inode 均吻合後移除該執行期 socket。來路不明或故障遺留的 socket 需受控查核。
+- 在相同工作樹保留原 `AIREDALE_DOCKER_ROOT`、發行包、資料、憑證與 `private/state.json`。每次 `up` 核對版號、SHA、摘要、映像平台、容器所有權、網路及 bind 路徑、裝置和 inode。停止業務寫入，唯讀檢查 PGDATA，經 `scripts/ops/v1.sh init` 逐庫驗證空庫或同版 V1。首次建立私桶，之後依 `storageInitialized` 驗證原桶。復工不重做帳號初始化。
+- `up` 持有 `private/local.lock`，偵測到 `private/recovery-hold.json`、失效連結或無法判明時拒絕啟動。維運端以同一把鎖建立及解除停領，`init` 不重取。停領仍可 `stop`。失敗保留現場，去敏原因見 `evidence/local.jsonl`。勿手動移除停領或重建缺失資料。
+- Gateway 與選配 Receiver 僅發布動態迴環 HTTPS 埠。從 state 的 `endpoints` 讀取 `gateway/airedale` 與 `receiver/https`，CA 在 `private/tls/ca.crt`。每次復工重取連接埠。閘道檢查首頁、健康、就緒及匿名 session 拒絕。Receiver 需要受控路由才會啟用。
+- 全新安裝就緒後，以 `scripts/ops/v1.sh bootstrap "$run_id" LOGIN < password-file` 建立管理員。僅在核准後於 `private/env/airedale-worker.env` 同時提供組織與工作區 UUIDv7（`AIREDALE_ORGANIZATION_ID`、`AIREDALE_WORKSPACE_ID`），再執行 `up`。來源同步另依部署契約授權。未配置時維持人工流程。`ready` 只代表已啟用的基礎與 HTTP 檢查通過，工作進度與收據另見 `pending`。
 
-## 腳本交界
+## 選配監控及合成驗收
 
-受控復原期間，`up` 取得 `private/local.lock` 後，先檢查 `private/recovery-hold.json`。只要路徑存在（含失效符號連結）或無法確認不存在，就拒絕啟動，不改寫階段與失敗紀錄，也不操作 Docker。`stop` 仍可執行。請由受控維運流程完成對帳後解除停領，勿手動刪除標記。
+使用 `python3 -I scripts/release/metrics.py up "$run_id"` 啟用 API 及已啟動 Receiver 的私有抓取器。使用相同命令的 `stop` 停止抓取器與業務程序。各抓取器只共用目標的網路命名空間，Prometheus 資料在 tmpfs，無對外監控埠。
 
-復原端建立或解除標記時須與編排共用 `local.lock`。目前 `scripts/ops/v1.py` 的 `private/ops.lock` 只互斥維運操作，無法單獨阻擋 `up`。`up` 持有 `local.lock` 呼叫 `ops init`，因此 `init` 不可重取這把鎖。
-
-- `private/state.json` 保存 layout 定義的欄位，另有發行包絕對路徑 `releaseDir`、`ownerUid`、本機 `dockerHost`、`initializedDatabases`（已成功經 ops init 的庫）及 `databaseOperators`（庫名對 `{db}_operator`）。編排鎖為 `private/local.lock`。狀態採原子寫入，失敗階段與去敏原因追加至 `evidence/local.jsonl`。
-- `resources.labels` 為 `io.airedale.v1.run-id` 對 run ID。`resources.volumes` 以 layout 的卷鍵對應 `{name, createdAt, labels}`。`resources.networks` 以網路鍵對應 `{name, id, subnet, internal, labels}`。`resources.containers` 以 Compose 服務名對應 `{id, labels}`。卷與網路名稱均為 `airedale-v1-{runId}_{鍵}`。
-- 所選 scenario 的 data、edge 與 DMZ 網路均為 internal bridge，使用獨立且無重疊的 IPv4 /28 子網。Gateway 與 Receiver 分別使用 `gateway-publish`、`receiver-publish` 專屬具名 bridge，停用 IP masquerade 並限定回環發布。Renderer 須依 layout 將發布網路各自掛載到對應服務，使用具名外部資源、run 標籤及動態 `127.0.0.1` 發布埠。所有 Compose 操作固定 `-p airedale-v1-{runId} -f <private>/compose.yaml`，分階段指定服務名稱。
-- `private/env/{db}-db.env` 供 PostgreSQL 初始化，包含實際庫名、postgres 帳號及 SCRAM 設定。`private/secrets/{db}-{postgres,migrator,app,vault,ops}.txt` 各為獨立隨機 64 位十六進位密碼。遷移、應用、Vault 與維運角色由 `scripts/ops/v1.sh init <runId> <db>` 建立及驗證，維運登入使用 `{db}_operator`。秘密檔案 0600，私有目錄 0700。維運密碼與角色密碼檔採受控注入。
-- `python3 -I deploy/v1/render.py <runId>` 產生該組合的 Compose 設定及 TLS、S3 和服務設定。Gateway 允許上游稍後才啟動。`up` 取得新埠後再次 render，保留原有密鑰、TLS、路由及已核准設定，依 `endpoints` 更新 origin。供就緒探針的 CA 為 `private/tls/ca.crt`（容器內 `/run/v1/tls/ca.crt`）。兩個 S3 服務應提供 TLS `/minio/health/ready` 的 Compose healthcheck。
-- `endpoints` 以 `gateway/airedale`、`gateway/collie`、`receiver/https` 等 service/port 鍵保存當次實際 HTTPS origin。復工重新取得埠，停止或失敗後清空。
-
-## 啟動與就緒
-
-1. 核對發行 manifest 與全部檔案摘要、本機映像 ID 和架構、原始卷與網路及容器識別。重啟前停止業務程序並唯讀確認原 PostgreSQL 資料目錄。
-2. 啟動所選庫和 S3，確認 `pg_isready` 及 S3 healthcheck。每庫呼叫 ops init，交由該入口判斷空庫或同版並驗 Flyway、dbcheck。全庫通過後執行 `python3 -I deploy/v1/render.py <runId> storage` 初始化私桶。
-3. 啟動 gateway，使用 `docker compose port` 查實際回環埠並更新設定，啟動 Vault 與 API。以當次 CA 驗 HTTPS `/healthz`、`/readyz`、SPA 首頁及未登入的 `/api/v1/auth/session` JSON 拒絕。Collie 另以管理 API 的執行身分查驗 Vault socket 類型、0660 權限及可寫入權限。
-4. DMZ／all 於 `private/config/receiver.json` 具受控路由時啟動 Receiver，驗 HTTPS `/readyz`、內網 TLS 轉接、IP forwarding 關閉及反向 TCP 拒絕。Collie worker/native 須由受控設定提供組織、工作區與工作身分 UUID，native 另需非空來源設定。各服務維持自己的逐次身分與授權查驗。選配 runtime、runner、observability 留給明確配置的後續操作。
-
-`phase=ready` 表示本次啟用的基礎服務與 HTTP 探針通過。`pending` 記錄尚未配置的服務、Vault 授權操作、佇列進度、來源、心跳與收據等仍需具身分的驗收。未設定 AI 時可使用人工流程。任何驗庫、資源、安全設定或啟動探針失敗均停止本 run 可確認的自有容器，保留卷與證據。若資源身分或發行摘要不符，交維運核查，另建空 run 需重新執行 `new`。
-
-本入口僅使用本機快取映像、隔離網路、合成資料及受控本機來源。完整四部署、實際帳號與授權、觀測及備份還原依 R10 V21/V22 整合驗收。
+`python3 -I scripts/release/scoped.py "$release_dir"` 驗合成登入、工作區與 Worker 復工。[DMZ 驗收](dmz.md) 驗隔離及租約。`python3 -I scripts/release/metrics_verify.py "$release_dir"` 驗私有指標與去敏追蹤。三者各建新 run，結束後停止並留下證據。QA 查核後僅清理該 run 專屬資源，保留快取映像。識別不符時保留現場。

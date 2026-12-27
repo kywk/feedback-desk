@@ -1,25 +1,31 @@
-# V1 發行包建置（T24）
+# Airedale 單一離線包
 
-從儲存庫根目錄執行，依 [部署契約](../../deploy/v1/README.md) 與指定 SHA 內的 [layout.json](../../deploy/v1/layout.json) 建置。需備妥 Node 26.15.x、pnpm 12.30.1、Go 1.27.5、Python 3（支援 tarfile data filter）、Make、本機鎖定映像與離線依賴快取。
+從儲存庫根目錄執行。使用已整合的完整小寫 commit SHA，以及相同提交的建置入口與 [layout 驗證器](layout.py)。舊版 layout、短 SHA、標籤、工作樹變更與先前 dist 不能作為發行來源。請在 `~/workspace/` 內使用 Git、Make 與支援 tarfile data filter 的 Python 3.11.4 以上版本。
 
 ```sh
-scripts/release/build.sh <40 位 commit SHA>
+unset GOROOT
+sha=$(git rev-parse HEAD)
+scripts/release/build.sh --check-inputs "$sha"
+scripts/release/build.sh --cross-compile "$sha"
+scripts/release/build.sh "$sha"
 ```
 
-- 以 `git archive` 建立私人原始碼副本，工作樹中的未提交修改及既有 `dist/` 產物不會混入。`basis` 是設計基準，發行版本為傳入的 commit SHA。
-- pnpm 12 採每次新建的私人 store（CAS、SQLite index）及 metadata（`v12/metadata`、`v12/metadata-full`），以 `pnpm install --offline --frozen-lockfile` 安裝。只使用已備妥的依賴快取，不帶入既有政策驗證成功紀錄、認證設定或專案註冊。快取缺件即停止。
-- macOS 預設快取來源為 `~/Library/pnpm/store` 與 `~/Library/Caches/pnpm`。可設定 `AIREDALE_V1_PNPM_STORE`、`AIREDALE_V1_PNPM_CACHE` 指向已備妥的快取根目錄（或分別指向 store 的 `v11`、metadata 的 `v12` 子目錄）。來源須具備完整、穩定的離線快取。
-- Go 使用 `GO` 指定執行檔（預設沿用根 Makefile 的 mise 路徑或 PATH），清除 GOROOT，核對固定版本。原本 Go 模組快取的 `cache/download` 作為本機檔案 proxy（可透過 `AIREDALE_V1_GO_MODCACHE` 指定模組快取根目錄）。新的 GOMODCACHE、建置快取及暫存目錄均位於私人現場，以 committed go.sum、唯讀模組模式驗證依賴。
-- 核對本機 Docker Unix socket 與 layout 所列各映像的完整 ID、Linux arm64 架構。僅讀取映像資訊。
+三種模式擇一。正式建置已包含相同的來源檢查與交叉編譯，無須重跑。
 
-依 layout 逐一執行 Make target，Go 以 `GOOS=linux GOARCH=arm64 CGO_ENABLED=0` 建置並核對二進位檔的 build settings。`build.mk` 補充根 Makefile 尚缺的 `build-collie-health`、`build-airedale-admin`、`build-collie-attest` target。若指定 SHA 缺少任一必要入口（例如 `03006a4d9ece0769d42378fa6d30cb96afd3158a` 的 collie-attest），建置失敗。
+| 模式 | 需要的本機資源 | 成功輸出 |
+| --- | --- | --- |
+| `--check-inputs` | Git 快照、Python、Make，透過 `make -n` 檢查目標 | JSON，含 SHA、模組、依賴與必要設定摘要 |
+| `--cross-compile` | 另需 Go 1.27.5 和離線模組快取 | 七個 Linux arm64 命令的 SHA-256 JSON |
+| 不加選項 | 另需 Node 26.15.x、pnpm 12.30.1、[pnpm 離線種子](cache-pnpm.md)、Docker CLI 與本機 Unix socket | `dist/v1/{sha}/linux-arm64/` 的絕對路徑 |
 
-## 輸出及檢查
+前兩種都不呼叫 Docker、不出包。靜態檢查無法證明快取及實際工具、映像已備齊。建置前指定 `GO` 為固定版本的執行檔，未指定時優先尋找 mise 的 go/1.27，再用 PATH。將 `AIREDALE_V1_GO_MODCACHE` 設為專用模組快取的絕對路徑，須含 `cache/download`，只作本機 file proxy。停用 Go 自動下載工具鏈與 VCS，使用唯讀模組模式及全新的模組、編譯快取。
 
-成功時標準輸出為 `dist/v1/{sha}/linux-arm64/` 的絕對路徑。兩個網站、兩個獨立 CLI `index.js`、layout 允許的服務與維運二進位檔、執行節點、三庫各自唯一 V1 SQL 與原版指紋，以及公開契約。
+## 檢查與交付
 
-建置前後執行 contracts/agents/check-sdk.py，分別在 Go workspace 與 Collie 單模組模式核對 Rudy、Corgi SDK 的版本、校驗值和替換狀態。離線快取須備齊兩個正式模組和間接相依。隨包的 ops/build-inputs.json 記錄 aiModules、三個工作入口、工作區及模組鎖檔摘要。來源提交依 layout 宣告，內容以 Go 模組校驗值核對。外部散布前另查授權。
+- 僅接受 [layout 2](../../deploy/v1/layout.json)。核對唯一 go.work 的六模組、SDK 校驗值、九個目標、部署入口、Compose 服務和啟動命令、API 與 Receiver 的 HTTPS 探針。正式建置另以 `scripts/build/check-sdk.mjs` 在建置前後驗證 SDK 選版。
+- 正式建置僅 inspect 本機預載的七項映像，逐項比對 ref 對應的完整 ID 與 linux/arm64。映像由環境預載，包中記錄 ID。腳本不拉取映像、不啟服務。
+- 發行目錄只收 Airedale 網頁、CLI、API、Worker、管理命令、Receiver、dbcheck、agent-bridge、repair-runner、兩庫各自的單一 V1 與指紋、統一 OpenAPI、建置清單及 manifest。Go 產物核對入口套件、工具版本、GOOS、GOARCH 及 CGO_ENABLED=0。逐庫重算 Flyway 校驗值。實際結構指紋與角色權限由部署驗庫核對。
+- `ops/build-inputs.json` 記錄 sha、aiModules、workers 與 sha256，涵蓋 go.work、go.work.sum、六份 go.mod、三份服務 go.sum 與 pnpm-lock.yaml。`manifest.json` 記錄 layoutVersion、sha、platform、files、images、contractVersions，files 涵蓋除 manifest 本身外的每個檔案。部署設定由同 SHA 儲存庫提供，不打包現場憑證。
+- 私人快照、暫存及快取建於本樹 `local/`，正常結束或檢查失敗時自動清除。標準錯誤顯示階段與成功出包的 manifest.json SHA-256，供 RC 獨立核對。完成 `verify_release` 後才原子更名，不覆寫既有發行目錄。新裝、同版復原、隔離與實站證據另由 QA 驗收。
 
-`manifest.json` 包含 `layoutVersion`、`sha`、`platform`、`files`（所有發行檔的相對路徑與 SHA-256，manifest 本身除外）、`images`（layout 映像名稱與 ID）、`contractVersions`（契約相對路徑與 OpenAPI `info.version`、JSON schema_version 或 operations.version）。manifest 完成後原子更名為正式發行目錄，既有發行目錄會被拒絕覆寫。
-
-標準錯誤輸出顯示當次私人建置現場及主要階段，`build.log` 保存安裝及 Make 記錄。失敗保留現場，必要時備妥缺件後重建。發行 manifest 供本機部署及維運卡核對同版產物。V21、V22 的資料庫、Compose、服務健康及備份還原驗收另由整合卡負責。
+合成測試可執行 `python3 -B scripts/release/test_build_inputs.py`，不需要 Docker 或套件快取。

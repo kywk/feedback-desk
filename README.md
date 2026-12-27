@@ -2,23 +2,34 @@
 
 Airedale 將內建報案、外部工單、AI 初判與人工審查整合在同一工作區。報案人可隨時追蹤進度、補件或要求真人協助，工程師可追溯每次授權與驗證。
 
-**V1.0 目前在 U0 規格階段。** 已確認整併方向，程式仍為整併前基準，尚未正式發行。從[開工交接](docs/tracking/handoff/current.md)取得下一卡。
+**V1.0 進入 [U9 候選與復原](docs/tracking/tasks/U.md#u9-候選與復原)。** U8 本機 QA 已完成，單站候選與實站驗收仍待驗，尚未正式發行。進度與缺口見[目前交接](docs/tracking/handoff/current.md)。
 
 [產品故事](docs/requirements/product.md) · [重建規格](SPECS.md) · [介面](DESIGN.md) · [架構圖](docs/architecture/unified.md) · [文件索引](docs/README.md) · [開發規則](AGENTS.md)
 
 ## 快速開始
 
-依開發規則在 ~/workspace/ 內的隔離副本使用 Node 26.15.x、pnpm 12.30.1、Go 1.27.5 與 Make。先核對範圍與版號，再檢查文件及現有契約。
+在 `~/workspace/` 下的隔離工作樹根目錄操作。使用 Node 26.15.x、pnpm 12.30.1、Go 1.27.5、Make 與 Python 3.11.4 以上版本。先將快取和暫存指向工作區內的任務專用目錄。
 
 ```sh
 unset GOROOT
 make bootstrap
-python3 -B scripts/verify-r0.py
-python3 -B scripts/verify-u0.py
-node contracts/verify.cjs
+make build
+make verify
 ```
 
-現有程式建置與舊版回歸見[封存操作說明](docs/history/pre-u0/README.md)。新版安裝包於 U9 驗收。舊站不升級、不重置。
+只改單一模組時，依[驗證規則](.agent-rules/verification.md)選擇目標。API 與用戶端以[整併契約](contracts/unified/README.md)為準。
+
+## 單站離線包
+
+`make build` 建置開發產物。要組裝 Linux arm64 離線包，先依[建置手冊](scripts/release/BUILD.md)備妥離線依賴與七項預載映像，再於乾淨的整合提交執行以下命令。
+
+```sh
+unset GOROOT
+sha=$(git rev-parse HEAD)
+scripts/release/build.sh "$sha"
+```
+
+輸出至 `dist/v1/{sha}/linux-arm64/`。直連與選配 DMZ Receiver 共用同一包。依[候選凍結與重驗](deploy/release/README.md)核對摘要，再依[單站啟停](docs/architecture/unified.md#單站啟停)演練空庫新裝與同版復工。舊站不升級、不重置。
 
 ## 專案來源與授權
 

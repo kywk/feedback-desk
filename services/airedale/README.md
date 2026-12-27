@@ -51,3 +51,16 @@ API 與 Worker 透過受保護的環境變數 `AIREDALE_GATEWAY_CONFIG` 讀取 J
 未設定 `AIREDALE_GIT_PROJECTS` 時 Worker 跳過交付。設定值為 0600 正規絕對路徑，檔案內容採 JSON 陣列。每個項目按 `OrganizationID`、`WorkspaceID`、`RepositoryID` 綁定 `Origin`、`ProjectPath`、數值 `ProjectID`、`Token`、`EnvironmentID` 及 `Environment`，私有憑證鏈另提供 `CAFile`。正式環境只允許受控 HTTPS 站台。API 查證部署也須能以唯讀權限核對同一設定與證據。
 
 每次交付在寫入前記錄意圖。分支與 MR 分兩次建立，任一步驟失去回應時只按原操作查回。查不到一致證據時保留原狀，請人工核對，不可重送。人工合併及部署後，目標分支仍須指向該合併版本，GitLab 須提供非機器人的合併者、未啟用自動合併的記錄與成功部署的時間和版本。依[部署驗證](internal/verification/README.md) 匯入可信 Whippet 執行及 QA 收據或人工實測記錄。版本、環境或驗證輪次不符不得邀請驗收。
+
+## Jira 與 GitLab 來源
+
+將來源站台列入 `AIREDALE_CONNECTION_ENDPOINTS` 並通過連線探測。選定組織連線、專案及有效授權。輪詢需要 read、sync，Webhook 需要 read、webhook，混合模式需要三者。外部原單的結案與重開由原站決定。
+
+- API 用 `AIREDALE_EXTERNAL_VERIFIER_KEY` 驗證個人綁定。值為 Ed25519 公鑰的無填充 base64url。身分服務以 Go JSON 字串陣列順序簽署 `["airedale.external.v1",org,ws,userID,connectionID,instanceKey,externalUserID,stamp]`。證明由 Unix 秒字串、句點、無填充 base64url 簽章組成，有效 300 秒。
+- `AIREDALE_EXTERNAL_CREDENTIALS` 為 JSON 陣列，每筆含 organizationId、workspaceId、connectionId、instanceKey、externalUserId、secretRef、secretVersion。個人憑證和連線服務憑證須分開，逐單核對原站身分與權限。
+- 直連與 DMZ 的 HTTPS 入口分別設 `AIREDALE_WEBHOOK_ORIGIN` 和 `AIREDALE_RECEIVER_ORIGIN`。`AIREDALE_SOURCE_VERIFIERS` 為 JSON 陣列，按 organizationId、workspaceId、connectionId、instanceKey、projectRef、ingress 綁定獨立的 secretRef 與 secretVersion。
+- 專用 Worker 設 `AIREDALE_SOURCE_SYNC=1`，沿用 DATABASE_URL、AIREDALE_ORGANIZATION_ID、AIREDALE_WORKSPACE_ID、端點清單與 Vault 雙設定。啟動即掃描，隨後每 15 秒檢查各來源同步時間，續讀重疊五分鐘。DMZ 另設 `AIREDALE_RECEIVER_URL` 與 `AIREDALE_RECEIVER_PULL_TOKENS_FILE`。此程序只消費外部原單的新初判請求。內建單與工程任務仍由一般 Worker 處理。
+
+外部初判另需設定 `AIREDALE_GATEWAY_CONFIG`、工作區與來源自動初判、有效 PM 路由和預算。歷史匯入不補派。領件與採用前須能重讀原站並核對輸入，模型只收到遮蔽後的標題、描述與證據代號。初判建議交人工審核，不自動發送原站留言。開發人員可在詳情接手本機作業，已送出但無結果的嘗試保留待對帳，不可重派或重複扣額。
+
+DMZ 取件權杖檔每輪重讀，請設為 0600，須為群組及其他人無權限、最多 1 MiB 的一般檔案，禁止符號連結。權杖限不含空白的可見 ASCII。JSON 陣列每筆包含 organizationId、workspaceId、bindingId（source_bindings.id）與 pullToken。綁定 ID 和權杖各自須全檔唯一。格式錯誤時拒絕整檔。缺項、重複或範圍不符的綁定不送出，其他有效綁定繼續。收到 401 時請核對該綁定的憑證，不會借用其他權杖。禁止將權杖寫入日誌、命令列或版本庫。

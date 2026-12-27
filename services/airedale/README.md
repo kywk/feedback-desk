@@ -17,3 +17,15 @@
 通知端點由受權維運者預先核准、驗證並綁定成員。訂閱只接受端點識別碼。依 `notification_endpoints.secret_ref` 將至少 32 位元組的金鑰注入 `AIREDALE_WEBHOOK_KEY_<ref>`，參照只用英數與底線。使用 HTTPS，僅迴環測試允許 HTTP，不跟隨重新導向。
 
 接收端先核對 `X-Timestamp` 時間窗，再用同一金鑰對時間戳原字串、句點及原始本文串接的位元組計算 HMAC-SHA256，比對 `X-Signature` 的 `sha256=` 加十六進位摘要。按 `eventId` 去重，持久化後回 204。同事件異內容回 409。通知只提示狀態有變，請持有效身分回查原單。
+
+## 初判與復工
+
+每個 `airedale-worker` 程序只處理一個工作區。設定 `DATABASE_URL`、`AIREDALE_ORGANIZATION_ID` 和 `AIREDALE_WORKSPACE_ID`。啟動先驗庫，再對帳及處理 PM 任務，每 15 秒巡查。送達不明時依原收據查回。僅收到清理回報仍要等待可信的停止及回收證據，勿直接重派。
+
+API 與 Worker 透過受保護的環境變數 `AIREDALE_GATEWAY_CONFIG` 讀取 JSON 陣列。每筆包含 `organizationId`、`workspaceId`、`grantId`、`kind`、`protocol`、HTTPS `endpoint`、`authType`、`secret`、正整數 `version` 和 `approved`。只啟用已核准且唯一匹配的授權。試跑另須正數 `trialTokens`。憑證不可放進版控、命令列、前端或日誌。
+
+- `managed` 使用 `responses` 或 `chat_completions`，以 `bearer` 驗證。
+- `corgi` 使用 `a2a_1.0` 和 `bearer`，端點填站台根網址，核對 `parentRef`、子專案與卡片摘要。簽章公鑰 `publicKey` 採 Base64 編碼的 Ed25519 公鑰。
+- `external` 的 `a2a_1.0` 僅作純文字諮詢，使用 `bearer` 或 `api_key`。派送前核對卡片摘要。MCP 與 Bridge 尚未開放正式模型派送。
+
+無可用服務時保留人工流程。試跑回報 running 或 unknown 時沒有背景輪詢。成本缺值時保留預算上限，使用量顯示未知。

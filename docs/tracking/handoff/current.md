@@ -1,11 +1,11 @@
 # Airedale V1.0 開發交接
 
-**[U5 人工決策](../devlog/U5.md) 本機 QA 通過。** 2026-12-27 從 main 的 U0 提交 `253adb7235c526bb265637c1b1a55c75a8fd5f5c` 開出 `feature/unified-v1`。前波證據見 [U4](../devlog/U4.md)、 [U3 紀錄](../devlog/U3.md)，前波驗證及保留項見 [U2](../devlog/U2.md) 與 [U1](../devlog/U1.md)。接班先核對 Herdr 與工作樹，避免重複派工。
+**[U6 工程交付](../devlog/U6.md) 本機 QA 通過。** 2026-12-27 從 main 的 U0 提交 `253adb7235c526bb265637c1b1a55c75a8fd5f5c` 開出 `feature/unified-v1`。前波見 [U5](../devlog/U5.md)、[U4](../devlog/U4.md)、[U3](../devlog/U3.md)、[U2](../devlog/U2.md)、[U1](../devlog/U1.md)。接班先核對 Herdr 與工作樹。
 
 ## 接續順序
 
-1. 依 [任務卡](../tasks/U.md#u6-工程交付) 接續 U6-01。U5-QA 受測 SHA 為 `f95f6e702da095038e0b31deb267612a2780c11a`。
-2. 新程式採用 [單一契約](../../../contracts/unified/README.md) 與 `@airedale/airedale-client/unified`。舊 client 的 index.ts 凍結供尚未搬移的程式使用。新版 170 項操作中 106 項已在本機掛載，64 項待實作，另有本機外送 Webhook。已驗內建原單撤權，外部原單授權留待 U7，本機常駐 Worker 已驗合成復工，實站 Worker、外部 OIDC 與 Docker 驗庫待驗。
+1. 依 [任務卡](../tasks/U.md#u7-多來源與知識) 接續 U7-01 與 U7-02。U6-QA 受測 SHA 為 `3fc8975f27cfe206aa8639766917143e0c2f246d`。
+2. 新程式採用 [單一契約](../../../contracts/unified/README.md) 與 `@airedale/airedale-client/unified`。舊 client 的 index.ts 凍結供尚未搬移的程式使用。新版 170 項操作中 128 項已在本機掛載，42 項待實作，另有本機外送 Webhook。已驗內建原單撤權，外部原單授權留待 U7，本機常駐 Worker 已驗合成復工，實站 Worker、外部 OIDC 與 Docker 驗庫待驗。
 3. 依 [驗證規則](../../../.agent-rules/verification.md) 在隔離工作樹驗證。每卡只重驗異動及相依範圍。完成後更新本頁及 devlog，分列模擬、本機與實站證據。
 
 ## 不可遺失的驗收責任

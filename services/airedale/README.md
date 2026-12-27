@@ -29,3 +29,25 @@ API 與 Worker 透過受保護的環境變數 `AIREDALE_GATEWAY_CONFIG` 讀取 J
 - `external` 的 `a2a_1.0` 僅作純文字諮詢，使用 `bearer` 或 `api_key`。派送前核對卡片摘要。MCP 與 Bridge 尚未開放正式模型派送。
 
 無可用服務時保留人工流程。試跑回報 running 或 unknown 時沒有背景輪詢。成本缺值時保留預算上限，使用量顯示未知。
+
+## 工程執行節點
+
+工程任務沿用同一個工作區 Worker。啟用前先核對程式庫授權、政策版本、獨立審查者與預算。管理 API 的密鑰讀取角色與設定見[統一契約](../../contracts/unified/README.md)。連線探測只允許 `AIREDALE_CONNECTION_ENDPOINTS` JSON 陣列內精確匹配的組織、類型、端點及固定 IP，欄位為 `organizationId`、`kind`、`endpoint`、`ip`。本機庫以 `AIREDALE_REPOSITORY_ROOT` 下的受控路徑為限。
+
+| Worker 設定 | 用途 |
+| --- | --- |
+| `AIREDALE_REPAIR_OBJECTS` | 可信節點提供的去敏輸入與封存證據，與執行根分開 |
+| `AIREDALE_REPAIR_ROOT` | 執行者持有的專屬 0700 正規絕對路徑 |
+| `AIREDALE_REPAIR_RUNNER` | 受信任的 [repair-runner](../../runtimes/repair-runner/README.md) 絕對路徑 |
+| `AIREDALE_REPAIR_DIGEST` | 發行時核准的執行器摘要，格式為 `sha256:` 加 64 位小寫十六進位字元 |
+| `AIREDALE_REPAIR_PREAUTH` | 選用，維運人員預先核准的單一授權檔絕對路徑，須由執行者持有、權限 0600，禁止連結 |
+
+物件根下以組織、工作區、工單 UUID 及輸入版本原始位元組的 SHA-256 小寫十六進位值分層。受控節點負責更新 `targets.json` 的逐庫基底、路徑與部署順序，分支前進時撤下舊觀測。每庫只交付去敏的唯讀 `base/src`、原始 commit 及按任務與嘗試綁定的補丁物件。詳見 [Targets](internal/repairobjects/targets.go) 與[封存讀寫](internal/repairobjects/objects.go)。禁止由模型指定主機路徑。缺少隔離、授權不符或無法確認回收時禁止交付，保留隔離目錄與證據待查。
+
+預授權檔採 JSON，包含 `organizationId`、`workspaceId`、`repositoryId`、`branch`、`baseCommit`、`allowedPaths`、`policyVersion`、`risk`、`expiresAt`（RFC 3339）。僅自主模式下單庫、高信心、R1 或 R2 且獨立審查通過的同一方案可使用。派工後的摘要與期限只供稽核，執行與交付仍要重讀授權。R3 必須有人核准並獨立審查，R4 只能分析。任何模式均禁止自動合併及正式部署。
+
+## GitLab 交付與部署後驗證
+
+未設定 `AIREDALE_GIT_PROJECTS` 時 Worker 跳過交付。設定值為 0600 正規絕對路徑，檔案內容採 JSON 陣列。每個項目按 `OrganizationID`、`WorkspaceID`、`RepositoryID` 綁定 `Origin`、`ProjectPath`、數值 `ProjectID`、`Token`、`EnvironmentID` 及 `Environment`，私有憑證鏈另提供 `CAFile`。正式環境只允許受控 HTTPS 站台。API 查證部署也須能以唯讀權限核對同一設定與證據。
+
+每次交付在寫入前記錄意圖。分支與 MR 分兩次建立，任一步驟失去回應時只按原操作查回。查不到一致證據時保留原狀，請人工核對，不可重送。人工合併及部署後，目標分支仍須指向該合併版本，GitLab 須提供非機器人的合併者、未啟用自動合併的記錄與成功部署的時間和版本。依[部署驗證](internal/verification/README.md) 匯入可信 Whippet 執行及 QA 收據或人工實測記錄。版本、環境或驗證輪次不符不得邀請驗收。

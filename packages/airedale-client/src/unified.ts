@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 1f9ce973cae79c3f1264aa8674be8fd3e417e0759d66778ebfd72f886156ae28
+// SHA-256: 9575529fb5e5b2a2de2c42fc7c947318e891b5e178d3465252bc88c1d21011ff
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -8,7 +8,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 逐單驗工作區與來源後才篩選分頁。條件取交集，status 為標準化狀態，依 updatedAt 降冪及 ticketId 排序，游標綁定身分、工作區及條件 */
+        /**
+         * 逐單驗工作區與來源後才篩選分頁。條件取交集，status 為標準化狀態，依 updatedAt 降冪及 ticketId 排序，游標綁定身分、工作區及條件
+         * @description 每頁重驗目前主體的工作區與原單讀權，只對可見資料套用所有條件的交集，再排序、分頁及產生 nextCursor。
+         *     布林條件省略時不限，true 選符合者，false 選可見集合內不符合者。游標區分省略與 false。
+         */
         get: operations["listTickets"];
         put?: never;
         /**
@@ -4984,6 +4988,12 @@ export interface operations {
                 cursor?: components["parameters"]["cursor"];
                 unread?: boolean;
                 replyNeeded?: boolean;
+                /** @description 原單報案人經可信身分對應後為目前主體。僅受派、代匯入或無法確認對應均不算。 */
+                reportedByMe?: boolean;
+                /** @description 尚未解決、結案或取消，且伺服器查詢時間已晚於目前有效的處理期限。無期限、剛好到期或已逾期結案均不算。 */
+                overdue?: boolean;
+                /** @description 本輪仍有可見且有效的待接手、人工審查或核准事項。單純暫停、已接手處理或等待報案人補件、確認均不足以符合。 */
+                awaitingHuman?: boolean;
                 sourceKind?: "builtin" | "jira" | "gitlab";
                 connectionId?: string;
                 projectRef?: string;

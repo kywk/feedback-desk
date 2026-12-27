@@ -29,6 +29,28 @@
 - 領件只走 `/api/v1/agents/claims`。U4 配對驗證尚未交付，連探索也拒絕。工作區權杖、登入工作階段均不能領件。
 - Bridge 的 `-endpoint` 指向完整領件 URL。配對用 `-pair -instance-ref <UUIDv7>` 和標準輸入的一次性碼，送往同站 `/api/v1/agent-pairings/exchange`。清理送往同站 `/api/v1/agents/cleanup`，重送沿用 releaseRef 作為冪等鍵，取得 202 和 reconciling 收據才移除待送紀錄。這兩條路由仍為 planned，只用合成服務驗證接線。
 
+CLI 的 `reportMcp` 將 JSON-RPC 請求放在 `body`。以下依序為握手、通知及探索。通知不帶 `id`，清單查詢不帶 `params`（連空物件也不接受）。
+
+```jsonl
+{"body":{"jsonrpc":"2.0","id":"req","method":"initialize","params":{"protocolVersion":"2025-06-18","clientInfo":{"name":"test","version":"1"},"capabilities":{}}}}
+{"body":{"jsonrpc":"2.0","method":"notifications/initialized"}}
+{"body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}
+```
+
+`create_ticket` 的 `params.arguments` 必須含 `workspaceId`、`idempotencyKey` 和 `report`。將 `summary` 與 `description` 放進 `report`，直接放在 `arguments` 會被 CLI 拒絕。
+
+## U2-03 工單查詢（U3 待掛載）
+
+`listTickets` 每次查詢都先逐單重驗工作區和來源權限。下列條件與其他篩選一律取交集，再排序、分頁。省略不限，`false` 只取可見範圍內不符合該條件的工單。切換條件須重取首頁。
+
+| 條件 | 符合 true 的例子 | 符合 false 的例子 |
+| --- | --- | --- |
+| `reportedByMe` | 外部原單的報案人已可靠對應到本人 | 本人僅為受派者或匯入者 |
+| `overdue` | 未完結，伺服器時間已超過有效處理期限 | 無期限、恰好到期或已逾期結案 |
+| `awaitingHuman` | 要求協助後仍待接手，或本輪仍待可見的人工審查、核准 | 只在等補件，或已接手且無待決事項 |
+
+例如 `reportedByMe=true&overdue=true&awaitingHuman=false&limit=1`。依更新時間由新到舊，甲已失權、乙仍待接手、丙與丁皆為本人報案且逾期、無待決事項。第一頁回丙，下一頁重驗後才可回丁。甲、乙不占頁面名額。若丁也失權或不符條件，第一頁就不應因甲、乙而產生下一頁游標。
+
 ## 操作對照與產生
 
 從根目錄執行下列指令。第一個指令輸出完整 TSV，含舊來源、方法、路徑、操作、呼叫端、唯一新方法與路徑、權限、冪等、條件寫入、錯誤、呼叫端、案例、波次及狀態。新操作的舊欄為 `-`。

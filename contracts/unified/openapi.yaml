@@ -85,6 +85,9 @@ paths:
     get:
       operationId: listTickets
       summary: 逐單驗工作區與來源後才篩選分頁。條件取交集，status 為標準化狀態，依 updatedAt 降冪及 ticketId 排序，游標綁定身分、工作區及條件
+      description: |
+        每頁重驗目前主體的工作區與原單讀權，只對可見資料套用所有條件的交集，再排序、分頁及產生 nextCursor。
+        布林條件省略時不限，true 選符合者，false 選可見集合內不符合者。游標區分省略與 false。
       parameters:
         - $ref: "#/components/parameters/workspaceId"
         - $ref: "#/components/parameters/limit"
@@ -97,6 +100,24 @@ paths:
         - name: replyNeeded
           in: query
           required: false
+          schema:
+            type: boolean
+        - name: reportedByMe
+          in: query
+          required: false
+          description: 原單報案人經可信身分對應後為目前主體。僅受派、代匯入或無法確認對應均不算。
+          schema:
+            type: boolean
+        - name: overdue
+          in: query
+          required: false
+          description: 尚未解決、結案或取消，且伺服器查詢時間已晚於目前有效的處理期限。無期限、剛好到期或已逾期結案均不算。
+          schema:
+            type: boolean
+        - name: awaitingHuman
+          in: query
+          required: false
+          description: 本輪仍有可見且有效的待接手、人工審查或核准事項。單純暫停、已接手處理或等待報案人補件、確認均不足以符合。
           schema:
             type: boolean
         - name: sourceKind

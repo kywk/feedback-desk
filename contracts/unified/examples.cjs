@@ -55,7 +55,19 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const rpc = report => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
     name: 'create_ticket', arguments: { workspaceId: id(2), idempotencyKey: 'request1', report },
   } })
-  valid(request('reportMcp'), rpc(direct))
+  const report = request('reportMcp')
+  const init = { jsonrpc: '2.0', id: 'req', method: 'initialize', params: {
+    protocolVersion: '2025-06-18', clientInfo: { name: 'test', version: '1' }, capabilities: {},
+  } }
+  valid(report, init)
+  reject(report, { ...init, params: { ...init.params, capabilities: undefined } })
+  const list = { jsonrpc: '2.0', id: 1, method: 'tools/list' }
+  valid(report, list)
+  reject(report, { ...list, params: {} })
+  valid(report, rpc(direct))
+  const flat = rpc(direct)
+  flat.params.arguments = { workspaceId: id(2), summary: 'QA', description: '合成資料' }
+  reject(report, flat)
   reject(request('reportMcp'), rpc(external))
   const discovery = name => ({ jsonrpc: '2.0', id: 1, result: { tools: [{ name, inputSchema: { type: 'object' } }] } })
   const reportReply = response('reportMcp')
@@ -69,7 +81,7 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   valid(request('reportMcp'), supplement)
   reject(request('claimMcp'), supplement)
   const filters = ops.get('listTickets').parameters.map(resolve)
-  for (const name of ['unread', 'replyNeeded']) {
+  for (const name of ['unread', 'replyNeeded', 'reportedByMe', 'overdue', 'awaitingHuman']) {
     const filter = filters.find(p => p.in === 'query' && p.name === name)
     assert(filter && !filter.required, name)
     const check = compile(filter.schema)

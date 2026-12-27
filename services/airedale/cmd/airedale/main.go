@@ -1,9 +1,8 @@
-// Command airedale serves the source API or initializes an empty installation.
+// Command airedale serves the unified API or initializes an empty installation.
 package main
 
 import (
 	"airedale/internal/api"
-	"airedale/internal/retention"
 	"airedale/internal/telemetry"
 	"context"
 	"encoding/json"
@@ -54,6 +53,5 @@ func main() {
 	}
 	server := http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	telemetry.Instrument(&server)
-	go retention.Schedule(context.Background(), pool)
 	log.Fatal(server.ListenAndServe())
 }

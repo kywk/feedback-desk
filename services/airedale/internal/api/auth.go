@@ -8,20 +8,23 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"errors"
-	"net"
 	"slices"
 	"strings"
 	"time"
 
+	"airedale/internal/identity"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 func registerAuth(add routes) {
-	add("POST /api/v1/auth/local", "login", login)
+	add("POST /api/v1/auth/local", "loginLocal", login)
 	add("GET /api/v1/auth/session", "readSession", session)
 	add("DELETE /api/v1/auth/session", "logout", session)
-	add("POST "+workspace+"/public/sessions", "startPublicReport", startPublic)
+	add("POST /api/v1/auth/session/workspace", "switchWorkspace", switchWorkspace)
+	add("GET /api/v1/me", "readPrincipal", session)
+	add("POST /api/v1/auth/oidc/start", "startOidc", startOIDC)
+	add("POST /api/v1/auth/oidc/callback", "finishOidc", finishOIDC)
 }
 
 func token() string { var b [32]byte; rand.Read(b[:]); return hex.EncodeToString(b[:]) }
@@ -64,6 +67,7 @@ func bootstrap(ctx context.Context, p *pgxpool.Pool, s Setup, actor string) (obj
 		var empty bool
 		check(q.row("SELECT NOT EXISTS(SELECT FROM users) AND NOT EXISTS(SELECT FROM organizations)").Scan(&empty))
 		require(empty, 409)
+		require(slugPattern.MatchString(s.Slug), 422)
 		q.scope(q.user)
 		q.exec("INSERT INTO organizations(id,slug,name,state) VALUES($1,$2,$3,'active')", q.org, s.Slug, s.Organization)
 		q.input = object{"name": s.Project, "slug": s.Slug, "publicReporting": s.PublicReporting, "keyPrefix": s.KeyPrefix, "state": "active"}
@@ -88,6 +92,7 @@ func bootstrap(ctx context.Context, p *pgxpool.Pool, s Setup, actor string) (obj
 			q.addMember(om, access)
 			members = append(members, om)
 		}
+
 		q.systemAudit(actor, q.user)
 		q.output = object{"workspaceId": q.ws, "organizationId": q.org, "memberIds": members}
 	})
@@ -100,6 +105,7 @@ func (q *request) systemAudit(actor, target string) {
 
 func login(q *request) {
 	fields(q.input, "login password", "")
+	require(len(q.input["password"].(string)) <= 4096, 401)
 	var encoded string
 	err := q.row("SELECT id,password_hash FROM users WHERE login=$1 AND disabled_at IS NULL AND kind='human'", q.input["login"]).Scan(&q.user, &encoded)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -112,15 +118,19 @@ func login(q *request) {
 	}
 	require(subtle.ConstantTimeCompare([]byte(encoded), []byte(passwordHash(q.input["password"].(string), salt))) == 1, 401)
 	check(q.row("SELECT id FROM users WHERE id=$1 AND disabled_at IS NULL AND password_hash=$2 FOR UPDATE", q.user, encoded).Scan(&q.user))
+	q.issueSession()
+}
+func (q *request) issueSession() {
+	q.scope(q.user)
 	key := hash(q.user, q.key)
 	var used bool
-	check(q.row("SELECT EXISTS(SELECT FROM system_audit WHERE actor_ref=$1 AND action='login' AND target_ref=$2)", q.user, key).Scan(&used))
+	check(q.row("SELECT EXISTS(SELECT FROM system_audit WHERE actor_ref=$1 AND action=$3 AND target_ref=$2)", q.user, key, q.op).Scan(&used))
 	require(!used, 409)
 	raw := token()
 	var expires time.Time
 	check(q.row("INSERT INTO credentials(id,user_id,kind,digest,expires_at) VALUES($1,$2,'session',$3,now()+interval '12 hours') RETURNING expires_at", id(), q.user, digest(raw)).Scan(&expires))
 	q.systemAudit(q.user, key)
-	q.output = object{"accessToken": raw, "expiresAt": expires}
+	q.output = object{"userId": q.user, "accessToken": raw, "expiresAt": expires}
 }
 
 func (q *request) bearer() {
@@ -131,25 +141,43 @@ func (q *request) bearer() {
 
 func (q *request) authenticate() {
 	q.bearer()
-	lock := " FOR SHARE OF c,u"
-	if q.op == "logout" {
-		lock = " FOR UPDATE OF c FOR SHARE OF u"
-	}
-	var name string
-	var expires time.Time
-	err := q.row(`SELECT c.id,u.id,u.display_name,c.expires_at FROM credentials c JOIN users u ON u.id=c.user_id
- WHERE c.digest=$1 AND c.kind='session' AND c.revoked_at IS NULL AND c.expires_at>clock_timestamp() AND u.disabled_at IS NULL`+lock, q.secret).Scan(&q.session, &q.user, &name, &expires)
+	session, err := identity.Authenticate(q.ctx, q.tx, q.secret, q.op == "switchWorkspace" || q.op == "logout")
 	require(!errors.Is(err, pgx.ErrNoRows), 401)
 	check(err)
+	q.session, q.user, q.platformAdmin = session.ID, session.UserID, session.PlatformAdmin
+	q.selectedOrg, q.selectedWS = session.OrganizationID, session.WorkspaceID
 	q.kind = "session"
 	q.actor = q.user
-	if q.op == "readSession" || q.op == "logout" {
-		q.output = object{"userId": q.user, "displayName": name, "expiresAt": expires}
-		q.tag(q.session, q.output)
+	if q.op == "switchWorkspace" || q.op == "readPrincipal" || q.op == "readSession" || q.op == "logout" {
+		q.output = object{"userId": q.user, "displayName": session.DisplayName, "kind": "human", "platformAdmin": q.platformAdmin}
+		if q.selectedWS != "" {
+			q.output["organizationId"] = q.selectedOrg
+			q.output["workspaceId"] = q.selectedWS
+		}
+		q.tag(q.session, session.Version, q.output)
 	}
 }
 
+func switchWorkspace(q *request) {
+	fields(q.input, "workspaceId", "")
+	q.authenticate()
+	q.precondition()
+	q.ws = strings.ToLower(q.input["workspaceId"].(string))
+	require(uuid7.MatchString(q.ws), 400)
+	q.enter()
+	raw := token()
+	var expires time.Time
+	check(q.row(`WITH old AS (UPDATE credentials SET revoked_at=clock_timestamp() WHERE id=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp() RETURNING user_id,expires_at)
+ INSERT INTO credentials(id,user_id,kind,digest,expires_at,organization_id,workspace_id,created_at)
+ SELECT $2,user_id,'session',$3,expires_at,$4,$5,clock_timestamp() FROM old RETURNING expires_at`, q.session, id(), digest(raw), q.org, q.ws).Scan(&expires))
+	q.systemAudit(q.user, q.session)
+	q.output = object{"accessToken": raw, "userId": q.user, "expiresAt": expires}
+}
 func session(q *request) {
+	if q.op == "readPrincipal" && strings.Count(q.r.Header.Get("Authorization"), ".") == 3 {
+		q.tokenPrincipal()
+		return
+	}
 	q.authenticate()
 	if q.op == "logout" {
 		q.precondition()
@@ -159,50 +187,27 @@ func session(q *request) {
 	}
 }
 
-// V1 has no global workspace index visible outside RLS. Probe trusted
-// organization IDs only, then rebind to the verified user before business SQL.
+// All tenant settings are transaction local, including on pooled connections.
 func (q *request) scope(user string) {
 	q.exec("SELECT set_config('app.organization_id',$1,true),set_config('app.workspace_id',$2,true),set_config('app.user_id',$3,true),set_config('app.route_id','',true)", q.org, q.ws, user)
 }
 
 func (q *request) organizations() []string {
-	return collect[string](q, "SELECT id::text FROM organizations WHERE state='active' ORDER BY id FOR SHARE")
-}
-
-func (q *request) locate() (state string, public bool) {
-	principal := id()
-	if q.user != "" {
-		principal = q.user
-	}
-	lock := " FOR SHARE"
-	if q.r.Method != "GET" {
-		lock = " FOR UPDATE"
-	}
-	for _, q.org = range q.organizations() {
-		q.scope(principal)
-		err := q.row("SELECT state,public_reporting FROM workspaces WHERE id=$1"+lock, q.ws).Scan(&state, &public)
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
-		check(err)
-		return
-	}
-	require(false, 404)
-	return
+	return q.candidates("organization", "")
 }
 
 func (q *request) admin() bool { return slices.Contains(q.roles, "workspace_admin") }
 
 func (q *request) team() bool {
-	return q.kind != "service" && slices.ContainsFunc(q.roles, func(r string) bool { return r != "reporter" })
+	return q.kind != "service" && (slices.Contains(q.roles, "developer") || slices.Contains(q.roles, "reviewer") || slices.Contains(q.roles, "viewer"))
 }
 
-func (q *request) editor() bool { return q.admin() || slices.Contains(q.roles, "developer") }
+func (q *request) editor() bool { return q.kind != "service" && slices.Contains(q.roles, "developer") }
 
 func (q *request) membership() bool {
 	err := q.row(`SELECT w.id,ARRAY(SELECT role FROM member_roles WHERE member_id=w.id ORDER BY role)
  FROM workspace_members w JOIN organization_members o ON o.id=w.member_id JOIN users u ON u.id=o.user_id
- WHERE u.id=$1 AND u.disabled_at IS NULL AND o.state='active' AND w.state='active' FOR SHARE OF o,u`, q.user).Scan(&q.member, &q.roles)
+ WHERE u.id=$1 AND u.disabled_at IS NULL AND o.state='active' AND w.state='active' FOR SHARE OF w,o,u`, q.user).Scan(&q.member, &q.roles)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false
 	}
@@ -210,101 +215,12 @@ func (q *request) membership() bool {
 	return len(q.roles) > 0
 }
 
-// Extend explicitly for T07/T08 single-ticket operations only.
-func ticketAccess(op string) bool {
-	switch op {
-	case "acceptTicket", "listAcceptances", "readTicket", "listMessages", "postMessage", "editMessage", "withdrawMessage", "markRead", "listAttachments", "downloadAttachment":
-		return true
-	}
-	return false
-}
-
+// The historical source handlers are not mounted. They must not inherit
+// session privileges before a unified source-specific check is available.
 func (q *request) authorize(scope string) {
-	if scope == "" {
-		q.authenticate()
-	} else {
-		q.bearer()
-	}
-	state, public := q.locate()
-	if scope != "" {
-		require(state == "active", 404)
-		upload := scope == "attachments:write"
-		if upload && public && q.publicSession(false) {
-			return
-		}
-		if ticketAccess(q.op) || upload {
-			var ref string
-			err := q.row(`SELECT reporter_ref FROM reports WHERE ($1='' OR id::text=$1) AND reporter_token_hash=$2 AND deleted_at IS NULL AND created_at+interval '30 days'>clock_timestamp()`, q.r.PathValue("ticketId"), q.secret).Scan(&ref)
-			if err == nil {
-				q.kind = "ticket"
-				q.actor = ref
-				return
-			}
-			if !errors.Is(err, pgx.ErrNoRows) {
-				check(err)
-			}
-		}
-		err := q.row(`SELECT o.user_id,t.kind,t.scopes FROM api_tokens t JOIN workspace_members w ON w.id=t.member_id JOIN organization_members o ON o.id=w.member_id
- JOIN users principal ON principal.id=o.user_id WHERE (t.kind='service')=(principal.kind='service') AND t.digest=$1 AND t.revoked_at IS NULL AND t.expires_at>clock_timestamp() FOR SHARE OF t`, q.secret).Scan(&q.user, &q.kind, &q.scopes)
-		if errors.Is(err, pgx.ErrNoRows) {
-			q.authenticate()
-		} else {
-			check(err)
-			require(slices.Contains(q.scopes, scope), 403)
-			q.actor = q.user
-		}
-		q.scope(q.user)
-	}
-	require(q.membership(), 404)
-	if q.kind == "service" {
-		require(slices.ContainsFunc(q.roles, func(role string) bool { return role != "reporter" }), 403)
-		// Do not inherit team RLS access to drafts and internal notes.
-		q.scope(id())
-	}
-	if state != "active" {
-		require(q.admin() && (q.op == "readProject" || q.op == "updateProject"), 404)
-	}
+	q.authenticate()
+	q.enter()
+	require(canIssue(q.roles, []string{scope}), 403)
+	require(false, 404)
 }
-
-func startPublic(q *request) {
-	state, public := q.locate()
-	require(state == "active" && public, 404)
-	host, _, _ := net.SplitHostPort(q.r.RemoteAddr)
-	q.actor = "public:" + digest(host)
-	if q.replay(q.ws) {
-		return
-	}
-	var n int
-	check(q.row(`INSERT INTO rate_limits(id,organization_id,workspace_id,subject_hash,action,window_start,count)
- VALUES($1,$2,$3,$4,$5,date_trunc('minute',now()),1)
- ON CONFLICT(organization_id,workspace_id,subject_hash,action,window_start) DO UPDATE SET count=rate_limits.count+1 RETURNING count`, id(), q.org, q.ws, q.actor, q.op).Scan(&n))
-	require(n <= 20, 429)
-	raw := token()
-	var expires time.Time
-	check(q.row("UPDATE operation_receipts SET external_ref=$1,checked_at=now()+interval '15 minutes' WHERE id=$2 RETURNING checked_at", digest(raw), q.receipt).Scan(&expires))
-	q.output = object{"accessToken": raw, "expiresAt": expires}
-	q.finish(true)
-}
-
-func (q *request) publicSession(consume bool) bool {
-	if consume {
-		q.bearer()
-		state, public := q.locate()
-		require(state == "active" && public, 404)
-	}
-	var lease string
-	var consumed bool
-	err := q.row(`SELECT id,state='accepted' FROM operation_receipts WHERE action='startPublicReport' AND external_ref=$1 AND checked_at>clock_timestamp() FOR UPDATE`, q.secret).Scan(&lease, &consumed)
-	if !consume && errors.Is(err, pgx.ErrNoRows) {
-		return false
-	}
-	require(!errors.Is(err, pgx.ErrNoRows), 401)
-	check(err)
-	require(!consumed, 409)
-	q.actor = "anonymous:" + lease
-	q.kind = "public"
-	if consume {
-		q.exec("UPDATE operation_receipts SET state='accepted' WHERE id=$1", lease)
-	}
-	return true
-}
+func (q *request) publicSession(bool) bool { require(false, 404); return false }

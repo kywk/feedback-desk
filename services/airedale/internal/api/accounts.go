@@ -79,6 +79,9 @@ func Recover(ctx context.Context, p *pgxpool.Pool, login string, issue bool, cod
  and disabled_at is null and password_hash is not null for update`, login).Scan(&user); err != nil {
 			return err
 		}
+		if _, err := tx.Exec(ctx, "SELECT set_config('app.user_id',$1,true)", user); err != nil {
+			return err
+		}
 		if issue {
 			issued = token()
 			if _, err := tx.Exec(ctx, "update credentials set revoked_at=clock_timestamp() where user_id=$1 and kind='recovery' and revoked_at is null", user); err != nil {

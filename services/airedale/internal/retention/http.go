@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"airedale/internal/identity"
 	"airedale/internal/platform"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -146,32 +147,22 @@ func (j *job) run(ctx context.Context, p *pgxpool.Pool, token string) (out objec
 }
 
 func (j *job) authorize(secret string) {
-	err := j.row(`SELECT u.id FROM credentials c JOIN users u ON u.id=c.user_id
- WHERE current_user='airedale_app' AND c.digest=$1 AND c.kind='session' AND c.revoked_at IS NULL
- AND c.expires_at>clock_timestamp() AND u.kind='human' AND u.disabled_at IS NULL FOR SHARE OF c,u`, secret).Scan(&j.actor)
+	s, err := identity.Authenticate(j.ctx, j.tx, secret, false)
 	require(!errors.Is(err, pgx.ErrNoRows), 401)
 	check(err)
-	rows, err := j.tx.Query(j.ctx, "SELECT id::text FROM organizations WHERE state='active' ORDER BY id FOR SHARE")
+	require(s.WorkspaceID == j.ws && s.OrganizationID != "", 403)
+	j.actor, j.org = s.UserID, s.OrganizationID
+	j.exec(`SELECT set_config('app.organization_id',$1,true),set_config('app.workspace_id',$2,true),set_config('TimeZone','UTC',true)`, j.org, j.ws)
+	var ok bool
+	err = j.row(`SELECT true FROM organizations g JOIN workspaces s ON s.organization_id=g.id
+ WHERE g.state='active' AND s.state='active' FOR SHARE OF g FOR UPDATE OF s`).Scan(&ok)
+	require(!errors.Is(err, pgx.ErrNoRows), 404)
 	check(err)
-	orgs, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	check(err)
-	for _, j.org = range orgs {
-		j.exec(`SELECT set_config('app.organization_id',$1,true),set_config('app.workspace_id',$2,true),
- set_config('app.user_id',$3,true),set_config('app.route_id','',true),set_config('TimeZone','UTC',true)`, j.org, j.ws, j.actor)
-		var ok bool
-		err = j.row("SELECT true FROM workspaces WHERE id=$1 AND state='active' FOR UPDATE", j.ws).Scan(&ok)
-		if errors.Is(err, pgx.ErrNoRows) {
-			continue
-		}
-		check(err)
-		err = j.row(`SELECT true FROM workspace_members w JOIN organization_members o ON o.id=w.member_id
+	err = j.row(`SELECT true FROM workspace_members w JOIN organization_members o ON o.id=w.member_id
  JOIN member_roles r ON r.member_id=w.id WHERE o.user_id=$1 AND o.state='active' AND w.state='active'
  AND r.role='workspace_admin' FOR SHARE OF o,w`, j.actor).Scan(&ok)
-		require(!errors.Is(err, pgx.ErrNoRows), 403)
-		check(err)
-		check(j.row("SELECT expires_at>clock_timestamp() FROM credentials WHERE digest=$1", secret).Scan(&ok))
-		require(ok, 401)
-		return
-	}
-	require(false, 404)
+	require(!errors.Is(err, pgx.ErrNoRows), 403)
+	check(err)
+	check(j.row("SELECT expires_at>clock_timestamp() FROM credentials WHERE id=$1", s.ID).Scan(&ok))
+	require(ok, 401)
 }

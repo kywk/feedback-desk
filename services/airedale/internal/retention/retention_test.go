@@ -68,9 +68,9 @@ func TestIsolatedUpload(t *testing.T) {
 	seed(func(x func(string, ...any)) {
 		x("INSERT INTO organizations(id,slug,name,state) VALUES($1,'test','test','active')", org)
 		x("INSERT INTO users(id,kind,display_name,platform_admin) VALUES($1,'human','test',true)", user)
-		x("INSERT INTO credentials(id,user_id,kind,digest,expires_at) VALUES($1,$2,'session',$3,now()+interval '1 hour')", id(), user, digest(token))
 		x("INSERT INTO organization_members(id,organization_id,user_id,role,state) VALUES($1,$2,$3,'member','active')", om, org, user)
 		x("INSERT INTO workspaces(id,organization_id,slug,name,state,key_prefix,next_number,public_reporting) VALUES($1,$2,'test','test','active','T',1,false)", ws, org)
+		x("INSERT INTO credentials(id,user_id,kind,digest,expires_at,organization_id,workspace_id) VALUES($1,$2,'session',$3,now()+interval '1 hour',$4,$5)", id(), user, digest(token), org, ws)
 		x("INSERT INTO workspace_members(id,organization_id,workspace_id,member_id,state) VALUES($1,$2,$3,$4,'active')", wm, org, ws, om)
 		x("INSERT INTO member_roles(id,organization_id,workspace_id,member_id,role) VALUES($1,$2,$3,$4,'workspace_admin')", id(), org, ws, wm)
 		x("INSERT INTO reports(id,organization_id,workspace_id,display_key,reporter_ref,title,description,labels,status,shared,takeover,revision,latest_activity_at) VALUES($1,$2,$3,'T1',$4,'test','test','{}','open',false,false,1,now())", report, org, ws, user)
@@ -119,7 +119,7 @@ func TestIsolatedUpload(t *testing.T) {
 	call("", "", 401)
 	auth = token
 	scope = id()
-	call("", "", 404)
+	call("", "", 403)
 	scope = ws
 	usage := func() object { return call("", "", 200)["categories"].([]any)[0].(object) }
 	if u := usage(); u["enabled"] != false || u["bytes"] != float64(12) {

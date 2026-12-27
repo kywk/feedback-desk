@@ -17,7 +17,7 @@ import (
 	"unicode/utf8"
 
 	"airedale/internal/platform"
-	"airedale/internal/retention"
+
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -25,6 +25,9 @@ import (
 
 type object = map[string]any
 type request struct {
+	platformAdmin                    bool
+	selectedOrg, selectedWS          string
+	cookie                           *http.Cookie
 	rpcID                            any
 	binary                           []byte
 	ctx                              context.Context
@@ -44,6 +47,10 @@ func New(ctx context.Context, p *pgxpool.Pool) (http.Handler, error) {
 	if err := platform.CheckSchema(ctx, p); err != nil {
 		return nil, err
 	}
+	return handler(p), nil
+}
+
+func handler(p *pgxpool.Pool) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", platform.Readiness(p))
 	route := func(pattern, op string, fn endpoint) {
@@ -57,23 +64,15 @@ func New(ctx context.Context, p *pgxpool.Pool) (http.Handler, error) {
 				if q.status == 429 || q.status == 503 {
 					w.Header().Set("Retry-After", "60")
 				}
-				q.output = object{"requestId": q.trace, "code": strconv.Itoa(q.status), "message": http.StatusText(q.status)}
-				if q.rpcID != nil && (q.status == 409 || q.status == 412 || q.status == 422 || q.status == 428) {
-					q.output = object{"jsonrpc": "2.0", "id": q.rpcID, "error": object{"code": -32000 - q.status, "message": http.StatusText(q.status)}}
-					q.status = 200
-				}
-			} else if q.op == "downloadAttachment" {
-				w.Header().Set("Content-Type", "application/octet-stream")
-				w.Header().Set("X-Content-Type-Options", "nosniff")
-				w.Header().Set("Content-Disposition", "attachment")
-				w.Header().Set("ETag", strconv.Quote(digest(string(q.binary))))
-				w.Write(q.binary)
-				return
+				q.output = object{"requestId": q.trace, "code": errorCodes[q.status], "message": http.StatusText(q.status)}
 			} else if r.Method == "GET" || q.etag != "" {
 				if q.etag == "" {
 					q.tag(q.output)
 				}
 				w.Header().Set("ETag", q.etag)
+			}
+			if err == nil && q.cookie != nil {
+				http.SetCookie(w, q.cookie)
 			}
 			w.WriteHeader(q.status)
 			if q.output != nil {
@@ -81,15 +80,12 @@ func New(ctx context.Context, p *pgxpool.Pool) (http.Handler, error) {
 			}
 		})
 	}
-	retention.Register(mux, p)
 	registerAuth(route)
 	registerProjects(route)
-	registerTickets(route)
-	registerConversation(route)
-	registerUploads(route)
-	registerWorkflow(route)
-	return mux, nil
+	return mux
 }
+
+var errorCodes = map[int]string{400: "bad_request", 401: "unauthenticated", 403: "denied", 404: "hidden", 405: "method_not_allowed", 409: "conflict", 412: "stale", 413: "too_large", 422: "invalid", 428: "precondition_required", 429: "rate_limited", 503: "unavailable"}
 
 const workspace = "/api/v1/workspaces/{workspaceId}"
 const ticket = workspace + "/tickets/{ticketId}"
@@ -189,15 +185,16 @@ func (q *request) precondition() {
 	q.etag = ""
 }
 
+var operationKey = regexp.MustCompile(`^[!-~]{1,128}$`)
 var strongTag = regexp.MustCompile(`^"[^"\s]+"$`)
 var uuid = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-fA-F0-9]{12}$")
 
 func (q *request) parse(w http.ResponseWriter) {
 	r := q.r
 	require(r.Method != "HEAD", 405)
-	for _, k := range []string{"workspaceId", "organizationId", "memberId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId"} {
+	for _, k := range []string{"workspaceId", "organizationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId"} {
 		if v := r.PathValue(k); v != "" {
-			require(uuid.MatchString(v), 400)
+			require(uuid7.MatchString(v), 400)
 			r.SetPathValue(k, strings.ToLower(v))
 		}
 	}
@@ -208,8 +205,8 @@ func (q *request) parse(w http.ResponseWriter) {
 	q.key = r.Header.Get("Idempotency-Key")
 	q.match = r.Header.Get("If-Match")
 	require(q.match == "" || strongTag.MatchString(q.match), 400)
-	if r.Method != "GET" && q.op != "reportMcp" {
-		require(strings.TrimSpace(q.key) != "", 400)
+	if r.Method != "GET" {
+		require(operationKey.MatchString(q.key), 400)
 	}
 	query, e := url.ParseQuery(r.URL.RawQuery)
 	require(e == nil, 400)
@@ -230,27 +227,20 @@ func (q *request) parse(w http.ResponseWriter) {
 			require(false, 400)
 		}
 	}
-	if q.op == "uploadContent" {
-		require(r.Header.Get("Content-Type") == "application/octet-stream" && r.Header.Get("Upload-Token") != "", 400)
-		q.binary, e = io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
-		require(e == nil, 413)
-		q.input = object{"digest": digest(string(q.binary))}
-		return
-	}
 	b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
-	require(e == nil && utf8.Valid(b), 400)
-	switch q.op {
-	case "reportMcp", "actOnTicket", "acceptTicket", "inspectTicketAction", "postMessage", "editMessage", "createDraft", "updateDraft", "actOnDraft", "markRead", "startUpload", "completeUpload", "login", "createProject", "updateProject", "setMember", "issueToken", "createTicket", "updateTicket", "createPublicTicket":
+	require(e == nil, 413)
+	require(utf8.Valid(b), 400)
+	if r.Method == "POST" || r.Method == "PUT" {
 		dec := json.NewDecoder(bytes.NewReader(b))
 		q.input = readObject(dec, 0)
 		_, e = dec.Token()
 		require(e == io.EOF, 400)
-	default:
+	} else {
 		require(len(b) == 0, 400)
 	}
 }
 
-// The contract has nested objects and string arrays only.
+// Decode each key once, including nested confirmation policy fields.
 func readObject(d *json.Decoder, depth int) object {
 	t, e := d.Token()
 	require(depth < 6 && e == nil && t == json.Delim('{'), 400)
@@ -258,17 +248,25 @@ func readObject(d *json.Decoder, depth int) object {
 	for d.More() {
 		key, e := d.Token()
 		k, ok := key.(string)
-		require(e == nil && ok && m[k] == nil, 400)
+		_, exists := m[k]
+		require(e == nil && ok && !exists, 400)
 		var raw json.RawMessage
 		require(d.Decode(&raw) == nil, 400)
-		if k == "capabilities" && depth == 1 && raw[0] == '{' {
-			m[k] = object{}
+		if depth == 1 && k == "reminderDays" {
+			var days []int
+			require(raw[0] == '[' && json.Unmarshal(raw, &days) == nil, 400)
+			seen := map[int]bool{}
+			for _, day := range days {
+				require(day > 0 && !seen[day], 400)
+				seen[day] = true
+			}
+			m[k] = days
 			continue
 		}
-		if k == "size" || k == "limit" || (k == "id" && raw[0] != '"') {
-			n, err := strconv.ParseInt(string(raw), 10, 64)
-			require(err == nil && (n > 0 || k == "id"), 400)
-			m[k] = n
+		if depth == 1 && k == "expireAfterDays" {
+			var days *int
+			require(json.Unmarshal(raw, &days) == nil && (days == nil || *days > 0), 400)
+			m[k] = days
 			continue
 		}
 		switch raw[0] {
@@ -313,7 +311,10 @@ func fields(m object, required, optional string) {
 		case "environment", "params", "arguments", "report", "acceptance", "clientInfo", "capabilities":
 			_, ok := v.(object)
 			require(ok, 400)
-		case "shared", "publicReporting":
+		case "confirmationPolicy":
+			policy, ok := v.(object)
+			require(ok && len(policy) == 2 && policy["expireAfterDays"] != nil && policy["reminderDays"] != nil, 400)
+		case "shared", "publicReporting", "autoTriage":
 			_, ok := v.(bool)
 			require(ok, 400)
 		default:

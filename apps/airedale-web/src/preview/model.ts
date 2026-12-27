@@ -189,7 +189,7 @@ export function canResume(s: Space, t: Case) {
     t.tasks.every((a) => ['stopped', 'completed', 'failed'].includes(a.state))
   )
 }
-function dispatch(t: Case) {
+export function dispatch(t: Case) {
   t.controlVersion++
   t.control = 'active'
   t.tasks.unshift(queued())

@@ -120,7 +120,8 @@ test('Vite 預覽及正式模組分離，正式輸出不含情境或切換入口
   for (const preview of [false, true]) {
     const result = await build({
       logLevel: 'silent',
-      build: { write: false, ...(preview ? { rolldownOptions: { input: 'preview.html' } } : {}) },
+      // Exclude Vite's modulepreload fetch so any transport below belongs to the app.
+      build: { write: false, modulePreload: { polyfill: false }, ...(preview ? { rolldownOptions: { input: 'preview.html' } } : {}) },
     })
     const files = result.output
     const chunks = files.filter((f) => f.type === 'chunk')
@@ -133,10 +134,15 @@ test('Vite 預覽及正式模組分離，正式輸出不含情境或切換入口
       modules.some((m) => m.includes('/src/preview/')),
       preview,
     )
-    assert.equal(
-      modules.some((m) => m.endsWith('/src/unified/api.ts')),
-      !preview,
-    )
+    // Desk shares ApiError and UUID checks. Only the release may contain the HTTP client.
+    const code = chunks.map(c => c.code).join('\n')
+    assert.equal(code.includes('/api/v1'), !preview)
+    assert.equal(code.includes('Idempotency-Key'), !preview)
+    assert.equal(/\bfetch\s*\(/.test(code), !preview)
+    if (preview) {
+      assert.doesNotMatch(code, /XMLHttpRequest|WebSocket|EventSource|sendBeacon/)
+      assert.match(files.find(f => f.fileName === 'preview.html').source, /connect-src 'none'/)
+    } else assert.ok(modules.some(m => m.endsWith('/src/unified/api.ts')))
     assert.equal(
       chunks.some((c) => /airedale\.preview|模擬撤權|合成預覽|晨光實驗室|遠山設計|合成檔名/.test(c.code)),
       preview,
@@ -144,7 +150,7 @@ test('Vite 預覽及正式模組分離，正式輸出不含情境或切換入口
   }
 })
 
-test('Vue 合成十情境皆可獨立重置及渲染', async (t) => {
+test('Vue 合成情境皆可獨立重置及渲染', async (t) => {
   const { createServer } = await import('vite')
   const { renderToString } = await import('vue/server-renderer')
   const { h } = await import('vue')
@@ -177,6 +183,7 @@ test('Vue 合成十情境皆可獨立重置及渲染', async (t) => {
     '已送未回重啟',
     '停用 AI',
     '確認候選',
+    '決策演練',
   ]
   for (const [index, label] of labels.entries()) {
     reset(index)

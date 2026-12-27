@@ -1,5 +1,6 @@
 import type { operations } from '@airedale/airedale-client/unified'
 import { ApiError, id, type Schema } from './api.ts'
+import { queues } from './routes.ts'
 import type { PageContext } from './views.ts'
 
 export type Row = Schema['TicketSummary']
@@ -7,6 +8,30 @@ export type FileInfo = Schema['ReportingAttachment']
 type Query = NonNullable<operations['listTickets']['parameters']['query']>
 type Results = operations['listTickets']['responses'][200]['content']['application/json']
 export type Filters = { urgency: '' | 'criticalOrOverdue' | 'overdue' | 'P0' | 'P1'; keyword: string; source: Row['sourceKind'] | ''; unread: boolean; progress: Row['progress'] | '' }
+
+type DecisionPage = operations['listDecisions']['responses'][200]['content']['application/json']
+export type Decision = DecisionPage['items'][number]
+
+export async function decisions(ctx: PageContext, cursor: string | null) {
+  const kind = queues[ctx.page as keyof typeof queues]
+  if (!kind || !ctx.allowed.has(ctx.page)) throw new ApiError(403)
+  const query = new URLSearchParams({ kind, limit: '50' })
+  if (cursor) query.set('cursor', cursor)
+  const { data } = await ctx.request<DecisionPage>('/decisions?' + query)
+  ctx.signal.throwIfAborted()
+  for (const row of data.items) {
+    id(row.ticketId)
+    if (kind !== 'todo' && row.kind !== kind) throw new ApiError(503)
+  }
+  return data
+}
+
+export async function readWorkbench(ctx: PageContext, signal: AbortSignal) {
+  const { data } = await ctx.request<Schema['Workbench']>('/workbench', { signal })
+  signal.throwIfAborted()
+  if (data.workspaceId !== ctx.workspace.workspaceId) throw new ApiError(403)
+  return data
+}
 
 export function initialFilters(filter?: string): Filters {
   return {
@@ -48,7 +73,7 @@ async function all<T extends { visibility: string }>(ctx: PageContext, path: str
   do {
     signal.throwIfAborted()
     const suffix: string = cursor ? '?' + new URLSearchParams({ cursor }) : ''
-    const { data } = await ctx.request<{ items: T[]; nextCursor?: string | null }>(path + suffix)
+    const { data } = await ctx.request<{ items: T[]; nextCursor?: string | null }>(path + suffix, { signal })
     signal.throwIfAborted()
     items.push(...data.items.filter(i => i.visibility === 'public' || (ctx.page !== 'reports' && i.visibility === 'internal')))
     cursor = data.nextCursor ?? ''
@@ -67,7 +92,7 @@ export async function album(ctx: PageContext, ticketId: string, signal: AbortSig
 
 export async function readTicket(ctx: PageContext, ticketId: string, signal: AbortSignal) {
   const path = '/tickets/' + id(ticketId)
-  const { data: ticket, etag } = await ctx.request<Schema['TicketDetail']>(path)
+  const { data: ticket, etag } = await ctx.request<Schema['TicketDetail']>(path, { signal })
   signal.throwIfAborted()
   if (ticket.ticketId !== ticketId || ticket.sourceState === 'deleted') throw new ApiError(404)
   return { ticket, etag }
@@ -79,9 +104,22 @@ export async function readDetail(ctx: PageContext, ticketId: string, signal: Abo
   return { ticket, messages, etag }
 }
 
-export async function markRead(ctx: PageContext, ticket: Schema['TicketDetail'], etag: string) {
+export async function markRead(ctx: PageContext, ticket: Schema['TicketDetail'], etag: string, signal: AbortSignal) {
   const body: Schema['ReportingReadPosition'] = { through: ticket.updatedAt }
   const { data } = await ctx.request<Schema['ReportingReceipt']>('/tickets/' + id(ticket.ticketId) + '/read-position',
-    { method: 'PUT', match: etag, body })
+    { method: 'PUT', match: etag, body, signal })
   if (data.state !== 'recorded') throw new ApiError(409)
+}
+
+// Workspace capabilities can narrow ticket actions, never grant additional ones.
+export function restrictActions(ticket: Schema['TicketDetail'], workbench: Schema['Workbench']) {
+  const required: Partial<Record<Row['allowedActions'][number], Schema['Workbench']['capabilities'][number]>> = {
+    claim: 'assign', assign: 'assign', handoff: 'assign', takeover: 'takeover', reply: 'comment',
+    analyze: 'analyze', retry: 'analyze',
+  }
+  const allowedActions = ticket.allowedActions.filter(action => {
+    const capability = required[action]
+    return !capability || workbench.capabilities.includes(capability)
+  })
+  return { ...ticket, allowedActions }
 }

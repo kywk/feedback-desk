@@ -25,6 +25,9 @@ function suite(name, run) {
         '/organizations': { items: [{ organizationId, state: 'active', name: '組織' }] },
         ['/organizations/' + organizationId + '/workspaces']: { items: [workspace] },
         ['/workspaces/' + workspaceId]: workspace,
+        ['/workspaces/' + workspaceId + '/workbench']: {
+          workspaceId, capabilities: ['assign', 'takeover'], missing: ['ai'], aiConfigured: false,
+        },
       }
       const tickets = Array.from({ length: 50 }, (_, i) => ({
         ticketId: crypto.randomUUID(), displayKey: 'QA-' + i, summary: '案件 ' + i, unread: true,
@@ -41,6 +44,8 @@ function suite(name, run) {
             return route.fulfill({ path: path.join(__dirname, 'dist', pathname === '/' ? 'index.html' : pathname) })
           const key = pathname.slice('/api/v1'.length)
           if (responses[key]) return route.fulfill({ json: responses[key], headers: { ETag: '"session"' } })
+          if (key === '/workspaces/' + workspaceId + '/decisions')
+            return route.fulfill(await respond('/decisions', searchParams, req))
           if (!key.startsWith(root)) return route.abort()
           assert.equal(req.headers().authorization, 'Bearer synthetic')
           const reply = await respond(key.slice(root.length), searchParams, req)

@@ -8,6 +8,8 @@ export const pages = {
   settings: '工作區設定', sources: '整合與來源', system: '系統管理', profile: '個人設定',
 } as const
 export type Page = keyof typeof pages
+export const queues = { todo: 'todo', handoffs: 'handover', reviews: 'review' } as const
+export const deskPages = ['reports', 'tickets', ...Object.keys(queues)]
 export type Destination = { page: Page; ticketId?: string; filter?: string }
 
 export function publicRoute(hash: string) {
@@ -39,7 +41,7 @@ export function resolve(hash: string, space: string, allowed: Set<Page>): Destin
   const [path, query] = hash.split('?')
   const [root, workspaceId, key, ticketId, ...rest] = path.split('/')
   if (root !== '#' || workspaceId !== space || !allowed.has(key as Page) || rest.length) return
-  if (ticketId !== undefined && (!uuid.test(ticketId) || !['reports', 'tickets', 'todo', 'handoffs'].includes(key))) return
+  if (ticketId !== undefined && (!uuid.test(ticketId) || !deskPages.includes(key))) return
   const filter = new URLSearchParams(query).get('filter') ?? undefined
   if (filter && !homeSections(allowed).some(s => s.actions.some(([, target, f]) => target === key && f === filter))) return
   return { page: key as Page, ticketId, filter }

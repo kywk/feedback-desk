@@ -1,16 +1,23 @@
-import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef, type PropType } from 'vue'
+import { defineComponent, h, nextTick, onMounted, onBeforeUnmount, ref, shallowRef, type PropType } from 'vue'
 import { ApiError, type Schema } from './api.ts'
 import { Thread } from './thread.ts'
 import { Acceptance } from './intake.ts'
 import { Album } from './album.ts'
+import { Human } from './human.ts'
+import { Review } from './review.ts'
 import { Analysis } from './analysis.ts'
 import { button, nextStep, publishedSummary, ticketProgress, timeline } from './controls.ts'
-import { markRead, readDetail } from './desk-data.ts'
+import { markRead, readDetail, readWorkbench, restrictActions } from './desk-data.ts'
 import type { PageContext } from './views.ts'
 
 export const sources = { builtin: '內建', jira: 'Jira', gitlab: 'GitLab' }
 export const time = (at: string) => new Date(at).toLocaleString('zh-TW')
 export const unread = () => h('span', { role: 'img', 'aria-label': '未讀', class: 'unread' }, '● ')
+
+const capabilities = {
+  report: '報案', sync: '同步', comment: '留言', assign: '指派', takeover: '接手', analyze: '分析',
+  investigate: '調查', repair: '修復', test: '測試', push: '推送', merge_request: '提出合併請求', manage_sources: '管理來源',
+}
 
 export const Detail = defineComponent({
   props: {
@@ -18,33 +25,49 @@ export const Detail = defineComponent({
     ticketId: { type: String, required: true },
     mode: { type: String as PropType<'詳情' | '面板' | '單頁'>, required: true },
   },
-  emits: ['back', 'switch', 'read', 'changed'],
+  emits: ['back', 'switch', 'read', 'changed', 'denied', 'locked'],
   setup(p, { emit }) {
     const controller = new AbortController()
-    const signal = AbortSignal.any([controller.signal, p.ctx.signal])
+    const lifetime = AbortSignal.any([controller.signal, p.ctx.signal])
+    let cycle = new AbortController()
+    const workbench = shallowRef<Schema['Workbench']>()
     const result = shallowRef<Awaited<ReturnType<typeof readDetail>>>()
     const error = ref('')
     const loading = ref(false)
-    const editing = ref(false)
+    const editing = ref('')
+    function edit(name: string, active: boolean) {
+      if (!active && editing.value !== name) return
+      editing.value = active ? name : ''
+      emit('locked', active)
+    }
     const narrow = matchMedia('(width < 68rem)')
     const collapsed = ref(narrow.matches)
     const resize = () => { collapsed.value = narrow.matches }
     const team = p.ctx.page !== 'reports' && p.ctx.workspace.roles.some(role =>
       role === 'developer' || role === 'reviewer' || role === 'viewer')
+    const operator = team && p.ctx.workspace.roles.some(role => role === 'developer' || role === 'reviewer')
     const notice = ref('')
     const heading = ref<HTMLElement>()
-    const clear = () => { result.value = undefined; notice.value = ''; editing.value = false }
-    signal.addEventListener('abort', clear, { once: true })
+    function clear() {
+      cycle.abort()
+      result.value = workbench.value = undefined
+      notice.value = ''
+      edit(editing.value, false)
+    }
+    lifetime.addEventListener('abort', clear, { once: true })
     function denied() {
       clear()
+      emit('denied')
       error.value = '無法存取此工單，已清除內容。'
     }
 
     async function load(message = '') {
-      if (loading.value || signal.aborted) return
+      if (loading.value || lifetime.aborted) return
       loading.value = true
       error.value = ''
       clear()
+      cycle = new AbortController()
+      const signal = cycle.signal
       try {
         let data = await readDetail(p.ctx, p.ticketId, signal)
         signal.throwIfAborted()
@@ -55,17 +78,25 @@ export const Detail = defineComponent({
           result.value = data
           await nextTick()
           signal.throwIfAborted()
-          await markRead(p.ctx, ticket, etag)
+          await markRead(p.ctx, ticket, etag, signal)
           signal.throwIfAborted()
           emit('read', ticket)
           data = await readDetail(p.ctx, p.ticketId, signal)
           signal.throwIfAborted()
         }
+        if (operator) {
+          const current = await readWorkbench(p.ctx, signal)
+          signal.throwIfAborted()
+          workbench.value = current
+          data.ticket = restrictActions(data.ticket, current)
+        }
         result.value = data
         notice.value = message
       } catch (e) {
+        if (signal.aborted) return
+        if (e instanceof ApiError && [401, 403, 404].includes(e.status)) return denied()
         clear()
-        if (!signal.aborted) error.value = e instanceof ApiError && e.status === 412
+        error.value = e instanceof ApiError && e.status === 412
           ? '案件已更新，請重新讀取。' : '無法讀取工單與對話，請重新讀取。'
       } finally {
         loading.value = false
@@ -82,14 +113,20 @@ export const Detail = defineComponent({
       narrow.addEventListener('change', resize)
       load()
     })
-    onUnmounted(() => {
+    onBeforeUnmount(() => {
       controller.abort()
       narrow.removeEventListener('change', resize)
     })
 
     function body(t: Schema['TicketDetail']) {
-      const shared = { request: p.ctx.request, ticket: t, etag: result.value!.etag,
-        signal, onReload: reload, onDenied: denied }
+      const signal = cycle.signal
+      const base = { ticket: t, etag: result.value!.etag,
+        signal, onReload: (message?: string) => { if (!signal.aborted) reload(message) },
+        onDenied: () => { if (!signal.aborted) denied() } }
+      const shared = { ...base, request: p.ctx.request }
+      const tools = { ...base, ctx: p.ctx, workbench: workbench.value! }
+      const locked = (name: string) => !!editing.value && editing.value !== name
+      const editor = (name: string) => (active: boolean) => { if (!signal.aborted) edit(name, active) }
       const developer = p.ctx.workspace.roles.includes('developer')
       const original = t.original
       return [
@@ -98,14 +135,19 @@ export const Detail = defineComponent({
           ...ticketProgress(t),
         ]),
         nextStep(t),
+        workbench.value && h('div', { class: 'stack' }, [
+          h('p', '可用能力 · ' + (workbench.value.capabilities.map(c => capabilities[c]).join('、') || '目前無可用操作')),
+          h('div', { inert: locked('review') }, [h(Review, { ...tools, onEditing: editor('review') })]),
+          h('div', { inert: locked('human') }, [h(Human, { ...tools, onEditing: editor('human') })]),
+        ]),
         h('div', { class: 'split' }, [
-          h('div', { class: 'stack', inert: editing.value }, [
+          h('div', { class: 'stack', inert: !!editing.value }, [
             h('section', { class: 'panel stack' }, [
               h('h2', '報案原文'), h('strong', original.summary), h('p', original.description),
               original.steps && h('p', '重現步驟 · ' + original.steps),
               original.expectedResult && h('p', '預期結果 · ' + original.expectedResult),
               original.impact && h('p', '影響範圍 · ' + original.impact),
-              !loading.value && t.attachmentCount !== 0 && h(Album, { ctx: p.ctx, ticketId: t.ticketId, onDenied: denied }),
+              !loading.value && t.attachmentCount !== 0 && h(Album, { ctx: p.ctx, ticketId: t.ticketId, onDenied: shared.onDenied }),
             ]),
             publishedSummary(t),
             t.currentReport && h('section', { class: 'panel stack' }, [
@@ -120,8 +162,9 @@ export const Detail = defineComponent({
             h('div', { class: 'stack' }, [
               h('div', '負責人 · ' + (t.assigneeId || '尚未指派')),
               h('div', '來源 · ' + sources[t.sourceKind] + (t.source ? ' · ' + t.source.externalId : '')),
-              team && !loading.value && h(Analysis, { ...shared, key: shared.etag, developer,
-                onEditing: (value: boolean) => { editing.value = value } }),
+              team && !loading.value && h('div', { inert: locked('analysis') }, [
+                h(Analysis, { ...shared, key: shared.etag, developer, onEditing: editor('analysis') }),
+              ]),
               ...timeline(t),
             ]),
           ]),
@@ -138,11 +181,11 @@ export const Detail = defineComponent({
       }, [
         h('div', { class: 'stack' }, [
           h('div', { class: 'row' }, [
-            button('返回清單', () => emit('back'), false, editing.value),
+            button('返回清單', () => emit('back'), false, !!editing.value),
             ...['詳情', '面板', '單頁'].map(m => h('button', {
-              disabled: editing.value, 'aria-pressed': m === p.mode, onClick: () => emit('switch', m),
+              disabled: !!editing.value, 'aria-pressed': m === p.mode, onClick: () => emit('switch', m),
             }, m)),
-            button('重新讀取', () => { if (!editing.value) load() }, false, loading.value || editing.value),
+            button('重新讀取', () => { if (!editing.value) load() }, false, loading.value || !!editing.value),
           ]),
           loading.value && !result.value && h('p', { role: 'status' }, '讀取工單中…'),
           error.value && h('p', { role: 'alert', class: 'notice' }, error.value),

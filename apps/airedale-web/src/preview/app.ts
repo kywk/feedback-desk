@@ -5,6 +5,7 @@ import art from '../brand/login-art.png'
 import mark from '../brand/mark.svg'
 import { Sidebar, groups } from '../unified/navigation.ts'
 import { ReportForm, button, field, progress, select, status, origins, taskLabel } from '../unified/controls.ts'
+import { DecisionPreview } from './decision-preview.ts'
 import { analysis, monitor, review, simulation } from './operations.ts'
 import { lookup, pause, record, seed, submit, supplement, type Case, type Space, type Report } from './model.ts'
 import '../unified/style.css'
@@ -20,6 +21,7 @@ const scenarios = [
   '08 任務監控',
   '09 工作區與 AI',
   '10 知識與報表',
+  '11 人工決策中心',
 ]
 const roles = ['報案人', '工程師', '管理者']
 const key = 'airedale.preview.u104.v1'
@@ -111,7 +113,7 @@ export function reset(index = 0) {
   draft.login = roles[0]
   Object.assign(state, initial())
   state.scenario = scenarios[index]
-  if (!index) return
+  if (!index || index === 10) return
   enter(index < 4 ? roles[0] : index >= 8 ? roles[2] : roles[1])
   go(
     ['', '首頁', '我要報案', '首頁', '全部工單', '全部工單', '待審查', 'AI 任務', '工作區設定', '問題知識'][
@@ -573,8 +575,9 @@ function screen() {
 }
 export const Preview = defineComponent({
   setup() {
-    return () =>
-      state.role
+    return () => state.scenario === scenarios[10]
+      ? h(DecisionPreview, { onExit: () => reset() }, { default: tools })
+      : state.role
         ? h(
             Sidebar,
             {

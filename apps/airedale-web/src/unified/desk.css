@@ -118,3 +118,6 @@ dialog.floating {
   overscroll-behavior: contain;
 }
 .board-move textarea { min-height: 120px }
+.desk .decision { gap: 8px; overflow-wrap: anywhere }
+.decision .ticket-link { justify-self: start; max-width: 100%; white-space: normal }
+.decision p { margin: 0; white-space: pre-wrap }

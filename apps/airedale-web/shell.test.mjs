@@ -230,3 +230,50 @@ test('E04 驗收受理後須重讀，跨單收據不視為成功', async () => {
   const other = acceptanceSender(send, { ...ticket, ticketId: crypto.randomUUID() }, '"v2"', signal)
   await assert.rejects(other({ outcome: 'resolved' }), { status: 403 })
 })
+
+test('決策佇列與單頁共用角色限制，追蹤責任保留實際決策類型', async () => {
+  const { decisions } = await import('./src/unified/desk-data.ts')
+  const ticketId = crypto.randomUUID()
+  for (const [page, kind, role] of [['todo', 'todo', 'developer'], ['handoffs', 'handover', 'developer'], ['reviews', 'review', 'reviewer']]) {
+    const hash = '#/' + space + '/' + page + '/' + ticketId
+    let calls = 0
+    const ctx = { page, signal, allowed: permitted([role], false), request: async path => {
+      calls++
+      assert.equal(path, '/decisions?kind=' + kind + '&limit=50&cursor=a%2Bb')
+      return { data: { items: [{ ticketId, kind: kind === 'todo' ? 'handover' : kind }], nextCursor: 'next' } }
+    } }
+    assert.equal(resolve(hash, space, ctx.allowed).ticketId, ticketId)
+    const data = await decisions(ctx, 'a+b')
+    assert.equal(data.items[0].kind, kind === 'todo' ? 'handover' : kind)
+    assert.equal(data.nextCursor, 'next')
+    for (const denied of ['reporter', 'viewer', 'workspace_admin', role === 'developer' ? 'reviewer' : 'developer']) {
+      const allowed = permitted([denied], false)
+      assert.equal(resolve(hash, space, allowed), undefined)
+      await assert.rejects(decisions({ ...ctx, allowed }, null), { status: 403 })
+    }
+    assert.equal(calls, 1)
+  }
+})
+
+test('拒收錯誤佇列、異區能力與重讀後晚到的結果', async () => {
+  const { decisions, readWorkbench } = await import('./src/unified/desk-data.ts')
+  const scope = new AbortController()
+  const ctx = { page: 'reviews', allowed: permitted(['reviewer'], false), signal: scope.signal,
+    workspace: { workspaceId: space }, request: async path => path === '/workbench'
+      ? { data: { workspaceId: org } } : { data: { items: [{ ticketId: crypto.randomUUID(), kind: 'handover' }] } } }
+  await assert.rejects(decisions(ctx, null), { status: 503 })
+  await assert.rejects(readWorkbench(ctx, signal), { status: 403 })
+  const pending = readWorkbench(ctx, scope.signal)
+  const queue = decisions(ctx, null)
+  scope.abort()
+  await assert.rejects(pending, { name: 'AbortError' })
+  await assert.rejects(queue, { name: 'AbortError' })
+})
+
+test('工作區能力只能縮減單筆授權，停用分析仍可人工接手與停止', async () => {
+  const { restrictActions } = await import('./src/unified/desk-data.ts')
+  const ticket = { allowedActions: ['assign', 'reply', 'takeover', 'analyze', 'retry', 'cancel'] }
+  const limited = restrictActions(ticket, { capabilities: ['takeover', 'repair'] })
+  assert.deepEqual(limited.allowedActions, ['takeover', 'cancel'])
+  assert.equal(ticket.allowedActions.length, 6)
+})

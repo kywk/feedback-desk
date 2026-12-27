@@ -11,18 +11,39 @@ export type Command =
   | { kind: 'publish' | 'discard'; draft: Draft }
   | { kind: 'claim' | 'assign' | 'handoff' | 'takeover' | 'close' | 'reopen' | 'share' | 'request_confirmation' }
 
+export type HumanAction = 'pause' | 'guide' | 'return_ai'
+type Write = Command | { kind: HumanAction }
+
+export function dispatchSettled(t: Ticket) {
+  return t.tasks.every(task => {
+    switch (task.state) {
+      case 'completed':
+      case 'failed': return uuid.test(task.receiptId)
+      case 'stopped': return task.blocked && uuid.test(task.stopReceiptId) && uuid.test(task.releaseReceiptId)
+        && task.stopReceiptId !== task.releaseReceiptId
+      default: return false
+    }
+  })
+}
+
 export function draftBlocked(t: Ticket, draft: Draft) {
   if (draft.origin === 'human') return false
   return t.control !== 'active' || t.progress !== 'waiting_review'
     || t.tasks.some(task => task.state === 'stopping' || task.state === 'reconciling')
 }
 
-export function permitted(t: Ticket, team: boolean, cmd: Command) {
+export function permitted(t: Ticket, team: boolean, cmd: Write) {
   if (t.sourceKind !== 'builtin') return false
   const allowed = (action: Ticket['allowedActions'][number]) => t.allowedActions.includes(action)
   if (cmd.kind === 'reopen') return team && t.sourceState === 'closed' && allowed('reopen')
   if (!['open', 'reopened'].includes(t.sourceState) || t.progress === 'completed') return false
   switch (cmd.kind) {
+    case 'pause': return team && allowed(cmd.kind) && t.control === 'active'
+    case 'guide':
+    case 'return_ai':
+      return team && allowed(cmd.kind) && dispatchSettled(t) && (cmd.kind === 'guide'
+        ? t.control === 'active' || t.control === 'awaiting_human'
+        : t.control === 'paused' || t.control === 'manual_takeover')
     case 'edit':
     case 'withdraw':
       return allowed('reply') && (team ? cmd.message.authorKind === 'team'
@@ -63,7 +84,7 @@ export async function privateRows<K extends keyof PrivatePages>(
 
 export type Input = { body: string; attachmentIds: string[]; assigneeId: string; checked: boolean }
 
-function operation(cmd: Command, input: Input): [string, Options] {
+function operation(cmd: Write, input: Input): [string, Options] {
   const { body, attachmentIds, assigneeId, checked } = input
   const action = cmd.kind
   switch (action) {
@@ -83,6 +104,7 @@ function operation(cmd: Command, input: Input): [string, Options] {
       return ['/drafts/' + id(cmd.draft.draftId) + '/actions', { body: { action } }]
     default: {
       const control: Schema['Control'] = action === 'request_confirmation' ? { action, body, preventAutoClose: checked }
+        : action === 'guide' ? { action, body }
         : action === 'handoff' ? { action, assigneeId: id(assigneeId), body }
         : action === 'assign' ? { action, assigneeId: id(assigneeId) }
         : action === 'share' ? { action, shared: checked } : { action }
@@ -93,7 +115,7 @@ function operation(cmd: Command, input: Input): [string, Options] {
 
 // A lost response may follow a committed write. Only replay this exact snapshot.
 export function prepare(request: WorkspaceRequest, ticket: Ticket, team: boolean, match: string,
-  cmd: Command, input: Input, signal: AbortSignal) {
+  cmd: Write, input: Input, signal: AbortSignal) {
   if (!permitted(ticket, team, cmd)) throw new ApiError(403)
   if (!/^"[^"\s]+"$/.test(match)) throw new ApiError(428)
   const [suffix, options] = operation(cmd, input)

@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 55b6f052e21420b4a03025337efa07c9606d9563f23414c9f790765b62812f9a
+// SHA-256: 3d2d78f61aaf0daa499ef47854eeed404e07386f5bd0f5652392704e33b6fb4f
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -3812,6 +3812,7 @@ export interface components {
             pm?: components["schemas"]["AnalysisPM"];
             rd?: components["schemas"]["AnalysisRD"];
             plan?: components["schemas"]["AnalysisPlan"];
+            engineeringSteps?: components["schemas"]["AnalysisStep"][];
             history: components["schemas"]["AnalysisApproval"][];
         } & (unknown & unknown);
         AnalysisPM: {
@@ -3895,9 +3896,42 @@ export interface components {
             ruleVersion: number;
             deployOrder: number;
         };
+        AnalysisStep: {
+            /** @enum {unknown} */
+            stage: "analysis" | "plan" | "repair" | "diff" | "qa";
+            /** @enum {unknown} */
+            state: "passed" | "failed";
+            taskId: components["schemas"]["AnalysisID"];
+            attemptId: components["schemas"]["AnalysisID"];
+            summary?: components["schemas"]["AnalysisText"];
+            evidenceRefs?: components["schemas"]["AnalysisList"];
+            rootCause?: components["schemas"]["AnalysisText"];
+            diffRefs?: components["schemas"]["AnalysisList"];
+            /** @enum {unknown} */
+            verdict?: "pass" | "changes_requested" | "blocked";
+            findings?: components["schemas"]["AnalysisList"];
+            /** @enum {unknown} */
+            outcome?: "passed" | "failed" | "inconclusive" | "plan";
+            coverage?: components["schemas"]["AnalysisList"];
+            gaps?: components["schemas"]["AnalysisList"];
+            runRefs?: components["schemas"]["AnalysisList"];
+            proofs?: components["schemas"]["AnalysisProof"][];
+        };
+        AnalysisProof: {
+            repositoryId: components["schemas"]["AnalysisID"];
+            attemptId: components["schemas"]["AnalysisID"];
+            status: components["schemas"]["AnalysisText"];
+            diffId?: components["schemas"]["AnalysisID"];
+            reportId?: components["schemas"]["AnalysisID"];
+            diffDigest?: components["schemas"]["AnalysisText"];
+            reportDigest?: components["schemas"]["AnalysisText"];
+            changedPaths?: components["schemas"]["AnalysisList"];
+            passedChecks?: components["schemas"]["AnalysisList"];
+            reclaimed: boolean;
+        };
         AnalysisReview: {
             /** @enum {unknown} */
-            action: "approve" | "reject";
+            action: "approve" | "reject" | "request_changes";
             planId: components["schemas"]["AnalysisID"];
             planRevision: components["schemas"]["AnalysisText"];
             policyRevision: components["schemas"]["AnalysisText"];
@@ -3924,7 +3958,7 @@ export interface components {
         };
         AnalysisRoleRoute: {
             /** @enum {unknown} */
-            role: "pm" | "rd";
+            role: "pm" | "rd" | "reviewer" | "qa";
             priority: number;
             definitionId: components["schemas"]["AnalysisID"];
             enabled: boolean;

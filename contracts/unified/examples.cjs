@@ -220,6 +220,11 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   valid(readAnalysis, analysisView)
   const pm = { classification: 'bug', summary: '合成初判', evidenceRefs: [], nextAction: 'handoff', questions: [] }
   valid(readAnalysis, { ...analysisView, pm })
+  const proof = { repositoryId: id(5), attemptId: id(6), status: 'failed', reclaimed: true, passedChecks: ['unit'] }
+  const step = { stage: 'repair', state: 'failed', taskId: id(7), attemptId: id(6), proofs: [proof] }
+  valid(readAnalysis, { ...analysisView, pm, engineeringSteps: [step] })
+  reject(readAnalysis, { ...analysisView, pm, engineeringSteps: [{ ...step, snapshot: {} }] })
+  reject(readAnalysis, { ...analysisView, pm, engineeringSteps: [{ ...step, proofs: [{ ...proof, patch: 'raw' }] }] })
   for (const risk of ['R0', 'R1', 'R2', 'R3', 'R4']) valid(readAnalysis, { ...analysisView, pm: { ...pm, risk } })
   for (const risk of [null, 0, 'R5']) reject(readAnalysis, { ...analysisView, pm: { ...pm, risk } })
   reject(request('controlTicket'), { action: 'classify', ...grade, origin: 'ai_generated' })

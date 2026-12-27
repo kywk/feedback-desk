@@ -22,7 +22,13 @@ func TestAnalysisPolicyInput(t *testing.T) {
 	if got := validateAnalysisPolicy(decode(withRoute)); len(got) != 1 || got[0]["definitionId"] != def {
 		t.Fatal(got)
 	}
+	for _, role := range []string{"rd", "reviewer", "qa"} {
+		if got := validateAnalysisPolicy(decode(strings.Replace(withRoute, `"pm"`, `"`+role+`"`, 1))); got[0]["role"] != role {
+			t.Fatal(role)
+		}
+	}
 	for _, tc := range []struct{ from, to string }{
+		{`"pm"`, `"developer"`},
 		{`"maxRounds":2`, `"maxRounds":3`}, {`"questionsPerRound":3`, `"questionsPerRound":4`},
 		{`"priority":0`, `"priority":0,"priority":1`}, {`"priority":0`, `"priority":"0"`},
 		{route, route + "," + route}, {`"mode":"collaborative"`, `"mode":"other"`},

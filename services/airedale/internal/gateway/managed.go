@@ -36,13 +36,17 @@ func runModel(ctx context.Context, r Request) (Receipt, error) {
 		Key: func(context.Context) (string, error) { return c.Secret, nil },
 		// Reserve the serialized byte length plus framing before starting inference.
 		Bound: func(_ string, b []byte) (int64, error) { return int64(len(b)) + 128, nil }}
-	job := runtime.Job{Attempt: r.AttemptID, Instruction: instruction, Input: r.Input, Tokens: r.MaxTokens, Currency: cfg.Currency}
+	job := runtime.Job{Attempt: r.AttemptID, Instruction: r.instruction(), Input: r.Input, Tokens: r.MaxTokens, Currency: cfg.Currency}
+	if r.Role != "pm" {
+		cfg.Capabilities = []string{"structured"}
+		job.Required = []string{"structured"}
+	}
 	data, e := cfg.Run(ctx, job, m)
 	if !m.started {
 		return unsent()
 	}
 	out := Receipt{ExecutionRef: r.AttemptID, Tokens: m.tokens, Status: "unknown"}
-	if e != nil || !safeOutput(data, c.Secret) {
+	if e != nil || !r.acceptOutput(data) {
 		return out, ErrUnknown
 	}
 	out.Status, out.Output = "completed", data

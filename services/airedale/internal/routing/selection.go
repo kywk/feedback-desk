@@ -1,4 +1,4 @@
-// Package routing resolves live PM policy within the caller's tenant transaction.
+// Package routing resolves live agent policy within the caller's tenant transaction.
 package routing
 
 import (
@@ -12,7 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var ErrUnavailable = errors.New("no authorized PM route")
+var ErrUnavailable = errors.New("no authorized agent route")
 
 type Candidate struct {
 	DefinitionID  string   `json:"definitionId"`
@@ -30,18 +30,37 @@ type Candidate struct {
 
 type Selection struct {
 	Connection                        gateway.Connection
+	Role, DataLevel                   string
+	RepositoryIDs, Tools              []string
+	AnalysisVersion                   int64
 	DefinitionID, Alias, Name, Mode   string
 	MaxTokens, MaxCost, PolicyVersion int64
 }
 
-// PM receives only approved basic input. No repository or tool context is
-// available at this stage, so never drop those constraints to get a match.
+// Tool grants are narrower than the catalog. Only the repair stage may
+// receive write/test access, even when analysis uses the same RD definition.
+func (c Candidate) permits(role string, caps []string, mode string) bool {
+	if role == "pm" {
+		return c.DataLevel == "basic" && len(c.Tools) == 0 && len(c.RepositoryIDs) == 0
+	}
+	if (role != "rd" && role != "reviewer" && role != "qa") || c.DataLevel != "development" || mode != "execution" ||
+		len(c.RepositoryIDs) == 0 || !slices.Contains(c.Tools, "read") || !slices.Contains(caps, "structured") {
+		return false
+	}
+	for _, tool := range c.Tools {
+		if !slices.Contains(caps, tool) || (tool != "read" && !(role == "rd" && (tool == "modify" || tool == "test"))) {
+			return false
+		}
+	}
+	return true
+}
+
 func (c Candidate) Resolve(ctx context.Context, tx pgx.Tx, role string) (Selection, error) {
-	if c.DataLevel != "basic" || len(c.Tools) != 0 || len(c.RepositoryIDs) != 0 || c.TokenLimit <= 0 || c.CostLimit <= 0 {
+	if c.TokenLimit <= 0 || c.CostLimit <= 0 {
 		return Selection{}, ErrUnavailable
 	}
 	p, err := provider.Resolve(ctx, tx, c.DefinitionID)
-	if err != nil || p.Role != role || (p.Target.Mode != "execution" && p.Target.Mode != "consultation") || !p.Connection.Approved {
+	if err != nil || p.Role != role || (p.Target.Mode != "execution" && p.Target.Mode != "consultation") || !p.Connection.Approved || !c.permits(role, p.Capabilities, p.Target.Mode) {
 		return Selection{}, ErrUnavailable
 	}
 	for _, capability := range c.Capabilities {
@@ -49,7 +68,11 @@ func (c Candidate) Resolve(ctx context.Context, tx pgx.Tx, role string) (Selecti
 			return Selection{}, ErrUnavailable
 		}
 	}
-	return Selection{Connection: p.Connection, DefinitionID: c.DefinitionID, Alias: p.Target.Alias, Name: p.Target.Name, Mode: p.Target.Mode, MaxTokens: c.TokenLimit, MaxCost: c.CostLimit}, nil
+	return Selection{
+		Connection: p.Connection, Role: role, DataLevel: c.DataLevel, RepositoryIDs: c.RepositoryIDs, Tools: c.Tools,
+		DefinitionID: c.DefinitionID, Alias: p.Target.Alias, Name: p.Target.Name, Mode: p.Target.Mode,
+		MaxTokens: c.TokenLimit, MaxCost: c.CostLimit,
+	}, nil
 }
 
 type route struct {
@@ -57,6 +80,8 @@ type route struct {
 	Enabled            bool
 }
 type policy struct {
+	role, stage                string
+	conflicts                  []identity
 	revision, analysis, budget int64
 	candidates                 []Candidate
 	routes                     []route
@@ -66,23 +91,28 @@ type policy struct {
 
 func (p policy) allowed(id string) bool {
 	for _, r := range p.routes {
-		if r.Role == "pm" && r.Enabled && r.DefinitionID == id {
+		if r.Role == p.role && r.Enabled && r.DefinitionID == id {
 			return true
 		}
 	}
 	return false
 }
 
-// The budget row serializes reservations. Read totals in a subsequent
-// statement so READ COMMITTED sees the previous lock holder's charges.
-func load(ctx context.Context, tx pgx.Tx, ticket, attempt string) (policy, error) {
-	var p policy
-	err := tx.QueryRow(ctx, `SELECT b.revision,b.currency,b.max_tokens,b.max_cost FROM agent_budgets b FOR UPDATE`).Scan(&p.budget, &p.currency, &p.tokens, &p.cost)
-	if err != nil {
-		return p, unavailable(err)
+func load(ctx context.Context, tx pgx.Tx, ticket, attempt, role string) (policy, error) {
+	p := policy{role: role}
+	if attempt != "" {
+		err := tx.QueryRow(ctx, `SELECT k.stage,split_part(k.target,':',2) FROM tasks k JOIN task_attempts a ON a.task_id=k.id
+ JOIN tickets t ON t.id=k.ticket_id JOIN reports r ON r.id=t.id
+ WHERE a.id=$1 AND k.ticket_id=$2 FOR SHARE OF r,t,k,a`, attempt, ticket).Scan(&p.role, &p.stage)
+		if err != nil {
+			return p, unavailable(err)
+		}
+		if !validStage(p.role, p.stage) {
+			return p, ErrUnavailable
+		}
 	}
 	var tokenBudget, costBudget int64
-	err = tx.QueryRow(ctx, `SELECT ar.active_version,ar.active,ap.revision,ap.policy->'routes',
+	err := tx.QueryRow(ctx, `SELECT ar.active_version,ar.active,ap.revision,ap.policy->'routes',
  (ap.policy->>'maxParallel')::bigint,(ap.policy->>'tokenBudget')::bigint,
  least((ap.policy->>'costLimit')::numeric*100000000,9223372036854775807)::bigint,
  coalesce(r.issue_type,''),coalesce(ch.definition_id::text,'')
@@ -91,7 +121,7 @@ func load(ctx context.Context, tx pgx.Tx, ticket, attempt string) (policy, error
  JOIN source_bindings sb ON sb.id=s.binding_id AND sb.enabled AND sb.kind='native'
  JOIN workspaces w ON w.id=t.workspace_id AND w.state='active' AND w.auto_triage
  JOIN organizations o ON o.id=t.organization_id AND o.state='active'
- JOIN agent_rules ar ON ar.role='pm' AND ar.phase='pm' AND ar.active_version>0
+ JOIN agent_rules ar ON ar.role=$3 AND ar.phase=ar.role AND ar.active_version>0
  JOIN analysis_policies ap ON (ap.policy->>'enabled')::boolean
  LEFT JOIN agent_choices ch ON ch.ticket_id=t.id AND ch.role=ar.role AND ch.phase=ar.phase
  AND (ch.input_revision,ch.control_version,ch.source_revision)=(t.input_revision,t.control_version,t.source_revision)
@@ -99,15 +129,56 @@ func load(ctx context.Context, tx pgx.Tx, ticket, attempt string) (policy, error
  AND t.id=$1 AND t.control='active' AND NOT t.write_blocked AND t.source_revision=r.revision::text
  AND r.status IN ('open','in_progress','reopened')
  AND ($2='' OR EXISTS(SELECT FROM tasks k JOIN task_attempts a ON a.task_id=k.id
- WHERE k.ticket_id=t.id AND k.stage='pm' AND NOT k.write_blocked AND a.id=nullif($2,'')::uuid
- AND k.target='pm:'||t.control_version||':'||ap.revision
- AND a.holder_ref='pm-worker' AND a.phase IN ('claimed','running','sent_unknown') AND a.lease_until>clock_timestamp()
+ WHERE k.ticket_id=t.id AND k.stage=ar.role AND NOT k.write_blocked AND a.id=nullif($2,'')::uuid
+ AND ((ar.role='pm' AND k.target='pm:'||t.control_version||':'||ap.revision AND a.holder_ref='pm-worker')
+ OR (ar.role<>'pm' AND a.holder_ref='engineering-worker' AND a.attempt<=(ap.policy->>'maxAttempts')::bigint
+ AND EXISTS(SELECT FROM tasks pm WHERE pm.ticket_id=t.id AND pm.stage='pm'
+ AND NOT pm.write_blocked AND pm.target='pm:'||t.control_version||':'||ap.revision
+ AND (pm.round,pm.input_revision,pm.source_revision,pm.binding_version)=(t.round,t.input_revision,t.source_revision,sb.row_version)
+ AND k.target='eng:'||$4||':'||pm.id||':'||ap.revision
+ AND (ar.role='rd' OR EXISTS (
+ SELECT FROM tasks rd JOIN task_attempts ra ON ra.task_id=rd.id
+ JOIN agent_charges rc ON rc.attempt_id=ra.id AND rc.state='settled'
+ WHERE rd.ticket_id=t.id AND rd.stage='rd' AND NOT rd.write_blocked
+ AND rd.target='eng:'||CASE WHEN $4='plan' THEN 'analysis' ELSE 'repair' END||':'||pm.id||':'||ap.revision)))
+ AND ($4<>'repair' OR (ap.policy->>'mode' IN ('controlled_repair','autonomous_repair') AND (ap.policy->>'maxRisk')::int>0))))
+ AND a.phase IN ('claimed','running','sent_unknown') AND a.lease_until>clock_timestamp()
  AND (k.round,k.input_revision,k.control_version,k.source_revision,k.binding_version)=
  (t.round,t.input_revision,t.control_version,t.source_revision,sb.row_version)
  AND (a.control_version,a.source_revision,a.binding_version)=(t.control_version,t.source_revision,sb.row_version)
- AND (ch.policy_version IS NULL OR ch.policy_version=ar.active_version))) FOR SHARE OF ar,ap`, ticket, attempt).Scan(&p.revision, &p.candidates, &p.analysis, &p.routes, &p.parallel, &tokenBudget, &costBudget, &p.issue, &p.manual)
+ AND (ch.policy_version IS NULL OR ch.policy_version=ar.active_version))) FOR SHARE OF ar,ap,sb,w,o,t,r`, ticket, attempt, p.role, p.stage).Scan(&p.revision, &p.candidates, &p.analysis, &p.routes, &p.parallel, &tokenBudget, &costBudget, &p.issue, &p.manual)
 	if err != nil {
 		return p, unavailable(err)
+	}
+	if err := p.remaining(ctx, tx, ticket, attempt, tokenBudget, costBudget); err != nil {
+		return p, err
+	}
+	if p.role != "pm" {
+		// Definitions are role-specific. Compare the underlying target in both
+		// directions so a later repair cannot reuse the plan reviewer's identity.
+		rows, err := tx.Query(ctx, `SELECT DISTINCT d.provider_id,c.alias FROM agent_charges c
+ JOIN agent_definitions d ON d.id=c.definition_id JOIN task_attempts a ON a.id=c.attempt_id
+ JOIN tasks k ON k.id=a.task_id JOIN tickets t ON t.id=k.ticket_id
+ WHERE t.id=$1 AND (k.round,k.input_revision)=(t.round,t.input_revision) AND c.state<>'released'
+ AND (($2='rd' AND k.stage IN ('reviewer','qa')) OR ($2<>'rd' AND k.stage='rd'))`, ticket, p.role)
+		if err != nil {
+			return p, err
+		}
+		p.conflicts, err = pgx.CollectRows(rows, pgx.RowToStructByPos[identity])
+		if err != nil {
+			return p, err
+		}
+	}
+	slices.SortFunc(p.candidates, func(a, b Candidate) int { return cmp.Compare(a.Priority, b.Priority) })
+	return p, nil
+}
+
+// The budget row serializes reservations. Read totals in a subsequent
+// statement so READ COMMITTED sees the previous lock holder's charges.
+func (p *policy) remaining(ctx context.Context, tx pgx.Tx, ticket, attempt string, tokenBudget, costBudget int64) error {
+	err := tx.QueryRow(ctx, `SELECT b.revision,b.currency,b.max_tokens,b.max_cost FROM agent_budgets b FOR UPDATE`).Scan(&p.budget, &p.currency, &p.tokens, &p.cost)
+	if err != nil {
+		return unavailable(err)
 	}
 	var usedTokens, usedCost, ticketTokens, ticketCost, busy int64
 	err = tx.QueryRow(ctx, `SELECT coalesce(sum(coalesce(c.tokens,c.token_limit)),0),
@@ -118,15 +189,14 @@ func load(ctx context.Context, tx pgx.Tx, ticket, attempt string) (policy, error
  FROM agent_charges c JOIN task_attempts a ON a.id=c.attempt_id JOIN tasks k ON k.id=a.task_id
  WHERE c.state<>'released' AND c.attempt_id::text<>$2`, ticket, attempt).Scan(&usedTokens, &usedCost, &ticketTokens, &ticketCost, &busy)
 	if err != nil {
-		return p, err
+		return err
 	}
 	p.tokens = min(p.tokens-usedTokens, tokenBudget-ticketTokens)
 	p.cost = min(p.cost-usedCost, costBudget-ticketCost)
 	if p.tokens <= 0 || p.cost <= 0 || busy >= p.parallel {
-		return p, ErrUnavailable
+		return ErrUnavailable
 	}
-	slices.SortFunc(p.candidates, func(a, b Candidate) int { return cmp.Compare(a.Priority, b.Priority) })
-	return p, nil
+	return nil
 }
 
 func unavailable(err error) error {
@@ -170,6 +240,32 @@ func (p *policy) retry(ctx context.Context, tx pgx.Tx, attempt string) error {
 	return ErrUnavailable
 }
 
+type identity struct{ ProviderID, Alias string }
+
+func validStage(role, stage string) bool {
+	switch role {
+	case "pm":
+		return true // load checks the entire PM target against ticket control
+	case "rd":
+		return stage == "analysis" || stage == "repair"
+	case "reviewer":
+		return stage == "plan" || stage == "diff"
+	case "qa":
+		return stage == "qa"
+	}
+	return false
+}
+
+func (p policy) eligible(s Selection) bool {
+	if slices.Contains(p.conflicts, identity{s.Connection.ProviderID, s.Alias}) {
+		return false
+	}
+	if p.stage == "repair" {
+		return slices.Contains(s.Tools, "modify") && slices.Contains(s.Tools, "test")
+	}
+	return true
+}
+
 func (p policy) choices(ctx context.Context, tx pgx.Tx, automatic bool) []Selection {
 	var out []Selection
 	for _, c := range p.candidates {
@@ -177,10 +273,14 @@ func (p policy) choices(ctx context.Context, tx pgx.Tx, automatic bool) []Select
 			continue
 		}
 		if p.allowed(c.DefinitionID) && c.Currency == p.currency {
-			if s, err := c.Resolve(ctx, tx, "pm"); err == nil && (s.Mode == "execution" || automatic && p.manual == "") {
+			if s, err := c.Resolve(ctx, tx, p.role); err == nil && p.eligible(s) && (s.Mode == "execution" || automatic && p.manual == "") {
 				s.MaxTokens = min(s.MaxTokens, p.tokens)
 				s.MaxCost = min(s.MaxCost, p.cost)
 				s.PolicyVersion = p.revision
+				s.AnalysisVersion = p.analysis
+				if p.role == "rd" && p.stage == "analysis" {
+					s.Tools = []string{"read"}
+				}
 				out = append(out, s)
 			}
 		}
@@ -192,7 +292,11 @@ func (p policy) choices(ctx context.Context, tx pgx.Tx, automatic bool) []Select
 }
 
 func Choices(ctx context.Context, tx pgx.Tx, ticket string) ([]Selection, error) {
-	p, err := load(ctx, tx, ticket, "")
+	return RoleChoices(ctx, tx, ticket, "pm")
+}
+
+func RoleChoices(ctx context.Context, tx pgx.Tx, ticket, role string) ([]Selection, error) {
+	p, err := load(ctx, tx, ticket, "", role)
 	if errors.Is(err, ErrUnavailable) {
 		return nil, nil
 	}

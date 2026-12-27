@@ -198,6 +198,112 @@ func TestRoutingPostgres(t *testing.T) {
 		_, e = routing.Reserve(ctx, q.tx, tid, next)
 		require(errors.Is(e, routing.ErrUnavailable), 409)
 	}))
+
+	// The retry on the other ticket still holds 100 tokens. Leave 120
+	// tokens across all engineering stages, with a tighter per-ticket cap.
+	rd, review, qa, self, repo := id(), id(), id(), id(), id()
+	caps := []string{"text", "structured", "read", "modify", "test"}
+	readonly := caps[:3]
+	target := func(alias string, roles ...string) object {
+		return object{"alias": alias, "name": alias, "roles": roles, "capabilities": caps, "mode": "execution", "state": "available"}
+	}
+	must(scope(func(q *request) {
+		q.exec("UPDATE providers SET enabled=true,catalog=$1 WHERE id=$2", []object{target("builder", "rd", "reviewer"), target("audit", "reviewer"), target("verify", "qa")}, pid)
+		for _, d := range []struct {
+			key, role, alias string
+			capabilities     []string
+		}{
+			{rd, "rd", "builder", caps}, {self, "reviewer", "builder", readonly}, {review, "reviewer", "audit", readonly}, {qa, "qa", "verify", readonly},
+		} {
+			q.exec("INSERT INTO agent_definitions(organization_id,workspace_id,id,provider_id,role,target,instruction_revision,capabilities) VALUES($1,$2,$3,$4,$5,$6,1,$7)", org, ws, d.key, pid, d.role, d.alias, d.capabilities)
+		}
+	}))
+	call("GET", base+"/budget", nil, 200)
+	call("PUT", base+"/budget", object{"currency": "USD", "maxTokens": 250, "maxCost": 400}, 202)
+	policy := call("GET", base+"/analysis-policy", nil, 200)["policy"].(object)
+	routes := []object{}
+	for i, d := range []struct{ role, key string }{{"pm", def}, {"rd", rd}, {"reviewer", self}, {"reviewer", review}, {"qa", qa}} {
+		routes = append(routes, object{"role": d.role, "priority": i, "definitionId": d.key, "enabled": true})
+	}
+	policy["routes"] = routes
+	policy["maxParallel"], policy["tokenBudget"], policy["maxRisk"], policy["mode"] = 2, 110, 2, "controlled_repair"
+	must(scope(func(q *request) { q.exec("UPDATE analysis_policies SET revision=revision+1,policy=$1", policy) }))
+	for role, d := range map[string]string{"rd": rd, "reviewer": review, "qa": qa} {
+		candidate := maps.Clone(c)
+		candidate["definitionId"], candidate["repositoryIds"], candidate["dataLevel"] = d, []string{repo}, "development"
+		candidate["tools"] = []string{"read"}
+		entries := []object{candidate}
+		if role == "rd" {
+			candidate["tools"] = []string{"read", "modify", "test"}
+		}
+		if role == "reviewer" {
+			other := maps.Clone(candidate)
+			other["definitionId"] = self
+			candidate["priority"] = 1
+			entries = []object{other, candidate}
+		}
+		call("GET", rules+"?role="+role+"&phase="+role+"&state=draft", nil, 200)
+		call("POST", rules, object{"role": role, "phase": role, "candidates": entries}, 200)
+		call("POST", rules+"/activate", object{"role": role, "phase": role, "version": 1}, 200)
+	}
+	ticket := call("POST", base+"/tickets", object{"summary": "engineering", "description": "synthetic"}, 202)["resourceId"].(string)
+	endpoint := base + "/tickets/" + ticket + "/agent-selection"
+	choose := func(role, definition string, status int) {
+		call("GET", endpoint, nil, 200)
+		call("POST", endpoint, object{"role": role, "phase": role, "definitionId": definition, "policyVersion": 1}, status)
+	}
+	// Replay in separate transactions to exercise both lock contention
+	// and idempotency after the first transaction commits.
+	twice := func(fn func(*request)) {
+		done := make(chan error, 2)
+		for range 2 {
+			go func() { done <- scope(fn) }()
+		}
+		first, second := <-done, <-done
+		must(first)
+		must(second)
+	}
+	choose("rd", rd, 200)
+	choose("qa", qa, 200)
+	for i, step := range []struct{ role, stage, definition string }{
+		{"rd", "analysis", rd}, {"reviewer", "plan", review}, {"rd", "repair", rd}, {"reviewer", "diff", review}, {"qa", "qa", qa},
+	} {
+		if i == 1 {
+			choose("reviewer", self, 409)
+		}
+		t.Log(step.stage)
+		attemptID, taskID := id(), id()
+		must(scope(func(q *request) {
+			q.exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
+ SELECT k.organization_id,k.workspace_id,$1,k.ticket_id,k.round,k.input_revision,k.source_revision,k.control_version,k.binding_version,$2,'eng:'||$3||':'||k.id||':'||ap.revision
+ FROM tasks k JOIN analysis_policies ap USING(organization_id,workspace_id) WHERE k.ticket_id=$4 AND k.stage='pm'`, taskID, step.role, step.stage, ticket)
+			q.exec(`INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
+ SELECT organization_id,workspace_id,$2,id,1,source_revision,control_version,binding_version,'engineering-worker',now()+interval '1 minute' FROM tasks WHERE id=$1`, taskID, attemptID)
+		}))
+		twice(func(q *request) {
+			s, err := routing.Reserve(ctx, q.tx, ticket, attemptID)
+			check(err)
+			require(s.Role == step.role && s.DefinitionID == step.definition && s.AnalysisVersion > 0 && s.DataLevel == "development" && len(s.RepositoryIDs) == 1 && s.RepositoryIDs[0] == repo, 409)
+			require(s.MaxTokens == min(100, int64(110-20*i)) && (len(s.Tools) == 3) == (step.stage == "repair"), 409)
+		})
+		if i == 0 {
+			choose("rd", rd, 409)
+			must(scope(func(q *request) {
+				q.exec("UPDATE providers SET enabled=false WHERE id=$1", pid)
+				_, err := routing.Reserve(ctx, q.tx, ticket, attemptID)
+				require(errors.Is(err, routing.ErrUnavailable), 409)
+				q.exec("UPDATE providers SET enabled=true WHERE id=$1", pid)
+			}))
+		}
+		twice(func(q *request) {
+			spent := int64(20)
+			check(routing.Settle(ctx, q.tx, attemptID, &spent, &spent))
+		})
+		must(scope(func(q *request) {
+			_, err := routing.Reserve(ctx, q.tx, ticket, attemptID)
+			require(errors.Is(err, routing.ErrUnavailable), 409)
+		}))
+	}
 }
 
 func TestRoutingInvalidCandidates(t *testing.T) {

@@ -13,7 +13,7 @@ func Reserve(ctx context.Context, tx pgx.Tx, ticketID, attemptID string) (Select
 	if attemptID == "" {
 		return Selection{}, ErrUnavailable
 	}
-	p, err := load(ctx, tx, ticketID, attemptID)
+	p, err := load(ctx, tx, ticketID, attemptID, "")
 	if err != nil {
 		return Selection{}, err
 	}
@@ -37,13 +37,14 @@ func Reserve(ctx context.Context, tx pgx.Tx, ticketID, attemptID string) (Select
  policy_version,provider_version,provider_revision,budget_version,analysis_version,token_limit,cost_limit,
  currency,state,alias,parent_ref,subproject_ref)
  SELECT a.organization_id,a.workspace_id,a.id,$2,$3,$4,p.row_version,$5,$6,$7,$8,$9,'reserved',$10,$11,$12
- FROM task_attempts a JOIN providers p ON p.id=$13 WHERE a.id=$1 AND a.phase='claimed'`,
+ FROM task_attempts a JOIN providers p ON p.id=$13 WHERE a.id=$1 AND a.phase='claimed' AND a.lease_until>clock_timestamp()`,
 			attemptID, s.DefinitionID, p.revision, c.Version, p.budget, p.analysis, s.MaxTokens, s.MaxCost, p.currency, s.Alias, c.ParentRef, c.SubprojectRef, c.ProviderID)
 		if err != nil {
 			return Selection{}, err
 		}
 	}
 	err = tx.QueryRow(ctx, `SELECT x.token_limit,x.cost_limit FROM agent_charges x JOIN providers p ON p.id=$13
+ JOIN task_attempts a ON a.id=x.attempt_id AND a.lease_until>clock_timestamp()
  WHERE x.attempt_id=$1 AND x.definition_id=$2 AND x.policy_version=$3 AND x.provider_version=$4
  AND x.provider_revision=p.row_version AND x.budget_version=$5 AND x.analysis_version=$6
  AND x.token_limit<=$7 AND x.cost_limit<=$8 AND x.currency=$9 AND x.state='reserved'
@@ -60,9 +61,9 @@ func Lookup(ctx context.Context, tx pgx.Tx, attemptID string) (Selection, error)
 	var s Selection
 	var pid, parent, sub string
 	var version int64
-	err := tx.QueryRow(ctx, `SELECT x.definition_id,x.alias,x.token_limit,x.cost_limit,x.policy_version,d.provider_id,
+	err := tx.QueryRow(ctx, `SELECT d.role,x.analysis_version,x.definition_id,x.alias,x.token_limit,x.cost_limit,x.policy_version,d.provider_id,
  x.provider_version,x.parent_ref,x.subproject_ref FROM agent_charges x
- JOIN agent_definitions d ON d.id=x.definition_id WHERE x.attempt_id=$1 AND x.state<>'released'`, attemptID).Scan(&s.DefinitionID, &s.Alias, &s.MaxTokens, &s.MaxCost, &s.PolicyVersion, &pid, &version, &parent, &sub)
+ JOIN agent_definitions d ON d.id=x.definition_id WHERE x.attempt_id=$1 AND x.state<>'released'`, attemptID).Scan(&s.Role, &s.AnalysisVersion, &s.DefinitionID, &s.Alias, &s.MaxTokens, &s.MaxCost, &s.PolicyVersion, &pid, &version, &parent, &sub)
 	if err != nil {
 		return Selection{}, unavailable(err)
 	}

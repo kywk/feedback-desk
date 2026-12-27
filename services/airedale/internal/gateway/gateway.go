@@ -1,4 +1,4 @@
-// Package gateway sends a single authorized attempt. The PM owns the durable
+// Package gateway sends a single authorized attempt. The calling worker owns the durable
 // intent, lease and publication. An ambiguous exchange must never be replayed.
 package gateway
 
@@ -123,7 +123,13 @@ func clean(s, secret string) string {
 }
 
 func (Client) Dispatch(ctx context.Context, r Request) (Receipt, error) {
-	if len(r.Input) > 32768 || !uniqueJSON(r.Input) || r.Role != "pm" {
+	if r.Role != "pm" {
+		if !r.engineeringInput() {
+			return unsent()
+		}
+		return send(ctx, r)
+	}
+	if len(r.Input) > 32768 || !uniqueJSON(r.Input) {
 		return unsent()
 	}
 	var data map[string]string

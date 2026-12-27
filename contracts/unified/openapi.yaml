@@ -16491,6 +16491,11 @@ components:
           $ref: "#/components/schemas/AnalysisRD"
         plan:
           $ref: "#/components/schemas/AnalysisPlan"
+        engineeringSteps:
+          type: array
+          maxItems: 5
+          items:
+            $ref: "#/components/schemas/AnalysisStep"
         history:
           type: array
           items:
@@ -16860,6 +16865,68 @@ components:
         deployOrder:
           type: integer
           minimum: 0
+    AnalysisStep:
+      type: object
+      additionalProperties: false
+      required: [stage, state, taskId, attemptId]
+      properties:
+        stage:
+          enum: [analysis, plan, repair, diff, qa]
+        state:
+          enum: [passed, failed]
+        taskId:
+          $ref: "#/components/schemas/AnalysisID"
+        attemptId:
+          $ref: "#/components/schemas/AnalysisID"
+        summary:
+          $ref: "#/components/schemas/AnalysisText"
+        evidenceRefs:
+          $ref: "#/components/schemas/AnalysisList"
+        rootCause:
+          $ref: "#/components/schemas/AnalysisText"
+        diffRefs:
+          $ref: "#/components/schemas/AnalysisList"
+        verdict:
+          enum: [pass, changes_requested, blocked]
+        findings:
+          $ref: "#/components/schemas/AnalysisList"
+        outcome:
+          enum: [passed, failed, inconclusive, plan]
+        coverage:
+          $ref: "#/components/schemas/AnalysisList"
+        gaps:
+          $ref: "#/components/schemas/AnalysisList"
+        runRefs:
+          $ref: "#/components/schemas/AnalysisList"
+        proofs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnalysisProof"
+    AnalysisProof:
+      type: object
+      additionalProperties: false
+      required: [repositoryId, attemptId, status, reclaimed]
+      properties:
+        repositoryId:
+          $ref: "#/components/schemas/AnalysisID"
+        attemptId:
+          $ref: "#/components/schemas/AnalysisID"
+        status:
+          $ref: "#/components/schemas/AnalysisText"
+        diffId:
+          $ref: "#/components/schemas/AnalysisID"
+        reportId:
+          $ref: "#/components/schemas/AnalysisID"
+        diffDigest:
+          $ref: "#/components/schemas/AnalysisText"
+        reportDigest:
+          $ref: "#/components/schemas/AnalysisText"
+        changedPaths:
+          $ref: "#/components/schemas/AnalysisList"
+        passedChecks:
+          $ref: "#/components/schemas/AnalysisList"
+        reclaimed:
+          type: boolean
     AnalysisReview:
       type: object
       additionalProperties: false
@@ -16874,6 +16941,7 @@ components:
           enum:
             - approve
             - reject
+            - request_changes
         planId:
           $ref: "#/components/schemas/AnalysisID"
         planRevision:
@@ -16948,6 +17016,8 @@ components:
           enum:
             - pm
             - rd
+            - reviewer
+            - qa
         priority:
           type: integer
           minimum: 0

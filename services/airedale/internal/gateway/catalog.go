@@ -52,7 +52,10 @@ func (Client) Discover(ctx context.Context, c Connection) (Catalog, error) {
 }
 
 func target(alias, name string) Target {
-	return Target{Alias: alias, Name: name, State: "available", Mode: "execution", Roles: []string{"pm"}, Capabilities: []string{"text", "structured"}}
+	// Engineering tools belong to the authorized workflow and isolated runner.
+	// Catalog capabilities never grant a model direct access to those tools.
+	return Target{Alias: alias, Name: name, State: "available", Mode: "execution",
+		Roles: []string{"pm", "rd", "reviewer", "qa"}, Capabilities: []string{"text", "structured", "read", "modify", "test"}}
 }
 
 func catalog(ctx context.Context, c Connection, bind bool) (Catalog, error) {
@@ -93,7 +96,7 @@ func catalog(ctx context.Context, c Connection, bind bool) (Catalog, error) {
 		}
 		t := target("agent", clean(card.Name, c.Secret))
 		t.CardDigest = fmt.Sprintf("sha256:%x", sha256.Sum256(card.Raw))
-		t.Mode, t.Capabilities = "consultation", []string{"text"}
+		t.Mode, t.Capabilities, t.Roles = "consultation", []string{"text"}, []string{"pm"}
 		out.Targets = append(out.Targets, t)
 	case "corgi":
 		return directory(ctx, c, src, bind)

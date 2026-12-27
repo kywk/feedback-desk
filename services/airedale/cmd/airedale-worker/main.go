@@ -1,4 +1,4 @@
-// Command airedale-worker reconciles and executes PM work in one workspace.
+// Command airedale-worker reconciles and executes PM and engineering work in one workspace.
 package main
 
 import (
@@ -42,6 +42,9 @@ func main() {
 		}
 		if err := automation.RunPM(ctx, pool, scope); err != nil && ctx.Err() == nil {
 			log.Print("PM processing failed")
+		}
+		if err := automation.RunEngineering(ctx, pool, scope); err != nil && ctx.Err() == nil {
+			log.Print("engineering processing failed")
 		}
 		select {
 		case <-ctx.Done():

@@ -122,7 +122,7 @@ func agentRules(q *request) {
  DO UPDATE SET revision=excluded.revision,draft=excluded.draft`, q.org, q.ws, role, phase, revision, draft)
 	} else {
 		version := routeNumber(q.input, "version")
-		require(version > 0, 400)
+		require(version > 0 && phase == role, 400)
 		require(version == revision && version > active, 409)
 		priorities := map[int64]bool{}
 		defs := map[string]bool{}
@@ -186,6 +186,7 @@ func ticketAgents(q *request) {
 	require(len(q.query) == 0, 400)
 	tid := q.r.PathValue("ticketId")
 	current := q.readTicket(tid)
+	roles := []string{"pm", "rd", "reviewer", "qa"}
 	if write {
 		if q.replay(tid) {
 			q.readTicket(tid)
@@ -193,34 +194,44 @@ func ticketAgents(q *request) {
 		}
 		q.precondition()
 		requireOpenReport(current)
-		require(len(q.input) == 4 && q.input["role"] == "pm" && q.input["phase"] == "pm", 400)
+		role, _ := q.input["role"].(string)
+		choices([]string{role}, "pm rd reviewer qa")
+		require(len(q.input) == 4 && q.input["phase"] == role, 400)
+		roles = []string{role}
 		registryID(q.input["definitionId"])
 		require(routeNumber(q.input, "policyVersion") > 0, 400)
 	}
-	var busy bool
-	check(q.row(`SELECT EXISTS(SELECT FROM tasks k JOIN task_attempts a ON a.task_id=k.id
- WHERE k.ticket_id=$1 AND k.stage='pm' AND (a.phase NOT IN ('not_sent','released','completed')
- OR (a.phase='completed' AND (k.input_revision,k.control_version)=(t.input_revision,t.control_version)))) FROM tickets t WHERE t.id=$1`, tid).Scan(&busy))
 	items := []object{}
-	if !busy {
-		options, err := routing.Choices(q.ctx, q.tx, tid)
+	for _, role := range roles {
+		var busy bool
+		check(q.row(`SELECT EXISTS(SELECT FROM tasks k JOIN task_attempts a ON a.task_id=k.id
+ WHERE k.ticket_id=$1 AND k.stage=$2 AND (a.phase NOT IN ('not_sent','released','completed')
+ OR ($2='pm' AND a.phase='completed' AND (k.input_revision,k.control_version)=(t.input_revision,t.control_version)))) FROM tickets t WHERE t.id=$1`, tid, role).Scan(&busy))
+		if busy {
+			continue
+		}
+		options, err := routing.RoleChoices(q.ctx, q.tx, tid, role)
 		check(err)
 		for _, s := range options {
-			items = append(items, object{"role": "pm", "phase": "pm", "definitionId": s.DefinitionID, "name": s.Name,
-				"dataLevel": "basic", "mode": "execution", "policyVersion": s.PolicyVersion})
+			items = append(items, object{"role": role, "phase": role, "definitionId": s.DefinitionID, "name": s.Name,
+				"dataLevel": s.DataLevel, "mode": "execution", "policyVersion": s.PolicyVersion})
 			if write && s.DefinitionID == q.input["definitionId"] && s.PolicyVersion == q.input["policyVersion"] {
 				// Bump the ticket ETag. A blocked task cannot be reused, and
 				// its target is unique for the old control and policy versions.
-				q.exec(`UPDATE tickets t SET control_version=control_version+CASE WHEN EXISTS(
+				q.exec(`UPDATE tickets t SET control_version=control_version+CASE WHEN $2='pm' AND EXISTS(
  SELECT FROM tasks k WHERE k.ticket_id=t.id AND k.stage='pm' AND k.write_blocked
  AND (k.input_revision,k.control_version)=(t.input_revision,t.control_version))
- THEN 1 ELSE 0 END WHERE t.id=$1`, tid)
+ THEN 1 ELSE 0 END WHERE t.id=$1`, tid, role)
 				q.exec(`INSERT INTO agent_choices(organization_id,workspace_id,ticket_id,role,phase,definition_id,policy_version,input_revision,control_version,source_revision)
- SELECT organization_id,workspace_id,id,'pm','pm',$2,$3,input_revision,control_version,source_revision FROM tickets WHERE id=$1
+ SELECT organization_id,workspace_id,id,$4,$4,$2,$3,input_revision,control_version,source_revision FROM tickets WHERE id=$1
  ON CONFLICT(organization_id,workspace_id,ticket_id,role,phase) DO UPDATE SET definition_id=excluded.definition_id,
- policy_version=excluded.policy_version,input_revision=excluded.input_revision,control_version=excluded.control_version,source_revision=excluded.source_revision`, tid, s.DefinitionID, s.PolicyVersion)
-				q.enqueuePM(tid)
-				q.output = object{"reason": "已指定初判助手", "mode": "execution"}
+ policy_version=excluded.policy_version,input_revision=excluded.input_revision,control_version=excluded.control_version,source_revision=excluded.source_revision`, tid, s.DefinitionID, s.PolicyVersion, role)
+				reason := "已指定工程助手"
+				if role == "pm" {
+					q.enqueuePM(tid)
+					reason = "已指定初判助手"
+				}
+				q.output = object{"reason": reason, "mode": "execution"}
 				q.finish(false)
 				q.readTicket(tid)
 				return

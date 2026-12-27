@@ -36,7 +36,7 @@ func validateAnalysisPolicy(m object) []object {
 	seen := map[string]bool{}
 	for _, r := range routes {
 		role, _ := r["role"].(string)
-		choices([]string{role}, "pm rd")
+		choices([]string{role}, "pm rd reviewer qa")
 		def := registryID(r["definitionId"])
 		n, ok := r["priority"].(int64)
 		_, flag := r["enabled"].(bool)
@@ -67,9 +67,10 @@ func analysisPolicy(q *request) {
 	}
 	q.precondition()
 	for _, r := range validateAnalysisPolicy(q.input) {
-		var role string
-		check(q.row("SELECT role FROM agent_definitions WHERE id=$1 FOR SHARE", r["definitionId"]).Scan(&role))
-		require(role == r["role"], 422)
+		var allowed bool
+		check(q.row(`SELECT role=$2 AND (role='pm' OR capabilities @> ARRAY['text','structured','read'])
+ FROM agent_definitions WHERE id=$1 FOR SHARE`, r["definitionId"], r["role"]).Scan(&allowed))
+		require(allowed, 422)
 	}
 	q.exec(`INSERT INTO analysis_policies(organization_id,workspace_id,revision,policy)
  VALUES($1,$2,1,$3) ON CONFLICT(organization_id,workspace_id)
@@ -81,7 +82,7 @@ func analysisPolicy(q *request) {
 
 // Only expose the latest assessment for this input. A public reply advances
 // the source revision without changing the report input.
-const latestAssessment = `SELECT p.result,p.decision,split_part(k.target,':',3) AS policy_revision
+const latestAssessment = `SELECT p.task_id,p.attempt_id,p.result,p.decision,split_part(k.target,':',3) AS policy_revision
  FROM pm_results p JOIN tasks k ON k.id=p.task_id
  WHERE p.ticket_id=v.id AND k.input_revision=v.input_revision AND k.round=v.round
  ORDER BY p.created_at DESC,p.task_id DESC LIMIT 1`
@@ -100,11 +101,12 @@ const appliedClassification = `coalesce(manual.override,CASE WHEN a.result->'cla
 
 func readAnalysis(q *request) {
 	q.engineer()
-	q.output = q.one(`SELECT jsonb_strip_nulls(jsonb_build_object('ticketId',v.id,'inputRevision',v.input_revision,
+	var steps []analysisStep
+	check(q.row(`SELECT jsonb_strip_nulls(jsonb_build_object('ticketId',v.id,'inputRevision',v.input_revision,
  'sourceRevision',v.source_revision,'mode',coalesce(ap.policy->>'mode','collaborative'),
  'policyRevision',coalesce(nullif(a.policy_revision,''),ap.revision::text,'0'),
  'deliveredRounds',(SELECT count(*) FROM pm_publications WHERE ticket_id=v.id AND kind='ask'),
- 'history','[]'::jsonb,
+ 'history',`+analysisHistory+`,
  'pm',(a.result->'pm') || jsonb_build_object('risk',a.result->'risk'),
  'suggestedClassification',a.result->'classification',
  'appliedClassification',`+appliedClassification+`,
@@ -112,7 +114,8 @@ func readAnalysis(q *request) {
  'gaps',CASE WHEN NOT w.auto_triage OR ap.policy->>'enabled'='false' THEN '["初判已停用，請人工處理"]'::jsonb
  WHEN a.result IS NOT NULL THEN coalesce(a.result->'missingTools','[]'::jsonb)
  WHEN EXISTS(SELECT FROM tasks k WHERE k.ticket_id=v.id AND k.stage='pm' AND k.input_revision=v.input_revision AND NOT k.write_blocked)
- THEN '[]'::jsonb ELSE '["尚無初判，可由人工處理"]'::jsonb END))
+ THEN '[]'::jsonb ELSE '["尚無初判，可由人工處理"]'::jsonb END)),`+analysisSteps+`
  FROM tickets v JOIN workspaces w ON w.id=v.workspace_id LEFT JOIN analysis_policies ap ON ap.workspace_id=w.id
- `+classificationJoin+` WHERE v.id=$1`, q.r.PathValue("ticketId"))
+ `+classificationJoin+` WHERE v.id=$1`, q.r.PathValue("ticketId")).Scan(&q.output, &steps))
+	projectAnalysis(q.output, steps)
 }

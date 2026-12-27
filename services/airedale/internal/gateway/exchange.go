@@ -68,7 +68,11 @@ func (r Request) ref(id string) string {
 		return ""
 	}
 	c := r.Connection
-	scope, _ := json.Marshal([]any{c.OrganizationID, c.WorkspaceID, c.ProviderID, c.GrantID, c.Version, c.Endpoint, c.SubprojectRef, r.Alias, r.AttemptID, id})
+	fields := []any{c.OrganizationID, c.WorkspaceID, c.ProviderID, c.GrantID, c.Version, c.Endpoint, c.SubprojectRef, r.Alias, r.AttemptID, id}
+	if r.Role != "pm" {
+		fields = append(fields, r.Role, r.DefinitionID)
+	}
+	scope, _ := json.Marshal(fields)
 	return fmt.Sprintf("%x.%s", sha256.Sum256(scope), id)
 }
 
@@ -80,6 +84,10 @@ func exchange(ctx context.Context, r Request, op string) (Receipt, error) {
 	if !c.valid() || !segment.MatchString(r.AttemptID) || c.ProviderID == "" {
 		return unknown(r.ExecutionRef)
 	}
+	if r.Role != "pm" && (c.Kind != "corgi" || !engineeringRole(r.Role) || r.DefinitionID == "" ||
+		op == "query" && (r.MaxTokens <= 0 || !r.engineeringInput())) {
+		return unknown(r.ExecutionRef)
+	}
 	api, target, e := connect(ctx, r, sending)
 	if e != nil {
 		if sending {
@@ -89,7 +97,7 @@ func exchange(ctx context.Context, r Request, op string) (Receipt, error) {
 	}
 	var result rudy.Result
 	if sending {
-		req := rudy.Request{RequestID: r.AttemptID, MessageID: r.AttemptID, Instruction: instruction, Input: rudy.Input{JSON: r.Input}}
+		req := rudy.Request{RequestID: r.AttemptID, MessageID: r.AttemptID, Instruction: r.instruction(), Input: rudy.Input{JSON: r.Input}}
 		if c.Kind == "external" {
 			req.Input = rudy.Input{Text: string(r.Input)}
 		}
@@ -145,7 +153,7 @@ func exchange(ctx context.Context, r Request, op string) (Receipt, error) {
 			out.Status, out.Draft = "draft", clean(result.Text, c.Secret)
 			return out, nil
 		}
-		if ref == "" || result.Verification.Receipt.Status != rudy.Verified || !trustedReceipt(c, result) || !safeOutput(result.RawOutput, c.Secret) {
+		if ref == "" || result.Verification.Receipt.Status != rudy.Verified || !trustedReceipt(c, result) || !r.acceptOutput(result.RawOutput) {
 			return unknown(ref)
 		}
 		i, o := result.Usage.InputTokens.Value, result.Usage.OutputTokens.Value

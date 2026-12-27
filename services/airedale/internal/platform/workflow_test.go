@@ -175,4 +175,25 @@ func TestWorkflow(t *testing.T) {
 	exec("UPDATE source_bindings SET enabled=false WHERE id=$1", binding)
 	deny("23514", `INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
         VALUES($1,$2,$3,$4,1,'i2','r1',3,2,'review','project')`, o, w, NewID(), ticket)
+
+	pending := NewID()
+	exec(`INSERT INTO reports(id,organization_id,workspace_id,display_key,reporter_ref,title,description,labels,status,shared,takeover,revision,latest_activity_at)
+        VALUES($1,$2,$3,'WF-2','ref','title','original','{}','open',false,false,1,now())`, pending, o, w)
+	// A private message can touch row_version without a public revision.
+	exec("UPDATE reports SET revision=revision WHERE id=$1", pending)
+	deny("23514", "UPDATE reports SET takeover=true WHERE id=$1", pending)
+	deny("23514", "UPDATE reports SET revision=3 WHERE id=$1", pending)
+	exec("UPDATE reports SET status='waiting',confirmation_started_at=now(),revision=2 WHERE id=$1", pending)
+	deny("23514", "UPDATE reports SET revision=1 WHERE id=$1", pending)
+	const remind = "UPDATE reports SET reminded_days=$2,revision=revision+1 WHERE id=$1"
+	exec(remind, pending, []int32{3})
+	deny("23514", remind, pending, []int32{3, 3})
+	deny("23514", remind, pending, []int32{7})
+	deny("23514", remind, pending, []int32{3, 0})
+	exec(remind, pending, []int32{3, 7})
+	exec("UPDATE reports SET auto_close_blocked=true,revision=revision+1 WHERE id=$1", pending)
+	const expire = "UPDATE reports SET status='expired',completed_at=now(),confirmation_started_at=NULL,revision=revision+1 WHERE id=$1"
+	deny("23514", expire, pending)
+	exec("UPDATE reports SET auto_close_blocked=false,revision=revision+1 WHERE id=$1", pending)
+	exec(expire, pending)
 }

@@ -115,6 +115,7 @@ if [ "${1-verify}" = verify ]; then verify; fi
 check verify /work/candidate.json
 local_docker exec -w /checks/internal/platform -e TMPDIR=/work -e AIREDALE_SYNTHETIC=1 -e DB_MANIFEST=/work/candidate.json \
     "$pg" /checks/platform.test -test.v
+sql < db/notifications.sql
 local_docker restart "$pg"
 ready
 migrate

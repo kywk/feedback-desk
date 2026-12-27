@@ -285,6 +285,9 @@ CREATE TABLE reports (
     shared boolean NOT NULL,
     assignee_id uuid,
     takeover boolean NOT NULL,
+    confirmation_started_at timestamptz,
+    reminded_days integer[] NOT NULL DEFAULT '{}',
+    auto_close_blocked boolean NOT NULL DEFAULT false,
     revision bigint NOT NULL,
     latest_activity_at timestamptz NOT NULL,
     completed_at timestamptz,
@@ -373,6 +376,7 @@ CREATE TABLE handoff_notes (
     workspace_id uuid NOT NULL,
     report_id uuid NOT NULL,
     author_id uuid NOT NULL,
+    assignee_id uuid,
     body text NOT NULL
 );
 
@@ -615,6 +619,8 @@ CREATE UNIQUE INDEX ON reports (organization_id, workspace_id, display_key);
 CREATE INDEX ON reports (organization_id, workspace_id, status, latest_activity_at, id) WHERE deleted_at IS NULL;
 CREATE INDEX ON reports (organization_id, workspace_id, reporter_id);
 CREATE INDEX ON reports (organization_id, workspace_id, assignee_id);
+CREATE INDEX ON reports (organization_id, workspace_id, id)
+    WHERE status = 'waiting' AND deleted_at IS NULL AND confirmation_started_at IS NOT NULL;
 ALTER TABLE reports
     ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
     ADD CHECK (display_key ~ '[^[:space:]]'),
@@ -628,7 +634,10 @@ ALTER TABLE reports
     ADD CHECK (environment_version ~ '[^[:space:]]'),
     ADD CHECK (page_url ~ '[^[:space:]]'),
     ADD CHECK (category ~ '[^[:space:]]'),
-    ADD CHECK (status IN ('open', 'in_progress', 'waiting', 'resolved', 'closed', 'reopened', 'deleted')),
+    ADD CHECK (status IN ('open', 'in_progress', 'waiting', 'resolved', 'closed', 'expired', 'reopened', 'deleted')),
+    ADD CHECK (confirmation_started_at IS NULL OR status = 'waiting'),
+    ADD CHECK (status <> 'expired' OR completed_at IS NOT NULL),
+    ADD CHECK (array_ndims(reminded_days) = 1 AND 0 < ALL(reminded_days)),
     ADD CHECK (revision > 0),
     ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
     ADD FOREIGN KEY (organization_id, workspace_id, reporter_id) REFERENCES workspace_members (organization_id, workspace_id, id),
@@ -703,6 +712,7 @@ CREATE UNIQUE INDEX ON handoff_notes (organization_id, workspace_id, id);
 CREATE INDEX ON handoff_notes (organization_id, workspace_id, report_id, created_at);
 CREATE INDEX ON handoff_notes (organization_id, workspace_id, author_id);
 ALTER TABLE handoff_notes
+    ADD FOREIGN KEY (organization_id, workspace_id, assignee_id) REFERENCES workspace_members (organization_id, workspace_id, id),
     ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
     ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
     ADD FOREIGN KEY (organization_id, workspace_id, report_id) REFERENCES reports (organization_id, workspace_id, id),
@@ -715,7 +725,7 @@ CREATE INDEX ON report_events (organization_id, workspace_id, report_id, message
 ALTER TABLE report_events
     ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
     ADD CHECK (revision > 0),
-    ADD CHECK (kind IN ('ticket.created', 'ticket.updated', 'ticket.reopened', 'ticket.closed', 'ticket.deleted', 'comment.created', 'comment.updated', 'comment.deleted', 'analysis.requested')),
+    ADD CHECK (kind IN ('ticket.created', 'ticket.updated', 'ticket.reopened', 'ticket.reminded', 'ticket.closed', 'ticket.deleted', 'comment.created', 'comment.updated', 'comment.deleted', 'analysis.requested')),
     ADD CHECK (actor_ref ~ '[^[:space:]]'),
     ADD CHECK (sequence > 0),
     ADD CHECK (jsonb_typeof(payload) = 'object'),
@@ -1303,6 +1313,65 @@ CREATE TABLE source_refs (
         REFERENCES reports (organization_id, workspace_id, id)
 );
 
+-- A subscription cannot borrow another member's endpoint or API token.
+CREATE UNIQUE INDEX ON api_tokens (organization_id, workspace_id, member_id, id);
+CREATE TABLE notification_endpoints (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    member_id uuid NOT NULL,
+    url text NOT NULL CHECK (url ~ '[^[:space:]]'),
+    secret_ref text NOT NULL CHECK (secret_ref ~ '[^[:space:]]'),
+    approved boolean NOT NULL DEFAULT false,
+    verified boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, member_id, id),
+    FOREIGN KEY (organization_id, workspace_id, member_id) REFERENCES workspace_members (organization_id, workspace_id, id)
+);
+
+CREATE TABLE subscriptions (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    member_id uuid NOT NULL,
+    token_id uuid,
+    endpoint_id uuid NOT NULL,
+    enabled boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    FOREIGN KEY (organization_id, workspace_id, member_id, endpoint_id)
+        REFERENCES notification_endpoints (organization_id, workspace_id, member_id, id),
+    FOREIGN KEY (organization_id, workspace_id, member_id, token_id)
+        REFERENCES api_tokens (organization_id, workspace_id, member_id, id)
+);
+CREATE UNIQUE INDEX ON subscriptions (organization_id, workspace_id, member_id, endpoint_id) WHERE enabled;
+
+CREATE TABLE notifications (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    subscription_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    revision bigint NOT NULL CHECK (revision > 0),
+    occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','delivered','quarantined')),
+    attempts integer NOT NULL DEFAULT 0 CHECK (attempts >= 0),
+    next_attempt_at timestamptz NOT NULL DEFAULT now(),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, subscription_id, ticket_id, revision),
+    FOREIGN KEY (organization_id, workspace_id, subscription_id) REFERENCES subscriptions,
+    FOREIGN KEY (organization_id, workspace_id, ticket_id) REFERENCES reports (organization_id, workspace_id, id)
+);
+CREATE INDEX ON notifications (organization_id, workspace_id, next_attempt_at, id) WHERE state = 'pending';
+
 CREATE TABLE tickets (
     organization_id uuid NOT NULL,
     workspace_id uuid NOT NULL,
@@ -1403,16 +1472,45 @@ DECLARE
     tbl text;
     predicate text := 'organization_id = scope_id(''organization_id'') AND workspace_id = scope_id(''workspace_id'') AND scope_id(''user_id'') IS NOT NULL';
 BEGIN
-    FOREACH tbl IN ARRAY ARRAY['source_bindings','source_refs','tickets','tasks','task_attempts'] LOOP
+    FOREACH tbl IN ARRAY ARRAY['source_bindings','source_refs','tickets','tasks','task_attempts',
+                               'notification_endpoints','subscriptions','notifications'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
         EXECUTE format('CREATE POLICY tenant ON %I TO airedale_app USING (%s) WITH CHECK (%s)', tbl, predicate, predicate);
-        IF tbl IN ('source_bindings','tickets','task_attempts') THEN
+        IF tbl IN ('source_bindings','tickets','task_attempts','notification_endpoints','subscriptions','notifications') THEN
             EXECUTE format('CREATE TRIGGER version BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION bump_version()', tbl);
         END IF;
     END LOOP;
 END
 $$;
+
+-- Internal activity may bump row_version alone. Public workflow transitions
+-- must advance the report revision exactly once under the caller's row lock.
+CREATE FUNCTION guard_report() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF cardinality(NEW.reminded_days) <> (SELECT count(DISTINCT d) FROM unnest(NEW.reminded_days) d) THEN
+        RAISE EXCEPTION 'invalid reminder days' USING ERRCODE = '23514';
+    END IF;
+    IF TG_OP = 'UPDATE' THEN
+        IF NEW.revision NOT BETWEEN OLD.revision AND OLD.revision + 1
+           OR (NEW.revision = OLD.revision AND NEW IS DISTINCT FROM OLD) THEN
+            RAISE EXCEPTION 'stale report revision' USING ERRCODE = '23514';
+        END IF;
+        IF NEW.confirmation_started_at IS NOT NULL AND
+           ((NEW.confirmation_started_at IS DISTINCT FROM OLD.confirmation_started_at AND cardinality(NEW.reminded_days) <> 0)
+            OR (NEW.confirmation_started_at = OLD.confirmation_started_at AND NOT NEW.reminded_days @> OLD.reminded_days)) THEN
+            RAISE EXCEPTION 'invalid reminder history' USING ERRCODE = '23514';
+        END IF;
+        IF NEW.status = 'expired' AND OLD.status <> 'expired' AND
+           (OLD.confirmation_started_at IS NULL OR OLD.takeover OR OLD.auto_close_blocked
+            OR OLD.deleted_at IS NOT NULL OR OLD.completed_at IS NOT NULL) THEN
+            RAISE EXCEPTION 'report cannot expire' USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER guard BEFORE INSERT OR UPDATE ON reports FOR EACH ROW EXECUTE FUNCTION guard_report();
 
 CREATE FUNCTION guard_ticket() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -1525,6 +1623,11 @@ $$;
 CREATE TRIGGER guard BEFORE UPDATE ON operation_receipts FOR EACH ROW EXECUTE FUNCTION guard_receipt();
 
 GRANT SELECT, INSERT ON source_bindings, source_refs, tickets, tasks, task_attempts TO airedale_app;
+-- FOR SHARE requires UPDATE on a column. bump_version rejects any change
+-- to created_at. Only the provisioner controls endpoint data and approval.
+GRANT SELECT, UPDATE (created_at) ON notification_endpoints TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (enabled) ON subscriptions TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (state, attempts, next_attempt_at) ON notifications TO airedale_app;
 GRANT UPDATE (enabled) ON source_bindings TO airedale_app;
 GRANT UPDATE (source_revision, input_revision, round, control, control_version, write_blocked,
               progress, summary, classification, severity, due_at) ON tickets TO airedale_app;
@@ -1591,6 +1694,7 @@ GRANT UPDATE ON
 TO airedale_app;
 GRANT UPDATE (reporter_name, reporter_token_hash, issue_type, priority, labels, environment_name,
               environment_version, page_url, category, status, shared, assignee_id, takeover,
+              confirmation_started_at, reminded_days, auto_close_blocked,
               revision, latest_activity_at, completed_at, deleted_at) ON reports TO airedale_app;
 GRANT UPDATE (claimed_at) ON uploads TO airedale_app;
 GRANT DELETE ON member_roles, rate_limits TO airedale_app;

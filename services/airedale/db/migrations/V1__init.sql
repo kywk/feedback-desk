@@ -391,6 +391,7 @@ CREATE TABLE report_events (
     actor_ref text NOT NULL,
     sequence bigint NOT NULL,
     occurred_at timestamptz NOT NULL,
+    snapshot jsonb CHECK (jsonb_typeof(snapshot) = 'object'),
     message_id uuid,
     payload jsonb NOT NULL
 );
@@ -1402,6 +1403,131 @@ CREATE TABLE tickets (
         REFERENCES operation_receipts (organization_id, workspace_id, id)
 );
 
+-- Providers are provisioned outside the application. Definitions are immutable.
+CREATE TABLE providers (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    grant_id uuid NOT NULL CHECK (grant_id::text ~ '^.{14}7...-[89ab]'),
+    kind text NOT NULL,
+    protocol text NOT NULL,
+    enabled boolean NOT NULL DEFAULT false,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    CHECK ((kind = 'external' AND protocol IN ('bridge','mcp','a2a_1.0'))
+        OR (kind = 'managed' AND protocol IN ('responses','chat_completions'))
+        OR (kind = 'corgi' AND protocol = 'a2a_1.0'))
+);
+
+CREATE TABLE agent_definitions (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    provider_id uuid NOT NULL,
+    role text NOT NULL CHECK (role IN ('pm','rd','reviewer','qa')),
+    target text CHECK (target ~ '[^[:space:]]'),
+    instruction_revision integer NOT NULL CHECK (instruction_revision > 0),
+    capabilities text[] NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    FOREIGN KEY (organization_id, workspace_id, provider_id) REFERENCES providers,
+    CHECK (capabilities @> ARRAY['text'] AND (role = 'pm' OR capabilities @> ARRAY['read'])
+       AND capabilities <@ ARRAY['text','image','structured','read','search','command','test','modify','commit','mr']
+       AND (role = 'rd' OR NOT capabilities && ARRAY['modify','commit','mr']))
+);
+
+CREATE TABLE agent_instances (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    definition_id uuid NOT NULL,
+    instance_name text NOT NULL CHECK (instance_name ~ '^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$'),
+    concurrency integer NOT NULL CHECK (concurrency > 0),
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','expired','paired','revoked')),
+    code_digest text CHECK (code_digest ~ '^[0-9a-f]{64}$'),
+    expires_at timestamptz NOT NULL CHECK (isfinite(expires_at)),
+    credential_digest text CHECK (credential_digest ~ '^[0-9a-f]{64}$'),
+    last_seen_at timestamptz,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    FOREIGN KEY (organization_id, workspace_id, definition_id) REFERENCES agent_definitions,
+    CHECK ((state = 'pending') = (code_digest IS NOT NULL)),
+    CHECK (state = 'revoked' OR (state = 'paired') = (credential_digest IS NOT NULL))
+);
+
+CREATE FUNCTION guard_pairing() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.state = 'pending' AND NEW.expires_at > clock_timestamp() AND NEW.row_version = 1 THEN
+            RETURN NEW;
+        END IF;
+    ELSIF OLD.state <> 'revoked' AND NEW.state = 'revoked'
+          AND NEW.credential_digest IS NOT DISTINCT FROM OLD.credential_digest THEN
+        RETURN NEW;
+    ELSIF OLD.state = 'pending' AND
+          ((NEW.state = 'paired' AND OLD.expires_at > clock_timestamp())
+           OR (NEW.state = 'expired' AND OLD.expires_at <= clock_timestamp())) THEN
+        RETURN NEW;
+    ELSIF OLD.state = 'paired' AND NEW.state = 'paired' AND NEW.credential_digest = OLD.credential_digest THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'invalid pairing transition' USING ERRCODE = '23514';
+END
+$$;
+CREATE TRIGGER pairing BEFORE INSERT OR UPDATE ON agent_instances FOR EACH ROW EXECUTE FUNCTION guard_pairing();
+
+-- Discovery exposes only routing IDs. Recheck the digest, state and authority
+-- under a scoped lock. Revoked credentials still identify cleanup reporters.
+CREATE TABLE auth_agent_index (
+    digest text PRIMARY KEY,
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL,
+    FOREIGN KEY (organization_id, workspace_id, id) REFERENCES agent_instances
+);
+ALTER TABLE auth_agent_index ENABLE ROW LEVEL SECURITY;
+ALTER TABLE auth_agent_index FORCE ROW LEVEL SECURITY;
+CREATE POLICY discover ON auth_agent_index TO airedale_app
+    USING (pg_trigger_depth() > 0 AND organization_id = scope_id('organization_id')
+           AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (pg_trigger_depth() > 0 AND organization_id = scope_id('organization_id')
+                AND workspace_id = scope_id('workspace_id'));
+
+CREATE POLICY lookup ON auth_agent_index FOR SELECT TO airedale_app
+    USING (digest = current_setting('app.agent_digest', true));
+
+CREATE FUNCTION index_agent() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF TG_OP = 'UPDATE' AND OLD.code_digest IS NOT NULL THEN
+        DELETE FROM auth_agent_index WHERE digest = OLD.code_digest;
+    END IF;
+    IF TG_OP = 'INSERT' OR (OLD.state = 'pending' AND NEW.state = 'paired') THEN
+        INSERT INTO auth_agent_index VALUES (coalesce(NEW.code_digest, NEW.credential_digest),
+                                             NEW.organization_id, NEW.workspace_id, NEW.id);
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER discovery AFTER INSERT OR UPDATE OF state ON agent_instances FOR EACH ROW EXECUTE FUNCTION index_agent();
+
+CREATE FUNCTION auth_agent_instance(proof text) RETURNS TABLE (organization_id uuid, workspace_id uuid, id uuid)
+LANGUAGE plpgsql STRICT SET search_path = pg_catalog, public AS $$
+DECLARE
+    previous_digest text := current_setting('app.agent_digest', true);
+BEGIN
+    PERFORM set_config('app.agent_digest', proof, true);
+    RETURN QUERY SELECT a.organization_id, a.workspace_id, a.id FROM auth_agent_index a WHERE a.digest = proof;
+    PERFORM set_config('app.agent_digest', previous_digest, true);
+END
+$$;
+
 -- One logical dispatch per work key. Attempts retain the version and lease
 -- used for that execution even when the ticket moves on.
 CREATE TABLE tasks (
@@ -1416,6 +1542,7 @@ CREATE TABLE tasks (
     binding_version bigint NOT NULL,
     stage text NOT NULL CHECK (stage ~ '[^[:space:]]'),
     target text NOT NULL CHECK (target ~ '[^[:space:]]'),
+    write_blocked boolean NOT NULL DEFAULT false,
     dispatched_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (organization_id, workspace_id, id),
     UNIQUE (organization_id, workspace_id, ticket_id, round, input_revision, stage, target),
@@ -1428,6 +1555,7 @@ CREATE TABLE task_attempts (
     id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
     task_id uuid NOT NULL,
     attempt integer NOT NULL CHECK (attempt > 0),
+    lease_token bigint GENERATED ALWAYS AS (attempt::bigint) STORED,
     source_revision text NOT NULL,
     control_version bigint NOT NULL,
     binding_version bigint NOT NULL,
@@ -1473,11 +1601,13 @@ DECLARE
     predicate text := 'organization_id = scope_id(''organization_id'') AND workspace_id = scope_id(''workspace_id'') AND scope_id(''user_id'') IS NOT NULL';
 BEGIN
     FOREACH tbl IN ARRAY ARRAY['source_bindings','source_refs','tickets','tasks','task_attempts',
+                               'providers','agent_definitions','agent_instances',
                                'notification_endpoints','subscriptions','notifications'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
         EXECUTE format('CREATE POLICY tenant ON %I TO airedale_app USING (%s) WITH CHECK (%s)', tbl, predicate, predicate);
-        IF tbl IN ('source_bindings','tickets','task_attempts','notification_endpoints','subscriptions','notifications') THEN
+        IF tbl IN ('source_bindings','tickets','task_attempts','providers','agent_definitions','agent_instances',
+                   'notification_endpoints','subscriptions','notifications') THEN
             EXECUTE format('CREATE TRIGGER version BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION bump_version()', tbl);
         END IF;
     END LOOP;
@@ -1525,6 +1655,14 @@ END
 $$;
 CREATE TRIGGER guard BEFORE UPDATE ON tickets FOR EACH ROW EXECUTE FUNCTION guard_ticket();
 
+CREATE FUNCTION guard_task_block() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'task already fenced' USING ERRCODE = '23514';
+END
+$$;
+CREATE TRIGGER fence BEFORE UPDATE ON tasks FOR EACH ROW
+    WHEN (OLD.write_blocked AND NOT NEW.write_blocked) EXECUTE FUNCTION guard_task_block();
+
 -- Lock the authoritative rows through commit. The caller must also recheck
 -- live source permissions and match the authenticated holder and row_version.
 CREATE FUNCTION guard_dispatch() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
@@ -1546,7 +1684,13 @@ BEGIN
       ON (b.organization_id, b.workspace_id, b.id) = (r.organization_id, r.workspace_id, r.binding_id)
       WHERE (r.organization_id, r.workspace_id, r.id) = (ticket.organization_id, ticket.workspace_id, ticket.source_ref_id)
       FOR SHARE OF b;
-    IF NOT binding.enabled OR ticket.control <> 'active' OR ticket.write_blocked
+    -- Lock after the ticket, matching the control and cancellation paths.
+    IF TG_TABLE_NAME = 'task_attempts' THEN
+        SELECT write_blocked INTO STRICT work.write_blocked FROM tasks
+          WHERE (organization_id, workspace_id, id) = (NEW.organization_id, NEW.workspace_id, NEW.task_id)
+          FOR SHARE;
+    END IF;
+    IF work.write_blocked OR NOT binding.enabled OR ticket.control <> 'active' OR ticket.write_blocked
        OR (ticket.round, ticket.input_revision, ticket.source_revision, ticket.control_version, binding.row_version)
           IS DISTINCT FROM (work.round, work.input_revision, NEW.source_revision, NEW.control_version, NEW.binding_version) THEN
         RAISE EXCEPTION 'blocked or stale dispatch' USING ERRCODE = '23514';
@@ -1628,6 +1772,12 @@ GRANT SELECT, INSERT ON source_bindings, source_refs, tickets, tasks, task_attem
 GRANT SELECT, UPDATE (created_at) ON notification_endpoints TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (enabled) ON subscriptions TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (state, attempts, next_attempt_at) ON notifications TO airedale_app;
+GRANT UPDATE (write_blocked) ON tasks TO airedale_app;
+GRANT SELECT, UPDATE (created_at) ON providers TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (created_at) ON agent_definitions TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (state, code_digest, credential_digest, last_seen_at) ON agent_instances TO airedale_app;
+GRANT SELECT, INSERT, DELETE ON auth_agent_index TO airedale_app;
+GRANT EXECUTE ON FUNCTION auth_agent_instance(text) TO airedale_app;
 GRANT UPDATE (enabled) ON source_bindings TO airedale_app;
 GRANT UPDATE (source_revision, input_revision, round, control, control_version, write_blocked,
               progress, summary, classification, severity, due_at) ON tickets TO airedale_app;

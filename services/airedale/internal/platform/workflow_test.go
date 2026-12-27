@@ -117,6 +117,19 @@ func TestWorkflow(t *testing.T) {
 		t.Fatal("scope leaked after transaction", err)
 	}
 
+	// A single task can be cancelled while its ticket stays active.
+	cancelled, active := NewID(), NewID()
+	exec(dispatch, o, w, cancelled, ticket, "cancel")
+	exec(claim, o, w, active, cancelled, 1, 1, "1 hour")
+	exec(start, active)
+	exec("UPDATE tasks SET write_blocked=true WHERE id=$1", cancelled)
+	deny("23514", "UPDATE tasks SET write_blocked=false WHERE id=$1", cancelled)
+	deny("23514", "UPDATE task_attempts SET lease_until=now()+interval '2 hours' WHERE id=$1", active)
+	deny("23514", finish, active, evidence("result", active))
+	exec("UPDATE task_attempts SET phase='stopping' WHERE id=$1", active)
+	deny("23514", release, active, evidence("reconcile", active), evidence("stop", NewID()), evidence("release", active))
+	deny("23514", claim, o, w, NewID(), cancelled, 2, 1, "1 hour")
+
 	// E06. Fence before cancellation. Neither a late result nor an unrelated
 	// receipt may complete the old execution.
 	result := evidence("result", lease)
@@ -136,7 +149,8 @@ func TestWorkflow(t *testing.T) {
 	next, last := NewID(), NewID()
 	exec(claim, o, w, next, task, 2, 3, "1 hour")
 	deny("23505", claim, o, w, NewID(), task, 3, 3, "1 hour")
-	exec("UPDATE task_attempts SET phase='sent_unknown' WHERE id=$1", next)
+	deny("42501", "UPDATE task_attempts SET lease_token=DEFAULT WHERE id=$1", next)
+	exec("UPDATE task_attempts SET phase='sent_unknown' WHERE id=$1 AND lease_token=2", next)
 	deny("23505", claim, o, w, NewID(), task, 3, 3, "1 hour")
 	exec("UPDATE task_attempts SET phase='not_sent',reconciliation_id=$2 WHERE id=$1", next, evidence("reconcile", next))
 	exec(claim, o, w, last, task, 3, 3, "1 hour")

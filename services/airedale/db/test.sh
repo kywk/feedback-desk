@@ -116,6 +116,7 @@ check verify /work/candidate.json
 local_docker exec -w /checks/internal/platform -e TMPDIR=/work -e AIREDALE_SYNTHETIC=1 -e DB_MANIFEST=/work/candidate.json \
     "$pg" /checks/platform.test -test.v
 sql < db/notifications.sql
+sql < db/pairing.sql
 local_docker restart "$pg"
 ready
 migrate

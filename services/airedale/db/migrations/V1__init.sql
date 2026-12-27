@@ -1,4 +1,16 @@
 -- Run as airedale_migrator, owner of public. Database ACLs belong to provisioning.
+-- Never apply this baseline over an existing installation.
+DO $$
+BEGIN
+    IF EXISTS (SELECT FROM public.flyway_schema_history)
+       OR EXISTS (SELECT FROM pg_class WHERE relnamespace = 'public'::regnamespace
+                  AND relkind IN ('r','p','v','m','f','S') AND relname <> 'flyway_schema_history')
+       OR EXISTS (SELECT FROM pg_proc WHERE pronamespace = 'public'::regnamespace) THEN
+        RAISE EXCEPTION 'expected empty Airedale database';
+    END IF;
+END
+$$;
+
 REVOKE ALL ON SCHEMA public FROM PUBLIC;
 GRANT USAGE ON SCHEMA public TO airedale_app;
 GRANT SELECT ON flyway_schema_history TO airedale_app;
@@ -175,6 +187,7 @@ CREATE TABLE operation_receipts (
     organization_id uuid NOT NULL,
     workspace_id uuid NOT NULL,
     actor_ref text NOT NULL,
+    operation_id uuid NOT NULL CHECK (operation_id::text ~ '^.{14}7...-[89ab]'),
     operation_key text NOT NULL,
     action text NOT NULL,
     target_ref text NOT NULL,
@@ -193,6 +206,7 @@ CREATE TABLE outbox_events (
     row_version bigint NOT NULL DEFAULT 1,
     organization_id uuid NOT NULL,
     workspace_id uuid NOT NULL,
+    receipt_id uuid,
     event_key text NOT NULL,
     topic text NOT NULL,
     payload jsonb NOT NULL,
@@ -521,7 +535,8 @@ ALTER TABLE objects
     ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id);
 
 CREATE UNIQUE INDEX ON operation_receipts (organization_id, workspace_id, id);
-CREATE UNIQUE INDEX ON operation_receipts (organization_id, workspace_id, actor_ref, operation_key);
+CREATE UNIQUE INDEX ON operation_receipts (organization_id, workspace_id, actor_ref, action, target_ref, operation_key);
+CREATE UNIQUE INDEX ON operation_receipts (organization_id, workspace_id, operation_id);
 CREATE INDEX ON operation_receipts (organization_id, workspace_id, state, checked_at);
 ALTER TABLE operation_receipts
     ADD CHECK (id::text ~ '^.{14}7...-[89ab]'),
@@ -531,7 +546,7 @@ ALTER TABLE operation_receipts
     ADD CHECK (target_ref ~ '[^[:space:]]'),
     ADD CHECK (request_digest ~ '[^[:space:]]'),
     ADD CHECK (expected_revision ~ '[^[:space:]]'),
-    ADD CHECK (state IN ('accepted', 'recorded', 'reconciling', 'failed')),
+    ADD CHECK (state IN ('accepted', 'pending', 'recorded', 'reconciling', 'failed')),
     ADD CHECK (external_ref ~ '[^[:space:]]'),
     ADD CHECK (jsonb_typeof(result) = 'object'),
     ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id);
@@ -546,6 +561,8 @@ ALTER TABLE outbox_events
     ADD CHECK (jsonb_typeof(payload) = 'object'),
     ADD CHECK (attempts >= 0),
     ADD CHECK (lease_token >= 0),
+    ADD FOREIGN KEY (organization_id, workspace_id, receipt_id)
+        REFERENCES operation_receipts (organization_id, workspace_id, id),
     ADD FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id);
 
 CREATE UNIQUE INDEX ON audit_logs (organization_id, id);
@@ -736,6 +753,12 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, public AS $$
     )
 $$;
 
+ALTER TABLE organizations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organizations FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON organizations TO airedale_app
+    USING (id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL)
+    WITH CHECK (id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL);
+
 ALTER TABLE organization_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE organization_members FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant ON organization_members TO airedale_app
@@ -745,8 +768,8 @@ CREATE POLICY tenant ON organization_members TO airedale_app
 ALTER TABLE workspaces ENABLE ROW LEVEL SECURITY;
 ALTER TABLE workspaces FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant ON workspaces TO airedale_app
-    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL)
-    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL);
+    USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND id = scope_id('workspace_id'))
+    WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND id = scope_id('workspace_id'));
 
 ALTER TABLE workspace_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE workspace_members FORCE ROW LEVEL SECURITY;
@@ -1036,6 +1059,267 @@ END
 $$;
 CREATE TRIGGER claim BEFORE INSERT ON attachments FOR EACH ROW EXECUTE FUNCTION claim_upload();
 
+-- Intake owns source identity. Only native bindings can reference a local
+-- report. The processing core never edits its original title or description.
+CREATE TABLE source_bindings (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    kind text NOT NULL CHECK (kind IN ('native','jira','gitlab')),
+    enabled boolean NOT NULL DEFAULT true,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, id, kind),
+    FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id)
+);
+
+CREATE TABLE source_refs (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    binding_id uuid NOT NULL,
+    kind text NOT NULL,
+    external_id text NOT NULL CHECK (external_id ~ '[^[:space:]]'),
+    report_id uuid,
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, binding_id, external_id),
+    UNIQUE (organization_id, workspace_id, report_id),
+    CHECK ((kind = 'native') = (report_id IS NOT NULL)),
+    FOREIGN KEY (organization_id, workspace_id, binding_id, kind)
+        REFERENCES source_bindings (organization_id, workspace_id, id, kind),
+    FOREIGN KEY (organization_id, workspace_id, report_id)
+        REFERENCES reports (organization_id, workspace_id, id)
+);
+
+CREATE TABLE tickets (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    source_ref_id uuid NOT NULL,
+    receipt_id uuid NOT NULL,
+    display_key text NOT NULL CHECK (display_key ~ '[^[:space:]]'),
+    source_revision text NOT NULL CHECK (source_revision ~ '[^[:space:]]'),
+    input_revision text NOT NULL CHECK (input_revision ~ '^i[1-9][0-9]*$'),
+    round integer NOT NULL DEFAULT 1 CHECK (round > 0),
+    control text NOT NULL DEFAULT 'active' CHECK (control IN ('active','paused','awaiting_human','manual_takeover')),
+    control_version bigint NOT NULL DEFAULT 1 CHECK (control_version > 0),
+    write_blocked boolean NOT NULL DEFAULT false,
+    progress text NOT NULL DEFAULT 'pending',
+    summary text,
+    classification text,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, display_key),
+    UNIQUE (organization_id, workspace_id, source_ref_id),
+    UNIQUE (organization_id, workspace_id, receipt_id),
+    FOREIGN KEY (organization_id, workspace_id, source_ref_id) REFERENCES source_refs,
+    FOREIGN KEY (organization_id, workspace_id, receipt_id)
+        REFERENCES operation_receipts (organization_id, workspace_id, id)
+);
+
+-- One logical dispatch per work key. Attempts retain the version and lease
+-- used for that execution even when the ticket moves on.
+CREATE TABLE tasks (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ticket_id uuid NOT NULL,
+    round integer NOT NULL,
+    input_revision text NOT NULL,
+    source_revision text NOT NULL,
+    control_version bigint NOT NULL,
+    binding_version bigint NOT NULL,
+    stage text NOT NULL CHECK (stage ~ '[^[:space:]]'),
+    target text NOT NULL CHECK (target ~ '[^[:space:]]'),
+    dispatched_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, ticket_id, round, input_revision, stage, target),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id) REFERENCES tickets
+);
+
+CREATE TABLE task_attempts (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    task_id uuid NOT NULL,
+    attempt integer NOT NULL CHECK (attempt > 0),
+    source_revision text NOT NULL,
+    control_version bigint NOT NULL,
+    binding_version bigint NOT NULL,
+    holder_ref text NOT NULL CHECK (holder_ref ~ '[^[:space:]]'),
+    lease_until timestamptz NOT NULL,
+    execution_ref text CHECK (execution_ref ~ '[^[:space:]]'),
+    started_at timestamptz,
+    phase text NOT NULL DEFAULT 'claimed' CHECK (phase IN
+        ('claimed','sent_unknown','running','stopping','committed_unacked','completed','not_sent','released')),
+    receipt_id uuid,
+    reconciliation_id uuid,
+    stop_receipt_id uuid,
+    release_receipt_id uuid,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, task_id, attempt),
+    FOREIGN KEY (organization_id, workspace_id, task_id) REFERENCES tasks,
+    FOREIGN KEY (organization_id, workspace_id, receipt_id)
+        REFERENCES operation_receipts (organization_id, workspace_id, id),
+    FOREIGN KEY (organization_id, workspace_id, reconciliation_id)
+        REFERENCES operation_receipts (organization_id, workspace_id, id),
+    FOREIGN KEY (organization_id, workspace_id, stop_receipt_id)
+        REFERENCES operation_receipts (organization_id, workspace_id, id),
+    FOREIGN KEY (organization_id, workspace_id, release_receipt_id)
+        REFERENCES operation_receipts (organization_id, workspace_id, id),
+    CHECK ((execution_ref IS NULL) = (started_at IS NULL)),
+    CHECK (phase <> 'running' OR execution_ref IS NOT NULL),
+    CHECK ((phase IN ('committed_unacked','completed')) = (receipt_id IS NOT NULL)),
+    CHECK ((phase IN ('not_sent','released')) = (reconciliation_id IS NOT NULL)),
+    CHECK ((phase = 'released') = (stop_receipt_id IS NOT NULL)),
+    CHECK ((phase = 'released') = (release_receipt_id IS NOT NULL))
+);
+CREATE UNIQUE INDEX one_unreleased_attempt ON task_attempts (organization_id, workspace_id, task_id)
+    WHERE phase NOT IN ('not_sent','released');
+CREATE INDEX ON task_attempts (organization_id, workspace_id, lease_until)
+    WHERE phase IN ('claimed','sent_unknown','running','stopping');
+
+DO $$
+DECLARE
+    tbl text;
+    predicate text := 'organization_id = scope_id(''organization_id'') AND workspace_id = scope_id(''workspace_id'') AND scope_id(''user_id'') IS NOT NULL';
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY['source_bindings','source_refs','tickets','tasks','task_attempts'] LOOP
+        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
+        EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
+        EXECUTE format('CREATE POLICY tenant ON %I TO airedale_app USING (%s) WITH CHECK (%s)', tbl, predicate, predicate);
+        IF tbl IN ('source_bindings','tickets','task_attempts') THEN
+            EXECUTE format('CREATE TRIGGER version BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION bump_version()', tbl);
+        END IF;
+    END LOOP;
+END
+$$;
+
+CREATE FUNCTION guard_ticket() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.round < OLD.round OR substring(NEW.input_revision FROM 2)::numeric < substring(OLD.input_revision FROM 2)::numeric
+       OR NEW.control_version NOT BETWEEN OLD.control_version AND OLD.control_version + 1
+       OR ((NEW.control, NEW.write_blocked) IS DISTINCT FROM (OLD.control, OLD.write_blocked)
+           AND NEW.control_version = OLD.control_version) THEN
+        RAISE EXCEPTION 'stale ticket version' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER guard BEFORE UPDATE ON tickets FOR EACH ROW EXECUTE FUNCTION guard_ticket();
+
+-- Lock the authoritative rows through commit. The caller must also recheck
+-- live source permissions and match the authenticated holder and row_version.
+CREATE FUNCTION guard_dispatch() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    work tasks%ROWTYPE;
+    ticket tickets%ROWTYPE;
+    binding source_bindings%ROWTYPE;
+BEGIN
+    IF TG_TABLE_NAME = 'tasks' THEN
+        work := NEW;
+    ELSE
+        SELECT * INTO STRICT work FROM tasks
+          WHERE (organization_id, workspace_id, id) = (NEW.organization_id, NEW.workspace_id, NEW.task_id);
+    END IF;
+    SELECT * INTO STRICT ticket FROM tickets
+      WHERE (organization_id, workspace_id, id) = (work.organization_id, work.workspace_id, work.ticket_id)
+      FOR SHARE;
+    SELECT b.* INTO STRICT binding FROM source_bindings b JOIN source_refs r
+      ON (b.organization_id, b.workspace_id, b.id) = (r.organization_id, r.workspace_id, r.binding_id)
+      WHERE (r.organization_id, r.workspace_id, r.id) = (ticket.organization_id, ticket.workspace_id, ticket.source_ref_id)
+      FOR SHARE OF b;
+    IF NOT binding.enabled OR ticket.control <> 'active' OR ticket.write_blocked
+       OR (ticket.round, ticket.input_revision, ticket.source_revision, ticket.control_version, binding.row_version)
+          IS DISTINCT FROM (work.round, work.input_revision, NEW.source_revision, NEW.control_version, NEW.binding_version) THEN
+        RAISE EXCEPTION 'blocked or stale dispatch' USING ERRCODE = '23514';
+    END IF;
+    IF TG_TABLE_NAME = 'task_attempts' THEN
+        IF NEW.lease_until <= clock_timestamp() OR NOT isfinite(NEW.lease_until)
+           OR (TG_OP = 'UPDATE' AND OLD.lease_until <= clock_timestamp()) THEN
+            RAISE EXCEPTION 'expired task lease' USING ERRCODE = '23514';
+        END IF;
+        IF TG_OP = 'INSERT' AND NEW.attempt = 1 AND
+           (work.source_revision, work.control_version, work.binding_version)
+           IS DISTINCT FROM (NEW.source_revision, NEW.control_version, NEW.binding_version) THEN
+            RAISE EXCEPTION 'obsolete queued work' USING ERRCODE = '23514';
+        END IF;
+        IF TG_OP = 'INSERT' AND (NEW.phase <> 'claimed' OR NEW.execution_ref IS NOT NULL OR
+           NEW.attempt <> (SELECT coalesce(max(attempt),0)+1 FROM task_attempts
+              WHERE (organization_id, workspace_id, task_id) = (NEW.organization_id, NEW.workspace_id, NEW.task_id))) THEN
+            RAISE EXCEPTION 'invalid claim' USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    RETURN NEW;
+EXCEPTION WHEN no_data_found THEN
+    RAISE EXCEPTION 'missing scoped dispatch parent' USING ERRCODE = '23503';
+END
+$$;
+CREATE TRIGGER dispatch BEFORE INSERT ON tasks FOR EACH ROW EXECUTE FUNCTION guard_dispatch();
+CREATE TRIGGER claim BEFORE INSERT ON task_attempts FOR EACH ROW EXECUTE FUNCTION guard_dispatch();
+CREATE TRIGGER dispatch BEFORE UPDATE ON task_attempts FOR EACH ROW
+    WHEN (NEW.phase IN ('claimed','sent_unknown','running','committed_unacked'))
+    EXECUTE FUNCTION guard_dispatch();
+
+-- An expired lease is not evidence of release. Only recorded receipts for
+-- this attempt can unlock retry. A lost ACK may only replay the same result.
+CREATE FUNCTION guard_attempt() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    evidence record;
+BEGIN
+    IF NOT (CASE OLD.phase
+        WHEN 'claimed' THEN NEW.phase IN ('claimed','sent_unknown','running','stopping','not_sent')
+        WHEN 'sent_unknown' THEN NEW.phase IN ('running','stopping','not_sent')
+        WHEN 'running' THEN NEW.phase IN ('running','stopping','committed_unacked')
+        WHEN 'stopping' THEN NEW.phase = 'released'
+        WHEN 'committed_unacked' THEN NEW.phase = 'completed' AND NEW.receipt_id = OLD.receipt_id
+        ELSE false END)
+       OR (NEW.phase <> 'running' OR OLD.execution_ref IS NOT NULL) AND
+          (NEW.execution_ref, NEW.started_at) IS DISTINCT FROM (OLD.execution_ref, OLD.started_at)
+       OR (NEW.lease_until <> OLD.lease_until AND NEW.phase NOT IN ('claimed','running')) THEN
+        RAISE EXCEPTION 'invalid attempt transition' USING ERRCODE = '23514';
+    END IF;
+    FOR evidence IN SELECT * FROM (VALUES
+        (NEW.receipt_id, 'result'), (NEW.reconciliation_id, 'reconcile'),
+        (NEW.stop_receipt_id, 'stop'), (NEW.release_receipt_id, 'release')
+    ) AS required(id, action) WHERE id IS NOT NULL LOOP
+        IF NOT EXISTS (SELECT FROM operation_receipts r
+            WHERE (r.organization_id, r.workspace_id, r.id) = (NEW.organization_id, NEW.workspace_id, evidence.id)
+              AND r.state = 'recorded' AND r.action = evidence.action AND r.target_ref = NEW.id::text) THEN
+            RAISE EXCEPTION 'missing attempt evidence' USING ERRCODE = '23514';
+        END IF;
+    END LOOP;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER evidence BEFORE UPDATE ON task_attempts FOR EACH ROW EXECUTE FUNCTION guard_attempt();
+
+CREATE FUNCTION guard_receipt() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.state IN ('recorded','failed') OR (OLD.result IS NOT NULL AND NEW.result IS DISTINCT FROM OLD.result)
+       OR (OLD.state = 'reconciling' AND NEW.state NOT IN ('reconciling','recorded','failed')) THEN
+        RAISE EXCEPTION 'invalid receipt change' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER guard BEFORE UPDATE ON operation_receipts FOR EACH ROW EXECUTE FUNCTION guard_receipt();
+
+GRANT SELECT, INSERT ON source_bindings, source_refs, tickets, tasks, task_attempts TO airedale_app;
+GRANT UPDATE (enabled) ON source_bindings TO airedale_app;
+GRANT UPDATE (source_revision, input_revision, round, control, control_version, write_blocked,
+              progress, summary, classification) ON tickets TO airedale_app;
+GRANT UPDATE (lease_until, execution_ref, started_at, phase, receipt_id, reconciliation_id,
+              stop_receipt_id, release_receipt_id) ON task_attempts TO airedale_app;
+GRANT UPDATE (state, external_ref, result, checked_at) ON operation_receipts TO airedale_app;
+
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION scope_id(text), is_team_member() TO airedale_app;
 GRANT SELECT, INSERT ON
@@ -1078,8 +1362,6 @@ GRANT UPDATE ON
     api_tokens,
     retention_defaults,
     retention_rules,
-    operation_receipts,
-    reports,
     messages,
     message_drafts,
     attachments,
@@ -1087,6 +1369,9 @@ GRANT UPDATE ON
     report_holds,
     rate_limits
 TO airedale_app;
+GRANT UPDATE (reporter_name, reporter_token_hash, issue_type, priority, labels, environment_name,
+              environment_version, page_url, category, status, shared, assignee_id, takeover,
+              revision, latest_activity_at, completed_at, deleted_at) ON reports TO airedale_app;
 GRANT UPDATE (claimed_at) ON uploads TO airedale_app;
 GRANT DELETE ON member_roles, rate_limits TO airedale_app;
 GRANT UPDATE (state, expires_at, deleted_at) ON objects TO airedale_app;

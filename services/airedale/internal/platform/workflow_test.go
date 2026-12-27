@@ -1,0 +1,176 @@
+package platform
+
+import (
+	"errors"
+	"os"
+	"testing"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+// TestWorkflow uses one connection for the app and the worker, including after
+// failed writes. Only db/test.sh provisions this isolated, synthetic database.
+func TestWorkflow(t *testing.T) {
+	if os.Getenv("AIREDALE_SYNTHETIC") != "1" {
+		t.Skip("run sh db/test.sh")
+	}
+	ctx := t.Context()
+	db, err := pgx.Connect(ctx, "host=127.0.0.1 user=airedale_app sslmode=disable dbname=airedale")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close(ctx)
+	if err := CheckSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	a := Scope{NewID(), NewID(), NewID()}
+	o, w := a.OrganizationID, a.WorkspaceID
+	binding, ref, report, ticket, receipt, task, lease := NewID(), NewID(), NewID(), NewID(), NewID(), NewID(), NewID()
+
+	write := func(scope Scope, code, statement string, args ...any) {
+		t.Helper()
+		err := WithScope(ctx, db, scope, func(tx pgx.Tx) error {
+			result, err := tx.Exec(ctx, statement, args...)
+			if err == nil && result.RowsAffected() != 1 {
+				t.Fatalf("wanted one changed row: %s", statement)
+			}
+			return err
+		})
+		var pgErr *pgconn.PgError
+		if code == "" && err == nil {
+			return
+		}
+		if !errors.As(err, &pgErr) || pgErr.Code != code {
+			t.Fatalf("%s: expected %q, got %v", statement, code, err)
+		}
+	}
+	exec := func(q string, args ...any) { t.Helper(); write(a, "", q, args...) }
+	deny := func(code, q string, args ...any) { t.Helper(); write(a, code, q, args...) }
+	const workspace = "INSERT INTO workspaces(id,organization_id,slug,name,state,key_prefix,next_number,public_reporting) VALUES($1,$2,$3,'W','active',$4,1,true)"
+	const source = "INSERT INTO source_refs(organization_id,workspace_id,id,binding_id,kind,external_id,report_id) VALUES($1,$2,$3,$4,$5,'17',$6)"
+	const operation = `INSERT INTO operation_receipts(organization_id,workspace_id,id,operation_id,actor_ref,operation_key,action,target_ref,request_digest,state,result)
+        VALUES($1,$2,$3,$4,'actor','key',$5,$6,$7,'recorded','{}')`
+	const dispatch = `INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
+        VALUES($1,$2,$3,$4,1,'i1','r1',1,1,'triage',$5)`
+	const claim = `INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
+        VALUES($1,$2,$3,$4,$5,'r1',$6,1,'worker',clock_timestamp()+$7::interval)`
+	const start = "UPDATE task_attempts SET phase='running',execution_ref='run',started_at=now() WHERE id=$1"
+	const finish = "UPDATE task_attempts SET phase='committed_unacked',receipt_id=$2 WHERE id=$1"
+	const release = "UPDATE task_attempts SET phase='released',reconciliation_id=$2,stop_receipt_id=$3,release_receipt_id=$4 WHERE id=$1"
+	evidence := func(action string, attempt pgtype.UUID) pgtype.UUID {
+		t.Helper()
+		id := NewID()
+		exec(operation, o, w, id, NewID(), action, attempt.String(), "digest")
+		return id
+	}
+
+	// E01. The same key may identify different targets, never two creations.
+	exec("INSERT INTO organizations(id,slug,name,state) VALUES($1,'workflow','W','active')", o)
+	exec(workspace, w, o, "first", "WF")
+	exec(`INSERT INTO reports(id,organization_id,workspace_id,display_key,reporter_ref,title,description,labels,status,shared,takeover,revision,latest_activity_at)
+        VALUES($1,$2,$3,'WF-1','ref','title','original','{}','open',false,false,1,now())`, report, o, w)
+	exec("INSERT INTO source_bindings(organization_id,workspace_id,id,kind) VALUES($1,$2,$3,'native')", o, w, binding)
+	exec(source, o, w, ref, binding, "native", report)
+	deny("23514", source, o, w, NewID(), binding, "native", nil)
+	deny("23514", source, o, w, NewID(), binding, "jira", report)
+	exec(operation, o, w, receipt, NewID(), "createTicket", "product", "digest")
+	deny("23505", operation, o, w, NewID(), NewID(), "createTicket", "product", "changed")
+	exec(operation, o, w, NewID(), NewID(), "createTicket", "another", "digest")
+	deny("23514", "UPDATE operation_receipts SET result='{}' WHERE id=$1", receipt)
+	exec(`INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision)
+        VALUES($1,$2,$3,$4,$5,'WF-1','r1','i1')`, o, w, ticket, ref, receipt)
+	exec(`INSERT INTO outbox_events(id,organization_id,workspace_id,receipt_id,event_key,topic,payload,available_at,attempts,lease_token)
+        VALUES($1,$2,$3,$4,'accepted','ticket.accepted','{}',now(),0,0)`, NewID(), o, w, receipt)
+	exec(dispatch, o, w, task, ticket, "project")
+	deny("23505", dispatch, o, w, NewID(), ticket, "project")
+	deny("42501", "UPDATE reports SET description='summary' WHERE id=$1", report)
+	deny("23514", claim, o, w, lease, task, 1, 1, "-1 minute")
+	exec(claim, o, w, lease, task, 1, 1, "1 hour")
+	deny("23514", "UPDATE task_attempts SET phase='running' WHERE id=$1", lease)
+	exec(start, lease)
+
+	other := Scope{o, NewID(), a.UserID}
+	write(other, "", workspace, other.WorkspaceID, o, "second", "WS")
+	write(other, "23503", source, o, other.WorkspaceID, NewID(), binding, "native", report)
+	write(other, "42501", source, o, w, NewID(), binding, "native", report)
+	for _, s := range []Scope{other, {NewID(), w, a.UserID}} {
+		if err := WithScope(ctx, db, s, func(tx pgx.Tx) error {
+			var hidden bool
+			if err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM tickets) AND NOT EXISTS(SELECT FROM task_attempts)
+                AND NOT EXISTS(SELECT FROM operation_receipts) AND NOT EXISTS(SELECT FROM outbox_events)`).Scan(&hidden); err != nil {
+				return err
+			}
+			if !hidden {
+				t.Fatal("tenant data leaked")
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var hidden bool
+	if err := db.QueryRow(ctx, "SELECT NOT EXISTS(SELECT FROM tasks)").Scan(&hidden); err != nil || !hidden {
+		t.Fatal("scope leaked after transaction", err)
+	}
+
+	// E06. Fence before cancellation. Neither a late result nor an unrelated
+	// receipt may complete the old execution.
+	result := evidence("result", lease)
+	exec("UPDATE tickets SET control='awaiting_human',control_version=2 WHERE id=$1", ticket)
+	deny("23514", finish, lease, result)
+	deny("23514", dispatch, o, w, NewID(), ticket, "other")
+	exec("UPDATE task_attempts SET phase='stopping' WHERE id=$1", lease)
+	reconcile, stop, freed := evidence("reconcile", lease), evidence("stop", lease), evidence("release", lease)
+	deny("23514", release, lease, reconcile, stop, nil)
+	deny("23514", release, lease, reconcile, stop, result)
+	exec("UPDATE tickets SET control='active',control_version=3 WHERE id=$1", ticket)
+	deny("23505", claim, o, w, NewID(), task, 2, 3, "1 hour")
+	exec(release, lease, reconcile, stop, freed)
+	deny("23514", finish, lease, result)
+
+	// E12. No retry until reconciled. ACK replays the committed receipt.
+	next, last := NewID(), NewID()
+	exec(claim, o, w, next, task, 2, 3, "1 hour")
+	deny("23505", claim, o, w, NewID(), task, 3, 3, "1 hour")
+	exec("UPDATE task_attempts SET phase='sent_unknown' WHERE id=$1", next)
+	deny("23505", claim, o, w, NewID(), task, 3, 3, "1 hour")
+	exec("UPDATE task_attempts SET phase='not_sent',reconciliation_id=$2 WHERE id=$1", next, evidence("reconcile", next))
+	exec(claim, o, w, last, task, 3, 3, "1 hour")
+	exec(start, last)
+	deny("23514", finish, last, result)
+	exec(finish, last, evidence("result", last))
+	deny("23505", claim, o, w, NewID(), task, 4, 3, "1 hour")
+	deny("23514", "UPDATE task_attempts SET phase='completed',receipt_id=$2 WHERE id=$1", last, result)
+	exec("UPDATE task_attempts SET phase='completed' WHERE id=$1", last)
+	deny("23505", claim, o, w, NewID(), task, 4, 3, "1 hour")
+
+	// Leave one durable row at each crash boundary for the post-restart check.
+	for _, phase := range []string{"claimed", "sent_unknown", "stopping", "committed_unacked"} {
+		job, attempt := NewID(), NewID()
+		exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
+            VALUES($1,$2,$3,$4,1,'i1','r1',3,1,'recovery',$5)`, o, w, job, ticket, phase)
+		exec(claim, o, w, attempt, job, 1, 3, "1 hour")
+		switch phase {
+		case "sent_unknown", "stopping":
+			exec("UPDATE task_attempts SET phase=$2 WHERE id=$1", attempt, phase)
+		case "committed_unacked":
+			exec(start, attempt)
+			exec(finish, attempt, evidence("result", attempt))
+		}
+	}
+
+	job, stale := NewID(), NewID()
+	exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
+        VALUES($1,$2,$3,$4,1,'i1','r1',3,1,'review','project')`, o, w, job, ticket)
+	exec(claim, o, w, stale, job, 1, 3, "1 hour")
+	exec(start, stale)
+	staleResult := evidence("result", stale)
+	exec("UPDATE tickets SET input_revision='i2' WHERE id=$1", ticket)
+	deny("23514", finish, stale, staleResult)
+	deny("23514", "UPDATE tickets SET input_revision='i1' WHERE id=$1", ticket)
+	exec("UPDATE source_bindings SET enabled=false WHERE id=$1", binding)
+	deny("23514", `INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
+        VALUES($1,$2,$3,$4,1,'i2','r1',3,2,'review','project')`, o, w, NewID(), ticket)
+}

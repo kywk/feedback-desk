@@ -1,8 +1,13 @@
 package platform
 
 import (
+	"bufio"
+	"encoding/hex"
+	"encoding/json"
+	"hash/crc32"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
@@ -58,5 +63,48 @@ func TestConfiguredReadiness(t *testing.T) {
 		if w.Code != tc.status || w.Body.Len() != 0 {
 			t.Fatalf("readiness for %s: got %d, want %d", tc.config, w.Code, tc.status)
 		}
+	}
+}
+
+// Flyway computes CRC32 over the UTF-8 lines without line terminators.
+// Only a live catalog comparison can verify the structural fingerprint.
+func TestInitMigration(t *testing.T) {
+	const dir = "../../db/migrations"
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != 1 || entries[0].Name() != "V1__init.sql" || !entries[0].Type().IsRegular() {
+		t.Fatalf("expected a single regular V1__init.sql: %v, %v", entries, err)
+	}
+	file, err := os.Open(filepath.Join(dir, entries[0].Name()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+	crc := crc32.NewIEEE()
+	lines := bufio.NewScanner(file)
+	for lines.Scan() {
+		crc.Write(lines.Bytes())
+	}
+	if err := lines.Err(); err != nil {
+		t.Fatal(err)
+	}
+	path := "../../db/manifest.json"
+	if os.Getenv("AIREDALE_SYNTHETIC") == "1" {
+		path = manifestPath()
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var manifest struct {
+		Database    string
+		Checksum    *int32 `json:"flywayV1Checksum"`
+		Fingerprint string `json:"sha256"`
+	}
+	if err := json.Unmarshal(raw, &manifest); err != nil {
+		t.Fatal(err)
+	}
+	digest, err := hex.DecodeString(manifest.Fingerprint)
+	if err != nil || len(digest) != 32 || manifest.Database != serviceName || manifest.Checksum == nil || *manifest.Checksum != int32(crc.Sum32()) {
+		t.Fatalf("expected trusted Airedale catalog manifest for V1 checksum %d", int32(crc.Sum32()))
 	}
 }

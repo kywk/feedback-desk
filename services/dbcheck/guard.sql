@@ -65,10 +65,21 @@ SELECT current_database()=$2::text AND current_user=session_user
      ELSE
          NOT (has_any_column_privilege(b.oid,'SELECT,INSERT,UPDATE') OR has_table_privilege(b.oid,'DELETE'))
      END
-     OR ($1='collie' AND EXISTS (SELECT FROM pg_attribute WHERE attrelid=b.oid AND attname='organization_id' AND NOT attisdropped)
+     OR ($1 IN ('airedale','collie') AND
+         (($1='airedale' AND b.relname='organizations') OR EXISTS
+          (SELECT FROM pg_attribute WHERE attrelid=b.oid AND attname='organization_id' AND NOT attisdropped))
          AND NOT (relrowsecurity AND relforcerowsecurity
              AND EXISTS (SELECT FROM pg_policy WHERE polrelid=b.oid AND polqual IS NOT NULL)
              AND EXISTS (SELECT FROM pg_policy WHERE polrelid=b.oid AND polwithcheck IS NOT NULL))))
+ -- An old reporting-only V1 cannot be trusted even with its matching old manifest.
+ AND ($1<>'airedale' OR (
+     (SELECT count(*)=9 FROM business WHERE relname IN
+        ('organizations','reports','source_bindings','source_refs','tickets','tasks',
+         'task_attempts','operation_receipts','outbox_events'))
+     AND NOT EXISTS (SELECT FROM pg_proc p WHERE pronamespace='public'::regnamespace
+       AND (prosecdef OR pg_get_userbyid(proowner)<>'airedale_migrator'
+            OR EXISTS (SELECT FROM aclexplode(coalesce(proacl,acldefault('f',proowner))) WHERE grantee=0)))
+ ))
  -- PUBLIC grants can leave effective app privileges unchanged while exposing data.
  AND NOT EXISTS (SELECT FROM rel r CROSS JOIN LATERAL aclexplode(r.relacl) acl
                  WHERE acl.grantee=0)

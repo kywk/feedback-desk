@@ -107,7 +107,11 @@ func TestSynthetic(t *testing.T) {
 	run(Scope{o, w, b.UserID}, func(tx pgx.Tx) { check(tx.QueryRow(ctx, "SELECT NOT EXISTS(SELECT FROM message_drafts)")) })
 	deny("23514", finish, "expired")
 	deny("23505", outbox, NewID(), o, w, "done", "1 hour")
-	deny("23505", "UPDATE reports SET display_key='A-2' WHERE id=$1", r)
+	// The app cannot renumber a report. A soft-deleted key remains reserved
+	// even when a new report is inserted through the permitted path.
+	deny("42501", "UPDATE reports SET display_key='A-3' WHERE id=$1", r)
+	deny("23505", `INSERT INTO reports(id,organization_id,workspace_id,display_key,reporter_ref,title,description,labels,status,shared,takeover,revision,latest_activity_at)
+        VALUES($1,$2,$3,'A-2','ref','test','test','{}','open',false,false,1,now())`, NewID(), o, w)
 	deny("42501", hold, NewID(), o, b.WorkspaceID, r)
 	deny("23503", hold, NewID(), o, w, NewID())
 	deny("23514", hold, "00000000-0000-4000-8000-000000000000", o, w, r)

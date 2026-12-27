@@ -74,7 +74,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     assert.equal(op['x-idempotency'], policy, id)
     assert.equal(header('Idempotency-Key'), policy === 'operation-key', id)
     if (['put', 'patch', 'delete'].includes(method) ||
-        ['acceptTicket', 'postMessage', 'supplementTicket', 'controlTicket', 'cancelTask',
+        ['switchWorkspace', 'acceptTicket', 'postMessage', 'supplementTicket', 'controlTicket', 'cancelTask',
           'reconcileOperation', 'completeUpload', 'reviewKnowledge', 'replayNotification'].includes(id)) {
       assert(header('If-Match'), id)
     }
@@ -87,6 +87,12 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     if (method === 'get') assert(resolve(op.responses[200]).headers.ETag.required, id)
   }
 }
+assert.deepEqual(byTarget.get('switchWorkspace'), { path: '/api/v1/auth/session/workspace', method: 'POST' })
+const switchOp = ops.get('switchWorkspace')
+assert.deepEqual(switchOp.security ?? doc.security, [{ bearer: [] }])
+assert.equal(switchOp.requestBody.required, true)
+const cache = switchOp.responses[200].headers['Cache-Control']
+assert(cache.required && cache.schema.const === 'no-store')
 const maintenance = Object.entries(doc.paths)
   .filter(([path]) => path.startsWith('/ops/v1/routes/{routeId}/retention'))
   .flatMap(([, methods]) => Object.values(methods))

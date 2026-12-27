@@ -9,6 +9,32 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const reject = (check, value) => assert(!check(value), 'Unexpectedly valid: ' + JSON.stringify(value))
   const id = n => '01900000-0000-7000-8000-' + String(n).padStart(12, '0')
   const at = '2026-12-27T01:00:00Z'
+  const workspace = { workspaceId: id(2) }
+  const scope = { organizationId: id(1), ...workspace }
+  const change = request('switchWorkspace')
+  valid(change, workspace)
+  reject(change, {})
+  reject(change, scope)
+  reject(change, { workspaceId: id(2).replace('-7000-', '-4000-') })
+  const match = compile(doc.components.parameters['If-Match'].schema)
+  valid(match, '"session-1"')
+  reject(match, 'W/"session-1"')
+  reject(match, '*')
+  const session = response('switchWorkspace')
+  valid(session, { accessToken: 'synthetic', expiresAt: at, userId: id(3) })
+  reject(session, { expiresAt: at, userId: id(3) })
+  const principal = { userId: id(3), displayName: 'Test', kind: 'human', platformAdmin: false }
+  for (const op of ['readSession', 'readPrincipal']) {
+    const check = response(op)
+    valid(check, principal)
+    valid(check, { ...principal, ...scope })
+    reject(check, { ...principal, ...workspace })
+    reject(check, { ...principal, organizationId: id(1) })
+    reject(check, { ...principal, ...scope, workspaceId: null })
+  }
+  valid(response('readPrincipal'), { ...principal, ...scope, kind: 'service' })
+  reject(response('readPrincipal'), { ...principal, kind: 'service' })
+
   const examples = json(ops.get('createTicket').requestBody).examples
   const direct = { ...examples.direct.value, sourceSystem: 'test', externalRef: 'run-4', attachmentIds: [id(3)] }
   const external = examples.external.value

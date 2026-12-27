@@ -1,4 +1,4 @@
-# U1-01 整併契約
+# Airedale 整併契約
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。所有操作均為 **planned**。波次表示預定開始供應的能力，服務、資料庫、工具、實站均未由本卡驗收。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
@@ -37,6 +37,12 @@ import type { CreateTicket, WorkflowEvent } from '@airedale/airedale-client/unif
 2. Idempotency-Key 依主體、工作區、操作、目標隔離，登入綁交易。內容和預期版本相同回原收據，異內容 409，不重發明文憑證。既有資源用對應 GET 的強 ETag，工單動作用 readTicket，任務取消用 readTask，對帳用 readOperation。缺少 428，過期 412。租約 ACK 另核對有效租約、原收據與資料庫時間，失租 409 lease_lost。
 3. 400 格式、401 未驗證、403 已知目標禁止、404 不可見、413 超限、422 語意不符。429 或 503 依 Retry-After 或退避原鍵重試。結果不明先對帳。拒絕重複鍵，錯誤與日誌不回顯原文、憑證或可用網址。202 只表示持久受理。收據、狀態、稽核與 Outbox 同交易。
 4. 來源事件依組織、工作區、綁定、事件 ID 去重，異內容 409。SourceEvent 的 bindingId 即受信任綁定所解析的 connectionId。外部事件只提示重讀。WorkflowEvent 是內部事件。外送 StatusNotification 只到驗證且獲授權的端點，簽章覆蓋時間戳與原始本文，驗時間窗後依事件識別去重並回查。撤權停送，重播不換事件 ID。簽章演算法、時窗及金鑰輪替在 U3 串接前固定。
+
+### U1-03 工作區切換
+
+真人登入後尚未選定工作區，可先用 listOrganizations、listWorkspaces 與 readWorkspace 查詢可見範圍。readSession 與 readPrincipal 回傳的 Principal 在選定後才同時帶 organizationId、workspaceId。readPrincipal 也接受有效且限定工作區的 service、api、cli Bearer。管理權、核准權與原單存取權分別檢查。
+
+readSession、switchWorkspace 與 logout 限真人工作階段。以 readSession 的強 ETag 作為 If-Match，連同 Idempotency-Key 和目前 Bearer 呼叫 `POST /api/v1/auth/session/workspace`，JSON 僅帶 workspaceId（UUIDv7）。重驗目標權限後，同一交易撤銷舊憑證並發新憑證，保留到期時間。200 回傳 Session 且禁止快取。舊憑證即使同鍵重送也回 401。除 readWorkspace 外，含 `{workspaceId}` 的路徑未選或不符回 403，失權不可見回 404。
 
 ## 同單案例
 

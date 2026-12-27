@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: Airedale
   version: 1.0.0
-  description: U1-01 設計契約。所有入口待實作。先驗身分、範圍、來源及工作區授權再查收據。
+  description: 整併設計契約。所有入口待實作。先驗身分、範圍、來源及工作區授權再查收據。帶 {workspaceId} 的路徑除 readWorkspace 外須符合憑證目前工作區，未選或不符回 403，失權不可見回 404。
 security:
   - bearer: []
 paths:
@@ -1724,6 +1724,7 @@ paths:
   /api/v1/me:
     get:
       operationId: readPrincipal
+      description: 接受真人工作階段或有效且限定工作區的 service、api、cli Bearer。管理權不授予核准或原單存取權。
       summary: 查目前身分
       parameters: []
       responses:
@@ -1771,6 +1772,7 @@ paths:
   /api/v1/auth/session:
     get:
       operationId: readSession
+      description: 限真人工作階段。切換工作區與登出使用此回應的強 ETag。
       summary: 查目前登入身分與工作階段版本
       parameters: []
       responses:
@@ -1817,6 +1819,7 @@ paths:
         - cli
     delete:
       operationId: logout
+      description: 限真人工作階段，使用 readSession 的強 ETag。
       summary: 撤銷目前工作階段
       parameters:
         - $ref: "#/components/parameters/Idempotency-Key"
@@ -1833,6 +1836,63 @@ paths:
               required: true
               schema:
                 const: no-store
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      x-access: self
+      x-wave: U1
+      x-status: planned
+      x-acceptance:
+        - E01
+      x-idempotency: operation-key
+      x-callers:
+        - web
+        - cli
+  /api/v1/auth/session/workspace:
+    post:
+      operationId: switchWorkspace
+      summary: 切換目前工作階段的工作區
+      description: 限真人工作階段。If-Match 使用 readSession 的強 ETag。重驗目標組織與工作區權限後，原子撤銷舊憑證並簽發新憑證，沿用原到期時間。舊憑證重送回 401，不重發明文。
+      parameters:
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SwitchWorkspaceInput"
+      responses:
+        "200":
+          description: 已切換工作區
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
         "400":
           $ref: "#/components/responses/Error400"
         "401":
@@ -2847,6 +2907,7 @@ paths:
   /api/v1/workspaces/{workspaceId}:
     get:
       operationId: readWorkspace
+      description: 選定工作區前即可查詢可見工作區，查詢不改變工作階段。
       summary: 切換時重新驗權，回傳當前角色、政策及缺項
       parameters:
         - $ref: "#/components/parameters/workspaceId"
@@ -11454,9 +11515,28 @@ components:
           type: string
           format: uuid
           pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
-    Principal:
+    SwitchWorkspaceInput:
       type: object
       additionalProperties: false
+      required:
+        - workspaceId
+      properties:
+        workspaceId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+    Principal:
+      description: 未選工作區時省略 organizationId 與 workspaceId，選定後或工作區限定憑證須同時回傳兩者。
+      type: object
+      additionalProperties: false
+      if:
+        properties:
+          kind:
+            const: service
+      then:
+        required:
+          - organizationId
+          - workspaceId
       required:
         - userId
         - displayName
@@ -11464,6 +11544,14 @@ components:
         - platformAdmin
       properties:
         userId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        organizationId:
+          type: string
+          format: uuid
+          pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
+        workspaceId:
           type: string
           format: uuid
           pattern: ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$
@@ -11488,6 +11576,10 @@ components:
           - subject
         subject:
           - issuer
+        organizationId:
+          - workspaceId
+        workspaceId:
+          - organizationId
     OrganizationInput:
       type: object
       additionalProperties: false

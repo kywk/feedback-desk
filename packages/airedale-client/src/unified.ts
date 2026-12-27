@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: f7d1be1bd41f3d2aae15a6e5972bc53e2177a4a94219392e9218e574564e07ba
+// SHA-256: 30c02ba2896c62b563f50b78d8f70baa4ef177c9b892da17377976193be83d76
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -360,7 +360,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查目前身分 */
+        /**
+         * 查目前身分
+         * @description 接受真人工作階段或有效且限定工作區的 service、api、cli Bearer。管理權不授予核准或原單存取權。
+         */
         get: operations["readPrincipal"];
         put?: never;
         post?: never;
@@ -377,12 +380,38 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 查目前登入身分與工作階段版本 */
+        /**
+         * 查目前登入身分與工作階段版本
+         * @description 限真人工作階段。切換工作區與登出使用此回應的強 ETag。
+         */
         get: operations["readSession"];
         put?: never;
         post?: never;
-        /** 撤銷目前工作階段 */
+        /**
+         * 撤銷目前工作階段
+         * @description 限真人工作階段，使用 readSession 的強 ETag。
+         */
         delete: operations["logout"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/session/workspace": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 切換目前工作階段的工作區
+         * @description 限真人工作階段。If-Match 使用 readSession 的強 ETag。重驗目標組織與工作區權限後，原子撤銷舊憑證並簽發新憑證，沿用原到期時間。舊憑證重送回 401，不重發明文。
+         */
+        post: operations["switchWorkspace"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -574,7 +603,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 切換時重新驗權，回傳當前角色、政策及缺項 */
+        /**
+         * 切換時重新驗權，回傳當前角色、政策及缺項
+         * @description 選定工作區前即可查詢可見工作區，查詢不改變工作階段。
+         */
         get: operations["readWorkspace"];
         /** 組織管理員更名或啟停工作區 */
         put: operations["updateWorkspace"];
@@ -2274,9 +2306,18 @@ export interface components {
             /** Format: uuid */
             userId: string;
         };
+        SwitchWorkspaceInput: {
+            /** Format: uuid */
+            workspaceId: string;
+        };
+        /** @description 未選工作區時省略 organizationId 與 workspaceId，選定後或工作區限定憑證須同時回傳兩者。 */
         Principal: {
             /** Format: uuid */
             userId: string;
+            /** Format: uuid */
+            organizationId?: string;
+            /** Format: uuid */
+            workspaceId?: string;
             displayName: string;
             /** @enum {string} */
             kind: "human" | "service";
@@ -6050,6 +6091,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    switchWorkspace: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SwitchWorkspaceInput"];
+            };
+        };
+        responses: {
+            /** @description 已切換工作區 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
                 };
             };
             400: components["responses"]["Error400"];

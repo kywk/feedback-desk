@@ -70,7 +70,7 @@ echo '{"workspaceId":"01900000-0000-7000-8000-000000000002","Idempotency-Key":"r
 | 命令 | 路徑 | 憑證 | 權限與行為 |
 | --- | --- | --- | --- |
 | reportMcp | /mcp | AIREDALE_REPORT_TOKEN | api 或 cli 權杖需 mcp scope。`tools/list` 依授權列出報案工具，`tools/call` 逐次驗權。 |
-| claimMcp | /api/v1/agents/claims | AIREDALE_CLAIM_TOKEN | 限配對實例。目前拒絕探索與呼叫。 |
+| claimMcp | /api/v1/agents/claims | AIREDALE_CLAIM_TOKEN | 探索與呼叫逐次驗證配對實例，僅開放指定實例定義的 synthetic_pm 測試任務。 |
 
 可用 `issueToken` 指定 userId、kind、scopes、expiresAt，service 不可取得 mcp。
 讀取工具另需 tickets:read，寫入工具另需 tickets:write。操作既有原單須通過原單授權。
@@ -81,7 +81,11 @@ echo '{"workspaceId":"01900000-0000-7000-8000-000000000002","Idempotency-Key":"r
 echo '{"body":{"jsonrpc":"2.0","id":1,"method":"tools/list"}}' | airedale reportMcp
 ```
 
-配對功能掛載後，管理員用 `readAgentDefinition` 的版本執行 `issueAgentPairing`。
+管理員用 `readAgentDefinition` 的版本執行 `issueAgentPairing`。
 實例以 resourceId 作 instanceRef，與一次性 code 一起交給 `exchangeAgentPairing`，
 交換時不傳工作階段權杖。領件只接受 task_list、task_claim、task_heartbeat、
-task_tool_call、task_submit，須按契約帶嘗試、租約及操作鍵。
+task_tool_call、task_submit，須按契約帶嘗試、租約及操作鍵。合成任務不授予正式工具，
+task_tool_call 會遭拒。每 20 秒以原 attemptId 和 leaseToken 續租，遭拒或到期立即停止。
+提交取得 validating 收據僅表示待驗證。失聯時不可換鍵重送或重新執行。
+Bridge 用原實例憑證向同站回報清理，沿用 releaseRef 作操作鍵。
+202 reconciling 只代表已受理，須另行查證停止與回收。

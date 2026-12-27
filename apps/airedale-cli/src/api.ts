@@ -38,7 +38,7 @@ export const mcpTokens = {
 export function availability(route: Route) {
   if (route.availability !== 'local') return 'planned 尚未掛載 ' + route.wave
   if (route.access === 'report-mcp-and-tool') return 'local 依授權列出報案工具，呼叫時逐次驗權'
-  if (route.access === 'paired-instance') return 'local 領件入口目前拒絕探索與呼叫'
+  if (route.access === 'paired-instance') return 'local 限有效配對實例，逐次驗權，僅開放合成 PM 任務'
   return 'local 本機已掛載'
 }
 
@@ -55,6 +55,8 @@ export async function request(op: Operation, input: Input, token?: string, bytes
     const variable = mcp ? mcpTokens[op] : 'AIREDALE_TOKEN'
     const bearer = mcp ? process.env[variable] : token
     if (!bearer || !/^[!-~]+$/.test(bearer)) throw new Usage('需要有效的 ' + variable)
+    if (mcp && (bearer === process.env[mcpTokens[op === 'claimMcp' ? 'reportMcp' : 'claimMcp']] ||
+        (op === 'claimMcp' && bearer === token))) throw new Usage('領件憑證須與報案及一般 API 權杖分開')
     headers.set('Authorization', 'Bearer ' + bearer)
   }
   const url = new URL(route.path, origin())

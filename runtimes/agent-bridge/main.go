@@ -31,6 +31,7 @@ const (
 
 var instanceID = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
 var receiptID = regexp.MustCompile("(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$")
+var releaseID = regexp.MustCompile("^[0-9a-f]{32}$")
 var credentialPattern = regexp.MustCompile("^[0-9a-f]{64}$")
 
 type object = map[string]any
@@ -88,12 +89,15 @@ func (c client) call(ctx context.Context, name string, args object, out any) err
 		JSONRPC string
 		ID      int
 		Error   json.RawMessage
-		Result  struct{ StructuredContent json.RawMessage }
+		Result  struct {
+			StructuredContent json.RawMessage
+			IsError           bool
+		}
 	}
-	if json.Unmarshal(b, &msg) != nil || msg.JSONRPC != "2.0" || msg.ID != 1 || msg.Error != nil {
+	if json.Unmarshal(b, &msg) != nil || msg.JSONRPC != "2.0" || msg.ID != 1 || msg.Error != nil || msg.Result.IsError {
 		return stopped
 	}
-	if json.Unmarshal(msg.Result.StructuredContent, out) != nil {
+	if len(msg.Result.StructuredContent) == 0 || msg.Result.StructuredContent[0] != '{' || json.Unmarshal(msg.Result.StructuredContent, out) != nil {
 		return unavailable
 	}
 	return nil
@@ -120,7 +124,17 @@ func (c client) once(ctx context.Context) error {
 	if err := c.call(ctx, "task_claim", object{"taskId": list.TaskIDs[0], "operationKey": key()}, &a); err != nil {
 		return err
 	}
-	if a.AttemptID == "" || a.LeaseToken < 1 || a.ExpiresAt.After(a.Deadline) || !time.Now().Before(a.ExpiresAt) {
+	var input struct {
+		Policy      string `json:"policy_revision"`
+		Task        string `json:"task_ref"`
+		Attempt     string `json:"attempt_ref"`
+		Role        string `json:"role"`
+		Instruction string `json:"instruction_revision"`
+	}
+	if json.Unmarshal(a.Input, &input) != nil || input.Task != list.TaskIDs[0] || input.Attempt != a.AttemptID || input.Role != "pm" ||
+		input.Policy != "synthetic_pm" || input.Instruction != a.InstructionID || a.InstructionID == "" ||
+		a.Tools == nil || len(a.Tools) != 0 || !instanceID.MatchString(a.AttemptID) ||
+		a.LeaseToken < 1 || a.ExpiresAt.After(a.Deadline) || !time.Now().Before(a.ExpiresAt) {
 		return stopped
 	}
 	return c.execute(ctx, a)
@@ -193,16 +207,8 @@ loop:
 	if killErr != nil && killErr != syscall.ESRCH {
 		return stopped
 	}
-	if reaped && runErr == nil && ctx.Err() == nil && time.Now().Before(a.ExpiresAt) && json.Valid(buf.data.Bytes()) {
-		req, cancel := context.WithDeadline(ctx, a.ExpiresAt)
-		defer cancel()
-		var receipt struct{ ReceiptID, State string }
-		err := c.call(req, "task_submit", object{"attemptId": a.AttemptID, "leaseToken": a.LeaseToken, "operationKey": key(), "result": json.RawMessage(buf.data.Bytes())}, &receipt)
-		if err == nil && receipt.ReceiptID != "" && receipt.State == "validating" {
-			return nil
-		}
-	}
-	// Never retry an ambiguous submission. Journal cleanup independently.
+	// Persist observations before submitting. A crash or lost ACK leaves only
+	// cleanup to replay, never the result or the runner invocation.
 	stop, release := key(), key()
 	// Keep local process evidence after the delivery journal is acknowledged.
 	record, _ := json.Marshal(object{"attemptId": a.AttemptID, "leaseToken": a.LeaseToken, "stopRef": stop, "releaseRef": release, "pid": cmd.Process.Pid, "exitCode": cmd.ProcessState.ExitCode(), "waitStatus": cmd.ProcessState.String(), "reapedAt": time.Now().UTC(), "groupAbsent": killErr == syscall.ESRCH})
@@ -212,6 +218,15 @@ loop:
 	b, _ := json.Marshal(object{"attemptId": a.AttemptID, "leaseToken": a.LeaseToken, "stopRef": stop, "releaseRef": release, "exitCode": cmd.ProcessState.ExitCode()})
 	if err := writeNew(c.journal, b); err != nil {
 		return err
+	}
+	if reaped && runErr == nil && ctx.Err() == nil && time.Now().Before(a.ExpiresAt) && json.Valid(buf.data.Bytes()) {
+		req, cancel := context.WithDeadline(ctx, a.ExpiresAt)
+		defer cancel()
+		var receipt struct{ ReceiptID, State string }
+		err := c.call(req, "task_submit", object{"attemptId": a.AttemptID, "leaseToken": a.LeaseToken, "operationKey": key(), "result": json.RawMessage(buf.data.Bytes())}, &receipt)
+		if err == nil && receiptID.MatchString(receipt.ReceiptID) && receipt.State == "validating" {
+			return os.Remove(c.journal)
+		}
 	}
 	return stopped
 }
@@ -235,7 +250,7 @@ func (c client) flush(ctx context.Context) error {
 		return err
 	}
 	var pending struct{ ReleaseRef string }
-	if json.Unmarshal(b, &pending) != nil || pending.ReleaseRef == "" {
+	if json.Unmarshal(b, &pending) != nil || !releaseID.MatchString(pending.ReleaseRef) {
 		return stopped
 	}
 	reply, err := c.post(ctx, cleanupPath, pending.ReleaseRef, json.RawMessage(b))
@@ -286,7 +301,7 @@ func main() {
 	if err != nil || *file == "" {
 		log.Fatal("invalid configuration")
 	}
-	c := client{endpoint: origin, runner: *runner, journal: *file + ".pending", interval: 30 * time.Second}
+	c := client{endpoint: origin, runner: *runner, journal: *file + ".pending", interval: 20 * time.Second}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if *pair {

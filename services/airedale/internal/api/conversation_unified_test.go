@@ -196,6 +196,7 @@ func TestConversationPostgres(t *testing.T) {
 	get(member, manager)
 	call(200, "PUT", member, manager, "", tag, object{"roles": []string{"developer"}})
 	team = login(dev)
+	testControl(t, pool, fixture, ownerID, ws, reporter, team, &tag, call)
 	report := object{"summary": "test", "description": "original"}
 	created := call(202, "POST", ws+"/tickets", reporter, "", "", report)
 	path := ws + "/tickets/" + created["ticketId"].(string)

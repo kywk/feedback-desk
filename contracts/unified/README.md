@@ -2,9 +2,9 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
-## U3-02 本機掛載狀態
+## U4-01 本機掛載狀態
 
-169 個 HTTP 操作中，**67 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**102 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。兩種狀態均不表示實站可用。
+169 個 HTTP 操作中，**82 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**87 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。兩種狀態均不表示實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -21,6 +21,8 @@
 | 對話與草稿 | `postMessage`、`listMessages`、`editMessage`、`withdrawMessage`、`markRead`、`listDrafts`、`createDraft`、`updateDraft`、`actOnDraft` |
 | 接單與驗收 | `listHandoffs`、`supplementTicket`、`controlTicket`、`acceptTicket`、`listAcceptances` |
 | 狀態通知 | `createSubscription`、`readSubscription`、`revokeSubscription`、`listNotifications`、`replayNotification` |
+| 工作控制 | `readTask`、`cancelTask`、`listTasks`、`listTicketEvents`、`listTicketJobs`、`listTicketReceipts`、`reconcileOperation` |
+| Agent 配對與清理 | `listAgentRegistry`、`defineAgent`、`readAgentDefinition`、`issueAgentPairing`、`exchangeAgentPairing`、`readAgentInstance`、`revokeAgentInstance`、`reportCleanup` |
 
 `x-status` 以路由為單位。隔離 PostgreSQL 已驗證本機登入、切換、撤權與服務權杖，OIDC 使用合成供應者。範本套用與外部帳號綁定仍待整合。保存政策的獨立授權測試不計入掛載。各操作的完整選項、用戶端與實站證據須分別驗收。
 
@@ -38,13 +40,19 @@ createTicket 目前只受理 DirectReport。產品由工作區帶入，客端不
 - request_confirmation 需正式解答，可帶 preventAutoClose。每次重新提出都重算提醒。報案人可在開啟中的單要求 help。待確認或逾期結案後可用 unresolved 重開原單。逾期結案在清單為 closed，詳情 closureReason 為 expired。重開不自動解除封鎖。
 - 寫入前重讀 readTicket 的強 ETag。403 停止寫入，412 重新檢視最新狀態，均不得自動重送。readOperation 限原操作人，重驗原單或訂閱權限。
 
-## U3-02 MCP 可用範圍
+## U4-01 工作控制
+
+- 開發者查詢任務、事件、工作與收據時重驗工作區及內建原單。事件依原單順序分頁，保留當時的輪次與版本。工作以 taskId 作為 jobId，優先序目前固定為 0。領件後顯示 leased，首次有執行證據才顯示 running。報案人只能從工單看到簡化狀態。
+- cancelTask 帶 readTask 的 ETag 與 reason。同一筆交易先暫停工單、提升控制版本並封鎖同單舊工作，再要求停止。已領件者缺證據時維持 stopping。未領件即封鎖者工作為 cancelled，任務不宣告 stopped。
+- 原操作人用 readOperation 的 ETag 和 reason 呼叫 reconcileOperation。限有開發權限者查證自己的取消、工單控制或驗收操作。只有同一次執行的可信查證、停止及回收收據齊全才能顯示 stopped。重送相同操作鍵會重播當次觀察，重新查證須用新鍵。此階段只允許預置的合成 PM 工作，未啟用自動委派。
+
+## U4-01 MCP 可用範圍
 
 兩個入口都用 POST，操作鍵與修訂放在工具參數，拒絕額外的 Idempotency-Key 與 If-Match 標頭。`local` 表示已掛載入口，`x-wave` 仍標出業務工具預計供應的波次。
 
 - 報案只走 `/mcp`。每次重驗工作區 api／cli 權杖與成員資格，另須 `mcp`。具 reporter、developer、reviewer 或 viewer 角色可為自己申請此範圍，用於握手和查詢獲准工具。一般工單權杖不得代用。讀取工具另需 tickets:read，寫入另需 tickets:write。目前供應 create_ticket、read_ticket、list_messages、post_message、edit_message、withdraw_message、supplement_ticket、accept_ticket 與開發者的 request_confirmation。read_ticket 的文字結果含 etag，寫入帶回 ifMatch。supplement_ticket 要帶 body，可附 attachmentIds，與 HTTP 補件共用收據。
-- 領件只走 `/api/v1/agents/claims`。U4 配對驗證尚未交付，連探索也拒絕。工作區權杖、登入工作階段均不能領件。
-- Bridge 的 `-endpoint` 指向完整領件 URL。配對用 `-pair -instance-ref <UUIDv7>` 和標準輸入的一次性碼，送往同站 `/api/v1/agent-pairings/exchange`。清理送往同站 `/api/v1/agents/cleanup`，重送沿用 releaseRef 作為冪等鍵，取得 202 和 reconciling 收據才移除待送紀錄。這兩條路由仍為 planned，只用合成服務驗證接線。
+- 領件只走 `/api/v1/agents/claims`。探索與領件均需有效的配對實例。工作區權杖、登入工作階段均不能領件。
+- Bridge 的 `-endpoint` 指向完整領件 URL。配對用 `-pair -instance-ref <UUIDv7>` 和標準輸入的一次性碼，送往同站 `/api/v1/agent-pairings/exchange`。清理送往同站 `/api/v1/agents/cleanup`，重送沿用 releaseRef 作為冪等鍵，取得 202 和 reconciling 收據才移除待送紀錄。清理回報僅供查證，不構成停止證據。
 
 CLI 的 `reportMcp` 將 JSON-RPC 請求放在 `body`。以下依序為握手、通知及探索。通知不帶 `id`，清單查詢不帶 `params`（連空物件也不接受）。
 

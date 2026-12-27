@@ -215,11 +215,13 @@ func (q *request) confirmationControl(tid, action, progress string) bool {
  round=round+CASE WHEN $5 THEN 1 ELSE 0 END,
  input_revision=CASE WHEN $5 OR $3='supplement' THEN 'i'||(substring(input_revision FROM 2)::numeric+1)::text ELSE input_revision END
  WHERE id=$1`, tid, progress, action, block, round)
+	if !block && !round && action != "supplement" && action != "request_confirmation" {
+		return false
+	}
+	q.stopTasks(tid)
 	if !block {
 		return false
 	}
-	q.exec(`UPDATE task_attempts SET phase='stopping' WHERE task_id IN
- (SELECT id FROM tasks WHERE ticket_id=$1) AND phase IN ('claimed','sent_unknown','running')`, tid)
 	var stopping bool
 	check(q.row(`SELECT EXISTS(SELECT FROM task_attempts a JOIN tasks t ON t.id=a.task_id
  WHERE t.ticket_id=$1 AND a.phase='stopping')`, tid).Scan(&stopping))

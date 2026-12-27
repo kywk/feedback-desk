@@ -21,7 +21,7 @@ const usage = [
   '簽發憑證須以 --credential-fd3 交給管線，登入與切換也可用 interactive。',
   'interactive  互動操作',
   'mcp-config report|claim  分別產生報案或領件設定範本',
-  'reportMcp 使用 AIREDALE_REPORT_TOKEN，claimMcp 使用 AIREDALE_CLAIM_TOKEN。',
+  'reportMcp 使用 AIREDALE_REPORT_TOKEN，claimMcp 使用獨立的 AIREDALE_CLAIM_TOKEN。心跳每 20 秒續租，拒絕或逾期即停止。',
   uploadHelp,
   '下載附件另需 file 指定新檔路徑。',
   ...commands.map(([op, route]) => [op, availability(route), route.access, route.summary].join('  ')),

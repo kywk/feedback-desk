@@ -42,8 +42,11 @@ func report(m object) {
 }
 
 func (q *request) event(tid string, rev int64, kind string, message any, payload object) {
-	q.exec(`INSERT INTO report_events(id,organization_id,workspace_id,report_id,revision,kind,actor_ref,occurred_at,message_id,payload)
- VALUES($1,$2,$3,$4,$5,$6,$7,clock_timestamp(),$8,$9)`, id(), q.org, q.ws, tid, rev, kind, q.actor, message, payload)
+	q.exec(`INSERT INTO report_events(id,organization_id,workspace_id,report_id,revision,kind,actor_ref,occurred_at,message_id,payload,snapshot)
+ SELECT $1,$2,$3,$4,$5,$6,$7,clock_timestamp(),$8,$9,jsonb_strip_nulls(jsonb_build_object(
+ 'inputRevision',input_revision,'control',control,'progress',progress,'controlVersion',control_version,'round',round,
+ 'operationId',(SELECT operation_id FROM operation_receipts WHERE id=nullif($10,'')::uuid)))
+ FROM tickets WHERE id=$4`, id(), q.org, q.ws, tid, rev, kind, q.actor, message, payload, q.receipt)
 	q.exec("UPDATE tickets SET source_revision=$2 WHERE id=$1", tid, strconv.FormatInt(rev, 10))
 	q.enqueueNotifications(tid, rev, kind)
 }
@@ -157,6 +160,7 @@ func detail(q *request) {
 	if deleting {
 		check(q.row("UPDATE reports SET deleted_at=clock_timestamp(),status='deleted',confirmation_started_at=NULL,revision=revision+1 WHERE id=$1 RETURNING revision", tid).Scan(&revision))
 		q.exec("UPDATE tickets SET control='paused',write_blocked=true,control_version=control_version+1 WHERE id=$1", tid)
+		q.stopTasks(tid)
 		q.event(tid, revision, "ticket.deleted", nil, object{})
 	} else {
 		require(hash(current["latest"]) != hash(q.input), 422)

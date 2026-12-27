@@ -10,8 +10,12 @@ import (
 
 // Scope first. Internal messages, unpublished drafts and withdrawn files
 // must not affect a reporter's counts or unread status.
-const projection = `WITH visible AS (
- SELECT r.*,assignee.user_id AS assigned_user,t.input_revision,t.source_revision,t.control,t.control_version,t.progress,t.round,
+const projection = taskRows + `, visible AS (
+ SELECT r.*,assignee.user_id AS assigned_user,t.input_revision,t.source_revision,t.control,t.control_version,
+ CASE WHEN t.progress IN ('received','analysis') THEN CASE
+ WHEN EXISTS(SELECT FROM work WHERE ticket_id=t.id AND state='running') THEN 'analysis'
+ WHEN EXISTS(SELECT FROM work WHERE ticket_id=t.id AND state IN ('stopping','reconciling')) THEN 'manual'
+ ELSE 'received' END ELSE t.progress END AS progress,t.round,
  t.row_version AS ticket_version, b.id AS binding,
  CASE WHEN r.status IN ('resolved','closed','expired') THEN 'closed' WHEN r.status='reopened' THEN 'reopened' ELSE 'open' END AS source_state,
  CASE WHEN r.status='reopened' THEN 'open' WHEN r.status='expired' THEN 'closed' ELSE r.status END AS normalized,
@@ -45,7 +49,14 @@ const projection = `WITH visible AS (
  WHERE a.report_id=v.id AND a.draft_id IS NULL AND o.state='available' AND o.deleted_at IS NULL AND o.expires_at IS NULL
  AND ($2 OR a.visibility='public') AND (a.message_id IS NULL OR EXISTS
  (SELECT FROM messages m WHERE m.id=a.message_id AND m.deleted_at IS NULL AND ($2 OR m.visibility='public'))))))
- FROM visible v WHERE `
+`
+
+// One snapshot for progress and execution evidence, including lease expiry.
+const ticketDetail = projection + ` || jsonb_build_object('tasks',coalesce((
+ SELECT jsonb_agg(jsonb_build_object('taskId',id) || CASE WHEN state='running' THEN
+ jsonb_build_object('state',state,'executionConfirmed',true,'startedAt',started_at)
+ ELSE ` + taskStatus + ` END ORDER BY id) FROM work WHERE ticket_id=v.id),'[]'::jsonb))
+ FROM visible v WHERE id=$4`
 
 func (q *request) visibility() []any {
 	return []any{q.actor, q.team() && q.rpcID == nil, q.team()}
@@ -58,10 +69,7 @@ func (q *request) readTicket(tid string) object {
 		var locked bool
 		check(q.row(`SELECT true FROM reports r JOIN tickets t ON t.id=r.id WHERE r.id=$1 AND r.deleted_at IS NULL FOR UPDATE OF r,t`, tid).Scan(&locked))
 	}
-	m := q.one(projection+"id=$4", append(q.visibility(), tid)...)
-	m["tasks"] = collect[object](q, `SELECT jsonb_build_object('taskId',t.id,'state','stopping','blocked',true)
- FROM tasks t WHERE t.ticket_id=$1 AND EXISTS(SELECT FROM task_attempts a WHERE a.task_id=t.id AND a.phase='stopping')
- ORDER BY t.id`, tid)
+	m := q.one(ticketDetail, append(q.visibility(), tid)...)
 	q.tag(m, q.actor, q.kind)
 	return m
 }
@@ -76,6 +84,17 @@ func (q *request) present(m object, detail bool) object {
 	actions := []string{}
 	waiting, next := "team", "等待團隊處理"
 	switch m["progress"] {
+	case "received":
+		if items, ok := m["tasks"].([]any); ok {
+			for _, item := range items {
+				if item.(object)["state"] == "queued" {
+					waiting, next = "worker", "AI 排隊中"
+					break
+				}
+			}
+		}
+	case "analysis":
+		waiting, next = "worker", "分析中"
 	case "completed":
 		waiting, next = "none", "案件已結案"
 		switch m["status"] {
@@ -207,7 +226,7 @@ func tickets(q *request) {
 		require(err == nil, 400)
 		after, last = at, parts[1]
 	}
-	items := collect[object](q, projection+listFilter, append(q.visibility(), filters, after, last, q.limit+1)...)
+	items := collect[object](q, projection+" FROM visible v WHERE "+listFilter, append(q.visibility(), filters, after, last, q.limit+1)...)
 	q.output = object{}
 	if len(items) > q.limit {
 		items = items[:q.limit]

@@ -27,6 +27,8 @@ func (s *mcpStore) Exec(_ context.Context, sql string, args ...any) (pgconn.Comm
 func (s *mcpStore) QueryRow(_ context.Context, sql string, args ...any) pgx.Row {
 	return loginRow(func(v ...any) error {
 		switch {
+		case strings.Contains(sql, "auth_agent_instance"):
+			return pgx.ErrNoRows
 		case strings.Contains(sql, "FROM api_tokens"):
 			if s.revoked || args[0] != digest(s.raw) {
 				return pgx.ErrNoRows
@@ -68,7 +70,7 @@ func TestMCPAccess(t *testing.T) {
 		if op == "reportMcp" {
 			reportMCP(q)
 		} else {
-			claimMCP(q)
+			handleClaimMCP(q)
 		}
 		return q
 	}
@@ -96,8 +98,8 @@ func TestMCPAccess(t *testing.T) {
 	run("reportMcp", strings.Repeat("a", 64), list, 401)
 	run("claimMcp", token, list, 401)
 	run("claimMcp", "", list, 401)
-	run("claimMcp", strings.Repeat("a", 64), list, 403)
-	run("claimMcp", strings.Repeat("a", 64), `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"task_list","arguments":{"cursor":""}}}`, 403)
+	run("claimMcp", strings.Repeat("a", 64), list, 401)
+	run("claimMcp", strings.Repeat("a", 64), `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"task_list","arguments":{"cursor":""}}}`, 401)
 	store.scopes = []string{"mcp"}
 	run("reportMcp", token, list, 200)
 	run("reportMcp", token, `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"read_ticket","arguments":{"workspaceId":"`+ws+`","ticketId":"`+id()+`"}}}`, 403)
@@ -118,11 +120,11 @@ func TestMCPRoutes(t *testing.T) {
 	h := handler(nil)
 	for _, path := range []string{"/bridge", "/bridge/report", "/api/v1/mcp", "/mcp/", "/api/v1/agents/claims/", "/api/v1/agent-pairings/exchange", "/api/v1/agents/cleanup", "/mcp", "/api/v1/agents/claims"} {
 		r := httptest.NewRequest("POST", path, strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
-		r.Header.Set("Idempotency-Key", "wrong-location")
+		r.Header.Set("Idempotency-Key", "wrong location")
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		want := 404
-		if path == "/mcp" || path == "/api/v1/agents/claims" {
+		if path == "/mcp" || path == "/api/v1/agents/claims" || path == "/api/v1/agent-pairings/exchange" || path == "/api/v1/agents/cleanup" {
 			want = 400
 		}
 		if w.Code != want {

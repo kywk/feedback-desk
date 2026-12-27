@@ -96,6 +96,9 @@ func handler(p *pgxpool.Pool) http.Handler {
 	registerAuth(route)
 	registerProjects(route)
 	registerMCP(route)
+	registerPairing(route)
+	registerClaims(route)
+	registerControl(route)
 	registerTickets(route)
 	registerUploads(route)
 	registerConversation(route)
@@ -211,7 +214,7 @@ var uuid = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-
 func (q *request) parse(w http.ResponseWriter) {
 	r := q.r
 	require(r.Method != "HEAD", 405)
-	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId"} {
+	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId", "taskId", "id"} {
 		if v := r.PathValue(k); v != "" {
 			require(uuid7.MatchString(v), 400)
 			r.SetPathValue(k, strings.ToLower(v))
@@ -244,6 +247,13 @@ func (q *request) parse(w http.ResponseWriter) {
 			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets", 400)
 		case "cursor":
 			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges", 400)
+		case "state":
+			require(q.op == "listTicketJobs", 400)
+			choices(v, "pending leased completed failed cancelled reconciling quarantined")
+		case "eventId":
+			require(q.op == "listTicketJobs", 400)
+		case "operationId":
+			require(q.op == "listTicketReceipts" && uuid7.MatchString(v[0]), 400)
 		case "reportedByMe", "overdue", "criticalOrOverdue", "awaitingHuman", "sourceKind", "connectionId", "projectRef", "sourceState", "control", "progress", "issueType", "label", "priority", "component", "keyword", "status", "assigneeId", "unread", "replyNeeded":
 			require(q.op == "listTickets", 400)
 		default:
@@ -285,7 +295,11 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		require(e == nil && ok && !exists, 400)
 		var raw json.RawMessage
 		require(d.Decode(&raw) == nil, 400)
-		if (depth == 0 && k == "size" || rpc && (depth == 0 && k == "id" || depth == 2 && (k == "leaseToken" || k == "limit"))) && raw[0] != '"' {
+		integer := depth == 0 && slices.Contains([]string{"size", "instructionRevision", "concurrency", "leaseToken", "exitCode"}, k)
+		rpcInteger := rpc && (depth == 0 && k == "id" ||
+			depth == 2 && (k == "leaseToken" || k == "limit") ||
+			depth == 5 && k == "score")
+		if (integer || rpcInteger) && raw[0] != '"' {
 			var n *int64
 			require(json.Unmarshal(raw, &n) == nil && n != nil, 400)
 			m[k] = *n

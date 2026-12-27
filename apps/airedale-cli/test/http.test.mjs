@@ -162,7 +162,13 @@ test('獨立產物只走公開 HTTP，憑證與錯誤本文不進輸出', async 
   assert.deepEqual(discovery.data.result.tools, tools)
   await run('reportMcp', submit, 'POST', '/mcp', { message: password }, { fail: true, status: 403 })
   await run('claimMcp', claim, 'POST', claims, { message: password }, { fail: true, status: 403 })
-  // The claim response only exercises client validation against a synthetic fixture.
+  const attemptId = id()
+  const beat = { body: { ...rpc, method: 'tools/call', params: { name: 'task_heartbeat',
+    arguments: { attemptId, leaseToken: 1 } } } }
+  await run('claimMcp', beat, 'POST', claims, { ...rpc,
+    result: { content: [], structuredContent: { decision: 'stop', expiresAt } } })
+  await run('claimMcp', beat, 'POST', claims, { ...rpc,
+    result: { content: [], structuredContent: { decision: 'continue', expiresAt } }, id: 2 }, { fail: true })
   await run('claimMcp', claim, 'POST', claims, { ...rpc,
     result: { content: [], structuredContent: { taskIds: [], cursor: '' } } })
   await run('reportMcp', submit, 'POST', '/mcp', { ...rpc,
@@ -176,6 +182,9 @@ test('獨立產物只走公開 HTTP，憑證與錯誤本文不進輸出', async 
   const count = calls.length
   await cli('reportMcp', '{"body":{"jsonrpc":"2.0","id":2,"\\u0069d":1,"method":"tools/list"}}', { fail: true })
   await cli('reportMcp', claim, { fail: true })
+  await cli('claimMcp', claim, { fail: true, claim: reportToken })
+  await cli('claimMcp', claim, { fail: true, claim: session })
+  await cli('reportMcp', submit, { fail: true, report: claimToken })
   await cli('claimMcp', submit, { fail: true })
   await cli('reportMcp', submit, { fail: true, report: '' })
   await cli('claimMcp', claim, { fail: true, claim: '' })

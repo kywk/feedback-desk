@@ -8,14 +8,6 @@ import (
 
 func registerMCP(add routes) {
 	add("POST /mcp", "reportMcp", reportMCP)
-	add("POST /api/v1/agents/claims", "claimMcp", claimMCP)
-}
-
-func claimMCP(q *request) {
-	// U4 must verify a live paired instance before even exposing discovery.
-	// A bearer of the right length alone proves nothing.
-	q.bearer()
-	require(false, 403)
 }
 
 func reportMCP(q *request) {

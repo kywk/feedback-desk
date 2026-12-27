@@ -39,21 +39,24 @@ func (q *request) record(resource string) {
 	switch q.op {
 	case "createTicket", "createPublicTicket", "postMessage", "acceptTicket", "controlTicket", "supplementTicket":
 		tid := q.r.PathValue("ticketId")
-		creating := tid == ""
-		if creating {
+		if tid == "" {
 			tid = resource
 		}
-		q.output = q.one(`SELECT jsonb_build_object('ticketId',id,'sourceRevision',source_revision,'inputRevision',input_revision,
- 'controlVersion',control_version,'round',round,'control',control,'displayKey',display_key) FROM tickets WHERE id=$1`, tid)
-		if creating {
-			delete(q.output, "control")
-		} else {
-			delete(q.output, "displayKey")
-		}
-		q.output["operationId"], q.output["receiptId"], q.output["resourceId"], q.output["state"] = q.receipt, q.receipt, resource, "accepted"
+		q.ticketRecord(tid, resource)
 		return
 	}
 	q.output = object{"operationId": q.receipt, "resourceId": resource, "state": "recorded"}
+}
+
+func (q *request) ticketRecord(tid, resource string) {
+	q.output = q.one(`SELECT jsonb_build_object('ticketId',id,'sourceRevision',source_revision,'inputRevision',input_revision,
+ 'controlVersion',control_version,'round',round,'control',control,'displayKey',display_key) FROM tickets WHERE id=$1`, tid)
+	if q.op == "createTicket" || q.op == "createPublicTicket" {
+		delete(q.output, "control")
+	} else {
+		delete(q.output, "displayKey")
+	}
+	q.output["operationId"], q.output["receiptId"], q.output["resourceId"], q.output["state"] = q.receipt, q.receipt, resource, "accepted"
 }
 
 func (q *request) finish(secret bool) {
@@ -100,16 +103,31 @@ func (q *request) saveGlobal(target, resource string) {
 
 func readOperation(q *request) {
 	q.authorize("tickets:read")
+	readAuthorizedOperation(q)
+}
+
+// A recorded intent is immutable. Derive the live recovery state from
+// attempts fenced by that operation, scoped to its original ticket.
+const stoppingOperation = `o.action IN ('cancelTask','controlTicket','acceptTicket') AND EXISTS(
+ SELECT FROM task_attempts x JOIN tasks k ON k.id=x.task_id
+ WHERE k.ticket_id::text=left(o.target_ref,36) AND k.control_version < (o.result->>'controlVersion')::bigint
+ AND (o.action<>'cancelTask' OR k.id::text=o.result->>'resourceId') AND x.phase='stopping')`
+
+const operationStatus = `CASE WHEN ` + stoppingOperation + ` THEN
+ jsonb_build_object('state','reconciling','recovery',jsonb_build_object('phase','stopping','retryAllowed',false))
+ ELSE jsonb_build_object('state',o.state) END`
+
+func readAuthorizedOperation(q *request) {
 	var action, target string
 	check(q.row(`SELECT action,target_ref,jsonb_build_object('operationId',operation_id,'receiptId',id,
- 'resourceId',result->>'resourceId','actorRef',actor_ref,'action',action,'state',state,'updatedAt',updated_at)
- FROM operation_receipts WHERE operation_id=$1 AND actor_ref=$2 AND result?'resourceId'`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
+ 'resourceId',result->>'resourceId','actorRef',actor_ref,'action',action,'updatedAt',updated_at) || `+operationStatus+`
+ FROM operation_receipts o WHERE operation_id=$1 AND actor_ref=$2 AND result?'resourceId'`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
 	switch action {
 	case "createTicket", "createPublicTicket":
 		target = q.output["resourceId"].(string)
 	case "createDraft", "updateDraft", "actOnDraft":
 		require(q.team() && (q.editor() || slices.Contains(q.roles, "reviewer")), 404)
-	case "controlTicket":
+	case "controlTicket", "cancelTask", "reconcileOperation":
 		require(q.editor(), 404)
 	case "postMessage", "editMessage", "withdrawMessage":
 		mid, ok := q.output["resourceId"].(string)

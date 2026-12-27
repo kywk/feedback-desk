@@ -120,7 +120,7 @@ func (q *request) expireConfirmation(tid string, now time.Time) {
 	// statement sees any claim that committed while we waited for that lock.
 	var busy bool
 	check(q.row(`SELECT EXISTS(SELECT FROM tasks t LEFT JOIN task_attempts a ON a.task_id=t.id
- WHERE t.ticket_id=$1 AND (a.id IS NULL OR a.phase NOT IN ('completed','released','not_sent')))`, tid).Scan(&busy))
+ WHERE t.ticket_id=$1 AND ((a.id IS NULL AND NOT t.write_blocked) OR a.phase NOT IN ('completed','released','not_sent')))`, tid).Scan(&busy))
 	if busy {
 		return
 	}

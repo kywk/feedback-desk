@@ -867,7 +867,7 @@ paths:
       description: 依關聯工單重驗可見性。
       x-access: engineer
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
         - E06
@@ -945,7 +945,7 @@ paths:
       description: 限有權開發人員。回 202 只表示取消意圖已落盤，先封鎖再取消，以 readTask 查證停止及回收。
       x-access: engineer
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E06
         - E12
@@ -1412,7 +1412,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
         - E06
@@ -1482,7 +1482,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: read
@@ -1538,7 +1538,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: read
@@ -7201,7 +7201,7 @@ paths:
         - $ref: "#/components/parameters/RegistryWorkspace"
       x-access: human-workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: read
@@ -7243,7 +7243,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: human-workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: operation-key
@@ -7292,7 +7292,7 @@ paths:
         - $ref: "#/components/parameters/RegistryId"
       x-access: human-workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: read
@@ -7350,7 +7350,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: human-workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: operation-key
@@ -7402,7 +7402,7 @@ paths:
         - $ref: "#/components/parameters/Idempotency-Key"
       x-access: one-time-pairing
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: operation-key
@@ -7451,7 +7451,7 @@ paths:
         - $ref: "#/components/parameters/RegistryId"
       x-access: human-workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: read
@@ -7494,7 +7494,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: human-workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: operation-key
@@ -8188,7 +8188,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - web
@@ -9345,7 +9345,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
         - web
@@ -10554,7 +10554,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - bridge

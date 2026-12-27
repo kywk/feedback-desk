@@ -32,7 +32,7 @@ test('單一入口與操作清單涵蓋移轉表，產物不含舊品牌', () =>
     assert.ok(usage.includes(op + '  ' + detail + '  '), op)
     if (availability === 'planned') assert.equal(detail, 'planned 尚未掛載 ' + wave)
     else if (op === 'reportMcp') assert.match(detail, /^local .*依授權列出報案工具.*逐次驗權/)
-    else if (op === 'claimMcp') assert.match(detail, /^local .*拒絕探索與呼叫/)
+    else if (op === 'claimMcp') assert.match(detail, /^local .*有效配對實例.*逐次驗權.*合成 PM/)
     else assert.equal(detail, 'local 本機已掛載')
   }
 })

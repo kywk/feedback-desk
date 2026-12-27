@@ -58,7 +58,7 @@ func TestRunner(t *testing.T) {
 					res = object{"decision": decision, "expiresAt": deadline}
 				case "task_submit":
 					submits.Add(1)
-					res = object{"receiptId": "receipt", "state": "validating"}
+					res = object{"receiptId": "01900000-0000-7000-8000-000000000001", "state": "validating"}
 				default:
 					t.Error("unexpected operation")
 				}
@@ -150,7 +150,7 @@ func TestRefuseUnconfirmedCleanup(t *testing.T) {
 	}))
 	defer h.Close()
 	c := client{endpoint: h.URL, credential: "fake", journal: t.TempDir() + "/pending"}
-	if err := writeNew(c.journal, []byte(`{"releaseRef":"synthetic"}`)); err != nil {
+	if err := writeNew(c.journal, []byte(`{"releaseRef":"0123456789abcdef0123456789abcdef"}`)); err != nil {
 		t.Fatal(err)
 	}
 	if c.flush(t.Context()) != unavailable {
@@ -158,5 +158,112 @@ func TestRefuseUnconfirmedCleanup(t *testing.T) {
 	}
 	if _, err := os.Stat(c.journal); err != nil {
 		t.Fatal("lost pending cleanup")
+	}
+}
+
+func TestLostSubmitAck(t *testing.T) {
+	dir := t.TempDir()
+	c := client{runner: dir + "/runner", journal: dir + "/pending", credential: "fake", interval: time.Second}
+	if err := os.WriteFile(c.runner, []byte("#!/bin/sh\necho '{}'\n"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	var submits, cleanups atomic.Int32
+	h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == claimsPath {
+			var msg struct{ Params struct{ Name string } }
+			if json.NewDecoder(r.Body).Decode(&msg) != nil || msg.Params.Name != "task_submit" {
+				t.Error("unexpected call")
+			}
+			if _, err := os.Stat(c.journal); err != nil {
+				t.Error("no durable recovery record at submit")
+			}
+			submits.Add(1)
+			w.WriteHeader(503)
+			return
+		}
+		if r.URL.Path != cleanupPath {
+			t.Error("wrong endpoint")
+		}
+		cleanups.Add(1)
+		w.WriteHeader(202)
+		json.NewEncoder(w).Encode(object{"receiptId": "01900000-0000-7000-8000-000000000002", "state": "reconciling"})
+	}))
+	defer h.Close()
+	c.endpoint = h.URL
+	if err := c.execute(t.Context(), claim{AttemptID: "a", LeaseToken: 1, ExpiresAt: time.Now().Add(5 * time.Second)}); err != stopped {
+		t.Fatal(err)
+	}
+	if c.flush(t.Context()) != nil || c.flush(t.Context()) != nil || submits.Load() != 1 || cleanups.Load() != 1 {
+		t.Fatal("ambiguous result replayed or cleanup lost")
+	}
+}
+
+func TestSyntheticClaim(t *testing.T) {
+	const task = "01900000-0000-7000-8000-000000000003"
+	const attempt = "01900000-0000-7000-8000-000000000004"
+	for _, mode := range []string{"ok", "wrong-task", "tool", "formal"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := t.TempDir()
+			c := client{runner: dir + "/runner", journal: dir + "/pending", credential: "fake", interval: time.Second}
+			if err := os.WriteFile(c.runner, []byte("#!/bin/sh\necho '{}'\n"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			var submits atomic.Int32
+			h := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var msg struct {
+					Params struct {
+						Name      string
+						Arguments object
+					}
+				}
+				if r.URL.Path != claimsPath || r.Header.Get("Authorization") != "Bearer fake" || json.NewDecoder(r.Body).Decode(&msg) != nil {
+					t.Error("request")
+					return
+				}
+				args := msg.Params.Arguments
+				var data object
+				switch msg.Params.Name {
+				case "task_list":
+					data = object{"taskIds": []string{task}, "cursor": ""}
+				case "task_claim":
+					if args["taskId"] != task || args["operationKey"] == nil {
+						t.Error("claim arguments")
+					}
+					input := object{"role": "pm", "task_ref": task, "attempt_ref": attempt, "instruction_revision": "1", "policy_revision": "synthetic_pm"}
+					if mode == "wrong-task" {
+						input["task_ref"] = attempt
+					}
+					if mode == "formal" {
+						input["policy_revision"] = "formal"
+					}
+					data = object{"attemptId": attempt, "leaseToken": 2, "deadline": time.Now().Add(time.Minute), "expiresAt": time.Now().Add(30 * time.Second), "input": input, "tools": []string{}, "instructionId": "1"}
+					if mode == "tool" {
+						data["tools"] = []string{"read"}
+					}
+				case "task_submit":
+					submits.Add(1)
+					if args["attemptId"] != attempt || args["leaseToken"] != float64(2) || args["operationKey"] == nil {
+						t.Error("submission binding")
+					}
+					data = object{"receiptId": "01900000-0000-7000-8000-000000000005", "state": "validating"}
+				default:
+					t.Error("unexpected call")
+				}
+				json.NewEncoder(w).Encode(object{"jsonrpc": "2.0", "id": 1, "result": object{"content": []object{}, "structuredContent": data}})
+			}))
+			defer h.Close()
+			c.endpoint = h.URL
+			err := c.once(t.Context())
+			if mode == "ok" {
+				if err != nil || submits.Load() != 1 {
+					t.Fatal("missing submission", err)
+				}
+			} else if err != stopped || submits.Load() != 0 {
+				t.Fatal("accepted unauthorized work")
+			}
+			if _, err := os.Stat(c.journal); !os.IsNotExist(err) {
+				t.Fatal("unexpected pending journal")
+			}
+		})
 	}
 }

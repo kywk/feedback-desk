@@ -718,7 +718,7 @@ paths:
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/actions:
     post:
       operationId: controlTicket
-      x-local-actions: [assign, claim, handoff, takeover, close, reopen, share, request_confirmation]
+      x-local-actions: [assign, claim, handoff, takeover, close, reopen, share, request_confirmation, cancel, reconcile, retry, analyze, classify]
       summary: 指派不解鎖。接手先阻寫再取消。交回與重試須停止、回收、對帳及重驗。方案決策限真人 Reviewer。
       parameters:
         - name: workspaceId
@@ -4418,7 +4418,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: human-workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: operation-key
@@ -4481,11 +4481,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: operation-key
       x-callers:
+        - cli
         - web
         - api
   /api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/sync:
@@ -4544,11 +4545,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: operation-key
       x-callers:
+        - cli
         - web
         - api
   /api/v1/workspaces/{workspaceId}/agent-providers/{providerId}:
@@ -4593,11 +4595,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: read
       x-callers:
+        - cli
         - web
         - api
   /api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/catalog:
@@ -4644,11 +4647,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: read
       x-callers:
+        - cli
         - web
         - api
   /api/v1/workspaces/{workspaceId}/agent-rules:
@@ -4706,11 +4710,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: operation-key
       x-callers:
+        - cli
         - web
         - api
     get:
@@ -4775,11 +4780,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: read
       x-callers:
+        - cli
         - web
         - api
   /api/v1/workspaces/{workspaceId}/agent-rules/activate:
@@ -4837,11 +4843,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: operation-key
       x-callers:
+        - cli
         - web
         - api
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/agent-selection:
@@ -4886,11 +4893,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: read
       x-callers:
+        - cli
         - web
         - api
     post:
@@ -4948,11 +4956,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: operation-key
       x-callers:
+        - cli
         - web
         - api
   /api/v1/workspaces/{workspaceId}/agent-trials:
@@ -5010,11 +5019,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: operation-key
       x-callers:
+        - cli
         - web
         - api
   /api/v1/workspaces/{workspaceId}/tasks/{taskId}/events:
@@ -5061,11 +5071,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: engineer
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: read
       x-callers:
+        - cli
         - web
         - api
   /api/v1/workspaces/{workspaceId}/agent-usage:
@@ -5111,11 +5122,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: auditor
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: read
       x-callers:
+        - cli
         - web
         - api
   /api/v1/workspaces/{workspaceId}/agent-audit:
@@ -5161,11 +5173,12 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: auditor
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E12
       x-idempotency: read
       x-callers:
+        - cli
         - web
         - api
   /api/v1/workspaces/{workspaceId}/changes:
@@ -7544,7 +7557,7 @@ paths:
         - $ref: "#/components/parameters/AnalysisTicket"
       x-access: engineer
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
         - E02
@@ -7580,7 +7593,7 @@ paths:
         - $ref: "#/components/parameters/AnalysisWorkspace"
       x-access: workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
         - E08
@@ -7629,7 +7642,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U4
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E08
       x-idempotency: operation-key
@@ -9590,9 +9603,10 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
+        - cli
         - web
         - api
     put:
@@ -9681,9 +9695,10 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
+        - cli
         - web
         - api
   /api/v1/workspaces/{workspaceId}/retention:
@@ -15162,6 +15177,9 @@ components:
     ReportingDraft:
       type: object
       properties:
+        origin:
+          type: string
+          enum: [ai_generated, ai_confirmed, ai_assisted, human]
         draftId:
           type: string
           format: uuid
@@ -15196,6 +15214,7 @@ components:
             - draft
       required:
         - draftId
+        - origin
         - body
         - attachmentIds
         - authorRef
@@ -16316,6 +16335,19 @@ components:
         - R2
         - R3
         - R4
+    AppliedClassification:
+      type: object
+      additionalProperties: false
+      required: [severity, priority, reason, origin]
+      properties:
+        severity:
+          enum: [S1, S2, S3, S4]
+        priority:
+          enum: [P0, P1, P2, P3]
+        reason:
+          $ref: "#/components/schemas/AnalysisText"
+        origin:
+          enum: [human, ai_generated]
     AnalysisAnalysis:
       type: object
       additionalProperties: false
@@ -16344,6 +16376,10 @@ components:
           $ref: "#/components/schemas/AnalysisList"
         gaps:
           $ref: "#/components/schemas/AnalysisList"
+        suggestedClassification:
+          $ref: "#/components/schemas/Classification"
+        appliedClassification:
+          $ref: "#/components/schemas/AppliedClassification"
         deliveredRounds:
           type: integer
           minimum: 0
@@ -16846,10 +16882,12 @@ components:
         maxRounds:
           type: integer
           minimum: 0
+          maximum: 2
           default: 2
         questionsPerRound:
           type: integer
           minimum: 1
+          maximum: 3
           default: 3
         autoScore:
           type: integer
@@ -17757,6 +17795,8 @@ components:
           description: 僅回傳可公開識別，不發租約憑證。未委派時為空。
         classification:
           $ref: "#/components/schemas/Classification"
+        appliedClassification:
+          $ref: "#/components/schemas/AppliedClassification"
         publishedSummary:
           type: object
           additionalProperties: false

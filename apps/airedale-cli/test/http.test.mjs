@@ -90,6 +90,15 @@ test('獨立產物只走公開 HTTP，憑證與錯誤本文不進輸出', async 
   await run('switchWorkspace', switchInput, 'POST', auth + '/workspace', { message: secret }, { issue: true, status: 401, fail: true })
   await run('readSession', {}, 'GET', auth, principal, { fail: true })
   await run('readSession', {}, 'GET', auth, principal, { headers: { etag: 'W/"weak"' }, fail: true })
+  const policy = { enabled: true, mode: 'collaborative', maxRounds: 2, questionsPerRound: 3,
+    routes: [{ role: 'pm', definitionId: id(), priority: 0, enabled: true }],
+    autoScore: 8, maxRisk: 0, maxAttempts: 3, minutes: 30, maxParallel: 1, tokenBudget: 0, costLimit: '0' }
+  const policyPath = base + '/analysis-policy'
+  const view = await run('readAnalysisPolicy', { workspaceId }, 'GET', policyPath, { policyRevision: '1', policy }, { headers })
+  await run('replaceAnalysisPolicy', { workspaceId, 'If-Match': view.etag, body: policy }, 'PUT', policyPath,
+    { policyRevision: '2', policy }, { headers })
+  await run('readAnalysis', ticket, 'GET', item + '/analysis', { ticketId, inputRevision: 'i1', sourceRevision: '1',
+    mode: 'collaborative', capabilities: [], gaps: ['尚無初判，可由人工處理'], deliveredRounds: 0, history: [] }, { headers })
   const body = { userId, kind: 'cli', scopes: ['tickets:read'], expiresAt }
   await run('issueToken', { workspaceId, body }, 'POST', base + '/tokens',
     { metadata: { ...body, tokenId: id(), workspaceId }, accessToken: secret }, { issue: true })

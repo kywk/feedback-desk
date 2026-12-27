@@ -4,6 +4,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	agentprovider "airedale/internal/provider"
 )
 
 func registerPairing(add routes) {
@@ -48,9 +50,10 @@ func validateDefinition(m object) {
 	}
 	choices(caps, allowed)
 	require(slices.Contains(caps, "text") && (role == "pm" || slices.Contains(caps, "read")), 400)
-	// No approved catalog aliases are provisioned by the pairing registry.
-	if _, present := m["targetAlias"]; present {
-		require(false, 422)
+	if alias, present := m["targetAlias"]; present {
+		_, ok := alias.(string)
+		require(ok && len(m) == 5, 400)
+		return
 	}
 	require(len(m) == 4, 400)
 }
@@ -76,11 +79,15 @@ func agentRegistry(q *request) {
 			return
 		}
 		var enabled bool
-		check(q.row("SELECT enabled FROM providers WHERE id=$1 AND kind<>'corgi' FOR SHARE", q.input["providerId"]).Scan(&enabled))
+		check(q.row("SELECT enabled FROM providers WHERE id=$1 AND ((kind='external' AND protocol IN ('bridge','mcp')) OR $2) FOR SHARE", q.input["providerId"], q.input["targetAlias"] != nil).Scan(&enabled))
 		require(enabled, 403)
 		def := id()
-		q.exec(`INSERT INTO agent_definitions(id,organization_id,workspace_id,role,provider_id,instruction_revision,capabilities)
- VALUES($1,$2,$3,$4,$5,$6,$7)`, def, q.org, q.ws, q.input["role"], q.input["providerId"], q.input["instructionRevision"], q.input["capabilities"])
+		q.exec(`INSERT INTO agent_definitions(id,organization_id,workspace_id,role,provider_id,instruction_revision,capabilities,target)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, def, q.org, q.ws, q.input["role"], q.input["providerId"], q.input["instructionRevision"], q.input["capabilities"], q.input["targetAlias"])
+		if q.input["targetAlias"] != nil {
+			_, err := agentprovider.Resolve(q.ctx, q.tx, def)
+			require(err == nil, 422)
+		}
 		q.output = object{"resourceId": def}
 		q.finish(false)
 		return

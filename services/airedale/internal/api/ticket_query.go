@@ -56,7 +56,13 @@ const ticketDetail = projection + ` || jsonb_build_object('tasks',coalesce((
  SELECT jsonb_agg(jsonb_build_object('taskId',id) || CASE WHEN state='running' THEN
  jsonb_build_object('state',state,'executionConfirmed',true,'startedAt',started_at)
  ELSE ` + taskStatus + ` END ORDER BY id) FROM work WHERE ticket_id=v.id),'[]'::jsonb))
- FROM visible v WHERE id=$4`
+ || CASE WHEN $2 THEN jsonb_strip_nulls(jsonb_build_object('classification',CASE WHEN manual.override IS NULL
+ THEN a.result->'classification' ELSE (a.result->'classification') || jsonb_build_object('severity',manual.override->>'severity',
+ 'priority',manual.override->>'priority','rationale',manual.override->>'reason','origin','ai_assisted') END,
+ 'appliedClassification',` + appliedClassification + `,
+ 'automationMode',coalesce(ap.policy->>'mode','collaborative'))) ELSE '{}'::jsonb END
+ FROM visible v LEFT JOIN LATERAL (SELECT policy FROM analysis_policies WHERE workspace_id=v.workspace_id) ap ON $2
+ ` + classificationJoin + ` WHERE v.id=$4`
 
 func (q *request) visibility() []any {
 	return []any{q.actor, q.team() && q.rpcID == nil, q.team()}
@@ -105,6 +111,10 @@ func (q *request) present(m object, detail bool) object {
 		default:
 			m["closureReason"] = "confirmed"
 		}
+	case "waiting_input":
+		waiting, next = "reporter", "請補充資料"
+	case "waiting_review":
+		waiting, next = "reviewer", "等待人工審查"
 	case "waiting_confirmation":
 		waiting, next = "reporter", "請確認處理結果"
 	case "manual":
@@ -127,7 +137,26 @@ func (q *request) present(m object, detail bool) object {
 			actions = append(actions, "reply")
 		}
 		if canWrite && q.editor() {
-			actions = append(actions, "assign", "handoff", "takeover", "close", "share", "request_confirmation")
+			actions = append(actions, "assign", "handoff", "takeover", "close", "share", "request_confirmation", "classify", "reconcile")
+			if detail && m["control"] == "active" {
+				items, _ := m["tasks"].([]any)
+				busy, canRetry := false, false
+				for _, item := range items {
+					switch item.(object)["state"] {
+					case "running", "queued", "stopping", "reconciling":
+						busy = true
+					case "failed", "stopped":
+						canRetry = true
+					}
+				}
+				if busy {
+					actions = append(actions, "cancel")
+				} else if canRetry {
+					actions = append(actions, "retry")
+				} else if m["progress"] == "received" || m["progress"] == "manual" {
+					actions = append(actions, "analyze")
+				}
+			}
 			if m["assigneeId"] == nil {
 				actions = append(actions, "claim")
 			}
@@ -177,7 +206,9 @@ const listFilter = `($4::jsonb->>'status' IS NULL OR normalized=$4->>'status')
  AND (NOT $4?'keyword' OR strpos(lower((latest->>'summary')||' '||(latest->>'description')||' '||display_key),lower($4->>'keyword'))>0)
  AND (NOT $4?'assigneeId' OR assigned_user::text=lower($4->>'assigneeId'))
  AND (NOT $4?'issueType' OR issue_type=$4->>'issueType')
- AND (NOT $4?'priority' OR priority=$4->>'priority')
+ AND (NOT $4?'priority' OR coalesce(CASE WHEN $2 THEN
+ (SELECT payload->>'priority' FROM report_events e WHERE e.report_id=v.id AND e.kind='ticket.updated'
+ AND e.payload->>'action'='classify' ORDER BY e.sequence DESC LIMIT 1) END,priority)=$4->>'priority')
  AND (NOT $4?'label' OR ($4->>'label')=ANY(labels))
  AND (NOT $4?'unread' OR unread::text=$4->>'unread')
  AND (NOT $4?'replyNeeded' OR reply::text=$4->>'replyNeeded')
@@ -246,18 +277,22 @@ func tickets(q *request) {
 // Never project event payloads verbatim. Only public milestones enter the
 // reporter timeline, including a separate entry for each reopened round.
 func (q *request) timeline(tid string) []object {
-	return collect[object](q, `SELECT jsonb_build_object('at',occurred_at,'origin','human',
- 'progress',coalesce(payload->>'progress',CASE kind WHEN 'ticket.closed' THEN 'completed'
+	return collect[object](q, `SELECT jsonb_build_object('at',occurred_at,'origin',CASE WHEN actor_ref='agent:pm' THEN 'ai_generated' ELSE coalesce(
+ (SELECT m.origin FROM messages m WHERE m.report_id=e.report_id AND m.id=e.message_id),'human') END,
+ 'progress',coalesce(payload->>'progress',snapshot->>'progress',CASE kind WHEN 'ticket.closed' THEN 'completed'
  WHEN 'ticket.reminded' THEN 'waiting_confirmation' ELSE 'received' END),
  'text',CASE kind WHEN 'ticket.created' THEN '已收到報案'
+ WHEN 'comment.created' THEN CASE WHEN actor_ref='agent:pm' THEN 'AI 已提出補件問題' ELSE '已發布回覆' END
  WHEN 'ticket.reopened' THEN '已重新開啟'
  WHEN 'ticket.reminded' THEN '提醒確認處理結果'
  WHEN 'ticket.closed' THEN CASE WHEN payload->>'closureReason'='expired' THEN '逾期結案'
  WHEN payload->>'action'='resolved' THEN '已確認解決' ELSE '人工結案' END
  ELSE CASE payload->>'action' WHEN 'request_confirmation' THEN '已提出解答，等待確認'
  WHEN 'takeover' THEN '已由工程師接手' WHEN 'help' THEN '已要求人工協助'
- WHEN 'supplement' THEN '已收到補件' WHEN 'claim' THEN '已接單'
+ WHEN 'classify' THEN '已由工程師調整分級' WHEN 'supplement' THEN '已收到補件' WHEN 'claim' THEN '已接單'
  WHEN 'assign' THEN '已指派' WHEN 'handoff' THEN '已交接' ELSE '已更新報案' END END)
- FROM report_events WHERE report_id=$1 AND kind IN ('ticket.created','ticket.updated','ticket.reminded','ticket.closed','ticket.reopened')
+ FROM report_events e WHERE report_id=$1 AND (kind IN ('ticket.created','ticket.updated','ticket.reminded','ticket.closed','ticket.reopened')
+ OR kind='comment.created' AND (actor_ref='agent:pm' AND snapshot->>'progress'='waiting_input'
+ OR EXISTS (SELECT FROM messages m WHERE m.id=e.message_id AND m.report_id=e.report_id AND m.visibility='public' AND m.origin IN ('ai_confirmed','ai_assisted'))))
  ORDER BY sequence`, tid)
 }

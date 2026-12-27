@@ -175,7 +175,16 @@ module.exports = ({ doc, ops, compile, resolve }) => {
     reject(detail, { ...blocked, tasks: [task] })
   }
   for (const action of ['retry', 'return_ai', 'analyze']) reject(detail, { ...blocked, tasks: [stopping], allowedActions: [action] })
-  valid(request('controlTicket'), { action: 'takeover' })
+  for (const action of ['takeover', 'analyze', 'cancel', 'reconcile']) valid(request('controlTicket'), { action })
+  valid(request('controlTicket'), { action: 'retry', operationId: id(12) })
+  reject(request('controlTicket'), { action: 'retry' })
+  const grade = { severity: 'S2', priority: 'P0', reason: '人工分級' }
+  valid(request('controlTicket'), { action: 'classify', ...grade })
+  const appliedClassification = { ...grade, origin: 'human' }
+  valid(detail, { ...ticket, appliedClassification })
+  valid(response('readAnalysis'), { ticketId, inputRevision: 'i1', sourceRevision: '1', mode: 'observe',
+    suggestedClassification: classification, appliedClassification, history: [], deliveredRounds: 0, capabilities: [], gaps: [] })
+  reject(request('controlTicket'), { action: 'classify', ...grade, origin: 'ai_generated' })
   reject(request('controlTicket'), { action: 'approve', planId: id(7) })
   valid(request('cancelTask'), { reason: '接手' })
   const action = { ...ids, ticketId, ...versions, controlVersion: 2, state: 'stopping', control: 'awaiting_human' }

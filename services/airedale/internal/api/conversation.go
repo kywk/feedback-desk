@@ -96,7 +96,8 @@ func conversation(q *request) {
 		public := visibility == "public"
 		// A reporter reply ends the no-response timer. Changing a supplement
 		// also fences work based on its previous body or attachments.
-		changedInput, answer := false, false
+		changedInput := public && q.op == "postMessage" && current["reporterRef"] == q.actor && current["progress"] == "waiting_input"
+		answer := false
 		if public && mid != "" {
 			check(q.row(`SELECT EXISTS(SELECT FROM report_events e JOIN report_events c USING(report_id,revision)
  WHERE e.report_id=$1 AND c.message_id=$2 AND c.kind='comment.created' AND e.payload->>'action'='supplement'),
@@ -122,12 +123,15 @@ func conversation(q *request) {
 		case "postMessage":
 			mid = q.message(tid, rev, q.input["body"].(string), visibility)
 			q.attach(tid, rev, mid, nil, visibility)
+			if changedInput && current["control"] == "active" {
+				q.enqueuePM(tid)
+			}
 			q.record(mid)
 		case "editMessage", "withdrawMessage":
 			deleting := q.op == "withdrawMessage"
 			body, _ := q.input["body"].(string)
 			var changed string
-			check(q.row(`UPDATE messages SET body=$3,deleted_at=CASE WHEN $4 THEN clock_timestamp() END,
+			check(q.row(`UPDATE messages SET body=$3,origin=CASE WHEN origin='ai_confirmed' AND body<>$3 AND NOT $4 THEN 'ai_assisted' ELSE origin END,deleted_at=CASE WHEN $4 THEN clock_timestamp() END,
  revision=CASE WHEN visibility='public' THEN $5 ELSE revision+1 END
  WHERE report_id=$1 AND id=$2 AND deleted_at IS NULL RETURNING id`, tid, mid, body, deleting, rev).Scan(&changed))
 			if public {
@@ -136,6 +140,9 @@ func conversation(q *request) {
 					kind = "comment.deleted"
 				}
 				q.event(tid, rev, kind, mid, object{})
+				if changedInput && current["control"] == "active" {
+					q.enqueuePM(tid)
+				}
 			}
 			q.record(mid)
 		default:
@@ -146,14 +153,18 @@ func conversation(q *request) {
 }
 
 func (q *request) message(tid string, rev int64, body, visibility string) string {
+	return q.messageWithOrigin(tid, rev, body, visibility, "human")
+}
+
+func (q *request) messageWithOrigin(tid string, rev int64, body, visibility, origin string) string {
 	mid, kind := id(), "reporter"
 	if q.team() {
 		kind = "team"
 	} else if q.kind == "service" {
 		kind = "service"
 	}
-	q.exec(`INSERT INTO messages(id,organization_id,workspace_id,report_id,author_id,author_ref,revision,author_kind,visibility,body,created_at)
- VALUES($1,$2,$3,$4,nullif($5,'')::uuid,$6,$7,$8,$9,$10,CASE WHEN $9='public' THEN (SELECT latest_activity_at FROM reports WHERE id=$4) ELSE clock_timestamp() END)`, mid, q.org, q.ws, tid, q.member, q.actor, rev, kind, visibility, body)
+	q.exec(`INSERT INTO messages(id,organization_id,workspace_id,report_id,author_id,author_ref,revision,author_kind,visibility,body,origin,created_at)
+ VALUES($1,$2,$3,$4,nullif($5,'')::uuid,$6,$7,$8,$9,$10,$11,CASE WHEN $9='public' THEN (SELECT latest_activity_at FROM reports WHERE id=$4) ELSE clock_timestamp() END)`, mid, q.org, q.ws, tid, q.member, q.actor, rev, kind, visibility, body, origin)
 	if visibility == "public" {
 		q.event(tid, rev, "comment.created", mid, object{})
 	}
@@ -166,11 +177,30 @@ func (q *request) draft(tid, did string, rev int64) {
 		q.exec(`INSERT INTO message_drafts(id,organization_id,workspace_id,report_id,author_id,body,state)
  VALUES($1,$2,$3,$4,$5,$6,'draft')`, did, q.org, q.ws, tid, q.member, q.input["body"])
 	} else {
-		var body string
-		check(q.row("SELECT body FROM message_drafts WHERE report_id=$1 AND id=$2 AND state='draft' FOR UPDATE", tid, did).Scan(&body))
+		var body, origin string
+		check(q.row("SELECT body,origin FROM message_drafts WHERE report_id=$1 AND id=$2 AND state='draft' FOR UPDATE", tid, did).Scan(&body, &origin))
+		if origin != "human" && q.input["action"] != "discard" {
+			// A new ETag cannot revive a draft based on an obsolete input.
+			var current bool
+			check(q.row(`SELECT EXISTS(SELECT FROM tasks k JOIN tickets t ON t.id=k.ticket_id
+ JOIN source_refs s ON s.id=t.source_ref_id JOIN source_bindings b ON b.id=s.binding_id
+ JOIN analysis_policies ap ON ap.workspace_id=t.workspace_id JOIN workspaces w ON w.id=t.workspace_id
+ WHERE k.id=$1 AND t.id=$2 AND k.stage='pm' AND b.enabled AND t.control='active'
+ AND w.auto_triage AND ap.policy->>'enabled'='true' AND k.target='pm:'||t.control_version||':'||ap.revision
+ AND NOT t.write_blocked AND NOT k.write_blocked
+ AND (k.round,k.input_revision,k.source_revision,k.control_version,k.binding_version)=
+ (t.round,t.input_revision,t.source_revision,t.control_version,b.row_version))`, did, tid).Scan(&current))
+			require(current, 409)
+		}
 		switch q.input["action"] {
 		case "publish":
-			mid := q.message(tid, rev, body, "public")
+			if origin != "human" {
+				if origin == "ai_generated" {
+					origin = "ai_confirmed"
+				}
+				q.exec("UPDATE tickets SET progress='manual' WHERE id=$1 AND progress='waiting_review'", tid)
+			}
+			mid := q.messageWithOrigin(tid, rev, body, "public", origin)
 			q.exec("UPDATE attachments SET message_id=$2,draft_id=NULL,visibility='public',revision=$3 WHERE draft_id=$1 AND object_id IN (SELECT id FROM objects WHERE deleted_at IS NULL AND state='available' AND expires_at IS NULL)", did, mid, rev)
 			q.exec("UPDATE message_drafts SET state='published',published_id=$2 WHERE id=$1", did, mid)
 			q.record(mid)
@@ -178,7 +208,9 @@ func (q *request) draft(tid, did string, rev int64) {
 		case "discard":
 			q.exec("UPDATE message_drafts SET state='discarded' WHERE id=$1", did)
 		default:
-			q.exec("UPDATE message_drafts SET body=$2 WHERE id=$1", did, q.input["body"])
+			q.exec(`UPDATE message_drafts SET body=$2,
+ origin=CASE WHEN origin='ai_generated' AND (body<>$2 OR $4) THEN 'ai_assisted' ELSE origin END,
+ author_id=CASE WHEN origin='ai_generated' AND (body<>$2 OR $4) THEN $3 ELSE author_id END WHERE id=$1`, did, q.input["body"], q.member, len(q.input["attachmentIds"].([]string)) > 0)
 		}
 	}
 	q.attach(tid, rev, nil, did, "internal")
@@ -201,8 +233,8 @@ func (q *request) children(tid string) {
 		q.page(collect[object](q, `SELECT jsonb_strip_nulls(jsonb_build_object('operationId',
  (SELECT op.id FROM operation_receipts op WHERE op.actor_ref=m.author_ref AND op.action IN ('postMessage','actOnDraft') AND op.result->>'resourceId'=m.id::text LIMIT 1),
  'commentId',m.id,'authorRef',m.author_ref,
- 'origin',CASE WHEN m.author_kind='agent' THEN 'ai_generated' ELSE 'human' END,
- 'authorName',coalesce(u.display_name,r.reporter_name,'報案人'),'revision',m.revision::text,'occurredAt',m.created_at,
+ 'origin',m.origin,
+ 'authorName',CASE WHEN m.author_kind='agent' THEN 'AI PM' ELSE coalesce(u.display_name,r.reporter_name,'報案人') END,'revision',m.revision::text,'occurredAt',m.created_at,
  'authorKind',m.author_kind,'visibility',m.visibility,'body',m.body,'attachmentIds',
  ARRAY(SELECT a.id FROM attachments a JOIN objects o ON o.id=a.object_id WHERE a.message_id=m.id AND a.report_id=m.report_id AND ($4 OR a.visibility='public') AND o.expires_at IS NULL AND o.deleted_at IS NULL AND o.state='available' ORDER BY a.id)))
  FROM messages m JOIN reports r ON r.id=m.report_id `+authorJoin+`
@@ -212,8 +244,8 @@ func (q *request) children(tid string) {
 		}
 	case "listDrafts":
 		require(q.privateConversation(), 403)
-		q.page(collect[object](q, `SELECT jsonb_build_object('draftId',m.id,'authorRef',m.author_id,
- 'authorName',u.display_name,'revision',m.row_version::text,'occurredAt',m.created_at,'state',m.state,'body',m.body,
+		q.page(collect[object](q, `SELECT jsonb_build_object('draftId',m.id,'origin',m.origin,'authorRef',coalesce(m.author_id::text,'pm'),
+ 'authorName',coalesce(u.display_name,'AI PM'),'revision',m.row_version::text,'occurredAt',m.created_at,'state',m.state,'body',m.body,
  'attachmentIds',ARRAY(SELECT a.id FROM attachments a JOIN objects o ON o.id=a.object_id WHERE draft_id=m.id AND a.report_id=m.report_id AND o.deleted_at IS NULL AND o.state='available' AND o.expires_at IS NULL ORDER BY a.id))
  FROM message_drafts m `+authorJoin+` WHERE m.report_id=$1 AND m.id::text>$2 AND m.state='draft' ORDER BY m.id LIMIT $3`, args...), "draftId")
 	case "listAttachments", "downloadAttachment":

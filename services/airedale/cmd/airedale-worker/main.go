@@ -1,5 +1,4 @@
-// Command airedale-worker reconciles one explicitly configured workspace.
-// It never queues, claims or sends work.
+// Command airedale-worker reconciles and executes PM work in one workspace.
 package main
 
 import (
@@ -40,6 +39,9 @@ func main() {
 	for {
 		if err := automation.Sweep(ctx, pool, scope); err != nil && ctx.Err() == nil {
 			log.Print("workspace reconciliation failed")
+		}
+		if err := automation.RunPM(ctx, pool, scope); err != nil && ctx.Err() == nil {
+			log.Print("PM processing failed")
 		}
 		select {
 		case <-ctx.Done():

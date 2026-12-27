@@ -23,7 +23,12 @@ func SaveDraft(ctx context.Context, tx pgx.Tx, org, ws, ticket, task, attempt, b
 	return apply(ctx, tx, org, ws, ticket, task, attempt, nil, &body)
 }
 
-const current = `SELECT r.revision,t.round>1,coalesce(t.severity='S1',false),p.policy,
+// Manual priority persists across rounds until another classification replaces it.
+const current = `SELECT r.revision,t.round>1,
+ coalesce(t.severity='S1',false) OR coalesce((
+   SELECT payload->>'priority'='P0' FROM report_events
+   WHERE report_id=t.id AND kind='ticket.updated' AND payload->>'action'='classify'
+   ORDER BY sequence DESC LIMIT 1),false),p.policy,
  a.receipt_id,o.operation_id,
  (SELECT count(*) FROM pm_publications WHERE ticket_id=t.id AND kind='ask')
  FROM tickets t JOIN source_refs s ON s.id=t.source_ref_id

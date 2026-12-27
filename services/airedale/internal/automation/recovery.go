@@ -61,6 +61,10 @@ func Reconcile(ctx context.Context, tx pgx.Tx, org, ws, attemptID string) error 
 	case "completed", "released", "not_sent":
 		return nil
 	case "claimed", "sent_unknown", "running":
+		// Push attempts need remote lookup using the original reservation.
+		if holder == "pm-worker" {
+			return nil
+		}
 		err = lockWork(ctx, tx, org, ws, task, holder)
 		if err != nil && !errors.Is(err, ErrFenced) {
 			return err

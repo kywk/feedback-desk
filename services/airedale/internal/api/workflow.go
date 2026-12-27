@@ -78,7 +78,14 @@ func (q *request) workflowAction(current object) string {
 			fields(q.input, "action shared", "")
 		case "request_confirmation":
 			fields(q.input, "action body", "preventAutoClose")
-		case "claim", "takeover", "close", "reopen":
+		case "classify":
+			fields(q.input, "action severity priority reason", "")
+			choices([]string{q.input["severity"].(string)}, "S1 S2 S3 S4")
+			choices([]string{q.input["priority"].(string)}, "P0 P1 P2 P3")
+		case "retry":
+			fields(q.input, "action operationId", "")
+			registryID(q.input["operationId"])
+		case "claim", "takeover", "close", "reopen", "analyze", "cancel", "reconcile":
 			fields(q.input, "action", "")
 		default:
 			require(false, 400)
@@ -142,6 +149,11 @@ func workflow(q *request) {
 	}
 	q.precondition()
 	q.requireWorkflowState(current, action)
+	switch action {
+	case "cancel", "reconcile", "analyze", "retry", "classify":
+		q.analysisControl(tid, action, current)
+		return
+	}
 	status, progress, event := confirmationState(current, action)
 	member := q.assignee(action, current)
 	var rev int64
@@ -165,6 +177,9 @@ func workflow(q *request) {
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id(), q.org, q.ws, tid, rev, current["reporterRef"], action, q.input["comment"], q.receipt)
 	}
 	q.event(tid, rev, event, nil, object{"action": action, "previousStatus": current["status"], "status": status, "progress": progress, "receiptId": q.receipt})
+	if current["control"] == "active" && (action == "supplement" || action == "unresolved" || action == "reopen") {
+		q.enqueuePM(tid)
+	}
 	q.record(tid)
 	if stopping {
 		q.output["state"] = "stopping"

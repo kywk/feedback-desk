@@ -2,9 +2,9 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
-## U4-01 本機掛載狀態
+## U4-02 本機掛載狀態
 
-169 個 HTTP 操作中，**82 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**87 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。兩種狀態均不表示實站可用。
+169 個 HTTP 操作中，**101 個 `local`** 已掛載到[單一 API 入口](../../services/airedale/internal/api/http.go)，**68 個 `planned`** 尚未掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。兩種狀態均不表示實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -23,20 +23,31 @@
 | 狀態通知 | `createSubscription`、`readSubscription`、`revokeSubscription`、`listNotifications`、`replayNotification` |
 | 工作控制 | `readTask`、`cancelTask`、`listTasks`、`listTicketEvents`、`listTicketJobs`、`listTicketReceipts`、`reconcileOperation` |
 | Agent 配對與清理 | `listAgentRegistry`、`defineAgent`、`readAgentDefinition`、`issueAgentPairing`、`exchangeAgentPairing`、`readAgentInstance`、`revokeAgentInstance`、`reportCleanup` |
+| 服務與試跑 | `registerAgentProvider`、`setAgentBinding`、`syncAgentCatalog`、`readAgentProvider`、`listAgentCatalog`、`startAgentTrial` |
+| 派工、稽核與預算 | `saveAgentRules`、`readAgentRules`、`activateAgentRules`、`listTicketAgents`、`selectTicketAgent`、`listAgentEvents`、`listAgentUsage`、`listAgentAudit`、`readBudget`、`replaceBudget` |
+| 初判與政策 | `readAnalysis`、`readAnalysisPolicy`、`replaceAnalysisPolicy` |
 
 `x-status` 以路由為單位。隔離 PostgreSQL 已驗證本機登入、切換、撤權與服務權杖，OIDC 使用合成供應者。範本套用與外部帳號綁定仍待整合。保存政策的獨立授權測試不計入掛載。各操作的完整選項、用戶端與實站證據須分別驗收。
 
 [驗證器](verify.cjs) 只追蹤入口呼叫的註冊函式，雙向核對 HTTP 方法、完整路徑、operationId 與 `x-status`。新增路由時同步更新契約和本表，再重產用戶端。清單按歷史來源展開，統計時以 target 去重。
 
+## U4-02 初判
+
+新單、更新原文、補件及異議在同一交易依最新版本排入 PM 工作。工作區 autoTriage 和分析政策均須開啟，缺有效設定時仍可人工處理。管理員用 readAnalysisPolicy 取得 ETag，再以 If-Match 和操作鍵完整替換政策。缺省版本為 0，協作模式，最多兩輪、每輪三題。工程師用 readAnalysis 檢視目前輸入的初判與已送追問輪數。未公開的分析、草稿與分類不提供給報案人。
+
+controlTicket 的 classify 記錄人工嚴重度、優先度及理由。readAnalysis 分列 suggestedClassification 和 appliedClassification，明確人工決策跨輪保留。cancel 暫停派工，reconcile 只查證，兩者都不會自行恢復。analyze 只接受目前輸入尚未派過的 PM 分析。retry 的 operationId 取自本單 listTicketReceipts 的 worker 對帳操作，須有未送證明或同次停止及回收收據。接手、暫停、輸入改變或政策失效時不得重派。
+
+草稿與訊息的 origin 由服務記錄。AI 產生為 ai_generated，人工原樣發布為 ai_confirmed，人工編修為 ai_assisted，純人工為 human。原單或控制版本已變更時不得發布舊 AI 草稿。
+
 ## U3-01 內建來源
 
 工作區管理員以 updateWorkspace 設定 publicReporting 與 defaultProductId。未開放或未指定產品時，公開入口回 404。startPublicReport 無本文，每個工作區每個直連 IP 每分鐘最多 20 次。15 分鐘內可上傳並送出一單，首次回應提供 30 天限單 Bearer。相同操作鍵及內容重送 createPublicTicket 只回非機密收據。startPublicReport 和 startUpload 的一次性憑證不重發，同鍵回 409。
 
-createTicket 目前只受理 DirectReport。產品由工作區帶入，客端不得指定其他產品。更新後以 currentReport 顯示最新內容，original 保留首次提交的原文。清單游標綁定主體、工作區與篩選條件，內建單沒有外部 projectRef 或 component。外部接入與自動派工仍待後續波次。
+createTicket 目前只受理 DirectReport。產品由工作區帶入，客端不得指定其他產品。更新後以 currentReport 顯示最新內容，original 保留首次提交的原文。清單游標綁定主體、工作區與篩選條件，內建單沒有外部 projectRef 或 component。外部接入仍待後續波次。
 
 ## U3-02 人工流程
 
-- controlTicket 支援 U3 的八個動作。claim 限未指派，assign 與 handoff 使用 listWorkspaceMembers 的 userId，僅能指派給有效開發者。交接本文限開發者查詢。share 不增加原單權限。takeover 轉人工並阻寫，assign 不解除暫停。
+- controlTicket 支援 U3 的八個動作與 U4 的五個動作。claim 限未指派，assign 與 handoff 使用 listWorkspaceMembers 的 userId，僅能指派給有效開發者。交接本文限開發者查詢。share 不增加原單權限。takeover 轉人工並阻寫，assign 不解除暫停。
 - request_confirmation 需正式解答，可帶 preventAutoClose。每次重新提出都重算提醒。報案人可在開啟中的單要求 help。待確認或逾期結案後可用 unresolved 重開原單。逾期結案在清單為 closed，詳情 closureReason 為 expired。重開不自動解除封鎖。
 - 寫入前重讀 readTicket 的強 ETag。403 停止寫入，412 重新檢視最新狀態，均不得自動重送。readOperation 限原操作人，重驗原單或訂閱權限。
 
@@ -44,7 +55,7 @@ createTicket 目前只受理 DirectReport。產品由工作區帶入，客端不
 
 - 開發者查詢任務、事件、工作與收據時重驗工作區及內建原單。事件依原單順序分頁，保留當時的輪次與版本。工作以 taskId 作為 jobId，優先序目前固定為 0。領件後顯示 leased，首次有執行證據才顯示 running。報案人只能從工單看到簡化狀態。
 - cancelTask 帶 readTask 的 ETag 與 reason。同一筆交易先暫停工單、提升控制版本並封鎖同單舊工作，再要求停止。已領件者缺證據時維持 stopping。未領件即封鎖者工作為 cancelled，任務不宣告 stopped。
-- 原操作人用 readOperation 的 ETag 和 reason 呼叫 reconcileOperation。限有開發權限者查證自己的取消、工單控制或驗收操作。只有同一次執行的可信查證、停止及回收收據齊全才能顯示 stopped。重送相同操作鍵會重播當次觀察，重新查證須用新鍵。此階段只允許預置的合成 PM 工作，未啟用自動委派。
+- 原操作人用 readOperation 的 ETag 和 reason 呼叫 reconcileOperation。限有開發權限者查證自己的取消、工單控制或驗收操作。只有同一次執行的可信查證、停止及回收收據齊全才能顯示 stopped。重送相同操作鍵會重播當次觀察，重新查證須用新鍵。配對領件限合成 PM。自動初判另走受政策限制的 PM 佇列。
 
 ## U4-01 MCP 可用範圍
 

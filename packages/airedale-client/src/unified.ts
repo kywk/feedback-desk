@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 31c2158af426a8734f382f32587e51075491fdea424c53f4dfcaf6eaadb83942
+// SHA-256: 0b89515e4d5a549a84ab617d6670b46ccfe84a098e6d026131c2b95aaf6450cc
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -3410,6 +3410,8 @@ export interface components {
             attachmentIds: string[];
         };
         ReportingDraft: {
+            /** @enum {string} */
+            origin: "ai_generated" | "ai_confirmed" | "ai_assisted" | "human";
             /** Format: uuid */
             draftId: string;
             body: string;
@@ -3770,6 +3772,15 @@ export interface components {
         AnalysisMode: "observe" | "collaborative" | "controlled_repair" | "autonomous_repair";
         /** @enum {unknown} */
         AnalysisRisk: "R0" | "R1" | "R2" | "R3" | "R4";
+        AppliedClassification: {
+            /** @enum {unknown} */
+            severity: "S1" | "S2" | "S3" | "S4";
+            /** @enum {unknown} */
+            priority: "P0" | "P1" | "P2" | "P3";
+            reason: components["schemas"]["AnalysisText"];
+            /** @enum {unknown} */
+            origin: "human" | "ai_generated";
+        };
         AnalysisAnalysis: {
             ticketId: components["schemas"]["AnalysisID"];
             inputRevision: string;
@@ -3778,6 +3789,8 @@ export interface components {
             mode: components["schemas"]["AnalysisMode"];
             capabilities: components["schemas"]["AnalysisList"];
             gaps: components["schemas"]["AnalysisList"];
+            suggestedClassification?: components["schemas"]["Classification"];
+            appliedClassification?: components["schemas"]["AppliedClassification"];
             deliveredRounds: number;
             pm?: components["schemas"]["AnalysisPM"];
             rd?: components["schemas"]["AnalysisRD"];
@@ -4216,6 +4229,7 @@ export interface components {
             /** @description 僅回傳可公開識別，不發租約憑證。未委派時為空。 */
             tasks: components["schemas"]["VisibleTask"][];
             classification?: components["schemas"]["Classification"];
+            appliedClassification?: components["schemas"]["AppliedClassification"];
             publishedSummary?: {
                 text: string;
                 /** @enum {string} */

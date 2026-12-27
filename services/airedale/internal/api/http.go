@@ -97,6 +97,9 @@ func handler(p *pgxpool.Pool) http.Handler {
 	registerProjects(route)
 	registerMCP(route)
 	registerPairing(route)
+	registerProvider(route)
+	registerRouting(route)
+	registerAnalysis(route)
 	registerClaims(route)
 	registerControl(route)
 	registerTickets(route)
@@ -214,7 +217,7 @@ var uuid = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-
 func (q *request) parse(w http.ResponseWriter) {
 	r := q.r
 	require(r.Method != "HEAD", 405)
-	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId", "taskId", "id"} {
+	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId", "taskId", "providerId", "id"} {
 		if v := r.PathValue(k); v != "" {
 			require(uuid7.MatchString(v), 400)
 			r.SetPathValue(k, strings.ToLower(v))
@@ -247,7 +250,13 @@ func (q *request) parse(w http.ResponseWriter) {
 			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets", 400)
 		case "cursor":
 			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges", 400)
+		case "role", "phase":
+			require(q.op == "readAgentRules", 400)
 		case "state":
+			if q.op == "readAgentRules" {
+				choices(v, "draft active")
+				continue
+			}
 			require(q.op == "listTicketJobs", 400)
 			choices(v, "pending leased completed failed cancelled reconciling quarantined")
 		case "eventId":
@@ -295,7 +304,9 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		require(e == nil && ok && !exists, 400)
 		var raw json.RawMessage
 		require(d.Decode(&raw) == nil, 400)
-		integer := depth == 0 && slices.Contains([]string{"size", "instructionRevision", "concurrency", "leaseToken", "exitCode"}, k)
+		integer := depth == 0 && slices.Contains([]string{"size", "instructionRevision", "concurrency", "leaseToken", "exitCode",
+			"version", "policyVersion", "maxTokens", "maxCost", "maxRounds", "questionsPerRound", "autoScore", "maxRisk", "maxAttempts", "minutes", "maxParallel", "tokenBudget", "costLimit", "tokenLimit", "priority"}, k) ||
+			depth == 1 && (k == "priority" || k == "tokenLimit" || k == "costLimit")
 		rpcInteger := rpc && (depth == 0 && k == "id" ||
 			depth == 2 && (k == "leaseToken" || k == "limit") ||
 			depth == 5 && k == "score")
@@ -330,6 +341,17 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		case '{':
 			m[k] = readObject(json.NewDecoder(bytes.NewReader(raw)), depth+1, rpc)
 		case '[':
+			if depth == 0 && (k == "routes" || k == "candidates") {
+				arr := json.NewDecoder(bytes.NewReader(raw))
+				_, err := arr.Token()
+				check(err)
+				items := []object{}
+				for arr.More() {
+					items = append(items, readObject(arr, depth+1, rpc))
+				}
+				m[k] = items
+				continue
+			}
 			var a []string
 			require(json.Unmarshal(raw, &a) == nil, 400)
 			for _, s := range a {

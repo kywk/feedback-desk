@@ -191,7 +191,8 @@ const actions = doc.components.schemas.Control.oneOf.flatMap(branch => {
   return action.enum || [action.const]
 })
 assert.deepEqual(Object.values(ops.get('controlTicket')['x-action-waves']).flat().sort(), actions.sort())
-assert.deepEqual(ops.get('controlTicket')['x-local-actions'], ops.get('controlTicket')['x-action-waves'].U3)
+const waves = ops.get('controlTicket')['x-action-waves']
+assert.deepEqual(ops.get('controlTicket')['x-local-actions'], [...waves.U3, ...waves.U4])
 const tools = ops.get('reportMcp')['x-tools']
 const names = doc.components.schemas.ReportingMcpRequest.oneOf.at(-1).properties.params.oneOf
 assert.deepEqual(names.map(x => x.properties.name.enum[0]).sort(), Object.keys(tools).sort())

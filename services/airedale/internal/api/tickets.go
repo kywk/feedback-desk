@@ -115,6 +115,7 @@ func createTicket(q *request) {
  VALUES($1,$2,$3,$3,$4,$5,'1','i1','received')`, q.org, q.ws, tid, q.receipt, key)
 	q.claim(tid, 1)
 	q.event(tid, 1, "ticket.created", nil, q.input)
+	q.enqueuePM(tid)
 	q.record(tid)
 	q.finish(false)
 	if public {
@@ -172,6 +173,9 @@ func detail(q *request) {
 		q.claim(tid, revision)
 		q.confirmationControl(tid, "supplement", inputProgress(current))
 		q.event(tid, revision, "ticket.updated", nil, q.input)
+		if current["control"] == "active" {
+			q.enqueuePM(tid)
+		}
 	}
 	q.record(tid)
 	q.finish(false)

@@ -73,6 +73,26 @@ func TestReportPostgres(t *testing.T) {
 		return call(200, "POST", "/auth/session/workspace", auth, "", tag, object{"workspaceId": wsID})["accessToken"].(string)
 	}
 	a, b := login(admin), login(alice)
+	policyPath := ws + "/analysis-policy"
+	call(403, "GET", policyPath, b, "", "", nil)
+	initial := call(200, "GET", policyPath, a, "", "", nil)
+	policyTag := tag
+	policy := initial["policy"].(object)
+	if initial["policyRevision"] != "0" || policy["enabled"] != true || policy["mode"] != "collaborative" || policyTag == "" {
+		t.Fatal("unexpected default analysis policy")
+	}
+	policy["enabled"] = false
+	call(428, "PUT", policyPath, a, "", "", policy)
+	call(412, "PUT", policyPath, a, "", `"stale"`, policy)
+	for range 2 {
+		saved := call(200, "PUT", policyPath, a, "policy", policyTag, policy)
+		if saved["policyRevision"] != "1" || tag == "" || tag == policyTag || saved["policy"].(object)["enabled"] != false {
+			t.Fatal("policy replay or ETag")
+		}
+	}
+	policy["enabled"] = true
+	call(409, "PUT", policyPath, a, "policy", policyTag, policy)
+	call(412, "PUT", policyPath, a, "", policyTag, policy)
 	call(404, "POST", ws+"/public/sessions", "", "", "", nil)
 	call(200, "GET", ws, a, "", "", nil)
 	product := id()
@@ -99,6 +119,7 @@ func TestReportPostgres(t *testing.T) {
 	call(200, "GET", op, single, "", "", nil)
 	call(403, "GET", path, a, "", "", nil)
 	call(404, "GET", path, b, "", "", nil)
+	call(403, "GET", path+"/analysis", single, "", "", nil)
 	m := call(200, "GET", path, single, "", "", nil)
 	if m["sourceKind"] != "builtin" || m["productId"] != product || m["progress"] != "received" || len(m["tasks"].([]any)) != 0 {
 		t.Fatal("unexpected detail")

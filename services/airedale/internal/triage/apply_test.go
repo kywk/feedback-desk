@@ -31,7 +31,7 @@ func TestApply(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close(ctx)
-	for _, scenario := range []string{"reply", "rounds", "draft", "stale", "revoked", "takeover", "objection", "rollback", "policy", "digest", "manual_grade"} {
+	for _, scenario := range []string{"reply", "rounds", "draft", "stale", "revoked", "takeover", "objection", "rollback", "policy", "digest", "manual_grade", "manual_p0_reply", "manual_p0_ask", "manual_downgrade"} {
 		t.Run(scenario, func(t *testing.T) {
 			must := func(err error) {
 				t.Helper()
@@ -88,6 +88,22 @@ func TestApply(t *testing.T) {
 				for n := 1; n <= 3; n++ {
 					task, attempt := id(), id()
 					rev := strconv.Itoa(2*n - 1)
+					p0 := scenario == "manual_p0_reply" || scenario == "manual_p0_ask"
+					if p0 || scenario == "manual_downgrade" {
+						first, latest := "P2", "P0"
+						if !p0 {
+							first, latest = latest, first
+						}
+						for i, priority := range []string{first, latest} {
+							exec(`INSERT INTO report_events(organization_id,workspace_id,id,report_id,revision,kind,actor_ref,occurred_at,payload)
+ VALUES($1,$2,$3,$4,$5,'ticket.updated','engineer',now(),jsonb_build_object('action','classify','severity','S2','priority',$6::text,'reason','review'))`, org, ws, id(), ticket, i+1, priority)
+							exec("UPDATE reports SET revision=revision+1 WHERE id=$1", ticket)
+						}
+						exec(`INSERT INTO report_events(organization_id,workspace_id,id,report_id,revision,kind,actor_ref,occurred_at,payload)
+ VALUES($1,$2,$3,$4,3,'ticket.updated','engineer',now(),'{"action":"analyze"}')`, org, ws, id(), ticket)
+						exec("UPDATE tickets SET severity='S2',source_revision='3',input_revision='i3' WHERE id=$1", ticket)
+						rev = "3"
+					}
 					if n > 1 {
 						exec("UPDATE reports SET revision=revision+1 WHERE id=$1", ticket)
 						exec("UPDATE tickets SET source_revision=$1,input_revision=$2 WHERE id=$3", rev, "i"+strconv.Itoa(n), ticket)
@@ -108,7 +124,7 @@ func TestApply(t *testing.T) {
 						exec(`INSERT INTO report_events(organization_id,workspace_id,id,report_id,revision,kind,actor_ref,occurred_at,payload)
  VALUES($1,$2,$3,$4,3,'ticket.updated','engineer',now(),'{"action":"classify","severity":"S3","priority":"P2","reason":"人工確認"}')`, org, ws, id(), ticket)
 					}
-					if scenario == "rounds" || (scenario == "manual_grade" && n == 1) {
+					if scenario == "rounds" || scenario == "manual_p0_ask" || (scenario == "manual_grade" && n == 1) {
 						raw = ask
 					}
 					if scenario == "draft" {
@@ -141,6 +157,15 @@ func TestApply(t *testing.T) {
 						return Apply(ctx, tx, org, ws, ticket, task, attempt, []byte(raw))
 					}
 					err := applyOnce()
+					if p0 {
+						must(err)
+						checkQueue(0)
+						must(tx.QueryRow(ctx, `SELECT 1 FROM tickets t JOIN pm_results p ON p.ticket_id=t.id
+ WHERE p.task_id=$1 AND p.decision='handoff' AND t.progress='manual' AND t.control='awaiting_human'
+ AND t.write_blocked AND t.severity='S2' AND NOT EXISTS(SELECT FROM pm_publications)
+ AND NOT EXISTS(SELECT FROM messages WHERE visibility='public')`, task).Scan(nil))
+						return rollback
+					}
 					if scenario == "objection" {
 						must(err)
 						checkQueue(0)
@@ -156,7 +181,7 @@ func TestApply(t *testing.T) {
 						must(tx.QueryRow(ctx, `SELECT 1 FROM reports WHERE revision=1 AND NOT EXISTS(SELECT FROM pm_publications) AND NOT EXISTS(SELECT FROM pm_results) AND NOT EXISTS(SELECT FROM messages)`).Scan(nil))
 						return rollback
 					}
-					if scenario != "reply" && scenario != "rounds" && scenario != "manual_grade" {
+					if scenario != "reply" && scenario != "manual_downgrade" && scenario != "rounds" && scenario != "manual_grade" {
 						if !errors.Is(err, pgx.ErrNoRows) {
 							t.Fatalf("stale result %v", err)
 						}
@@ -178,7 +203,7 @@ func TestApply(t *testing.T) {
  WHERE p.task_id=$1 AND t.severity='S3' AND p.result#>>'{classification,severity}'='S4'`, task).Scan(nil))
 						break
 					}
-					if scenario == "reply" {
+					if scenario == "reply" || scenario == "manual_downgrade" {
 						must(tx.QueryRow(ctx, "SELECT 1 FROM reports WHERE id=$1 AND status='waiting' AND confirmation_started_at IS NOT NULL AND description='original'", ticket).Scan(nil))
 						if progress != "waiting_confirmation" {
 							t.Fatal(progress)

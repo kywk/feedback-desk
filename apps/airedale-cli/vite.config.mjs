@@ -31,6 +31,11 @@ const allowed = new Set([
   'replaceRepository', 'readResolution', 'changeCaseLink', 'verifyDeployment',
   'inviteAcceptance', 'supplementTicket', 'reconcileOperation', 'listTasks',
   'claimMcp',
+  'setAgentBinding', 'syncAgentCatalog', 'readAgentProvider',
+  'listAgentCatalog', 'saveAgentRules', 'readAgentRules',
+  'activateAgentRules', 'listTicketAgents', 'selectTicketAgent',
+  'startAgentTrial', 'listAgentEvents', 'listAgentUsage',
+  'listAgentAudit', 'readBudget', 'replaceBudget',
 ])
 const routes = {}
 function expand(value) {

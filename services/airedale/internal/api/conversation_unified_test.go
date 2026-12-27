@@ -200,6 +200,11 @@ func TestConversationPostgres(t *testing.T) {
 	report := object{"summary": "test", "description": "original"}
 	created := call(202, "POST", ws+"/tickets", reporter, "", "", report)
 	path := ws + "/tickets/" + created["ticketId"].(string)
+	analysis := get(path+"/analysis", team)
+	if analysis["inputRevision"] != "i1" || analysis["pm"] != nil || len(analysis["gaps"].([]any)) == 0 {
+		t.Fatal("manual fallback")
+	}
+	call(403, "GET", path+"/analysis", reporter, "", "", nil)
 	session := call(200, "POST", ws+"/public/sessions", "", "", "", nil)["accessToken"].(string)
 	public := call(202, "POST", ws+"/public/tickets", session, "", "", report)
 	single := public["ticketToken"].(string)
@@ -242,7 +247,7 @@ func TestConversationPostgres(t *testing.T) {
 	dp := "/drafts/" + did
 	draft["body"] = "answer"
 	write(200, "PUT", dp, team, draft)
-	if len(items("/drafts", team)) != 1 || len(items("/messages", reporter)) != 0 || len(items("/attachments", reporter)) != 0 {
+	if len(items("/drafts", team)) != 1 || items("/drafts", team)[0].(object)["origin"] != "human" || len(items("/messages", reporter)) != 0 || len(items("/attachments", reporter)) != 0 {
 		t.Fatal("draft isolation")
 	}
 	call(404, "GET", path+file, reporter, "", "", nil)
@@ -390,6 +395,7 @@ func TestConversationPostgres(t *testing.T) {
 	if row := get(path, reporter); row["closureReason"] != "manual" || len(row["timeline"].([]any)) < 10 {
 		t.Fatal("manual history")
 	}
+	testPMDrafts(t, pool, fixture, devID, ws, manager, reporter, team, &tag, call)
 	get(member, manager)
 	call(200, "PUT", member, manager, "", tag, object{"roles": []string{"reporter"}})
 	call(404, "POST", path+"/messages", team, key, version, private)

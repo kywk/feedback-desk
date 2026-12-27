@@ -1654,6 +1654,68 @@ CREATE UNIQUE INDEX one_unreleased_attempt ON task_attempts (organization_id, wo
 CREATE INDEX ON task_attempts (organization_id, workspace_id, lease_until)
     WHERE phase IN ('claimed','sent_unknown','running','stopping');
 
+CREATE TABLE engineering_steps (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    pm_task_id uuid NOT NULL,
+    task_id uuid NOT NULL,
+    attempt_id uuid NOT NULL,
+    stage text NOT NULL CHECK (stage IN ('analysis','plan','repair','diff','qa')),
+    snapshot jsonb NOT NULL CHECK (jsonb_typeof(snapshot) = 'object'),
+    output jsonb CHECK (jsonb_typeof(output) = 'object'),
+    plan_id uuid,
+    proofs jsonb CHECK (jsonb_typeof(proofs) = 'array'),
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','sandbox','passed','failed')),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (organization_id, workspace_id, pm_task_id, stage),
+    UNIQUE (organization_id, workspace_id, attempt_id),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id) REFERENCES tickets,
+    FOREIGN KEY (organization_id, workspace_id, pm_task_id) REFERENCES tasks,
+    FOREIGN KEY (organization_id, workspace_id, task_id) REFERENCES tasks,
+    FOREIGN KEY (organization_id, workspace_id, attempt_id) REFERENCES task_attempts,
+    FOREIGN KEY (organization_id, workspace_id, plan_id) REFERENCES repair_plans,
+    CHECK ((plan_id IS NOT NULL) = (stage IN ('repair','diff','qa') OR (stage = 'plan' AND state = 'passed'))),
+    CHECK (state <> 'sandbox' OR stage = 'repair')
+);
+CREATE INDEX ON engineering_steps (organization_id, workspace_id, ticket_id);
+
+CREATE FUNCTION guard_engineering_step() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.state <> 'pending' OR NEW.output IS NOT NULL OR NEW.proofs IS NOT NULL THEN
+            RAISE EXCEPTION 'invalid initial engineering step' USING ERRCODE = '23514';
+        END IF;
+        -- Tenant FKs alone would allow mixing unrelated tasks within one workspace.
+        IF NOT EXISTS (
+            SELECT FROM tasks p
+            JOIN tasks k USING (organization_id, workspace_id, ticket_id)
+            JOIN task_attempts a ON (a.organization_id,a.workspace_id,a.task_id) = (k.organization_id,k.workspace_id,k.id)
+            WHERE (p.organization_id,p.workspace_id,p.ticket_id,p.id,k.id,a.id)
+                = (NEW.organization_id,NEW.workspace_id,NEW.ticket_id,NEW.pm_task_id,NEW.task_id,NEW.attempt_id)
+              AND p.stage = 'pm'
+              AND k.stage = CASE WHEN NEW.stage IN ('analysis','repair') THEN 'rd'
+                                 WHEN NEW.stage IN ('plan','diff') THEN 'reviewer' ELSE 'qa' END
+        ) THEN
+            RAISE EXCEPTION 'invalid engineering task binding' USING ERRCODE = '23514';
+        END IF;
+    ELSIF OLD.state IN ('passed','failed') OR NEW.state = OLD.state OR NEW.state = 'pending'
+       OR (OLD.state = 'sandbox' AND NEW.output IS DISTINCT FROM OLD.output)
+       OR (OLD.plan_id IS NOT NULL AND NEW.plan_id IS DISTINCT FROM OLD.plan_id) THEN
+        RAISE EXCEPTION 'invalid engineering transition' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.plan_id IS NOT NULL AND NOT EXISTS (
+        SELECT FROM repair_plans WHERE (organization_id,workspace_id,ticket_id,id)
+            = (NEW.organization_id,NEW.workspace_id,NEW.ticket_id,NEW.plan_id)
+    ) THEN
+        RAISE EXCEPTION 'invalid engineering plan binding' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER transition BEFORE INSERT OR UPDATE ON engineering_steps FOR EACH ROW
+    EXECUTE FUNCTION guard_engineering_step();
+
 -- Policies and candidate lists are versioned independently of the ticket.
 CREATE TABLE analysis_policies (
     organization_id uuid NOT NULL,
@@ -2042,7 +2104,7 @@ BEGIN
     FOREACH tbl IN ARRAY ARRAY['source_bindings','source_refs','tickets','repair_plans','tasks','task_attempts',
                                'providers','agent_definitions','agent_instances',
                                'analysis_policies','agent_rules','agent_choices','agent_budgets',
-                               'agent_charges','agent_trials','pm_results','pm_publications',
+                               'agent_charges','agent_trials','pm_results','pm_publications','engineering_steps',
                                'connection_grants','repositories','notification_endpoints','subscriptions','notifications'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
@@ -2218,6 +2280,7 @@ GRANT SELECT, INSERT ON source_bindings, source_refs, tickets, tasks, task_attem
 GRANT SELECT, UPDATE (created_at) ON notification_endpoints TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (enabled) ON subscriptions TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (state, attempts, next_attempt_at) ON notifications TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (output, plan_id, proofs, state) ON engineering_steps TO airedale_app;
 GRANT UPDATE (write_blocked) ON tasks TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (enabled, binding_state, parent_ref, subproject_ref, sync_state,
     last_success_at, catalog, dispatch_allowed, connection_version) ON providers TO airedale_app;

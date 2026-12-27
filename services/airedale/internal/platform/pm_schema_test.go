@@ -53,6 +53,7 @@ func checkPMStorage(t *testing.T, db *pgx.Conn, s Scope, ticket, report pgtype.U
 		exec("INSERT INTO agent_choices(organization_id,workspace_id,ticket_id,role,phase,definition_id,policy_version,input_revision,control_version,source_revision) VALUES($1,$2,$3,'pm','pm',$4,1,'i1',1,'r1')", o, w, ticket, def)
 		exec("INSERT INTO agent_budgets(organization_id,workspace_id,currency,max_tokens,max_cost,revision) VALUES($1,$2,'USD',10,20,1)", o, w)
 		exec("INSERT INTO agent_trials(organization_id,workspace_id,attempt_id,definition_id,sample_id,status) VALUES($1,$2,$3,$4,'sample','unknown')", o, w, NewID(), def)
+		var pmTask pgtype.UUID
 		for _, decision := range []string{"ask", "draft"} {
 			task, attempt, receipt := NewID(), NewID(), NewID()
 			exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
@@ -83,6 +84,7 @@ func checkPMStorage(t *testing.T, db *pgx.Conn, s Scope, ticket, report pgtype.U
 			} else {
 				deny("23514", publish, o, w, ticket, task, receipt)
 				deny("42501", draft, o, w, report, NewID())
+				pmTask = task
 				exec(draft, o, w, report, task)
 				empty("message_drafts")
 			}
@@ -117,8 +119,10 @@ func checkPMStorage(t *testing.T, db *pgx.Conn, s Scope, ticket, report pgtype.U
 		exec(approve, id, reviewer, receipt)
 		deny("23514", "UPDATE repair_plans SET state='rejected' WHERE id=$1", id)
 
+		checkEngineeringStorage(t, o, w, ticket, pmTask, id, exec, deny)
+
 		exec("SELECT set_config('app.workspace_id',$1,true)", NewID().String())
-		for _, table := range []string{"agent_rules", "agent_choices", "agent_trials", "agent_budgets", "agent_charges", "analysis_policies", "pm_results", "pm_publications", "repair_plans"} {
+		for _, table := range []string{"agent_rules", "agent_choices", "agent_trials", "agent_budgets", "agent_charges", "analysis_policies", "pm_results", "pm_publications", "repair_plans", "engineering_steps"} {
 			empty(table)
 		}
 		deny("42501", "INSERT INTO analysis_policies(organization_id,workspace_id,policy) VALUES($1,$2,'{}')", o, w)
@@ -127,4 +131,58 @@ func checkPMStorage(t *testing.T, db *pgx.Conn, s Scope, ticket, report pgtype.U
 	if !errors.Is(err, rollback) {
 		t.Fatal(err)
 	}
+}
+
+func checkEngineeringStorage(t *testing.T, org, workspace, ticket, pmTask, plan pgtype.UUID,
+	exec func(string, ...any), deny func(string, string, ...any)) {
+	t.Helper()
+	const insert = `INSERT INTO engineering_steps(organization_id,workspace_id,ticket_id,pm_task_id,task_id,attempt_id,stage,snapshot,plan_id,state)
+        VALUES($1,$2,$3,$4,$5,$6,$7,'{}',$8,$9)`
+	const sandbox = `UPDATE engineering_steps SET state='sandbox',output='{"pass":true}' WHERE attempt_id=$1`
+	const fail = "UPDATE engineering_steps SET state='failed' WHERE attempt_id=$1"
+	var analysis pgtype.UUID
+	for _, step := range []struct{ stage, role string }{
+		{"analysis", "rd"}, {"plan", "reviewer"}, {"repair", "rd"}, {"diff", "reviewer"}, {"qa", "qa"},
+	} {
+		task, attempt := NewID(), NewID()
+		exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
+            VALUES($1,$2,$3,$4,1,'i1','r1',1,1,$5,$6)`, org, workspace, task, ticket, step.role, "eng:"+step.stage+":"+pmTask.String()+":2")
+		exec(`INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
+            VALUES($1,$2,$3,$4,1,'r1',1,1,'engineering-worker',now()+interval '1 hour')`, org, workspace, attempt, task)
+		var pinned pgtype.UUID
+		if step.stage == "repair" || step.stage == "diff" || step.stage == "qa" {
+			pinned = plan
+		}
+		if step.stage == "analysis" {
+			analysis = attempt
+			deny("23514", insert, org, workspace, ticket, pmTask, task, attempt, "plan", nil, "pending")
+			deny("23514", insert, org, workspace, ticket, pmTask, task, attempt, step.stage, nil, "passed")
+		}
+		if step.stage == "repair" {
+			deny("23514", insert, org, workspace, ticket, pmTask, task, analysis, step.stage, plan, "pending")
+			deny("23505", insert, org, workspace, ticket, pmTask, task, attempt, "analysis", nil, "pending")
+		}
+		exec(insert, org, workspace, ticket, pmTask, task, attempt, step.stage, pinned, "pending")
+		if step.stage != "repair" {
+			deny("23514", sandbox, attempt)
+		}
+		switch step.stage {
+		case "analysis":
+			deny("23505", insert, org, workspace, ticket, pmTask, task, attempt, "repair", plan, "pending")
+			exec("UPDATE engineering_steps SET state='passed',output='{}' WHERE attempt_id=$1", attempt)
+		case "plan":
+			deny("23514", "UPDATE engineering_steps SET state='passed' WHERE attempt_id=$1", attempt)
+			exec("UPDATE engineering_steps SET state='passed',output='{}',plan_id=$2 WHERE attempt_id=$1", attempt, plan)
+		case "repair":
+			exec(sandbox, attempt)
+			deny("23514", "UPDATE engineering_steps SET state='passed',output='{}' WHERE attempt_id=$1", attempt)
+			exec("UPDATE engineering_steps SET state='passed',proofs='[{}]' WHERE attempt_id=$1", attempt)
+		case "diff", "qa":
+			exec(fail, attempt)
+		}
+		deny("23514", "UPDATE engineering_steps SET output='{}' WHERE attempt_id=$1", attempt)
+		deny("23514", `UPDATE engineering_steps SET state=CASE WHEN state='passed' THEN 'failed' ELSE 'passed' END WHERE attempt_id=$1`, attempt)
+	}
+	deny("42501", "UPDATE engineering_steps SET snapshot='{}'")
+	deny("42501", "DELETE FROM engineering_steps")
 }

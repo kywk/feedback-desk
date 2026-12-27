@@ -16316,7 +16316,8 @@ components:
       $ref: "#/components/schemas/RegistryDefinitionFields"
       unevaluatedProperties: false
     RegistryDefinition:
-      $ref: "#/components/schemas/RegistryDefinitionFields"
+      allOf:
+        - $ref: "#/components/schemas/RegistryDefinitionFields"
       type: object
       required:
         - id

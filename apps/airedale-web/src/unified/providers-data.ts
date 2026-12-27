@@ -4,8 +4,7 @@ import { list } from './sources-data.ts'
 export type Provider = Schema['AgentProvider']
 export type Target = Schema['AgentTarget']
 export type Registration = Schema['AgentProviderInput']
-// RegistryDefinition 的 $ref 同層另有必填 id，產生的型別只帶入欄位。
-export type Definition = Schema['RegistryDefinition'] & { id: string }
+export type Definition = Schema['RegistryDefinition']
 export type Role = Definition['role']
 export type Capability = Definition['capabilities'][number]
 export const roles = { pm: 'PM', rd: 'RD', reviewer: 'Reviewer', qa: 'QA' }

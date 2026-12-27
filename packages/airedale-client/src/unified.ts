@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: beeacfbace16e4b735d0e50d65ec7c8a9eb93b7b563c3d883ccfa92603c13ed9
+// SHA-256: 151d855842d1e7a02e1b5ae4f4f7f1e1d3defdc1593710593da06cdaf514431e
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -3722,7 +3722,9 @@ export interface components {
             capabilities: ("text" | "image" | "structured" | "read" | "search" | "command" | "test" | "modify" | "commit" | "mr")[];
         } & (unknown & unknown);
         RegistryDefinitionInput: components["schemas"]["RegistryDefinitionFields"];
-        RegistryDefinition: components["schemas"]["RegistryDefinitionFields"];
+        RegistryDefinition: {
+            id: components["schemas"]["RegistryId"];
+        } & components["schemas"]["RegistryDefinitionFields"];
         RegistryPairing: {
             instanceName: string;
             concurrency: components["schemas"]["RegistryPositive"];

@@ -58,7 +58,7 @@ func main() {
 	if addr == "" {
 		addr = "127.0.0.1:8080"
 	}
-	server := http.Server{Addr: addr, Handler: handler, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+	server := http.Server{Addr: addr, Handler: api.WithDirect(handler, pool, vault), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	telemetry.Instrument(&server)
 	scopes, err := parseSchedule(os.Getenv("AIREDALE_SCHEDULE_WORKSPACES"))
 	if err != nil {
@@ -68,6 +68,12 @@ func main() {
 		log.Print("AIREDALE_SCHEDULE_WORKSPACES unset: reminders and notification dispatch disabled")
 	} else {
 		go schedule(context.Background(), pool, scopes)
+	}
+	if cert, key := os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY"); cert != "" || key != "" {
+		if cert == "" || key == "" {
+			log.Fatal("TLS_CERT and TLS_KEY must be provided together")
+		}
+		log.Fatal(server.ListenAndServeTLS(cert, key))
 	}
 	log.Fatal(server.ListenAndServe())
 }

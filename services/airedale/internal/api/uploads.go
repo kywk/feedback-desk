@@ -20,12 +20,10 @@ const maxUpload = 32 << 20
 var sha256hex = regexp.MustCompile("^[0-9a-f]{64}$")
 
 func registerUploads(add routes) {
-	const path = workspace + "/attachments"
-	const item = path + "/{attachmentId}"
-	add("POST "+path, "startUpload", upload)
-	add("GET "+item, "readUpload", upload)
-	add("PUT "+item+"/content", "uploadContent", upload)
-	add("POST "+item+"/complete", "completeUpload", upload)
+	add("POST /api/v1/workspaces/{workspaceId}/attachments", "startUpload", upload)
+	add("GET /api/v1/workspaces/{workspaceId}/attachments/{attachmentId}", "readUpload", upload)
+	add("PUT /api/v1/workspaces/{workspaceId}/attachments/{attachmentId}/content", "uploadContent", upload)
+	add("POST /api/v1/workspaces/{workspaceId}/attachments/{attachmentId}/complete", "completeUpload", upload)
 }
 
 type file struct {
@@ -35,9 +33,16 @@ type file struct {
 
 func upload(q *request) {
 	q.authorize("attachments:write")
+	q.uploadOwned()
+}
+
+// Authorization establishes the workspace lock and the owner, including
+// the short-lived public reporting identity, before any receipt lookup.
+func (q *request) uploadOwned() {
 	if q.op == "startUpload" {
 		fields(q.input, "name size mediaType digest", "")
 		size := q.input["size"].(int64)
+		require(size > 0, 400)
 		require(size <= maxUpload, 413)
 		media, _, err := mime.ParseMediaType(q.input["mediaType"].(string))
 		require(err == nil && strings.Contains(media, "/") && sha256hex.MatchString(q.input["digest"].(string)), 400)
@@ -53,8 +58,8 @@ func upload(q *request) {
 		check(q.row(`INSERT INTO uploads(id,organization_id,workspace_id,owner_ref,object_id,nonce_hash,expires_at)
  VALUES($1,$2,$3,$4,$5,$6,now()+interval '15 minutes') RETURNING expires_at`, aid, q.org, q.ws, q.actor, oid, digest(raw)).Scan(&expires))
 		q.output = object{"attachmentId": aid, "uploadToken": raw, "expiresAt": expires}
-		q.tag(aid, 1)
 		q.finish(true)
+		q.tag(aid, 1)
 		return
 	}
 	aid := q.r.PathValue("attachmentId")
@@ -64,13 +69,17 @@ func upload(q *request) {
 	var expires time.Time
 	check(q.row(`SELECT o.bucket,o.object_key,o.digest,o.mime,o.bytes,o.id,o.row_version,o.state,u.nonce_hash,u.expires_at
  FROM uploads u JOIN objects o ON o.id=u.object_id WHERE u.id=$1 AND u.owner_ref=$2 AND u.claimed_at IS NULL
- AND u.expires_at>clock_timestamp() AND o.deleted_at IS NULL`, aid, q.actor).Scan(&f.bucket, &f.key, &f.digest, &f.mime, &f.size, &oid, &version, &state, &nonce, &expires))
+ AND u.expires_at>clock_timestamp() AND o.expires_at>clock_timestamp() AND o.deleted_at IS NULL
+ AND o.state IN ('pending','available','quarantined','failed') FOR UPDATE OF u,o`, aid, q.actor).Scan(&f.bucket, &f.key, &f.digest, &f.mime, &f.size, &oid, &version, &state, &nonce, &expires))
 	q.tag(aid, version)
 	if q.op != "readUpload" {
 		if q.op == "uploadContent" {
 			require(digest(q.r.Header.Get("Upload-Token")) == nonce, 403)
+			media, _, err := mime.ParseMediaType(q.r.Header.Get("Content-Type"))
+			require(err == nil && media == "application/octet-stream" && len(q.r.Header.Values("Content-Type")) == 1, 400)
 		} else {
 			fields(q.input, "digest", "")
+			require(sha256hex.MatchString(q.input["digest"].(string)), 400)
 		}
 		// V1 permits only state/expiry changes on objects. While unclaimed,
 		// versions 1, 2 and 3 represent allocation, PUT and verification.
@@ -94,12 +103,12 @@ func upload(q *request) {
 			f.get(q)
 			state = "available"
 		}
-		check(q.row("UPDATE objects SET state=$2 WHERE id=$1 RETURNING row_version", oid, state).Scan(&version))
-		q.tag(aid, version)
+		check(q.row("UPDATE objects SET state=$2 WHERE id=$1 AND expires_at>clock_timestamp() RETURNING row_version", oid, state).Scan(&version))
 	}
 	q.output = object{"attachmentId": aid, "state": state, "expiresAt": expires}
 	if q.op != "readUpload" {
 		q.finish(false)
+		q.tag(aid, version)
 	}
 }
 
@@ -123,11 +132,15 @@ func (f file) exchange(q *request, method string, data []byte) []byte {
 	require(endpoint.Scheme == "https" || endpoint.Scheme == "http" && endpoint.Hostname() == "127.0.0.1", 503)
 	creds := aws.Credentials{AccessKeyID: os.Getenv("AIREDALE_S3_ACCESS_KEY"), SecretAccessKey: os.Getenv("AIREDALE_S3_SECRET_KEY")}
 	region := os.Getenv("AIREDALE_S3_REGION")
-	require(creds.HasKeys() && region != "" && f.bucket == os.Getenv("AIREDALE_S3_BUCKET"), 503)
+	require(creds.HasKeys() && region != "" && f.bucket != "" && f.bucket == os.Getenv("AIREDALE_S3_BUCKET"), 503)
+	// Only server-issued keys in this workspace may reach the signer.
+	ws, oid, ok := strings.Cut(f.key, "/")
+	require(ok && ws == q.ws && uuid7.MatchString(ws) && uuid7.MatchString(oid) && !strings.Contains(f.bucket, "/") && f.bucket != "." && f.bucket != "..", 503)
 	r, err := http.NewRequestWithContext(q.ctx, method, endpoint.JoinPath(f.bucket, f.key).String(), bytes.NewReader(data))
 	check(err)
 	sum := digest(string(data))
 	r.Header.Set("X-Amz-Content-Sha256", sum)
+	r.Header.Set("Accept-Encoding", "identity")
 	if method == "PUT" {
 		r.Header.Set("Content-Type", f.mime)
 	}

@@ -104,7 +104,9 @@ func readAnalysis(q *request) {
  'sourceRevision',v.source_revision,'mode',coalesce(ap.policy->>'mode','collaborative'),
  'policyRevision',coalesce(nullif(a.policy_revision,''),ap.revision::text,'0'),
  'deliveredRounds',(SELECT count(*) FROM pm_publications WHERE ticket_id=v.id AND kind='ask'),
- 'history','[]'::jsonb,'pm',a.result->'pm','suggestedClassification',a.result->'classification',
+ 'history','[]'::jsonb,
+ 'pm',(a.result->'pm') || jsonb_build_object('risk',a.result->'risk'),
+ 'suggestedClassification',a.result->'classification',
  'appliedClassification',`+appliedClassification+`,
  'capabilities',CASE WHEN a.result IS NOT NULL THEN '["pm"]'::jsonb ELSE '[]'::jsonb END,
  'gaps',CASE WHEN NOT w.auto_triage OR ap.policy->>'enabled'='false' THEN '["初判已停用，請人工處理"]'::jsonb

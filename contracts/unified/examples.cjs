@@ -182,8 +182,14 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   valid(request('controlTicket'), { action: 'classify', ...grade })
   const appliedClassification = { ...grade, origin: 'human' }
   valid(detail, { ...ticket, appliedClassification })
-  valid(response('readAnalysis'), { ticketId, inputRevision: 'i1', sourceRevision: '1', mode: 'observe',
-    suggestedClassification: classification, appliedClassification, history: [], deliveredRounds: 0, capabilities: [], gaps: [] })
+  const analysisView = { ticketId, policyRevision: '1', inputRevision: 'i1', sourceRevision: '1', mode: 'observe',
+    suggestedClassification: classification, appliedClassification, history: [], deliveredRounds: 0, capabilities: [], gaps: [] }
+  const readAnalysis = response('readAnalysis')
+  valid(readAnalysis, analysisView)
+  const pm = { classification: 'bug', summary: '合成初判', evidenceRefs: [], nextAction: 'handoff', questions: [] }
+  valid(readAnalysis, { ...analysisView, pm })
+  for (const risk of ['R0', 'R1', 'R2', 'R3', 'R4']) valid(readAnalysis, { ...analysisView, pm: { ...pm, risk } })
+  for (const risk of [null, 0, 'R5']) reject(readAnalysis, { ...analysisView, pm: { ...pm, risk } })
   reject(request('controlTicket'), { action: 'classify', ...grade, origin: 'ai_generated' })
   reject(request('controlTicket'), { action: 'approve', planId: id(7) })
   valid(request('cancelTask'), { reason: '接手' })

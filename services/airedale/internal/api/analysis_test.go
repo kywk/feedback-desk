@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -8,6 +9,7 @@ import (
 
 	"airedale/internal/automation"
 	"airedale/internal/routing"
+	"airedale/internal/triage"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -39,8 +41,8 @@ func TestAnalysisPolicyInput(t *testing.T) {
 	}
 }
 
-// Exercise actual intake, policy and draft endpoints. Only the PM draft
-// deposit is simulated here. No worker, provider connection or outbound call.
+// Exercise actual intake, policy and draft endpoints. Simulate PM results and
+// drafts. No worker, provider connection or outbound call.
 func testPMDrafts(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, admin, reporter, team string, tag *string, call func(int, string, string, string, string, string, object) object) {
 	t.Helper()
 	get := func(path, auth string) object { t.Helper(); return call(200, "GET", path, auth, "", "", nil) }
@@ -64,7 +66,7 @@ func testPMDrafts(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, admin
 	act(202, override)
 	for _, item := range []object{get(path, team), get(path+"/analysis", team)} {
 		applied := item["appliedClassification"].(object)
-		if applied["origin"] != "human" || applied["severity"] != "S2" || applied["priority"] != "P0" || item["suggestedClassification"] != nil {
+		if item["pm"] != nil || applied["origin"] != "human" || applied["severity"] != "S2" || applied["priority"] != "P0" || item["suggestedClassification"] != nil {
 			t.Fatal("manual classification")
 		}
 	}
@@ -118,6 +120,29 @@ func testPMDrafts(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, admin
 		t.Fatal("retry requires a new fenced task")
 	}
 	act(404, retry)
+	// Feed synthetic worker output through the real PM decision and read paths.
+	for _, risk := range []string{"R4", ""} {
+		ticket := call(202, "POST", ws+"/tickets", reporter, "", "", object{"summary": "risk", "description": "synthetic"})["ticketId"].(string)
+		path := ws + "/tickets/" + ticket
+		task := get(path, team)["tasks"].([]any)[0].(object)["taskId"].(string)
+		raw := fmt.Sprintf(`{"kind":"defect","severity":"S4","priority":"P3","confidence":0.9,"impact":"個人","rationale":"合成","summary":"摘要","evidenceRefs":["report:%s:1"],"gaps":[],"missingTools":[],"risk":"%s","questions":[]}`, ticket, risk)
+		fixture(func() {
+			attempt, receipt := id(), id()
+			q.exec(`INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
+ SELECT organization_id,workspace_id,$1,id,1,source_revision,control_version,binding_version,'pm-worker',now()+interval '1 minute' FROM tasks WHERE id=$2`, attempt, task)
+			q.exec("UPDATE task_attempts SET phase='running',execution_ref=id::text,started_at=clock_timestamp() WHERE id=$1", attempt)
+			q.exec(`INSERT INTO operation_receipts(organization_id,workspace_id,id,operation_id,actor_ref,operation_key,action,target_ref,request_digest,state,external_ref,result,checked_at)
+ VALUES($1,$2,$3,$4,'worker',$5,'result',$6,$7,'recorded',$5,'{}',clock_timestamp())`, q.org, q.ws, receipt, id(), receipt, attempt, fmt.Sprintf("%x", sha256.Sum256([]byte(raw))))
+			q.exec("UPDATE task_attempts SET phase='committed_unacked',receipt_id=$1 WHERE id=$2", receipt, attempt)
+			check(triage.Apply(q.ctx, q.tx, q.org, q.ws, ticket, task, attempt, []byte(raw)))
+		})
+		call(403, "GET", path+"/analysis", reporter, "", "", nil)
+		view := get(path+"/analysis", team)
+		got, present := view["pm"].(object)["risk"]
+		if present != (risk != "") || (present && got != risk) || view["rd"] != nil {
+			t.Fatalf("PM risk: got %v (present=%t), want %q without RD", got, present, risk)
+		}
+	}
 	for _, want := range []string{"ai_confirmed", "ai_assisted", "stale", "takeover"} {
 		tid := call(202, "POST", ws+"/tickets", reporter, "", "", object{"summary": "draft", "description": "synthetic"})["ticketId"].(string)
 		path := ws + "/tickets/" + tid

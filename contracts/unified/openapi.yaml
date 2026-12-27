@@ -16451,6 +16451,8 @@ components:
             - data
             - duplicate
             - unclassified
+        risk:
+          $ref: "#/components/schemas/AnalysisRisk"
         summary:
           $ref: "#/components/schemas/AnalysisText"
         title:

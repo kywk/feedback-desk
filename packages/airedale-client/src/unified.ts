@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 0b89515e4d5a549a84ab617d6670b46ccfe84a098e6d026131c2b95aaf6450cc
+// SHA-256: bb77bd51b11cf011df5b94a6b0c0fe78f72b3ee49da10f29067bf928b85c5606
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -3800,6 +3800,7 @@ export interface components {
         AnalysisPM: {
             /** @enum {unknown} */
             classification: "explanation" | "needs_information" | "bug" | "change_request" | "environment" | "data" | "duplicate" | "unclassified";
+            risk?: components["schemas"]["AnalysisRisk"];
             summary: components["schemas"]["AnalysisText"];
             title?: components["schemas"]["AnalysisText"];
             steps?: components["schemas"]["AnalysisList"];

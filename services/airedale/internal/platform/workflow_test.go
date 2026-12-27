@@ -81,6 +81,8 @@ func TestWorkflow(t *testing.T) {
 	deny("23514", "UPDATE operation_receipts SET result='{}' WHERE id=$1", receipt)
 	exec(`INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision)
         VALUES($1,$2,$3,$4,$5,'WF-1','r1','i1')`, o, w, ticket, ref, receipt)
+	deny("23514", "UPDATE tickets SET severity='S5' WHERE id=$1", ticket)
+	exec("UPDATE tickets SET severity='S2', due_at=now() WHERE id=$1", ticket)
 	exec(`INSERT INTO outbox_events(id,organization_id,workspace_id,receipt_id,event_key,topic,payload,available_at,attempts,lease_token)
         VALUES($1,$2,$3,$4,'accepted','ticket.accepted','{}',now(),0,0)`, NewID(), o, w, receipt)
 	exec(dispatch, o, w, task, ticket, "project")

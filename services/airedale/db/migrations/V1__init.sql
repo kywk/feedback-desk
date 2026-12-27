@@ -267,6 +267,7 @@ CREATE TABLE reports (
     organization_id uuid NOT NULL,
     workspace_id uuid NOT NULL,
     display_key text NOT NULL,
+    product_id uuid CHECK (product_id::text ~ '^.{14}7...-[89ab]'),
     reporter_id uuid,
     reporter_ref text NOT NULL,
     reporter_name text,
@@ -832,6 +833,70 @@ CREATE TABLE auth_assignment_index (
 );
 CREATE INDEX ON auth_assignment_index (member_id, workspace_id);
 
+-- Public discovery returns only the tenant key for one active entry.
+-- Cascade both activation flags without granting anonymous access to auth indexes.
+ALTER TABLE workspaces ADD UNIQUE (id, organization_id, state, public_reporting);
+CREATE TABLE public_entry_index (
+    workspace_id uuid PRIMARY KEY,
+    organization_id uuid NOT NULL,
+    org_state text NOT NULL,
+    state text NOT NULL,
+    public_reporting boolean NOT NULL,
+    FOREIGN KEY (organization_id, org_state) REFERENCES organizations (id, state) ON UPDATE CASCADE,
+    FOREIGN KEY (workspace_id, organization_id, state, public_reporting)
+        REFERENCES workspaces (id, organization_id, state, public_reporting) ON UPDATE CASCADE
+);
+CREATE INDEX ON public_entry_index (organization_id);
+ALTER TABLE public_entry_index ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public_entry_index FORCE ROW LEVEL SECURITY;
+CREATE POLICY discover ON public_entry_index TO airedale_app
+    USING (workspace_id = scope_id('entry_id') AND public_reporting AND state = 'active' AND org_state = 'active')
+    WITH CHECK (pg_trigger_depth() > 0 AND organization_id = scope_id('organization_id')
+        AND workspace_id = scope_id('workspace_id'));
+
+-- Restore the lookup key before returning. Errors roll back the local setting.
+CREATE FUNCTION public_entry(entry uuid) RETURNS TABLE (organization_id uuid)
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE previous text := current_setting('app.entry_id', true);
+BEGIN
+    PERFORM set_config('app.entry_id', entry::text, true);
+    RETURN QUERY SELECT e.organization_id FROM public_entry_index e WHERE e.workspace_id = entry;
+    PERFORM set_config('app.entry_id', coalesce(previous, ''), true);
+END
+$$;
+
+CREATE TABLE public_sessions (
+    id uuid PRIMARY KEY CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    digest text NOT NULL UNIQUE CHECK (digest ~ '[^[:space:]]'),
+    expires_at timestamptz NOT NULL,
+    report_id uuid,
+    FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id),
+    FOREIGN KEY (organization_id, workspace_id, report_id) REFERENCES reports (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, report_id)
+);
+ALTER TABLE public_sessions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public_sessions FORCE ROW LEVEL SECURITY;
+CREATE POLICY principal ON public_sessions TO airedale_app
+    USING (id = scope_id('user_id') AND organization_id = scope_id('organization_id')
+        AND workspace_id = scope_id('workspace_id'))
+    WITH CHECK (id = scope_id('user_id') AND organization_id = scope_id('organization_id')
+        AND workspace_id = scope_id('workspace_id'));
+
+-- Bound sessions must remain lockable for retries, but cannot be retargeted.
+CREATE FUNCTION bind_public_report() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF OLD.report_id IS NOT NULL OR NEW.report_id IS NULL OR OLD.expires_at <= clock_timestamp()
+       OR NOT EXISTS (SELECT FROM reports WHERE id = NEW.report_id AND reporter_ref = OLD.id::text
+                      AND reporter_id IS NULL AND deleted_at IS NULL) THEN
+        RAISE EXCEPTION 'invalid public session binding' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER bind_report BEFORE UPDATE ON public_sessions FOR EACH ROW EXECUTE FUNCTION bind_public_report();
+
 CREATE FUNCTION index_auth_scope() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
@@ -841,6 +906,8 @@ BEGIN
         WHEN 'organization_members' THEN
             INSERT INTO auth_member_index VALUES (NEW.id, NEW.organization_id, NEW.user_id, NEW.role, NEW.state);
         WHEN 'workspaces' THEN
+            INSERT INTO public_entry_index VALUES (NEW.id, NEW.organization_id,
+                (SELECT state FROM organizations WHERE id = NEW.organization_id), NEW.state, NEW.public_reporting);
             INSERT INTO auth_workspace_index VALUES (NEW.id, NEW.organization_id, NEW.state);
         WHEN 'workspace_members' THEN
             INSERT INTO auth_assignment_index VALUES (NEW.id, NEW.organization_id, NEW.workspace_id, NEW.member_id, NEW.state);
@@ -1252,6 +1319,8 @@ CREATE TABLE tickets (
     progress text NOT NULL DEFAULT 'pending',
     summary text,
     classification text,
+    severity text CHECK (severity IN ('S1','S2','S3','S4')),
+    due_at timestamptz,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
     row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
@@ -1458,19 +1527,22 @@ CREATE TRIGGER guard BEFORE UPDATE ON operation_receipts FOR EACH ROW EXECUTE FU
 GRANT SELECT, INSERT ON source_bindings, source_refs, tickets, tasks, task_attempts TO airedale_app;
 GRANT UPDATE (enabled) ON source_bindings TO airedale_app;
 GRANT UPDATE (source_revision, input_revision, round, control, control_version, write_blocked,
-              progress, summary, classification) ON tickets TO airedale_app;
+              progress, summary, classification, severity, due_at) ON tickets TO airedale_app;
 GRANT UPDATE (lease_until, execution_ref, started_at, phase, receipt_id, reconciliation_id,
               stop_receipt_id, release_receipt_id) ON task_attempts TO airedale_app;
 GRANT UPDATE (state, external_ref, result, checked_at) ON operation_receipts TO airedale_app;
 
 REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA public FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION scope_id(text), is_team_member(), auth_organizations(), auth_workspaces() TO airedale_app;
+GRANT EXECUTE ON FUNCTION scope_id(text), is_team_member(), auth_organizations(), auth_workspaces(), public_entry(uuid) TO airedale_app;
+GRANT SELECT, INSERT (id, organization_id, workspace_id, digest, expires_at), UPDATE (report_id)
+    ON public_sessions TO airedale_app;
 GRANT SELECT, INSERT ON
     organizations,
     users,
     identities,
     credentials,
     identity_receipts,
+    public_entry_index,
     auth_org_index,
     auth_member_index,
     auth_workspace_index,

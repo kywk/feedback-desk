@@ -66,6 +66,69 @@ func TestSyntheticAuthScope(t *testing.T) {
 	scope(admin, other, "")
 	exec(org, other, "disabled")
 
+	// Anonymous discovery must not expose the directory or change tenant scope.
+	scope("", "", "")
+	const entry = "SELECT count(*)=1 AND bool_and(organization_id=$2) FROM public_entry($1)"
+	const hidden = "SELECT NOT EXISTS(SELECT FROM public_entry($1))"
+	check(entry, w, o)
+	check(hidden, other)
+	check("SELECT NOT EXISTS(SELECT FROM public_entry_index) AND NOT EXISTS(SELECT FROM workspaces) AND NOT EXISTS(SELECT FROM auth_workspaces())")
+	scope(u, o, w)
+	deny("42501", "UPDATE public_entry_index SET public_reporting=true")
+	deny("42501", "INSERT INTO public_entry_index VALUES ($1,$2,'active','active',true)", w, o)
+	exec("UPDATE workspaces SET public_reporting=false")
+	check(hidden, w)
+	exec("UPDATE workspaces SET public_reporting=true,state='disabled'")
+	check(hidden, w)
+	exec("UPDATE workspaces SET state='active'")
+	exec("UPDATE organizations SET state='suspended'")
+	check(hidden, w)
+	exec("UPDATE organizations SET state='active'")
+	check(entry, w, o)
+
+	// The session ID is a scoped principal, never a workspace membership.
+	anon, report, product := NewID().String(), NewID(), NewID()
+	scope(anon, o, w)
+	const issue = "INSERT INTO public_sessions(id,organization_id,workspace_id,digest,expires_at) VALUES($1,$2,$3,$4,now()+interval '15 minutes')"
+	deny("42501", issue, NewID(), o, w, "wrong")
+	exec(issue, anon, o, w, anon)
+	deny("42501", "UPDATE public_sessions SET expires_at=now()")
+	deny("42501", "UPDATE public_sessions SET digest='replacement'")
+	deny("42501", "DELETE FROM public_sessions")
+	const locked = "SELECT report_id IS NULL FROM public_sessions WHERE digest=$1 FOR UPDATE"
+	check(locked, anon)
+	check("SELECT NOT EXISTS(SELECT FROM auth_workspaces())")
+	const invisible = "SELECT NOT EXISTS(SELECT FROM public_sessions)"
+	scope(u, o, w)
+	check(invisible)
+	scope(anon, other, w)
+	check(invisible)
+	scope(anon, o, other)
+	check(invisible)
+	scope(anon, o, w)
+	const create = `INSERT INTO reports(id,organization_id,workspace_id,display_key,reporter_ref,product_id,title,description,labels,status,shared,takeover,revision,latest_activity_at)
+	VALUES($1,$2,$3,$4,$5,$6,'title','original','{}','open',false,false,1,now())`
+	foreign := NewID()
+	exec(create, foreign, o, w, "A-1", u, product)
+	exec(create, report, o, w, "A-2", anon, product)
+	deny("42501", "UPDATE reports SET product_id=NULL")
+	const bind = "UPDATE public_sessions SET report_id=$1"
+	deny("23514", bind, foreign)
+	exec(bind, report)
+	check("SELECT report_id=$1 FROM public_sessions FOR UPDATE", report)
+	deny("23514", bind, report)
+	deny("23514", bind, nil)
+
+	expired := NewID().String()
+	scope(expired, o, w)
+	lateReport := NewID()
+	exec(create, lateReport, o, w, "A-3", expired, product)
+	deny("42501", `INSERT INTO public_sessions(id,organization_id,workspace_id,digest,expires_at,report_id)
+	VALUES($1,$2,$3,$4,now(),$5)`, expired, o, w, expired, lateReport)
+	exec(`INSERT INTO public_sessions(id,organization_id,workspace_id,digest,expires_at)
+	VALUES($1,$2,$3,$4,now()-interval '1 minute')`, expired, o, w, expired)
+	deny("23514", bind, lateReport)
+
 	const empty = "SELECT NOT EXISTS(SELECT FROM auth_organizations()) AND NOT EXISTS(SELECT FROM auth_workspaces())"
 	const noWorkspace = "SELECT NOT EXISTS(SELECT FROM auth_workspaces())"
 	const visible = "SELECT count(*)=1 FROM auth_workspaces() WHERE organization_id=$1 AND workspace_id=$2"

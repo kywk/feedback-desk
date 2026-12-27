@@ -1,11 +1,12 @@
 package retention
 
 import (
+	"bytes"
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,6 +15,7 @@ import (
 	"webhook-receiver/internal/platform"
 )
 
+var stale = errors.New("stale")
 var conflict = errors.New("conflict")
 var missing = errors.New("not_found")
 var denied = errors.New("forbidden")
@@ -21,8 +23,10 @@ var denied = errors.New("forbidden")
 type request struct {
 	action, route, actor, key string
 	Days                      int
-	Enabled                   *bool
-	CaseID                    string
+	Enabled                   bool
+	Before                    time.Time
+	Match                     string
+	ResourceID                string
 	Held                      *bool
 	PreviewID                 string
 }
@@ -67,44 +71,28 @@ func run(ctx context.Context, pool *pgxpool.Pool, q request, authorized func() b
 		if !authorized() {
 			return denied
 		}
-		if q.action == "read" {
-			var data json.RawMessage
-			err = s.row(overview).Scan(&data)
-			out = data
+		var revision int64
+		if err = s.row("select coalesce((select revision from retention_policy),0)").Scan(&revision); err != nil {
 			return err
 		}
-		if q.action == "scheduled" {
+		etag := fmt.Sprintf(`"%s-%d-%d"`, q.route, version, revision)
+		switch q.action {
+		case "read":
+			var data json.RawMessage
+			err = s.row(overview).Scan(&data)
+			out = state{etag, data}
+			return err
+		case "scheduled":
 			var enabled bool
 			if err = s.row("select exists(select from retention_policy where enabled)").Scan(&enabled); err != nil || !enabled {
 				return err
 			}
-		}
-		target := q.route
-		action := q.action
-		if action == "hold" {
-			target = q.CaseID
-			if !*q.Held {
-				action = "release"
+			if _, err = s.clean(version, revision, ""); err != nil {
+				return err
 			}
-		}
-		var key []byte
-		if q.key != "" {
-			key = hash(q.key)
-		}
-		tag, err := tx.Exec(ctx, `insert into retention_audit(route_id,actor_id,action,target,key_hash)
- values($1,$2,$3,$4,$5) on conflict do nothing`, route, q.actor, "retention."+action, target, key)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() != 1 {
-			return conflict
-		}
-		switch q.action {
-		case "policy", "hold":
-			out = map[string]bool{"ok": true}
-			err = s.configure()
+			_, err = tx.Exec(ctx, `insert into retention_audit(route_id,actor_id,action,target) values($1,$2,'retention.scheduled',$1)`, route, q.actor)
 		default:
-			out, err = s.clean(version)
+			out, err = s.write(etag, version, revision)
 		}
 		if err != nil {
 			return err
@@ -122,25 +110,90 @@ func run(ctx context.Context, pool *pgxpool.Pool, q request, authorized func() b
 	return out, err
 }
 
+type state struct {
+	tag  string
+	body json.RawMessage
+}
+
 const overview = `select jsonb_build_object(
- 'categories',jsonb_build_array(jsonb_build_object('category','webhook',
  'days',coalesce((select days from retention_policy),7),
  'enabled',exists(select from retention_policy where enabled),
- 'count',count(*),'bytes',coalesce(sum(octet_length(envelope::text)),0),'cleanable',true)),
- 'holds',coalesce((select jsonb_agg(delivery_id order by delivery_id) from retention_holds),'[]'),
- 'audit',coalesce((select jsonb_agg(jsonb_build_object('action',action,'actorId',actor_id,
- 'target',target,'at',to_char(at at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')) order by seq desc)
- from retention_audit),'[]'))
- from deliveries where available_at<>'infinity' and envelope<>'{}'`
+ 'holds',coalesce((select jsonb_agg(delivery_id order by delivery_id) from retention_holds),'[]'))`
+
+type receipt struct {
+	Operation string `json:"operationId"`
+	Receipt   string `json:"receiptId"`
+	Target    string `json:"resourceId"`
+	Count     *int   `json:"-"`
+}
+
+func (r receipt) response() any {
+	if r.Count != nil {
+		return map[string]any{"previewId": r.Operation, "count": *r.Count}
+	}
+	return r
+}
+
+// Under the route lock, replay the committed receipt before comparing the
+// current version. A successful policy change invalidates its own If-Match.
+func (s session) write(etag string, version, revision int64) (any, error) {
+	data, err := json.Marshal([]any{s.actor, s.action, s.request})
+	if err != nil {
+		return nil, err
+	}
+	digest, key := hash(string(data)), hash(s.key)
+	var r receipt
+	var prior []byte
+	err = s.row(`select request_hash,operation_id::text,receipt_id::text,target::text,preview_count
+        from retention_audit where route_id=$1 and key_hash=$2`, s.route, key).Scan(&prior, &r.Operation, &r.Receipt, &r.Target, &r.Count)
+	if err == nil {
+		if !bytes.Equal(prior, digest) {
+			return nil, conflict
+		}
+		return r.response(), nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, err
+	}
+	if s.Match != etag {
+		return nil, stale
+	}
+	r.Operation, r.Receipt, r.Target = platform.NewID().String(), platform.NewID().String(), s.route
+	action := s.action
+	if action == "hold" {
+		r.Target = s.ResourceID
+		if !*s.Held {
+			action = "release"
+		}
+	}
+	switch s.action {
+	case "policy", "hold":
+		err = s.configure()
+	case "preview", "execute":
+		var count int
+		count, err = s.clean(version, revision, r.Operation)
+		if s.action == "preview" {
+			r.Count = &count
+		}
+	default:
+		return nil, denied
+	}
+	if err != nil {
+		return nil, err
+	}
+	_, err = s.Exec(s.Context, `insert into retention_audit(route_id,actor_id,action,target,key_hash,request_hash,operation_id,receipt_id,preview_count)
+        values($1,$2,$3,$4,$5,$6,$7,$8,$9)`, s.route, s.actor, "retention."+action, r.Target, key, digest, r.Operation, r.Receipt, r.Count)
+	return r.response(), err
+}
 
 func (s session) configure() error {
 	if s.action == "policy" {
 		_, err := s.Exec(s.Context, `insert into retention_policy(route_id,days,enabled) values($1,$2,$3)
- on conflict(route_id) do update set days=excluded.days,enabled=excluded.enabled,revision=retention_policy.revision+1`, s.route, s.Days, *s.Enabled)
+ on conflict(route_id) do update set days=excluded.days,enabled=excluded.enabled,revision=retention_policy.revision+1`, s.route, s.Days, s.Enabled)
 		return err
 	}
 	var found bool
-	if err := s.row("select exists(select from deliveries where id=$1 and available_at<>'infinity' and envelope<>'{}')", s.CaseID).Scan(&found); err != nil {
+	if err := s.row("select exists(select from deliveries where id=$1 and available_at<>'infinity' and envelope<>'{}')", s.ResourceID).Scan(&found); err != nil {
 		return err
 	}
 	if !found {
@@ -150,7 +203,7 @@ func (s session) configure() error {
 	if *s.Held {
 		sql = "insert into retention_holds values($1,$2) on conflict do nothing"
 	}
-	if _, err := s.Exec(s.Context, sql, s.route, s.CaseID); err != nil {
+	if _, err := s.Exec(s.Context, sql, s.route, s.ResourceID); err != nil {
 		return err
 	}
 	// Increment even for a hold followed by release between preview and confirmation.
@@ -160,75 +213,71 @@ func (s session) configure() error {
 }
 
 type item struct {
-	Category string `json:"category"`
-	ID       string `json:"id"`
-	CaseID   string `json:"caseId"`
-	Bytes    int64  `json:"bytes"`
+	ID      string
+	Version int64
 }
 
-func (s session) clean(routeVersion int64) (any, error) {
-	var revision int64
-	if err := s.row("select coalesce((select revision from retention_policy),0)").Scan(&revision); err != nil {
-		return nil, err
-	}
-	rows, err := s.Query(s.Context, "select id::text,row_version,bytes from retention_candidates order by id")
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	items := []item{}
-	versions := []int64{}
-	for rows.Next() {
-		var id string
-		var version, size int64
-		if err = rows.Scan(&id, &version, &size); err != nil {
-			return nil, err
+func (s session) clean(routeVersion, revision int64, token string) (int, error) {
+	var before *time.Time
+	switch s.action {
+	case "preview":
+		before = &s.Before
+	case "execute":
+		err := s.row(`select before_at from retention_previews where actor_id=$1 and token_hash=$2 and expires_at>clock_timestamp()`, s.actor, hash(s.PreviewID)).Scan(&before)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, conflict
 		}
-		items = append(items, item{"webhook", id, id, size})
-		versions = append(versions, version)
+		if err != nil {
+			return 0, err
+		}
+	case "scheduled":
+	default:
+		return 0, denied
 	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal([]any{routeVersion, revision, items, versions})
+	rows, err := s.Query(s.Context, `select c.id::text,c.row_version from retention_candidates c
+        join deliveries d using(route_id,id)
+        where $1::timestamptz is null or d.received_at<$1 order by c.id`, before)
 	if err != nil {
-		return nil, err
+		return 0, err
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[item])
+	if err != nil {
+		return 0, err
+	}
+	data, err := json.Marshal([]any{routeVersion, revision, items})
+	if err != nil {
+		return 0, err
 	}
 	snapshot := sha256.Sum256(data)
-	result := map[string]any{"items": items}
 	switch s.action {
 	case "preview":
 		if _, err = s.Exec(s.Context, "delete from retention_previews where expires_at<=clock_timestamp()"); err != nil {
-			return nil, err
+			return 0, err
 		}
-		token := rand.Text()
-		var expires time.Time
-		err = s.row(`insert into retention_previews(route_id,actor_id,token_hash,snapshot)
- values($1,$2,$3,$4) returning expires_at`, s.route, s.actor, hash(token), snapshot[:]).Scan(&expires)
-		result["previewId"] = token
-		result["expiresAt"] = expires.UTC()
-		return result, err
+		_, err = s.Exec(s.Context, `insert into retention_previews(route_id,actor_id,token_hash,snapshot,before_at)
+            values($1,$2,$3,$4,$5)`, s.route, s.actor, hash(token), snapshot[:], before)
+		return len(items), err
 	case "execute":
 		tag, err := s.Exec(s.Context, `delete from retention_previews where actor_id=$1 and token_hash=$2
  and snapshot=$3 and expires_at>clock_timestamp()`, s.actor, hash(s.PreviewID), snapshot[:])
 		if err != nil {
-			return nil, err
+			return 0, err
 		}
 		if tag.RowsAffected() != 1 {
-			return nil, conflict
+			return 0, conflict
 		}
 	case "scheduled":
 	default:
-		return nil, denied
+		return 0, denied
 	}
-	for i, v := range items {
+	for _, v := range items {
 		var erased bool
-		if err = s.row("select erase_delivery($1,$2,$3)", v.ID, versions[i], s.actor).Scan(&erased); err != nil {
-			return nil, err
+		if err = s.row("select erase_delivery($1,$2,$3)", v.ID, v.Version, s.actor).Scan(&erased); err != nil {
+			return 0, err
 		}
 		if !erased {
-			return nil, conflict
+			return 0, conflict
 		}
 	}
-	return result, nil
+	return len(items), nil
 }

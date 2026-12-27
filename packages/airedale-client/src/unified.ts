@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 151d855842d1e7a02e1b5ae4f4f7f1e1d3defdc1593710593da06cdaf514431e
+// SHA-256: bb0d658cd76f454a98e961a8d8c55faff7e4b2961847a273f5d24caa58a73a75
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -11453,7 +11453,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 已持久受理，依操作識別查收據 */
+            /** @description 回傳預覽識別碼與候選數量，尚未執行清理 */
             202: {
                 headers: {
                     "Cache-Control": "no-store";
@@ -11721,6 +11721,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         days: number;
+                        enabled: boolean;
                         holds: string[];
                     };
                 };
@@ -11751,6 +11752,8 @@ export interface operations {
             content: {
                 "application/json": {
                     days: number;
+                    /** @default false */
+                    enabled?: boolean;
                 };
             };
         };
@@ -11858,7 +11861,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description 已持久受理，依操作識別查收據 */
+            /** @description 回傳預覽識別碼與候選數量，尚未執行清理 */
             202: {
                 headers: {
                     "Cache-Control": "no-store";

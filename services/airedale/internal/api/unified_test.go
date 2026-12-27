@@ -1,7 +1,6 @@
 package api
 
 import (
-	"airedale/internal/retention"
 	"bytes"
 	"crypto"
 	"crypto/rand"
@@ -9,7 +8,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
-	"net/http"
 	"net/http/httptest"
 	"os"
 	"strings"
@@ -262,15 +260,12 @@ func TestUnifiedPostgres(t *testing.T) {
 		call(401, "GET", "/auth/session", old, "", nil)
 		return next["accessToken"].(string)
 	}
-	// Verify the retention consumer separately from the unified route inventory.
-	retentionMux := http.NewServeMux()
-	retention.Register(retentionMux, pool)
 	checkRetention := func(bearer string, want int) {
 		t.Helper()
 		r := httptest.NewRequest("GET", "/api/v1"+ws+"/retention", nil)
 		r.Header.Set("Authorization", "Bearer "+bearer)
 		w := httptest.NewRecorder()
-		retentionMux.ServeHTTP(w, r)
+		h.ServeHTTP(w, r)
 		if w.Code != want {
 			t.Fatalf("retention got %d want %d", w.Code, want)
 		}
@@ -284,6 +279,27 @@ func TestUnifiedPostgres(t *testing.T) {
 	a := selectWS(old)
 	checkRetention(old, 401)
 	checkRetention(a, 200)
+	root := ws + "/retention"
+	call(200, "GET", root, a, "", nil)
+	first := tag
+	call(428, "PUT", root+"/policy", a, "", object{"days": 2})
+	call(202, "PUT", root+"/organization-policy", a, first, object{"days": 3})
+	call(412, "PUT", root+"/policy", a, first, object{"days": 2})
+	if call(200, "GET", root, a, "", nil)["days"] != float64(3) {
+		t.Fatal("organization default")
+	}
+	call(202, "PUT", root+"/policy", a, tag, object{"days": 2})
+	if call(200, "GET", root, a, "", nil)["days"] != float64(2) {
+		t.Fatal("workspace override")
+	}
+	policy := tag
+	preview := call(202, "POST", root+"/preview", a, policy, object{"before": time.Now().UTC()})
+	if preview["count"] != float64(0) {
+		t.Fatal("unexpected candidates")
+	}
+	execute := object{"previewId": preview["previewId"]}
+	call(202, "POST", root+"/execute", a, policy, execute)
+	call(409, "POST", root+"/execute", a, policy, execute)
 	call(403, "GET", "/workspaces/"+id()+"/members", a, "", nil)
 	principal := call(200, "GET", "/me", a, "", nil)
 	if principal["workspaceId"] != init["workspaceId"] {

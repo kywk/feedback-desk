@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+	"webhook-receiver/internal/platform"
 )
 
 // Grants is a trusted file, reloaded per request and after taking the route lock.
@@ -52,6 +53,8 @@ func (g Grants) load() ([]grant, error) {
 	}
 	return grants, nil
 }
+func (g Grants) Validate() error { _, err := g.load(); return err }
+
 func (g Grants) permits(v grant) bool {
 	list, err := g.load()
 	if err != nil {
@@ -64,6 +67,9 @@ func (g Grants) permits(v grant) bool {
 	}
 	return false
 }
+
+var errorCode = map[int]string{400: "bad_request", 401: "unauthenticated", 403: "denied", 404: "hidden", 409: "conflict", 412: "stale", 413: "too_large", 422: "invalid", 428: "precondition_required", 503: "unavailable"}
+var strongTag = regexp.MustCompile(`^"[^"\s]+"$`)
 
 func Register(m *http.ServeMux, pool *pgxpool.Pool, g Grants) {
 	const path = "/ops/v1/routes/{routeId}/retention"
@@ -79,7 +85,7 @@ func Register(m *http.ServeMux, pool *pgxpool.Pool, g Grants) {
 			w.Header().Set("Content-Type", "application/json")
 			send := func(status int) {
 				w.WriteHeader(status)
-				json.NewEncoder(w).Encode(map[string]string{"code": http.StatusText(status)})
+				json.NewEncoder(w).Encode(map[string]string{"code": errorCode[status], "message": http.StatusText(status), "requestId": platform.NewID().String()})
 			}
 			if r.TLS == nil || len(r.TLS.VerifiedChains) == 0 {
 				send(401)
@@ -117,16 +123,26 @@ func Register(m *http.ServeMux, pool *pgxpool.Pool, g Grants) {
 				send(403)
 				return
 			}
-			if action != "read" && !q.parse(r) {
-				send(400)
-				return
+			if action != "read" {
+				if status := q.parse(r); status != 0 {
+					send(status)
+					return
+				}
 			}
 			ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
 			defer cancel()
 			result, err := run(ctx, pool, q, func() bool { return valid() && g.permits(selected) })
 			switch err {
 			case nil:
+				if view, ok := result.(state); ok {
+					w.Header().Set("ETag", view.tag)
+					result = view.body
+				} else {
+					w.WriteHeader(http.StatusAccepted)
+				}
 				json.NewEncoder(w).Encode(result)
+			case stale:
+				send(412)
 			case missing:
 				send(404)
 			case denied:
@@ -140,43 +156,69 @@ func Register(m *http.ServeMux, pool *pgxpool.Pool, g Grants) {
 	}
 }
 
-func (q *request) parse(r *http.Request) bool {
+func (q *request) parse(r *http.Request) int {
+	q.Match = r.Header.Get("If-Match")
+	if len(r.Header.Values("If-Match")) == 0 {
+		return 428
+	}
+	if len(r.Header.Values("If-Match")) != 1 || !strongTag.MatchString(q.Match) {
+		return 400
+	}
 	q.key = r.Header.Get("Idempotency-Key")
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" || len(r.Header.Values("Content-Type")) != 1 || len(r.Header.Values("Idempotency-Key")) != 1 || !validKey.MatchString(q.key) {
-		return false
+		return 400
 	}
 	b, err := io.ReadAll(io.LimitReader(r.Body, 4097))
-	if err != nil || len(b) > 4096 || !json.Valid(b) {
-		return false
+	if err != nil {
+		return 400
+	}
+	if len(b) > 4096 {
+		return 413
+	}
+	if !json.Valid(b) {
+		return 400
 	}
 	d := json.NewDecoder(bytes.NewReader(b))
 	if t, _ := d.Token(); t != json.Delim('{') {
-		return false
+		return 400
 	}
-	var category string
-	fields := map[string]any{"category": &category, "days": &q.Days, "enabled": &q.Enabled, "caseId": &q.CaseID, "held": &q.Held, "previewId": &q.PreviewID}
-	n := 0
+	var before string
+	fields := map[string]map[string]any{
+		"policy":  {"days": &q.Days, "enabled": &q.Enabled},
+		"hold":    {"resourceId": &q.ResourceID, "held": &q.Held},
+		"preview": {"before": &before},
+		"execute": {"previewId": &q.PreviewID},
+	}[q.action]
 	for d.More() {
 		name, _ := d.Token()
-		k, ok := name.(string)
-		if !ok || fields[k] == nil || d.Decode(fields[k]) != nil {
-			return false
+		key, ok := name.(string)
+		var raw json.RawMessage
+		if !ok || fields[key] == nil || d.Decode(&raw) != nil || string(raw) == "null" || json.Unmarshal(raw, fields[key]) != nil {
+			return 400
 		}
-		delete(fields, k)
-		n++
+		delete(fields, key)
 	}
 	switch q.action {
 	case "policy":
-		return n == 3 && category == "webhook" && q.Days >= 1 && q.Days <= 3650 && q.Enabled != nil
+		if q.Days >= 1 && q.Days <= 3650 {
+			return 0
+		}
 	case "hold":
-		return n == 2 && uuid.MatchString(q.CaseID) && q.Held != nil
+		if uuid.MatchString(q.ResourceID) && q.Held != nil {
+			return 0
+		}
 	case "preview":
-		return n == 0
+		if t, err := time.Parse(time.RFC3339Nano, before); err == nil {
+			q.Before = t.UTC()
+			return 0
+		}
 	case "execute":
-		return n == 1 && q.PreviewID != ""
+		if uuid.MatchString(q.PreviewID) {
+			return 0
+		}
 	}
-	return false
+	return 422
 }
 
 // Schedule starts no work until the first tick. Each route also needs an enabled policy.

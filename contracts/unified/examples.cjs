@@ -9,6 +9,28 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const reject = (check, value) => assert(!check(value), 'Unexpectedly valid: ' + JSON.stringify(value))
   const id = n => '01900000-0000-7000-8000-' + String(n).padStart(12, '0')
   const at = '2026-12-27T01:00:00Z'
+  for (const name of ['setRetention', 'setOrganizationRetention', 'setRetentionForReceiver']) {
+    const policy = request(name)
+    valid(policy, { days: 1 })
+    valid(policy, { days: 3650 })
+    reject(policy, { days: 0 })
+    reject(policy, { days: 3651 })
+    const scheduled = { days: 30, enabled: true }
+    if (name === 'setRetentionForReceiver') valid(policy, scheduled)
+    else reject(policy, scheduled)
+  }
+  const policyState = { days: 30, holds: [id(1)] }
+  valid(response('readRetention'), policyState)
+  valid(response('readRetentionForReceiver'), { ...policyState, enabled: false })
+  reject(response('readRetentionForReceiver'), policyState)
+  for (const suffix of ['', 'ForReceiver']) {
+    const preview = response('previewCleanup' + suffix, 202)
+    valid(preview, { previewId: id(2), count: 0 })
+    reject(preview, { operationId: id(1), receiptId: id(2), resourceId: id(3) })
+    valid(request('executeCleanup' + suffix), { previewId: id(2) })
+    reject(request('executeCleanup' + suffix), { before: at })
+  }
+
   const reportWindow = { from: at, until: '2026-12-28T01:00:00Z', timeZone: 'UTC' }
   const ratio = { name: 'resolution_rate', group: 'all', unit: 'ratio',
     numerator: 0, denominator: 0, value: null, coverage: null }

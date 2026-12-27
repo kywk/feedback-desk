@@ -61,3 +61,15 @@ test('U7 依契約公開來源與案例操作', () => {
   for (const name of ['bindExternalAccount', 'listExternalAccounts', 'readExternalAccount', 'unbindExternalAccount'])
     assert.equal(Object.hasOwn(routes, name), false, name)
 })
+
+test('U9 保存與清理只供管理入口，不打包到 CLI', () => {
+  const bundle = read('dist/index.js')
+  for (const name of [
+    'readRetention', 'setRetention', 'setOrganizationRetention', 'holdResource', 'previewCleanup', 'executeCleanup',
+    'readRetentionForReceiver', 'setRetentionForReceiver', 'holdResourceForReceiver',
+    'previewCleanupForReceiver', 'executeCleanupForReceiver',
+  ]) {
+    assert.equal(Object.hasOwn(routes, name), false, name)
+    assert.equal(bundle.includes(name), false, name)
+  }
+})

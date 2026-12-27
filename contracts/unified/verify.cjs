@@ -73,9 +73,10 @@ function mountedOperations() {
       mounted.set(id, { method, path })
     }
   }
-  assert(mounted.size, 'No unified API routes found')
+  assert.equal(mounted.size, 158, 'Airedale API operations')
 
   const relay = read('../../services/webhook-receiver/internal/relay/http.go')
+  assert(!relay.includes('retention.Register('), 'Maintenance cannot use the public relay')
   const receiver = relay.match(/^func New\(.*?\{\n([\s\S]*?)^\}/m)?.[1]
   assert(receiver?.includes('mux.Handle(pattern, &handler)') && receiver.includes('return mux, nil'),
     'Check Receiver entry point')
@@ -88,6 +89,38 @@ function mountedOperations() {
     assert(!mounted.has(id), 'Duplicate mounted operation: ' + id)
     mounted.set(id, { method, path })
   }
+
+  // Maintenance has its own optional loopback listener, separate from relay.New.
+  const entrypoint = read('../../services/webhook-receiver/cmd/receiver/main.go').replace(/^\s*\/\/.*$/gm, '')
+  const main = entrypoint.match(/^func main\(\) \{\n([\s\S]*?)^\}/m)?.[1]
+  const listener = entrypoint.match(/^func startRetention\(.*?\{\n([\s\S]*?)^\}/m)?.[1]
+  assert(main && main.includes('handler, e := relay.New(pool, routes)') && main.includes('mux.Handle("/", handler)') &&
+    /^\tstartRetention\(pool\)$/m.test(main) && !main.includes('retention.Register('),
+    'Check Receiver maintenance entry point')
+  assert(listener && listener.includes('!net.ParseIP(host).IsLoopback()') &&
+    /^\tmux := http.NewServeMux\(\)\n\tretention.Register\(mux, pool, grants\)$/m.test(listener) &&
+    listener.includes('Handler: mux') && listener.includes('ClientAuth: tls.RequireAndVerifyClientCert') &&
+    listener.includes('srv.ListenAndServeTLS('), 'Check Receiver maintenance listener')
+  const source = read('../../services/webhook-receiver/internal/retention/http.go')
+  const register = source.match(/^func Register\(m \*http.ServeMux, .*?\{\n([\s\S]*?)^\}/m)?.[1]
+  const prefix = register?.match(/^\tconst path = "([^"]+)"$/m)?.[1]
+  const entries = register?.match(/for pattern, action := range map\[string\]string\{\n([\s\S]*?)\n\t\} \{\n\t\tm.HandleFunc\(pattern,/)
+  assert(prefix && entries, 'Check Receiver retention.Register')
+  const actions = new Map([
+    ['read', 'readRetentionForReceiver'], ['policy', 'setRetentionForReceiver'],
+    ['hold', 'holdResourceForReceiver'], ['preview', 'previewCleanupForReceiver'],
+    ['execute', 'executeCleanupForReceiver'],
+  ])
+  for (const line of entries[1].trim().split('\n')) {
+    const match = line.trim().match(/^"([A-Z]+) " \+ path(?: \+ "(\/\w+)")?:\s+"(\w+)",$/)
+    assert(match, 'Unsupported maintenance route: ' + line)
+    const [, method, suffix = '', action] = match
+    const id = actions.get(action)
+    assert(id && !mounted.has(id), 'Unknown or duplicate maintenance action: ' + action)
+    mounted.set(id, { method, path: prefix + suffix })
+    actions.delete(action)
+  }
+  assert.equal(actions.size, 0, 'Missing Receiver maintenance routes')
   return mounted
 }
 const mounted = mountedOperations()
@@ -107,6 +140,16 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     routes.add(route)
     assert.equal(op['x-status'], mounted.has(id) ? 'local' : 'planned', id + ' x-status')
     if (op['x-wave'] === 'U7' || path.includes('/external-accounts')) assert(mounted.has(id), id)
+    if (path.includes('/retention')) {
+      const receiver = path.startsWith('/ops/')
+      assert.equal(op['x-wave'], 'U9', id)
+      assert.deepEqual(op['x-acceptance'], ['E12'], id)
+      assert(mounted.has(id), id)
+      assert.deepEqual(op['x-callers'], [receiver ? 'receiver-admin' : 'admin'], id)
+      assert.equal(op['x-access'], receiver ? 'receiver-operator'
+        : id === 'setOrganizationRetention' ? 'organization-admin' : 'retention-admin', id)
+      assert.deepEqual(op.security ?? doc.security, receiver ? [{ receiverMaintenance: [] }] : [{ bearer: [] }], id)
+    }
     assert.match(op['x-wave'], /^U[1-9]$/)
     assert(op['x-access'] && op['x-callers'].length && op['x-acceptance'].length, id)
     for (const test of op['x-acceptance']) assert.match(test, /^E(0[1-9]|1[0-2])$/)
@@ -126,7 +169,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
       : ['receivejira', 'receivegitlab'].includes(id) ? 'binding-event' : 'operation-key'
     assert.equal(op['x-idempotency'], policy, id)
     assert.equal(header('Idempotency-Key'), policy === 'operation-key', id)
-    if (['put', 'patch', 'delete'].includes(method) ||
+    if ((path.includes('/retention') && method === 'post') || ['put', 'patch', 'delete'].includes(method) ||
         ['switchWorkspace', 'acceptTicket', 'postMessage', 'supplementTicket', 'controlTicket', 'assistTicket', 'inspectTicketAction', 'cancelTask',
           'reconcileOperation', 'completeUpload', 'reviewKnowledge', 'changeCaseLink', 'importSource',
           'quarantineDelivery', 'replayDelivery', 'replayNotification'].includes(id)) {
@@ -142,6 +185,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
   }
 }
 for (const [id, route] of mounted) assert.deepEqual(byTarget.get(id), route, 'Mounted route: ' + id)
+assert.equal(ops.size, mounted.size, 'All U9 HTTP operations must be mounted')
 assert.deepEqual(byTarget.get('switchWorkspace'), { path: '/api/v1/auth/session/workspace', method: 'POST' })
 const switchOp = ops.get('switchWorkspace')
 assert.deepEqual(switchOp.security ?? doc.security, [{ bearer: [] }])

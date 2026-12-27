@@ -2,22 +2,28 @@ package retention
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/xml"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"os"
+	"regexp"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/signer/v4"
 )
 
+var uuid7 = regexp.MustCompile("^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+
 var storage = &http.Client{Timeout: 4 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // A delete marker is not physical removal. Refuse versioned and suspended
 // buckets, redirects, unexpected keys and ambiguous verification responses.
-func remove(ctx context.Context, ws string, c candidate) bool {
+func (c Candidate) Remove(ctx context.Context, ws string) bool {
 	endpoint, err := url.Parse(os.Getenv("AIREDALE_S3_ENDPOINT"))
 	if err != nil || endpoint.Host == "" || endpoint.User != nil || endpoint.RawQuery != "" || endpoint.Fragment != "" ||
 		!(endpoint.Scheme == "https" || endpoint.Scheme == "http" && endpoint.Hostname() == "127.0.0.1") {
@@ -25,7 +31,7 @@ func remove(ctx context.Context, ws string, c candidate) bool {
 	}
 	creds := aws.Credentials{AccessKeyID: os.Getenv("AIREDALE_S3_ACCESS_KEY"), SecretAccessKey: os.Getenv("AIREDALE_S3_SECRET_KEY")}
 	region := os.Getenv("AIREDALE_S3_REGION")
-	if !creds.HasKeys() || region == "" || c.Bucket == "" || c.Bucket != os.Getenv("AIREDALE_S3_BUCKET") || c.Key != ws+"/"+c.ObjectID {
+	if !uuid7.MatchString(ws) || !uuid7.MatchString(c.ObjectID) || strings.Contains(c.Bucket, "/") || c.Bucket == "." || c.Bucket == ".." || !creds.HasKeys() || region == "" || c.Bucket == "" || c.Bucket != os.Getenv("AIREDALE_S3_BUCKET") || c.Key != ws+"/"+c.ObjectID {
 		return false
 	}
 	call := func(method string, u *url.URL, status int, body any) bool {
@@ -33,7 +39,7 @@ func remove(ctx context.Context, ws string, c candidate) bool {
 		if err != nil {
 			return false
 		}
-		sum := digest("")
+		sum := fmt.Sprintf("%x", sha256.Sum256(nil))
 		req.Header.Set("X-Amz-Content-Sha256", sum)
 		if v4.NewSigner().SignHTTP(ctx, creds, req, sum, "s3", region, time.Now().UTC(), func(o *v4.SignerOptions) { o.DisableURIPathEscaping = true }) != nil {
 			return false

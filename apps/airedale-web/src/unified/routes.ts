@@ -39,12 +39,12 @@ export function pageFor(label: string) {
 
 export const partitions = {
   workspace: '概況與範本', members: '成員與角色', integration: '連線與授權',
-  providers: 'AI 服務與 Agent', policy: 'AI 政策與預算', identity: '權杖與通知', vault: '秘密與主金鑰',
+  providers: 'AI 服務與 Agent', policy: 'AI 政策與預算', retention: '保存與清理', identity: '權杖與通知', vault: '秘密與主金鑰',
 }
 export type Partition = keyof typeof partitions
 export function sectionsFor(page: 'settings' | 'system', orgAdmin: boolean): Partition[] {
-  if (page === 'settings') return ['workspace', 'members', 'integration', 'providers', 'policy', 'identity']
-  return orgAdmin ? ['workspace', 'members', 'integration', 'vault'] : ['workspace', 'vault']
+  if (page === 'settings') return ['workspace', 'members', 'integration', 'providers', 'policy', 'identity', 'retention']
+  return orgAdmin ? ['workspace', 'members', 'integration', 'vault', 'retention'] : ['workspace', 'vault']
 }
 
 export function preferredPage(allowed: Set<Page>, value: string | null): Page {

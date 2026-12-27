@@ -18,6 +18,7 @@ import { Integration } from './integration.ts'
 import { Providers } from './providers.ts'
 import { Identity } from './identity.ts'
 import { Policy } from './policy.ts'
+import { Retention } from './retention.ts'
 import { Vault } from './vault.ts'
 
 export const title = (label: string) => h('h1', { tabindex: -1 }, label)
@@ -85,7 +86,7 @@ export type AdminContext = PageContext & SetupContext & {
 
 const panels = {
   workspace: Workspace, members: Members, integration: Integration, providers: Providers,
-  policy: Policy, identity: Identity, vault: Vault,
+  policy: Policy, retention: Retention, identity: Identity, vault: Vault,
 }
 
 export function defaultKey(user: string, space: string) {

@@ -29,6 +29,7 @@ type request struct {
 	operations                       map[string]bool
 	external                         *externalTicket
 	afterCommit                      func()
+	postCommitError                  error
 	vault                            *secrets.Vault
 	secretProof                      string
 	array                            []object
@@ -132,6 +133,7 @@ func handlerWithVault(p *pgxpool.Pool, vault *secrets.Vault) http.Handler {
 	registerControl(route)
 	registerTickets(route)
 	registerUploads(route)
+	registerRetention(route)
 	registerConversation(route)
 	registerWorkflow(route)
 	registerNotifications(route)
@@ -196,6 +198,9 @@ func transaction(q *request, p *pgxpool.Pool, fn func(), writer ...http.Response
 	// transaction must establish its own tenant scope and recheck access.
 	if err := run(fn); err != nil {
 		return err
+	}
+	if q.postCommitError != nil {
+		return q.postCommitError
 	}
 	if next := q.afterCommit; next != nil {
 		q.afterCommit = nil
@@ -365,7 +370,7 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		require(e == nil && ok && !exists, 400)
 		var raw json.RawMessage
 		require(d.Decode(&raw) == nil, 400)
-		integer := depth == 0 && slices.Contains([]string{"intervalSeconds", "size", "instructionRevision", "concurrency", "leaseToken", "exitCode",
+		integer := depth == 0 && slices.Contains([]string{"days", "intervalSeconds", "size", "instructionRevision", "concurrency", "leaseToken", "exitCode",
 			"version", "policyVersion", "maxTokens", "maxCost", "maxRounds", "questionsPerRound", "autoScore", "maxRisk", "maxAttempts", "minutes", "maxParallel", "tokenBudget", "costLimit", "tokenLimit", "priority"}, k) ||
 			depth == 1 && (k == "riskFloor" || k == "priority" || k == "tokenLimit" || k == "costLimit")
 		rpcInteger := rpc && (depth == 0 && k == "id" ||
@@ -454,7 +459,7 @@ func fields(m object, required, optional string) {
 		case "coverage", "actions", "stack", "dependencies", "sources", "modules", "keywords", "roles", "scopes", "labels", "attachmentIds", "ticketIds", "sourceRefs":
 			_, ok := v.([]string)
 			require(ok, 400)
-		case "intervalSeconds", "size", "limit", "riskFloor":
+		case "days", "intervalSeconds", "size", "limit", "riskFloor":
 			_, ok := v.(int64)
 			require(ok, 400)
 		case "defaults", "manual", "environment", "params", "arguments", "report", "acceptance", "clientInfo", "capabilities":
@@ -463,7 +468,7 @@ func fields(m object, required, optional string) {
 		case "confirmationPolicy":
 			policy, ok := v.(object)
 			require(ok && len(policy) == 2 && policy["expireAfterDays"] != nil && policy["reminderDays"] != nil, 400)
-		case "enabled", "preventAutoClose", "shared", "publicReporting", "autoTriage":
+		case "held", "enabled", "preventAutoClose", "shared", "publicReporting", "autoTriage":
 			_, ok := v.(bool)
 			require(ok, 400)
 		default:

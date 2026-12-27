@@ -60,6 +60,13 @@ func main() {
 	}
 	server := http.Server{Addr: addr, Handler: api.WithDirect(handler, pool, vault), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	telemetry.Instrument(&server)
+	retention, err := parseRetention(os.Getenv("AIREDALE_RETENTION_WORKSPACE_ID"), os.Getenv("AIREDALE_RETENTION_SESSION_FILE"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	if retention != nil {
+		go retention.run(context.Background(), pool)
+	}
 	scopes, err := parseSchedule(os.Getenv("AIREDALE_SCHEDULE_WORKSPACES"))
 	if err != nil {
 		log.Fatal(err)

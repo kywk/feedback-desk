@@ -9886,6 +9886,7 @@ paths:
                   days:
                     type: integer
                     minimum: 1
+                    maximum: 3650
                   holds:
                     type: array
                     items:
@@ -9920,7 +9921,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
         - admin
@@ -9952,6 +9953,7 @@ paths:
                 days:
                   type: integer
                   minimum: 1
+                  maximum: 3650
               required:
                 - days
       responses:
@@ -10003,7 +10005,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - admin
@@ -10035,6 +10037,7 @@ paths:
                 days:
                   type: integer
                   minimum: 1
+                  maximum: 3650
               required:
                 - days
       responses:
@@ -10086,7 +10089,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - admin
@@ -10172,7 +10175,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - admin
@@ -10208,7 +10211,7 @@ paths:
                 - before
       responses:
         "202":
-          description: 已持久受理，依操作識別查收據
+          description: 回傳預覽識別碼與候選數量，尚未執行清理
           content:
             application/json:
               schema:
@@ -10251,7 +10254,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - admin
@@ -10334,7 +10337,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - admin
@@ -10760,6 +10763,9 @@ paths:
                   days:
                     type: integer
                     minimum: 1
+                    maximum: 3650
+                  enabled:
+                    type: boolean
                   holds:
                     type: array
                     items:
@@ -10767,6 +10773,7 @@ paths:
                       format: uuid
                 required:
                   - days
+                  - enabled
                   - holds
           headers:
             Cache-Control:
@@ -10794,7 +10801,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
         - receiver-admin
@@ -10828,6 +10835,10 @@ paths:
                 days:
                   type: integer
                   minimum: 1
+                  maximum: 3650
+                enabled:
+                  type: boolean
+                  default: false
               required:
                 - days
       responses:
@@ -10879,7 +10890,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - receiver-admin
@@ -10967,7 +10978,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - receiver-admin
@@ -11005,7 +11016,7 @@ paths:
                 - before
       responses:
         "202":
-          description: 已持久受理，依操作識別查收據
+          description: 回傳預覽識別碼與候選數量，尚未執行清理
           content:
             application/json:
               schema:
@@ -11048,7 +11059,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - receiver-admin
@@ -11133,7 +11144,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - receiver-admin

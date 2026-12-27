@@ -153,6 +153,16 @@ func readAuthorizedOperation(q *request) {
  'resourceId',result->>'resourceId','actorRef',actor_ref,'action',action,'updatedAt',updated_at) || `+operationStatus+`
  FROM operation_receipts o WHERE operation_id=$1 AND actor_ref=$2 AND result?'resourceId'`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
 	switch action {
+	case "setRetention", "setOrganizationRetention", "holdResource", "executeCleanup":
+		require(q.kind == "session", 404)
+		if action == "setOrganizationRetention" {
+			var role string
+			check(q.row("SELECT role FROM organization_members WHERE user_id=$1 AND state='active'", q.user).Scan(&role))
+			require(role == "organization_admin", 404)
+		} else {
+			require(q.admin(), 404)
+		}
+		return
 	case "deleteSource", "importSource":
 		q.sourceReceipt(action, target)
 		return

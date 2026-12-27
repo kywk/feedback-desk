@@ -170,6 +170,12 @@ CREATE TABLE retention_audit (
     target uuid NOT NULL,
     at timestamptz NOT NULL DEFAULT clock_timestamp(),
     key_hash bytea,
+    request_hash bytea,
+    operation_id uuid,
+    receipt_id uuid,
+    preview_count bigint CHECK (preview_count >= 0),
+    CHECK ((key_hash IS NULL AND request_hash IS NULL AND operation_id IS NULL AND receipt_id IS NULL)
+        OR (key_hash IS NOT NULL AND request_hash IS NOT NULL AND operation_id IS NOT NULL AND receipt_id IS NOT NULL)),
     UNIQUE (route_id, key_hash)
 );
 CREATE TABLE retention_previews (
@@ -177,6 +183,7 @@ CREATE TABLE retention_previews (
     actor_id uuid NOT NULL,
     token_hash bytea NOT NULL,
     snapshot bytea NOT NULL,
+    before_at timestamptz NOT NULL,
     expires_at timestamptz NOT NULL DEFAULT clock_timestamp() + interval '5 minutes',
     PRIMARY KEY (route_id, token_hash)
 );

@@ -64,3 +64,7 @@ API 與 Worker 透過受保護的環境變數 `AIREDALE_GATEWAY_CONFIG` 讀取 J
 外部初判另需設定 `AIREDALE_GATEWAY_CONFIG`、工作區與來源自動初判、有效 PM 路由和預算。歷史匯入不補派。領件與採用前須能重讀原站並核對輸入，模型只收到遮蔽後的標題、描述與證據代號。初判建議交人工審核，不自動發送原站留言。開發人員可在詳情接手本機作業，已送出但無結果的嘗試保留待對帳，不可重派或重複扣額。
 
 DMZ 取件權杖檔每輪重讀，請設為 0600，須為群組及其他人無權限、最多 1 MiB 的一般檔案，禁止符號連結。權杖限不含空白的可見 ASCII。JSON 陣列每筆包含 organizationId、workspaceId、bindingId（source_bindings.id）與 pullToken。綁定 ID 和權杖各自須全檔唯一。格式錯誤時拒絕整檔。缺項、重複或範圍不符的綁定不送出，其他有效綁定繼續。收到 401 時請核對該綁定的憑證，不會借用其他權杖。禁止將權杖寫入日誌、命令列或版本庫。
+
+### 主服務直連
+
+API 同時設定 `TLS_CERT` 和 `TLS_KEY` 才以 HTTPS 啟動，缺一拒啟。直連通知要求請求本身使用 TLS，轉送標頭無法替代。建立來源後，在 `AIREDALE_SOURCE_VERIFIERS` 的 direct 項目補上 bindingId（通知網址末段的綁定 ID），保留原有組織連線 connectionId，重啟套用。Jira 以 X-Hub-Signature 驗原始本文，GitLab 以 X-Gitlab-Token 驗證。相同事件與本文重送回原收據，事件識別碼相同但本文不同回 409。

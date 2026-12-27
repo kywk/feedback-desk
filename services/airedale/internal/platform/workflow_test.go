@@ -117,6 +117,8 @@ func TestWorkflow(t *testing.T) {
 		t.Fatal("scope leaked after transaction", err)
 	}
 
+	checkPMStorage(t, db, a, ticket, report)
+
 	// A single task can be cancelled while its ticket stays active.
 	cancelled, active := NewID(), NewID()
 	exec(dispatch, o, w, cancelled, ticket, "cancel")

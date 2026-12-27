@@ -1,4 +1,4 @@
--- Synthetic TestWorkflow tenant. Only the provisioner can enable a provider.
+-- Synthetic TestWorkflow tenant. Bindings cannot change the approved grant identity.
 BEGIN;
 SELECT w.organization_id AS org, w.id AS ws FROM workspaces w
 JOIN organizations o ON o.id = w.organization_id
@@ -20,8 +20,8 @@ DECLARE
 BEGIN
     SELECT * INTO STRICT p FROM providers FOR SHARE;
     BEGIN
-        UPDATE providers SET enabled = false;
-        RAISE EXCEPTION 'app changed provider approval';
+        UPDATE providers SET grant_id = id;
+        RAISE EXCEPTION 'app changed provider grant';
     EXCEPTION WHEN insufficient_privilege THEN NULL;
     END;
     INSERT INTO agent_definitions(organization_id,workspace_id,id,provider_id,role,instruction_revision,capabilities)

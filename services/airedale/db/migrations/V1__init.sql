@@ -305,6 +305,7 @@ CREATE TABLE messages (
     author_id uuid,
     author_ref text NOT NULL,
     revision bigint NOT NULL,
+    origin text NOT NULL DEFAULT 'human' CHECK (origin IN ('human','ai_generated','ai_confirmed','ai_assisted')),
     author_kind text NOT NULL,
     agent text,
     visibility text NOT NULL,
@@ -320,7 +321,8 @@ CREATE TABLE message_drafts (
     organization_id uuid NOT NULL,
     workspace_id uuid NOT NULL,
     report_id uuid NOT NULL,
-    author_id uuid NOT NULL,
+    origin text NOT NULL DEFAULT 'human' CHECK (origin IN ('human','ai_generated','ai_confirmed','ai_assisted')),
+    author_id uuid CHECK (author_id IS NOT NULL OR origin = 'ai_generated'),
     body text NOT NULL,
     state text NOT NULL,
     published_id uuid
@@ -1403,7 +1405,7 @@ CREATE TABLE tickets (
         REFERENCES operation_receipts (organization_id, workspace_id, id)
 );
 
--- Providers are provisioned outside the application. Definitions are immutable.
+-- Connection credentials and grant approvals stay outside the application database.
 CREATE TABLE providers (
     organization_id uuid NOT NULL,
     workspace_id uuid NOT NULL,
@@ -1411,6 +1413,15 @@ CREATE TABLE providers (
     grant_id uuid NOT NULL CHECK (grant_id::text ~ '^.{14}7...-[89ab]'),
     kind text NOT NULL,
     protocol text NOT NULL,
+    binding_state text NOT NULL DEFAULT 'pending' CHECK (binding_state IN ('pending','active','disabled','reconciling')),
+    parent_ref text,
+    subproject_ref text,
+    sync_state text NOT NULL DEFAULT 'never' CHECK (sync_state IN ('never','syncing','ready','stale','failed')),
+    last_success_at timestamptz,
+    catalog jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(catalog) = 'array'),
+    dispatch_allowed boolean NOT NULL DEFAULT false,
+    connection_version bigint NOT NULL DEFAULT 0 CHECK (connection_version >= 0),
+    UNIQUE (organization_id, workspace_id, grant_id),
     enabled boolean NOT NULL DEFAULT false,
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
@@ -1595,6 +1606,216 @@ CREATE UNIQUE INDEX one_unreleased_attempt ON task_attempts (organization_id, wo
 CREATE INDEX ON task_attempts (organization_id, workspace_id, lease_until)
     WHERE phase IN ('claimed','sent_unknown','running','stopping');
 
+-- Policies and candidate lists are versioned independently of the ticket.
+CREATE TABLE analysis_policies (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    policy jsonb NOT NULL CHECK (jsonb_typeof(policy) = 'object'),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id, workspace_id),
+    FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id)
+);
+
+CREATE FUNCTION next_policy_revision() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.revision <> OLD.revision + 1 THEN
+        RAISE EXCEPTION 'stale policy revision' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER revision BEFORE UPDATE ON analysis_policies FOR EACH ROW EXECUTE FUNCTION next_policy_revision();
+
+CREATE TABLE agent_rules (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    role text NOT NULL CHECK (role IN ('pm','rd','reviewer','qa')),
+    phase text NOT NULL CHECK (phase ~ '[^[:space:]]'),
+    revision bigint NOT NULL CHECK (revision > 0),
+    draft jsonb NOT NULL CHECK (jsonb_typeof(draft) = 'array'),
+    active_version bigint NOT NULL DEFAULT 0 CHECK (active_version >= 0),
+    active jsonb NOT NULL DEFAULT '[]' CHECK (jsonb_typeof(active) = 'array'),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id, workspace_id, role, phase),
+    FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id)
+);
+
+CREATE TABLE agent_choices (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    role text NOT NULL CHECK (role IN ('pm','rd','reviewer','qa')),
+    phase text NOT NULL CHECK (phase ~ '[^[:space:]]'),
+    definition_id uuid NOT NULL,
+    policy_version bigint NOT NULL CHECK (policy_version >= 0),
+    input_revision text NOT NULL CHECK (input_revision ~ '^i[1-9][0-9]*$'),
+    control_version bigint NOT NULL CHECK (control_version > 0),
+    source_revision text NOT NULL CHECK (source_revision ~ '[^[:space:]]'),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id, workspace_id, ticket_id, role, phase),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id) REFERENCES tickets,
+    FOREIGN KEY (organization_id, workspace_id, definition_id) REFERENCES agent_definitions
+);
+
+CREATE TABLE agent_budgets (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    currency text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+    max_tokens bigint NOT NULL CHECK (max_tokens >= 0),
+    max_cost bigint NOT NULL CHECK (max_cost >= 0),
+    revision bigint NOT NULL CHECK (revision > 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id, workspace_id),
+    FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id)
+);
+
+-- Preserve the original reservation for reconciliation. Missing measurements
+-- remain NULL so callers can account for the full reserved amount.
+CREATE TABLE agent_charges (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    attempt_id uuid NOT NULL,
+    definition_id uuid NOT NULL,
+    alias text NOT NULL,
+    parent_ref text NOT NULL,
+    subproject_ref text NOT NULL,
+    policy_version bigint NOT NULL CHECK (policy_version >= 0),
+    provider_version bigint NOT NULL CHECK (provider_version >= 0),
+    provider_revision bigint NOT NULL CHECK (provider_revision > 0),
+    budget_version bigint NOT NULL CHECK (budget_version >= 0),
+    analysis_version bigint NOT NULL CHECK (analysis_version >= 0),
+    token_limit bigint NOT NULL CHECK (token_limit >= 0),
+    cost_limit bigint NOT NULL CHECK (cost_limit >= 0),
+    currency text NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
+    state text NOT NULL DEFAULT 'reserved' CHECK (state IN ('reserved','settled','released')),
+    tokens bigint CHECK (tokens BETWEEN 0 AND token_limit),
+    cost bigint CHECK (cost BETWEEN 0 AND cost_limit),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id, workspace_id, attempt_id),
+    FOREIGN KEY (organization_id, workspace_id, attempt_id) REFERENCES task_attempts,
+    FOREIGN KEY (organization_id, workspace_id, definition_id) REFERENCES agent_definitions,
+    CHECK (state = 'settled' OR (tokens IS NULL AND cost IS NULL))
+);
+
+CREATE FUNCTION guard_charge() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF (TG_OP = 'INSERT' AND NEW.state <> 'reserved')
+       OR (TG_OP = 'UPDATE' AND (OLD.state <> 'reserved' OR NEW.state = 'reserved')) THEN
+        RAISE EXCEPTION 'invalid charge transition' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER transition BEFORE INSERT OR UPDATE ON agent_charges FOR EACH ROW EXECUTE FUNCTION guard_charge();
+
+-- A trial operates on a synthetic sample, without a production task.
+CREATE TABLE agent_trials (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    attempt_id uuid NOT NULL CHECK (attempt_id::text ~ '^.{14}7...-[89ab]'),
+    definition_id uuid NOT NULL,
+    sample_id text NOT NULL CHECK (sample_id ~ '[^[:space:]]'),
+    status text NOT NULL CHECK (status IN ('unsent','unknown','running','completed','failed','cancelled','draft')),
+    tokens bigint CHECK (tokens >= 0),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id, workspace_id, attempt_id),
+    FOREIGN KEY (organization_id, workspace_id, definition_id) REFERENCES agent_definitions
+);
+
+CREATE TABLE pm_results (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    task_id uuid NOT NULL,
+    attempt_id uuid NOT NULL,
+    accepted_xid xid8 NOT NULL,
+    decision text NOT NULL CHECK (decision IN ('ask','reply','draft','technical_analysis','handoff')),
+    result jsonb NOT NULL CHECK (jsonb_typeof(result) = 'object'),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id, workspace_id, task_id),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id) REFERENCES tickets,
+    FOREIGN KEY (organization_id, workspace_id, task_id) REFERENCES tasks,
+    FOREIGN KEY (organization_id, workspace_id, attempt_id) REFERENCES task_attempts
+);
+CREATE INDEX ON pm_results (organization_id, workspace_id, ticket_id, created_at);
+
+-- Workers can deposit one private draft per accepted PM task. Only team
+-- members can read or edit it. No worker SELECT policy or RETURNING.
+CREATE POLICY pm_draft ON message_drafts FOR INSERT TO airedale_app
+    WITH CHECK (organization_id = scope_id('organization_id') AND workspace_id = scope_id('workspace_id')
+        AND scope_id('user_id') IS NOT NULL AND origin = 'ai_generated' AND author_id IS NULL
+        AND state = 'draft' AND EXISTS (
+            SELECT FROM pm_results p
+            JOIN task_attempts a ON (a.organization_id,a.workspace_id,a.id) = (p.organization_id,p.workspace_id,p.attempt_id)
+            JOIN tickets t ON (t.organization_id,t.workspace_id,t.id) = (p.organization_id,p.workspace_id,p.ticket_id)
+            JOIN source_refs r ON (r.organization_id,r.workspace_id,r.id) = (t.organization_id,t.workspace_id,t.source_ref_id)
+            WHERE p.task_id = message_drafts.id AND r.report_id = message_drafts.report_id
+              AND p.decision = 'draft' AND p.accepted_xid = pg_current_xact_id()
+              AND a.phase = 'committed_unacked' AND a.lease_until > clock_timestamp()
+        ));
+
+CREATE TABLE pm_publications (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    task_id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('ask','reply')),
+    receipt_id uuid NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY (organization_id, workspace_id, task_id),
+    UNIQUE (organization_id, workspace_id, receipt_id),
+    FOREIGN KEY (organization_id, workspace_id, task_id) REFERENCES pm_results,
+    FOREIGN KEY (organization_id, workspace_id, receipt_id) REFERENCES operation_receipts (organization_id, workspace_id, id)
+);
+CREATE INDEX ON pm_publications (organization_id, workspace_id, ticket_id, kind);
+
+-- Record the decision before changing the ticket. Publication must refer to
+-- that decision and the result receipt validated by guard_attempt.
+CREATE FUNCTION guard_pm_result() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT FROM tasks k
+        JOIN task_attempts a ON (a.organization_id,a.workspace_id,a.task_id) = (k.organization_id,k.workspace_id,k.id)
+        JOIN tickets t ON (t.organization_id,t.workspace_id,t.id) = (k.organization_id,k.workspace_id,k.ticket_id)
+        JOIN source_refs r ON (r.organization_id,r.workspace_id,r.id) = (t.organization_id,t.workspace_id,t.source_ref_id)
+        JOIN source_bindings b ON (b.organization_id,b.workspace_id,b.id) = (r.organization_id,r.workspace_id,r.binding_id)
+        WHERE (k.organization_id,k.workspace_id,k.id,k.ticket_id,a.id)
+            = (NEW.organization_id,NEW.workspace_id,NEW.task_id,NEW.ticket_id,NEW.attempt_id)
+          AND k.stage = 'pm' AND a.phase = 'committed_unacked' AND a.lease_until > clock_timestamp()
+          AND NOT k.write_blocked AND NOT t.write_blocked AND t.control = 'active' AND b.enabled
+          AND (t.round,t.input_revision,t.source_revision,t.control_version,b.row_version)
+            = (k.round,k.input_revision,a.source_revision,a.control_version,a.binding_version)
+        FOR SHARE OF k,a,t,b
+    ) THEN
+        RAISE EXCEPTION 'invalid PM result' USING ERRCODE = '23514';
+    END IF;
+    -- A deferred ACK must never reopen the window for creating a draft or
+    -- publishing. Both writes belong to this same result transaction.
+    NEW.accepted_xid := pg_current_xact_id();
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER result BEFORE INSERT ON pm_results FOR EACH ROW EXECUTE FUNCTION guard_pm_result();
+
+CREATE FUNCTION guard_pm_publication() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT FROM pm_results p JOIN task_attempts a
+          ON (a.organization_id,a.workspace_id,a.id) = (p.organization_id,p.workspace_id,p.attempt_id)
+        WHERE (p.organization_id,p.workspace_id,p.task_id,p.ticket_id,p.decision,a.receipt_id)
+            = (NEW.organization_id,NEW.workspace_id,NEW.task_id,NEW.ticket_id,NEW.kind,NEW.receipt_id)
+          AND p.accepted_xid = pg_current_xact_id()
+          AND a.phase = 'committed_unacked' AND a.lease_until > clock_timestamp()
+        FOR SHARE OF a
+    ) THEN
+        RAISE EXCEPTION 'invalid publication receipt' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER publication BEFORE INSERT ON pm_publications FOR EACH ROW EXECUTE FUNCTION guard_pm_publication();
+
 DO $$
 DECLARE
     tbl text;
@@ -1602,6 +1823,8 @@ DECLARE
 BEGIN
     FOREACH tbl IN ARRAY ARRAY['source_bindings','source_refs','tickets','tasks','task_attempts',
                                'providers','agent_definitions','agent_instances',
+                               'analysis_policies','agent_rules','agent_choices','agent_budgets',
+                               'agent_charges','agent_trials','pm_results','pm_publications',
                                'notification_endpoints','subscriptions','notifications'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
@@ -1773,7 +1996,15 @@ GRANT SELECT, UPDATE (created_at) ON notification_endpoints TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (enabled) ON subscriptions TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (state, attempts, next_attempt_at) ON notifications TO airedale_app;
 GRANT UPDATE (write_blocked) ON tasks TO airedale_app;
-GRANT SELECT, UPDATE (created_at) ON providers TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (enabled, binding_state, parent_ref, subproject_ref, sync_state,
+    last_success_at, catalog, dispatch_allowed, connection_version) ON providers TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (revision, policy) ON analysis_policies TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (revision, draft, active_version, active) ON agent_rules TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (definition_id, policy_version, input_revision, control_version, source_revision)
+    ON agent_choices TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (currency, max_tokens, max_cost, revision) ON agent_budgets TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (state, tokens, cost) ON agent_charges TO airedale_app;
+GRANT SELECT, INSERT ON agent_trials, pm_results, pm_publications TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (created_at) ON agent_definitions TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (state, code_digest, credential_digest, last_seen_at) ON agent_instances TO airedale_app;
 GRANT SELECT, INSERT, DELETE ON auth_agent_index TO airedale_app;

@@ -62,7 +62,7 @@ func Reconcile(ctx context.Context, tx pgx.Tx, org, ws, attemptID string) error 
 		return nil
 	case "claimed", "sent_unknown", "running":
 		// Push attempts need remote lookup using the original reservation.
-		if holder == "pm-worker" || holder == engineeringHolder {
+		if holder == "pm-worker" || holder == externalHolder || holder == engineeringHolder {
 			return nil
 		}
 		err = lockWork(ctx, tx, org, ws, task, holder)

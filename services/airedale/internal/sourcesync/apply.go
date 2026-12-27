@@ -93,7 +93,7 @@ func (s settings) triggers(i tracker.Issue, changes []change) bool {
 	}
 	switch s.Trigger.Kind {
 	case "automatic":
-		return true
+		return slices.Contains(changes, change{"ticket.created", ""})
 	case "label":
 		return s.Trigger.Value != "" && slices.Contains(i.Labels, s.Trigger.Value)
 	case "command":
@@ -157,20 +157,9 @@ func apply(ctx context.Context, tx pgx.Tx, org, ws string, b source.Binding, i t
 	if i.UpdatedAt.Before(prev.Updated) {
 		return tid, nil
 	}
-	echo := map[string]bool{}
-	if !fresh && len(i.Messages) > 0 {
-		rows, err := tx.Query(ctx, `SELECT external_ref FROM operation_receipts WHERE target_ref=$1 AND action='postMessage'
- AND external_ref IS NOT NULL AND state IN ('accepted','recorded')`, tid)
-		if err != nil {
-			return "", err
-		}
-		refs, err := pgx.CollectRows(rows, pgx.RowTo[string])
-		if err != nil {
-			return "", err
-		}
-		for _, v := range refs {
-			echo[v] = true
-		}
+	echo, err := echoes(ctx, tx, tid, i)
+	if err != nil {
+		return "", err
 	}
 	next := summarize(i, echo)
 	if !fresh && revision == i.Revision && prev.Input == next.Input {
@@ -192,7 +181,7 @@ func apply(ctx context.Context, tx pgx.Tx, org, ws string, b source.Binding, i t
 			return "", err
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision,control,write_blocked,progress)
- VALUES($1,$2,$3,$4,$5,$6,$7,'i1',CASE WHEN $8 THEN 'paused' ELSE 'active' END,$8,CASE WHEN $8 THEN 'completed' ELSE 'pending' END)`, org, ws, tid, ref, rid, b.Kind+"-"+b.ID+"-"+i.ID, i.Revision, i.Closed)
+ VALUES($1,$2,$3,$4,$5,$6,$7,'i1',CASE WHEN $8 THEN 'paused' ELSE 'active' END,$8,CASE WHEN $8 THEN 'completed' ELSE 'manual' END)`, org, ws, tid, ref, rid, b.Kind+"-"+b.ID+"-"+i.ID, i.Revision, i.Closed)
 		if err != nil {
 			return "", err
 		}
@@ -207,7 +196,7 @@ func apply(ctx context.Context, tx pgx.Tx, org, ws string, b source.Binding, i t
  round=round+CASE WHEN $4 THEN 1 ELSE 0 END,
  control=CASE WHEN $5 AND control='active' THEN 'paused' ELSE control END,
  control_version=control_version+1,write_blocked=write_blocked OR $5,
- progress=CASE WHEN $5 THEN 'completed' WHEN $4 THEN 'pending' ELSE progress END WHERE id=$1`, tid, i.Revision, len(changes) > 0, closed && !i.Closed, i.Closed)
+ progress=CASE WHEN $5 THEN 'completed' WHEN $4 THEN 'manual' ELSE progress END WHERE id=$1`, tid, i.Revision, len(changes) > 0, closed && !i.Closed, i.Closed)
 		if err != nil {
 			return "", err
 		}
@@ -219,11 +208,17 @@ func apply(ctx context.Context, tx pgx.Tx, org, ws string, b source.Binding, i t
 		changes = append(changes, change{"analysis.requested", ""})
 	}
 	for _, c := range changes {
-		_, err = tx.Exec(ctx, `INSERT INTO source_changes(organization_id,workspace_id,binding_id,ticket_id,id,event_key,source_revision,kind,comment_id,occurred_at)
+		event := id()
+		tag, err := tx.Exec(ctx, `INSERT INTO source_changes(organization_id,workspace_id,binding_id,ticket_id,id,event_key,source_revision,kind,comment_id,occurred_at)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,nullif($9,''),$10)
- ON CONFLICT (organization_id,workspace_id,binding_id,event_key) DO NOTHING`, org, ws, b.ID, tid, id(), digest(i.ID, i.Revision, next.Input, c.kind, c.comment), i.Revision, c.kind, c.comment, i.UpdatedAt)
+ ON CONFLICT (organization_id,workspace_id,binding_id,event_key) DO NOTHING`, org, ws, b.ID, tid, event, digest(i.ID, i.Revision, next.Input, c.kind, c.comment), i.Revision, c.kind, c.comment, i.UpdatedAt)
 		if err != nil {
 			return "", err
+		}
+		if c.kind == "analysis.requested" && tag.RowsAffected() == 1 {
+			if err = enqueue(ctx, tx, org, ws, tid, event, b); err != nil {
+				return "", err
+			}
 		}
 	}
 	return tid, nil
@@ -243,4 +238,23 @@ func Reconcile(ctx context.Context, tx pgx.Tx, org, ws string, b source.Binding,
  AND NOT EXISTS (SELECT FROM tasks k JOIN task_attempts a ON a.task_id=k.id WHERE k.ticket_id=t.id
  AND a.phase IN ('claimed','sent_unknown','running','stopping','committed_unacked'))`, tid, b.ID, i.Revision)
 	return tid, err
+}
+
+func echoes(ctx context.Context, tx pgx.Tx, tid string, i tracker.Issue) (map[string]bool, error) {
+	echo := map[string]bool{}
+	if tid != "" && len(i.Messages) > 0 {
+		rows, err := tx.Query(ctx, `SELECT external_ref FROM operation_receipts WHERE target_ref=$1 AND action='postMessage'
+ AND external_ref IS NOT NULL AND state IN ('accepted','recorded')`, tid)
+		if err != nil {
+			return nil, err
+		}
+		refs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return nil, err
+		}
+		for _, v := range refs {
+			echo[v] = true
+		}
+	}
+	return echo, nil
 }

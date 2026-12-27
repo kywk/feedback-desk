@@ -30,12 +30,16 @@ func RunPM(ctx context.Context, db platform.Database, scope platform.Scope) erro
 }
 
 func (w pmWorker) run(ctx context.Context) error {
+	return (pmQueue{w, "pm-worker", nil}).run(ctx)
+}
+
+func (w pmQueue) run(ctx context.Context) error {
 	var pending []string
 	err := platform.WithScope(ctx, w.db, w.scope, func(tx pgx.Tx) error {
-		rows, e := tx.Query(ctx, `SELECT id::text FROM task_attempts WHERE holder_ref='pm-worker'
+		rows, e := tx.Query(ctx, `SELECT id::text FROM task_attempts WHERE holder_ref=$1
  AND (phase IN ('running','stopping') OR (phase='sent_unknown' AND (created_at<clock_timestamp()-interval '30 seconds'
  OR EXISTS (SELECT FROM operation_receipts o WHERE o.action='pm_lookup' AND o.target_ref=task_attempts.id::text AND o.actor_ref='worker'))))
- ORDER BY lease_until,id`)
+ ORDER BY lease_until,id`, w.holder)
 		if e != nil {
 			return e
 		}
@@ -57,7 +61,7 @@ func (w pmWorker) run(ctx context.Context) error {
 	var j pmJob
 	err = platform.WithScope(ctx, w.db, w.scope, func(tx pgx.Tx) error {
 		var e error
-		j, e = claimPM(ctx, tx)
+		j, e = w.claim(ctx, tx)
 		return e
 	})
 	if err == nil && j.AttemptID != "" {
@@ -68,9 +72,9 @@ func (w pmWorker) run(ctx context.Context) error {
 
 // Re-read phase under lock, including after every remote operation. Only
 // the caller which committed the original send intent can dispatch.
-func (w pmWorker) withJob(ctx context.Context, id string, fn func(pgx.Tx, pmJob, routing.Selection) error) error {
+func (w pmQueue) withJob(ctx context.Context, id string, beforeSend bool, fn func(pgx.Tx, pmJob, routing.Selection) error) error {
 	return platform.WithScope(ctx, w.db, w.scope, func(tx pgx.Tx) error {
-		j := pmJob{Lease: Lease{AttemptID: id, Holder: "pm-worker"}}
+		j := pmJob{Lease: Lease{AttemptID: id, Holder: w.holder}}
 		err := tx.QueryRow(ctx, `SELECT k.id,k.ticket_id,a.lease_token FROM task_attempts a JOIN tasks k ON k.id=a.task_id
  WHERE a.id=$1 AND a.holder_ref=$2`, id, j.Holder).Scan(&j.TaskID, &j.ticket, &j.Token)
 		if err != nil {
@@ -93,14 +97,26 @@ func (w pmWorker) withJob(ctx context.Context, id string, fn func(pgx.Tx, pmJob,
 		}
 		var s routing.Selection
 		if j.phase != "stopping" {
-			err = j.allowed(ctx, tx)
+			err = w.check(ctx, tx, &j)
 			if err == nil && valid {
-				s, err = routing.Reserve(ctx, tx, j.ticket, id)
+				s, err = j.reserve(ctx, tx)
 			}
 			if err != nil && !errors.Is(err, ErrFenced) && !errors.Is(err, routing.ErrUnavailable) {
 				return err
 			}
 			if err != nil || !valid {
+				// Only the original dispatcher knows it has not called the
+				// gateway. A restart or an ambiguous response cannot release.
+				if beforeSend && j.Holder == externalHolder && j.phase == "sent_unknown" && j.execution == "" {
+					if err = j.block(ctx, tx); err != nil {
+						return err
+					}
+					proof := Verification{Status: "not_sent", ProofRef: "before-dispatch:" + id}
+					if err = RecordVerification(ctx, tx, w.scope.OrganizationID.String(), w.scope.WorkspaceID.String(), j.Lease, proof); err != nil {
+						return err
+					}
+					return routing.Release(ctx, tx, id)
+				}
 				if err = j.stop(ctx, tx); err != nil {
 					return err
 				}
@@ -117,10 +133,10 @@ func (j *pmJob) stop(ctx context.Context, tx pgx.Tx) error {
 	return checked(tx.QueryRow(ctx, `UPDATE task_attempts SET phase='stopping' WHERE id=$1 AND phase IN ('sent_unknown','running') RETURNING phase`, j.AttemptID).Scan(&j.phase))
 }
 
-func (w pmWorker) process(ctx context.Context, id string, send bool) error {
+func (w pmQueue) process(ctx context.Context, id string, send bool) error {
 	var req gateway.Request
 	var call func(context.Context, gateway.Request) (gateway.Receipt, error)
-	err := w.withJob(ctx, id, func(tx pgx.Tx, j pmJob, s routing.Selection) error {
+	err := w.withJob(ctx, id, send, func(tx pgx.Tx, j pmJob, s routing.Selection) error {
 		var e error
 		switch {
 		case j.phase == "stopping":
@@ -133,7 +149,11 @@ func (w pmWorker) process(ctx context.Context, id string, send bool) error {
 			}
 			call = w.client.Cancel
 		case send && j.phase == "sent_unknown":
-			req.Input, e = pmInput(ctx, tx, j.ticket)
+			if j.Holder == externalHolder {
+				req.Input = j.input
+			} else {
+				req.Input, e = pmInput(ctx, tx, j.ticket)
+			}
 			if e != nil {
 				return e
 			}
@@ -154,7 +174,7 @@ func (w pmWorker) process(ctx context.Context, id string, send bool) error {
 	if err != nil && result.Status != "unsent" {
 		result.Status = "unknown"
 	}
-	return w.withJob(ctx, id, func(tx pgx.Tx, j pmJob, s routing.Selection) error {
+	return w.withJob(ctx, id, false, func(tx pgx.Tx, j pmJob, s routing.Selection) error {
 		return j.observe(ctx, tx, w.scope, s, result)
 	})
 }

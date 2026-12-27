@@ -43,6 +43,9 @@ func (e *externalTicket) project(q *request, detail bool) object {
 	}
 	if q.editor() && (q.kind == "session" || slices.Contains(q.scopes, "tickets:write")) {
 		actions = append(actions, "reconcile")
+		if e.canTakeover() {
+			actions = append(actions, "takeover")
+		}
 	}
 	m := object{"ticketId": e.tid, "displayKey": r["displayKey"], "summary": i.Title,
 		"source":     object{"connectionId": b.ID, "externalId": i.ID, "sourceRevision": i.Revision},
@@ -77,7 +80,14 @@ func (q *request) externalDetail(tid string) object {
 	}
 	e.row = q.one(sql, q.actor, tid)
 	m := e.project(q, true)
-	q.tag(m, q.actor, q.kind)
+	if q.team() && q.rpcID == nil && !e.issue.Closed && m["progress"] == "manual" {
+		if m["control"] == "manual_takeover" {
+			m["nextStep"] = "已由人工接手，請至來源系統處理"
+		} else {
+			e.presentAssessment(m, e.analysis(q))
+		}
+	}
+	q.tag(m, q.actor, q.kind, e.issue)
 	return m
 }
 

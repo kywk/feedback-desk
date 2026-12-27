@@ -16,6 +16,14 @@ type Action = keyof typeof labels
 type Move = { action: Action; to: number }
 type Proposal = Move & { row: Row }
 
+function canTakeover(ctx: PageContext, row: Row) {
+  return ctx.page !== 'reports' && ctx.workspace.roles.includes('developer')
+    && (row.sourceKind === 'jira' || row.sourceKind === 'gitlab')
+    && ['open', 'reopened'].includes(row.sourceState) && row.progress !== 'completed'
+    && row.control === 'active' && row.allowedActions.includes('takeover')
+    && !!row.sourceRevision && row.source?.sourceRevision === row.sourceRevision
+}
+
 export function canReconcile(ctx: PageContext, row: Row) {
   return ctx.page !== 'reports' && ctx.workspace.roles.includes('developer')
     && (row.sourceKind === 'jira' || row.sourceKind === 'gitlab') && row.sourceState !== 'deleted'
@@ -53,6 +61,14 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
     dialog.value?.showModal()
   }
 
+  function externalTakeover(row: Row) {
+    if (!canTakeover(ctx, row)) return
+    return h('button', {
+      type: 'button', disabled: sending.value,
+      onClick: (e: MouseEvent) => propose(row, { action: 'takeover', to: column(row) }, e.currentTarget as HTMLElement),
+    }, '人工接手並停止本機 AI')
+  }
+
   function cancel() {
     if (sending.value) return
     dialog.value?.close()
@@ -71,7 +87,10 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
     try {
       const { ticket, etag } = await readTicket(ctx, row.ticketId, signal)
       if (!/^"[\x21\x23-\x7e]+"$/.test(etag)) throw new ApiError(428)
-      const allowed = action === 'reconcile' ? canReconcile(ctx, ticket)
+      const local = action === 'takeover' && row.sourceKind !== 'builtin'
+      const allowed = local ? canTakeover(ctx, ticket) && ticket.source?.connectionId === row.source?.connectionId
+        && ticket.source?.externalId === row.source?.externalId
+        : action === 'reconcile' ? canReconcile(ctx, ticket)
         : moves(ctx, ticket).some(m => m.action === action && m.to === to)
       if (!allowed || revisionFields.some(key => ticket[key] !== row[key])) throw new ApiError(412)
       const control: Schema['Control'] = action === 'request_confirmation' ? { action, body } : { action }
@@ -79,6 +98,7 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
         { method: 'POST', match: etag, body: control, expected: 202, signal })
       signal.throwIfAborted()
       if (data.ticketId !== row.ticketId) throw new ApiError(403)
+      if (local && !['accepted', 'stopping'].includes(data.state)) throw new ApiError(409)
       if (action === 'reconcile' && data.state !== 'accepted') throw new ApiError(409)
       notice.value = row.displayKey + ' 已受理' + (data.state === 'stopping' ? '，AI 停止中。' : '。')
     } catch (e) {
@@ -149,22 +169,24 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
   function drawer() {
     if (!pending.value) return
     const { row, action, to } = pending.value
+    const local = action === 'takeover' && row.sourceKind !== 'builtin'
+    const confirmLabel = local ? '確認接手' : action === 'reconcile' ? '確認對帳' : '確認移動'
     const reply = action === 'request_confirmation'
     return h('dialog', { ref: dialog, class: 'board-move', 'aria-labelledby': 'move-title',
       onCancel(e: Event) { e.preventDefault(); cancel() } }, [
       h('div', { class: 'stack' }, [
-        h('h2', { id: 'move-title' }, (action === 'reconcile' ? '確認來源對帳 ' : '確認移動 ') + row.displayKey),
+        h('h2', { id: 'move-title' }, (action === 'reconcile' ? '確認來源對帳' : confirmLabel) + ' ' + row.displayKey),
         h('strong', row.summary),
-        action !== 'reconcile' && h('div', columns[column(row)] + ' → ' + columns[to]),
-        h('p', labels[action]),
+        !local && action !== 'reconcile' && h('div', columns[column(row)] + ' → ' + columns[to]),
+        h('p', local ? '接手後停止本機 AI，在途任務可能仍在停止中。原單狀態不變，請至來源系統處理與結案。' : labels[action]),
         reply && h('label', ['公開解答（必填）', h('textarea', { required: true, autofocus: true,
           disabled: sending.value, value: answer.value,
           onInput: (e: Event) => { answer.value = (e.target as HTMLTextAreaElement).value } })]),
         h('div', { class: 'row' }, [button('取消', cancel, false, sending.value),
-          button(sending.value ? '送出中…' : action === 'reconcile' ? '確認對帳' : '確認移動', confirm, true, sending.value || (reply && !answer.value.trim()))]),
+          button(sending.value ? '送出中…' : confirmLabel, confirm, true, sending.value || (reply && !answer.value.trim()))]),
       ]),
     ])
   }
 
-  return { card, target, drawer, notice }
+  return { card, externalTakeover, target, drawer, notice }
 }

@@ -106,7 +106,7 @@ export async function readDetail(ctx: PageContext, ticketId: string, signal: Abo
     const roles = ctx.workspace.roles
     const writer = roles.includes('developer') || roles.includes('reviewer') || roles.includes('reporter')
     const allowedActions = ticket.allowedActions.filter(action =>
-      action === 'reply' ? writer : action === 'reconcile' && roles.includes('developer') && ctx.page !== 'reports')
+      action === 'reply' ? writer : (action === 'reconcile' || action === 'takeover') && roles.includes('developer') && ctx.page !== 'reports')
     return { ticket: { ...ticket, allowedActions }, messages: messages.filter(m => m.visibility === 'public'), etag }
   }
   return { ticket, messages, etag }

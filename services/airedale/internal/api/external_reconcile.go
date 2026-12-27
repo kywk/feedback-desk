@@ -5,10 +5,16 @@ import (
 	"airedale/internal/tracker"
 )
 
-// A source reconciliation reads the original issue. It never executes
-// native workflow transitions, even if the external issue has closed.
+func (e *externalTicket) canTakeover() bool {
+	return !e.issue.Closed && e.row["saved"] == e.issue.Revision &&
+		e.row["control"] == "active" && e.row["blocked"] == false
+}
+
+// Both operations leave the original issue under source control. Reconcile
+// only clears a source pause, never a manual takeover.
 func (q *request) reconcileExternalTicket(tid string) {
-	require(q.op == "controlTicket" && q.input["action"] == "reconcile" && q.editor(), 403)
+	action := q.input["action"]
+	require(q.op == "controlTicket" && (action == "reconcile" || action == "takeover") && q.editor(), 403)
 	fields(q.input, "action", "")
 	q.status = 202
 	if q.replay(tid) {
@@ -16,10 +22,19 @@ func (q *request) reconcileExternalTicket(tid string) {
 	}
 	q.precondition()
 	e := q.external
-	synced, err := sourcesync.Reconcile(q.ctx, q.tx, q.org, q.ws, e.binding, e.issue)
-	check(err)
-	require(synced == tid, 409)
+	var stopping bool
+	if action == "takeover" {
+		require(e.canTakeover(), 409)
+		stopping = q.confirmationControl(tid, "takeover", "manual")
+	} else {
+		synced, err := sourcesync.Reconcile(q.ctx, q.tx, q.org, q.ws, e.binding, e.issue)
+		check(err)
+		require(synced == tid, 409)
+	}
 	q.record(tid)
+	if stopping {
+		q.output["state"] = "stopping"
+	}
 	q.finish(false)
 }
 

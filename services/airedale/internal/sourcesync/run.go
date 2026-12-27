@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"airedale/internal/automation"
 	"airedale/internal/platform"
 	"airedale/internal/secrets"
 	"airedale/internal/source"
@@ -61,7 +62,7 @@ func Run(ctx context.Context, db platform.Database, s platform.Scope, v *secrets
 		}
 	}
 
-	return err
+	return errors.Join(err, automation.RunExternalPM(ctx, db, s, w.readPM))
 }
 
 func (w worker) authorized(ctx context.Context, tx pgx.Tx, b source.Binding, use func(tracker.Config) error) error {

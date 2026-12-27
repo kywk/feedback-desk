@@ -101,6 +101,10 @@ const appliedClassification = `coalesce(manual.override,CASE WHEN a.result->'cla
 
 func readAnalysis(q *request) {
 	q.engineer()
+	if q.external != nil {
+		q.output = q.external.analysis(q)
+		return
+	}
 	var steps []analysisStep
 	check(q.row(`SELECT jsonb_strip_nulls(jsonb_build_object('ticketId',v.id,'inputRevision',v.input_revision,
  'sourceRevision',v.source_revision,'mode',coalesce(ap.policy->>'mode','collaborative'),

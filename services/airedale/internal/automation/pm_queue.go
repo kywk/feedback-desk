@@ -42,15 +42,20 @@ func EnqueuePM(ctx context.Context, tx pgx.Tx, org, ws, ticket string) error {
 
 type pmJob struct {
 	Lease
-	ticket, phase, execution string
+	ticket, phase, execution, issueType string
+	input                               []byte
 }
 
 func (j pmJob) lock(ctx context.Context, tx pgx.Tx) error {
 	// Same lock order as intake and cancellation, including for obsolete tasks.
-	for _, sql := range []string{
+	locks := []string{
 		"SELECT id FROM reports WHERE id=$1 FOR UPDATE",
 		"SELECT id FROM tickets WHERE id=$1 FOR UPDATE",
-	} {
+	}
+	if j.Holder == externalHolder {
+		locks[0] = "SELECT w.id FROM workspaces w JOIN tickets t ON t.workspace_id=w.id WHERE t.id=$1 FOR NO KEY UPDATE OF w"
+	}
+	for _, sql := range locks {
 		if err := tx.QueryRow(ctx, sql, j.ticket).Scan(nil); err != nil {
 			return checked(err)
 		}
@@ -77,6 +82,10 @@ func (j pmJob) manual(ctx context.Context, tx pgx.Tx) error {
 	if err := j.block(ctx, tx); err != nil {
 		return err
 	}
+	if j.Holder == externalHolder {
+		// External intake stays in human review throughout the attempt.
+		return nil
+	}
 	_, err := tx.Exec(ctx, `UPDATE tickets t SET progress='manual' FROM tasks k
  JOIN reports r ON r.id=k.ticket_id AND r.revision::text=k.source_revision AND NOT r.takeover AND r.deleted_at IS NULL
  JOIN workspaces w ON w.id=k.workspace_id AND w.state='active'
@@ -96,14 +105,27 @@ const pmIdle = ` AND NOT EXISTS (SELECT FROM task_attempts a JOIN tasks x ON x.i
 // Claim and reserve together. A crash can never leave a PM claim without
 // its original route. Once committed, only reconciliation may recover it.
 func claimPM(ctx context.Context, tx pgx.Tx) (pmJob, error) {
-	j := pmJob{Lease: Lease{Holder: "pm-worker", AttemptID: platform.NewID().String()}}
-	err := tx.QueryRow(ctx, `SELECT k.id,k.ticket_id
+	return (pmQueue{holder: "pm-worker"}).claim(ctx, tx)
+}
+
+func (w pmQueue) claim(ctx context.Context, tx pgx.Tx) (pmJob, error) {
+	j := pmJob{Lease: Lease{Holder: w.holder, AttemptID: platform.NewID().String()}}
+	from := `SELECT k.id,k.ticket_id
  FROM tasks k JOIN reports r ON r.id=k.ticket_id
  WHERE k.stage='pm' AND k.target LIKE 'pm:%' AND NOT k.write_blocked
+`
+	lock := " FOR UPDATE OF r SKIP LOCKED"
+	if w.holder == externalHolder {
+		from = `SELECT k.id,k.ticket_id FROM tasks k
+ WHERE k.stage='pm' AND k.target LIKE 'external:%' AND NOT k.write_blocked`
+		// Lock workspace before ticket and task, then refresh eligibility.
+		lock = ""
+	}
+	err := tx.QueryRow(ctx, from+`
  AND NOT EXISTS (SELECT FROM analysis_policies p WHERE (p.policy->>'maxParallel')::bigint
  <=(SELECT count(*) FROM agent_charges WHERE state='reserved'))
 `+pmIdle+`
- ORDER BY k.dispatched_at,k.id LIMIT 1 FOR UPDATE OF r SKIP LOCKED`).Scan(&j.TaskID, &j.ticket)
+ ORDER BY k.dispatched_at,k.id LIMIT 1`+lock).Scan(&j.TaskID, &j.ticket)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return pmJob{}, nil
 	}
@@ -123,7 +145,7 @@ func claimPM(ctx context.Context, tx pgx.Tx) (pmJob, error) {
 	if err != nil {
 		return pmJob{}, err
 	}
-	if err = j.allowed(ctx, tx); errors.Is(err, ErrFenced) {
+	if err = w.check(ctx, tx, &j); errors.Is(err, ErrFenced) {
 		return pmJob{}, j.manual(ctx, tx)
 	} else if err != nil {
 		return pmJob{}, err
@@ -136,7 +158,7 @@ func claimPM(ctx context.Context, tx pgx.Tx) (pmJob, error) {
 		if e != nil {
 			return e
 		}
-		if _, e = routing.Reserve(ctx, sub, j.ticket, j.AttemptID); e != nil {
+		if _, e = j.reserve(ctx, sub); e != nil {
 			return e
 		}
 		return checked(sub.QueryRow(ctx, `UPDATE task_attempts SET phase='sent_unknown'

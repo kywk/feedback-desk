@@ -101,6 +101,9 @@ func (p policy) allowed(id string) bool {
 func load(ctx context.Context, tx pgx.Tx, ticket, attempt, role string) (policy, error) {
 	p := policy{role: role}
 	if attempt != "" {
+		if issue, ok := ctx.Value(externalTypeKey{}).(string); ok {
+			return loadExternalPM(ctx, tx, ticket, attempt, issue)
+		}
 		err := tx.QueryRow(ctx, `SELECT k.stage,split_part(k.target,':',2) FROM tasks k JOIN task_attempts a ON a.task_id=k.id
  JOIN tickets t ON t.id=k.ticket_id JOIN reports r ON r.id=t.id
  WHERE a.id=$1 AND k.ticket_id=$2 FOR SHARE OF r,t,k,a`, attempt, ticket).Scan(&p.role, &p.stage)
@@ -304,4 +307,56 @@ func RoleChoices(ctx context.Context, tx pgx.Tx, ticket, role string) ([]Selecti
 		return nil, err
 	}
 	return p.choices(ctx, tx, false), nil
+}
+
+type externalTypeKey struct{}
+
+// ReserveExternalPM uses the verified tracker type for candidate filtering
+// without storing it in the journal or forwarding it to the gateway.
+func ReserveExternalPM(ctx context.Context, tx pgx.Tx, ticket, attempt, issueType string) (Selection, error) {
+	return Reserve(context.WithValue(ctx, externalTypeKey{}, issueType), tx, ticket, attempt)
+}
+
+func loadExternalPM(ctx context.Context, tx pgx.Tx, ticket, attempt, issue string) (policy, error) {
+	p := policy{role: "pm", issue: issue}
+	var tokenBudget, costBudget int64
+	err := tx.QueryRow(ctx, `SELECT ar.active_version,ar.active,ap.revision,ap.policy->'routes',
+ (ap.policy->>'maxParallel')::bigint,(ap.policy->>'tokenBudget')::bigint,
+ least((ap.policy->>'costLimit')::numeric*100000000,9223372036854775807)::bigint,
+ coalesce(ch.definition_id::text,'')
+ FROM tickets t JOIN source_refs s ON s.id=t.source_ref_id
+ JOIN source_bindings sb ON sb.id=s.binding_id AND sb.kind=s.kind AND sb.enabled AND sb.deleted_at IS NULL
+ JOIN connection_grants gr ON gr.id=sb.grant_id AND gr.revoked_at IS NULL AND gr.connection_id=sb.connection_id
+ JOIN connections cn ON cn.id=gr.connection_id AND cn.enabled
+ JOIN tasks k ON k.ticket_id=t.id AND k.stage='pm' AND NOT k.write_blocked
+ JOIN source_changes ev ON ev.id=k.id AND ev.ticket_id=t.id AND ev.binding_id=sb.id
+ AND ev.kind='analysis.requested' AND ev.source_revision=t.source_revision
+ JOIN task_attempts a ON a.task_id=k.id AND a.holder_ref='external-pm-worker'
+ JOIN workspaces w ON w.id=t.workspace_id AND w.state='active' AND w.auto_triage
+ JOIN organizations o ON o.id=t.organization_id AND o.state='active'
+ JOIN agent_rules ar ON ar.role=$3 AND ar.phase=ar.role AND ar.active_version>0
+ JOIN analysis_policies ap ON (ap.policy->>'enabled')::boolean
+ LEFT JOIN agent_choices ch ON ch.ticket_id=t.id AND ch.role=ar.role AND ch.phase=ar.phase
+ AND (ch.input_revision,ch.control_version,ch.source_revision)=(t.input_revision,t.control_version,t.source_revision)
+ WHERE t.id=$1 AND a.id=$2 AND t.control='active' AND NOT t.write_blocked
+ AND s.kind IN ('jira','gitlab') AND NOT s.external_closed AND NOT s.external_deleted
+ AND sb.config#>>'{trigger,kind}' IN ('automatic','label','command') AND sb.config @> '{"autoTriage":true}'
+ AND k.target='external:'||t.control_version||':'||ap.revision||':'||cn.row_version||':'||gr.row_version
+ AND a.attempt<=(ap.policy->>'maxAttempts')::bigint
+ AND extract(epoch FROM clock_timestamp()-k.dispatched_at)<(ap.policy->>'minutes')::numeric*60
+ AND a.phase IN ('claimed','running','sent_unknown') AND a.lease_until>clock_timestamp()
+ AND (k.round,k.input_revision,k.control_version,k.source_revision,k.binding_version)=
+ (t.round,t.input_revision,t.control_version,t.source_revision,sb.row_version)
+ AND (a.control_version,a.source_revision,a.binding_version)=(t.control_version,t.source_revision,sb.row_version)
+ AND (ch.policy_version IS NULL OR ch.policy_version=ar.active_version)
+ FOR SHARE OF ar,ap,sb,w,o,t,s,cn,gr,k,a`, ticket, attempt, p.role).Scan(&p.revision, &p.candidates, &p.analysis, &p.routes, &p.parallel, &tokenBudget, &costBudget, &p.manual)
+	if err != nil {
+		return p, unavailable(err)
+	}
+	if err := p.remaining(ctx, tx, ticket, attempt, tokenBudget, costBudget); err != nil {
+		return p, err
+	}
+
+	slices.SortFunc(p.candidates, func(a, b Candidate) int { return cmp.Compare(a.Priority, b.Priority) })
+	return p, nil
 }

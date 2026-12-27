@@ -90,7 +90,7 @@ test('私人資料依游標分頁，循環與中途撤權不交付部分內容',
 
 // Minimal Vue host for lifecycle, focus return and access revocation. Layout is covered by browser QA.
 function mount(t, component, props) {
-  const make = (tag, text = '') => ({ tag, text, children: [], props: {}, showModal() {}, focus() {}, addEventListener() {} })
+  const make = (tag, text = '') => ({ tag, text, children: [], props: {}, showModal() {}, close() {}, focus() {}, addEventListener() {} })
   const root = make('root')
   const renderer = createRenderer({
     createElement: tag => make(tag), createText: text => make('#text', text), createComment: () => make('#comment'),
@@ -110,7 +110,7 @@ function mount(t, component, props) {
   return {
     text: () => all(root).map(el => el.text).join(''),
     node: tag => all(root).find(el => el.tag === tag),
-    click: text => all(root).find(el => el.tag === 'button' && el.text === text).props.onClick(),
+    click: text => all(root).find(el => el.tag === 'button' && el.text === text).props.onClick({ currentTarget: {} }),
   }
 }
 
@@ -507,5 +507,76 @@ test('U7 外部詳情依團隊角色掛載案例與知識，撤權清除原文�
     controller.abort()
     await settle()
     assert.doesNotMatch(view.text(), /原文|知識引用|問題案例|公開回覆|來源對帳/)
+  }
+})
+
+test('U7 外部當期初判限團隊，摘要與本機接手限開發者，重驗失權即清除', async t => {
+  globalThis.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
+  t.after(() => delete globalThis.matchMedia)
+  const classification = { severity: 'S2', priority: 'P1', rationale: '合成初判', impact: '測試' }
+  const current = { ...external, progress: 'manual', inputRevision: 'i1', classification, allowedActions: ['takeover', 'close'] }
+  for (const role of ['developer', 'viewer', 'reviewer', 'reporter']) {
+    let reads = 0, analyses = 0
+    const ctx = {
+      signal, principal: { userId: crypto.randomUUID(), kind: 'human' },
+      page: role === 'reporter' ? 'reports' : 'tickets',
+      workspace: { workspaceId: crypto.randomUUID(), state: 'active', roles: [role] },
+      request: async url => {
+        if (url === path) {
+          if (++reads > 3) throw new ApiError(403)
+          return { data: current, etag: '"v"' }
+        }
+        if (url === path + '/analysis') {
+          analyses++
+          if (analyses === 2) return { data: { ticketId, inputRevision: 'i1', sourceRevision: 'r1', gaps: [] } }
+          return { data: { ticketId, inputRevision: 'i1', sourceRevision: analyses === 1 ? 'r1' : 'old', suggestedClassification: classification,
+            pm: { summary: '開發摘要' }, gaps: [] } }
+        }
+        if (url === path + '/resolution') return { data: { ticketId, cases: [], deliveries: [] }, etag: '"r"' }
+        return { data: { items: [] } }
+      },
+    }
+    const view = mount(t, Detail, { ctx, ticketId, mode: '單頁' })
+    await settle()
+    assert.equal(view.text().includes('合成初判'), role !== 'reporter')
+    assert.equal(analyses, Number(role === 'developer'))
+    assert.equal(view.text().includes('開發摘要'), role === 'developer')
+    assert.equal(view.text().includes('人工接手並停止本機 AI'), role === 'developer')
+    assert.doesNotMatch(view.text(), /人工結案|人工覆寫|啟動分析|報案驗收/)
+    if (role === 'developer') {
+      for (const message of [/尚無當期初判/, /版本已變更/]) {
+        view.click('重新讀取')
+        await settle()
+        assert.match(view.text(), message)
+        assert.doesNotMatch(view.text(), /合成初判|開發摘要/)
+      }
+      await view.click('人工接手並停止本機 AI')
+      await view.click('確認接手')
+      await settle()
+      assert.match(view.text(), /已清除/)
+      assert.doesNotMatch(view.text(), /原文|初判|開發摘要|接手/)
+    }
+  }
+})
+
+test('U7 本機接手重讀當期權限與強版本，只送一次 takeover，保留原站流程', async () => {
+  const { useBoard } = await import('./src/unified/board.ts')
+  const row = { ...external, allowedActions: ['takeover', 'close'], version: '1' }
+  for (const change of [null, { version: '2' }, { allowedActions: [] }, { sourceState: 'closed' },
+    { control: 'manual_takeover' }, { sourceRevision: 'r2' }, 'weak']) {
+    const writes = []
+    const board = useBoard({ signal, page: 'tickets', workspace: { roles: ['developer'] },
+      request: async (url, opts) => {
+        if (url === path) return { data: { ...row, ...change }, etag: change === 'weak' ? 'W/"v"' : '"fresh"' }
+        writes.push([url, opts.method, opts.body, opts.match, opts.expected])
+        return { data: { ticketId, state: 'stopping', operationId: crypto.randomUUID() } }
+      },
+    }, async () => {}, assert.fail)
+    assert.equal(board.externalTakeover(external), undefined)
+    await board.externalTakeover(row).props.onClick({ currentTarget: {} })
+    const confirm = board.drawer().children[0].children.at(-1).children.at(-1)
+    await Promise.all([confirm.props.onClick(), confirm.props.onClick()])
+    assert.deepEqual(writes, change ? [] : [[path + '/actions', 'POST', { action: 'takeover' }, '"fresh"', 202]])
+    if (!change) assert.match(board.notice.value, /AI 停止中/)
   }
 })

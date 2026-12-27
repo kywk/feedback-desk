@@ -149,7 +149,7 @@ func (q *request) visible(tid string) {
 	}
 	q.binding = e.binding.ID
 	switch q.op {
-	case "changeCaseLink", "markRead", "readTicket", "readOperation", "createTicket", "listMessages", "postMessage", "listAttachments", "downloadAttachment", "controlTicket", "reconcileOperation", "listTicketReceipts", "listTicketEvents", "listTicketJobs", "readResolution":
+	case "changeCaseLink", "markRead", "readAnalysis", "readTicket", "readOperation", "createTicket", "listMessages", "postMessage", "listAttachments", "downloadAttachment", "controlTicket", "reconcileOperation", "listTicketReceipts", "listTicketEvents", "listTicketJobs", "readResolution":
 	default:
 		require(false, 403)
 	}

@@ -163,3 +163,8 @@ func decide(raw []byte, ref string, p policy, rounds int, reassess, critical boo
 	}
 	return r
 }
+
+// Review validates the same structured evidence without permitting actions.
+func Review(raw []byte, evidence string) any {
+	return decide(raw, evidence, policy{}, 0, false, true)
+}

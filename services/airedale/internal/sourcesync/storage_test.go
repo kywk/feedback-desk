@@ -1,11 +1,19 @@
 package sourcesync
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"airedale/internal/automation"
 	"airedale/internal/platform"
 	"airedale/internal/source"
 	"airedale/internal/tracker"
@@ -111,13 +119,146 @@ func TestSourceSyncStorage(t *testing.T) {
  SELECT organization_id,workspace_id,$1,id,1,source_revision,control_version,1,'synthetic',now()+interval '1 hour' FROM tasks WHERE id=$2`, id(), task)
 		return err
 	})
-	// The synthetic binding has no authorized endpoint. Resolution must fence
-	// both the ticket and the claimed attempt without contacting a tracker.
+	// Persist the request and the task atomically. A later overlap with a
+	// history import or a retry across connections must not recreate work.
+	b.Config = []byte(`{"autoTriage":true,"trigger":{"kind":"automatic"}}`)
+	b.Grant.Version, b.Grant.GrantVersion = 1, 1
+	p, d, grant := id(), id(), id()
+	run(func(tx pgx.Tx) error {
+		exec := func(q string, args ...any) {
+			t.Helper()
+			if _, e := tx.Exec(ctx, q, args...); e != nil {
+				t.Fatal(e)
+			}
+		}
+		exec(`INSERT INTO providers(organization_id,workspace_id,id,grant_id,kind,protocol,enabled,binding_state,sync_state,dispatch_allowed,connection_version,last_success_at,catalog)
+ VALUES($1,$2,$3,$4,'managed','chat_completions',true,'active','ready',true,1,now(),'[{"alias":"testmodel","name":"testmodel","roles":["pm"],"state":"available","mode":"execution","capabilities":["text"]}]')`, org, ws, p, grant)
+		exec(`INSERT INTO agent_definitions(organization_id,workspace_id,id,provider_id,role,target,instruction_revision,capabilities)
+ VALUES($1,$2,$3,$4,'pm','testmodel',1,'{text}')`, org, ws, d, p)
+		exec(`INSERT INTO analysis_policies(organization_id,workspace_id,policy) VALUES($1,$2,$3)`, org, ws, fmt.Sprintf(`{"routes":[{"definitionId":"%s","enabled":true,"role":"pm","priority":1}],"enabled":true,"minutes":30,"mode":"collaborative","maxAttempts":2,"maxParallel":1,"tokenBudget":50000,"costLimit":"1","autoScore":8,"maxRisk":0,"maxRounds":2,"questionsPerRound":3}`, d))
+		exec(`INSERT INTO agent_budgets(organization_id,workspace_id,currency,max_tokens,max_cost,revision) VALUES($1,$2,'USD',50000,100000,1)`, org, ws)
+		exec(`INSERT INTO agent_rules(organization_id,workspace_id,role,phase,revision,draft,active_version,active) VALUES($1,$2,'pm','pm',1,'[]',1,$3)`, org, ws, fmt.Sprintf(`[{"definitionId":"%s","ticketTypes":["defect"],"dataLevel":"basic","currency":"USD","tokenLimit":16000,"costLimit":1000}]`, d))
+		if _, err := tx.Exec(ctx, "UPDATE source_bindings SET config=$1 WHERE id=$2", b.Config, b.ID); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, "SELECT row_version FROM source_bindings WHERE id=$1", b.ID).Scan(&b.Version); err != nil {
+			return err
+		}
+		i.ID = "43"
+		if _, err := apply(ctx, tx, org, ws, b, i, true); err != nil {
+			return err
+		}
+		i.ID = "44"
+		_, err := Apply(ctx, tx, org, ws, b, i)
+		return err
+	})
+	run(func(tx pgx.Tx) error {
+		for _, number := range []string{"43", "44"} {
+			i.ID = number
+			if _, err := Apply(ctx, tx, org, ws, b, i); err != nil {
+				return err
+			}
+		}
+		return tx.QueryRow(ctx, `SELECT 1 WHERE NOT EXISTS(SELECT FROM reports)
+ AND (SELECT count(*) FROM source_changes WHERE kind='analysis.requested')=1
+ AND (SELECT count(*) FROM tasks WHERE target LIKE 'external:%')=1
+ AND EXISTS(SELECT FROM tasks k JOIN source_changes e ON e.id=k.id
+ JOIN tickets t ON t.id=e.ticket_id JOIN source_refs r ON r.id=t.source_ref_id
+ WHERE r.external_id='44' AND t.progress='manual' AND e.kind='analysis.requested')`).Scan(nil)
+	})
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close(ctx)
+	var task string
+	run(func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "SELECT id FROM tasks WHERE target LIKE 'external:%'").Scan(&task)
+	})
+	output := fmt.Sprintf(`{"kind":"operation","severity":"S4","priority":"P3","confidence":0.9,"impact":"個人","rationale":"已查原單","summary":"操作問題","evidenceRefs":["report:%s:1"],"gaps":[],"missingTools":[],"risk":"R0","questions":[],"replyDraft":"請開啟設定。" }`, task)
+	var sends atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/v1/models" {
+			fmt.Fprint(w, `{"object":"list","data":[{"id":"testmodel","object":"model","owned_by":"local"}]}`)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		if r.URL.Path != "/v1/chat/completions" || !strings.Contains(string(raw), "original") || !strings.Contains(string(raw), "report:"+task+":1") || strings.Contains(string(raw), "example.test") {
+			t.Error("unexpected inference request")
+		}
+		sends.Add(1)
+		fmt.Fprintf(w, `{"model":"testmodel","choices":[{"finish_reason":"stop","message":{"role":"assistant","content":%q}}],"usage":{"prompt_tokens":30,"completion_tokens":50,"total_tokens":80}}`, output)
+	}))
+	defer server.Close()
+	t.Setenv("AIREDALE_GATEWAY_CONFIG", fmt.Sprintf(`[{"organizationId":"%s","workspaceId":"%s","grantId":"%s","kind":"managed","protocol":"chat_completions","endpoint":"%s/v1","authType":"bearer","secret":"synthetic-only","version":1,"approved":true}]`, org, ws, grant, server.URL))
+
+	// Lose the ACK after the transaction that saved the classification.
+	// This synthetic reader substitutes only the tracker, never the route,
+	// charge, gateway or result guards.
+	db := &loseAck{Database: conn}
+	reads := 0
+	read := func(_ context.Context, _ pgx.Tx, taskID string) (automation.ExternalReport, error) {
+		if taskID != task {
+			t.Fatal("unrelated task")
+		}
+		reads++
+		db.fail = reads == 3
+		return automation.ExternalReport{Title: "example@example.test", Description: "original example@example.test", IssueType: "defect"}, nil
+	}
+	if e := automation.RunExternalPM(ctx, db, scope, read); !errors.Is(e, errLostAck) {
+		t.Fatalf("expected lost ACK, reads=%d err=%v", reads, e)
+	}
+	run(func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, "SELECT 1 FROM task_attempts WHERE task_id=$1 AND phase='committed_unacked'", task).Scan(nil)
+	})
+	if e := automation.RunExternalPM(ctx, conn, scope, read); e != nil {
+		t.Fatal(e)
+	}
+	if reads != 3 || sends.Load() != 1 {
+		t.Fatalf("reads=%d sends=%d", reads, sends.Load())
+	}
+	run(func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT 1 FROM pm_results p JOIN task_attempts a ON a.id=p.attempt_id
+ JOIN agent_charges c ON c.attempt_id=a.id WHERE p.task_id=$1 AND a.phase='completed'
+ AND p.decision='handoff' AND p.result#>>'{classification,kind}'='operation'
+ AND p.result#>>'{pm,nextAction}'='handoff' AND NOT (p.result->'pm'?'replyDraft')
+ AND c.state='settled' AND c.tokens=80 AND (SELECT count(*) FROM agent_charges)=1
+ AND NOT EXISTS(SELECT FROM pm_publications) AND NOT EXISTS(SELECT FROM reports)`, task).Scan(nil)
+	})
+	// Reject a nonmatching live type before reserving. For a matching
+	// issue revoked after claim, the original dispatcher can prove no send.
+	for _, number := range []string{"45", "46"} {
+		i.ID = number
+		run(func(tx pgx.Tx) error {
+			_, e := Apply(ctx, tx, org, ws, b, i)
+			return e
+		})
+		calls := 0
+		err = automation.RunExternalPM(ctx, conn, scope, func(context.Context, pgx.Tx, string) (automation.ExternalReport, error) {
+			calls++
+			if calls > 1 {
+				return automation.ExternalReport{}, automation.ErrFenced
+			}
+			kind := "defect"
+			if number == "45" {
+				kind = "operation"
+			}
+			return automation.ExternalReport{Title: "synthetic", IssueType: kind}, nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if sends.Load() != 1 {
+		t.Fatal("unauthorized dispatch")
+	}
+	run(func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `SELECT 1 WHERE (SELECT count(*) FROM agent_charges)=2
+ AND EXISTS(SELECT FROM agent_charges c JOIN task_attempts a ON a.id=c.attempt_id
+ WHERE c.state='released' AND a.phase='not_sent' AND a.reconciliation_id IS NOT NULL)`).Scan(nil)
+	})
+	// A real resolve must fence this unapproved synthetic endpoint.
 	if err = Run(ctx, conn, scope, nil); !errors.Is(err, pgx.ErrNoRows) {
 		t.Fatalf("expected denied binding, got %v", err)
 	}
@@ -133,4 +274,18 @@ func TestSourceSyncStorage(t *testing.T) {
 		}
 		return nil
 	})
+}
+
+var errLostAck = errors.New("synthetic ACK loss")
+
+type loseAck struct {
+	platform.Database
+	fail bool
+}
+
+func (db *loseAck) BeginTx(ctx context.Context, opt pgx.TxOptions) (pgx.Tx, error) {
+	if db.fail {
+		return nil, errLostAck
+	}
+	return db.Database.BeginTx(ctx, opt)
 }

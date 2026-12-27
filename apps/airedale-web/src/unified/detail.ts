@@ -73,6 +73,10 @@ export const Detail = defineComponent({
       clear()
       cycle = new AbortController()
       const signal = cycle.signal
+      reconciliation = useBoard(p.ctx, async () => {
+        emit('changed')
+        await load(reconciliation.notice.value)
+      }, denied, signal)
       try {
         let data = await readDetail(p.ctx, p.ticketId, signal)
         signal.throwIfAborted()
@@ -123,10 +127,7 @@ export const Detail = defineComponent({
       narrow.removeEventListener('change', resize)
     })
 
-    const reconciliation = useBoard(p.ctx, async () => {
-      emit('changed')
-      await load(reconciliation.notice.value)
-    }, denied, lifetime)
+    let reconciliation: ReturnType<typeof useBoard>
 
     function body(t: Schema['TicketDetail']) {
       const signal = cycle.signal
@@ -158,6 +159,7 @@ export const Detail = defineComponent({
               h('h2', external ? sources[t.sourceKind] + ' 原單' : '報案原文'),
               external && h('p', '來源版本 ' + t.sourceRevision + ' · 結案與重開請至來源系統操作。'),
               external && !loading.value && canReconcile(p.ctx, t) && reconciliation.card(t, false).control,
+              external && !loading.value && reconciliation.externalTakeover(t),
               reconciliation.drawer(),
               h('strong', original.summary), h('p', original.description),
               original.steps && h('p', '重現步驟 · ' + original.steps),
@@ -181,7 +183,8 @@ export const Detail = defineComponent({
               team && !loading.value && h('div', { inert: !!editing.value }, [
                 developer && h(CaseLinks, links), h(KnowledgeLinks, links),
               ]),
-              !external && team && !loading.value && h('div', { inert: locked('analysis') }, [
+              team && !loading.value && (!external || (t.progress === 'manual' && t.control === 'active'
+                && ['open', 'reopened'].includes(t.sourceState))) && h('div', { inert: locked('analysis') }, [
                 h(Analysis, { ...shared, key: shared.etag, developer, onEditing: editor('analysis'),
                   onLoaded: (data?: Schema['AnalysisAnalysis']) => { if (!signal.aborted) analysis.value = data } }),
               ]),

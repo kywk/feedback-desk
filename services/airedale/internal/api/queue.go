@@ -27,6 +27,9 @@ func listDecisions(q *request) {
 		after = pos
 	}
 	items := collect[object](q, decisionRows, q.member, q.editor(), kind, after, q.limit+1)
+	if q.editor() && (kind == "" || kind == "handover") {
+		items = q.externalDecisions(items, after)
+	}
 	q.page(items, "ticketId")
 	if pos, ok := q.output["nextCursor"].(string); ok {
 		q.output["nextCursor"] = pos + "." + bind(pos)

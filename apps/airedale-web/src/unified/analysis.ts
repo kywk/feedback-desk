@@ -124,7 +124,25 @@ export const Analysis = defineComponent({
     }
 
     return () => {
-      if (hidden.value || (!p.developer && !ticket.classification && !ticket.appliedClassification)) return null
+      if (hidden.value) return null
+      if (ticket.sourceKind !== 'builtin') {
+        const current = analysis.value
+        const c = p.developer ? current?.suggestedClassification : ticket.classification
+        return h('section', { class: 'stack' }, [
+          h('h2', 'AI 初判建議'),
+          error.value ? h('p', { role: 'alert' }, error.value)
+            : p.developer && !current ? h('p', { role: 'status' }, '讀取初判中…')
+              : c ? [
+                h('strong', '建議分級 · ' + c.severity + ' · ' + c.priority),
+                h('p', c.rationale), h('p', '影響 · ' + c.impact),
+                current?.pm && h('p', 'AI 摘要 · ' + current.pm.summary),
+                current?.pm?.risk && h('p', '初判風險 · ' + current.pm.risk),
+                current?.pm?.evidenceRefs?.map(ref => h('p', '初判引用 · ' + ref)),
+                current?.gaps.map(gap => h('p', '缺證 · ' + gap)),
+              ] : h('p', '尚無當期初判，請至來源系統人工處理。'),
+        ])
+      }
+      if (!p.developer && !ticket.classification && !ticket.appliedClassification) return null
       return h('section', { class: 'stack', 'aria-label': 'AI 分析' }, [
         h('h2', 'AI 分析'),
         error.value ? h('p', { role: 'alert' }, error.value)

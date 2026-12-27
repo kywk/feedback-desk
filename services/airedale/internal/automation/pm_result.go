@@ -99,6 +99,15 @@ func (j pmJob) observe(ctx context.Context, tx pgx.Tx, scope platform.Scope, s r
  WHERE id=$1 AND phase='running' AND lease_until>clock_timestamp() RETURNING id`, id, receipt).Scan(nil)); err != nil {
 		return err
 	}
+	if j.Holder == externalHolder {
+		if r.Status != "completed" || s.Mode != "execution" {
+			r.Output = nil
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO pm_results
+ (organization_id,workspace_id,ticket_id,task_id,attempt_id,decision,result)
+ VALUES($1,$2,$3,$4,$5,'handoff',$6)`, org, ws, j.ticket, j.TaskID, id, triage.Review(r.Output, externalEvidence(j.TaskID)))
+		return err
+	}
 	if r.Status == "draft" || s.Mode == "consultation" {
 		return triage.SaveDraft(ctx, tx, org, ws, j.ticket, j.TaskID, id, r.Draft)
 	}

@@ -36,9 +36,8 @@ type receiver struct {
 	endpoint, token string
 }
 
-func newReceiver(binding string) (receiver, error) {
+func newReceiver(binding, token string) (receiver, error) {
 	origin := os.Getenv("AIREDALE_RECEIVER_URL")
-	token := os.Getenv("AIREDALE_RECEIVER_PULL_TOKEN")
 	u, err := url.Parse(origin)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || origin != "https://"+u.Host || u.User != nil || u.RawQuery != "" || u.Fragment != "" || u.Path != "" || token == "" || !deliveryID.MatchString(binding) {
 		return receiver{}, tracker.ErrDenied
@@ -105,7 +104,7 @@ func (r receiver) ack(ctx context.Context, d delivery, rid string) error {
 }
 
 func (w worker) pull(ctx context.Context, t target) error {
-	r, err := newReceiver(t.ID)
+	r, err := newReceiver(t.ID, w.tokens[t.ID])
 	if err != nil {
 		return err
 	}

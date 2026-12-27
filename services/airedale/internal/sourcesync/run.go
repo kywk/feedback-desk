@@ -20,6 +20,7 @@ type worker struct {
 	scope   platform.Scope
 	org, ws string
 	vault   *secrets.Vault
+	tokens  map[string]string
 }
 
 func lockWorkspace(ctx context.Context, tx pgx.Tx, org, ws string) error {
@@ -36,7 +37,7 @@ type target struct {
 // Run processes one sweep. Each binding, and each received event, commits
 // independently. A failure cannot advance another binding's watermark.
 func Run(ctx context.Context, db platform.Database, s platform.Scope, v *secrets.Vault) error {
-	w := worker{db, s, s.OrganizationID.String(), s.WorkspaceID.String(), v}
+	w := worker{db: db, scope: s, org: s.OrganizationID.String(), ws: s.WorkspaceID.String(), vault: v}
 	var targets []target
 	err := platform.WithScope(ctx, db, s, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `SELECT id,connection_id,coalesce(config#>>'{native,ingress}'='receiver',false) AND enabled AND deleted_at IS NULL
@@ -51,6 +52,9 @@ func Run(ctx context.Context, db platform.Database, s platform.Scope, v *secrets
 		return err
 	}
 
+	if slices.ContainsFunc(targets, func(t target) bool { return t.Receiver }) {
+		w.tokens = pullTokens(w.org, w.ws)
+	}
 	for _, t := range targets {
 		if ctx.Err() != nil {
 			return ctx.Err()

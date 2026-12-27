@@ -1,0 +1,186 @@
+const assert = require('node:assert/strict')
+
+module.exports = ({ doc, ops, compile, resolve }) => {
+  const json = item => resolve(item).content['application/json']
+  const request = id => compile(json(ops.get(id).requestBody).schema)
+  const response = (id, code = 200) => compile(json(ops.get(id).responses[code]).schema)
+  const schema = name => compile({ $ref: '#/components/schemas/' + name })
+  const valid = (check, value) => assert(check(value), JSON.stringify(check.errors))
+  const reject = (check, value) => assert(!check(value), 'Unexpectedly valid: ' + JSON.stringify(value))
+  const id = n => '01900000-0000-7000-8000-' + String(n).padStart(12, '0')
+  const at = '2026-12-27T01:00:00Z'
+  const examples = json(ops.get('createTicket').requestBody).examples
+  const direct = { ...examples.direct.value, sourceSystem: 'test', externalRef: 'run-4', attachmentIds: [id(3)] }
+  const external = examples.external.value
+  const create = request('createTicket')
+  valid(create, direct)
+  valid(create, external)
+  valid(request('createPublicTicket'), direct)
+  reject(request('createPublicTicket'), external)
+  for (const key of Object.keys(external)) {
+    reject(create, { ...direct, [key]: external[key] })
+    reject(create, { ...external, [key]: undefined })
+  }
+  for (const key of Object.keys(direct)) reject(create, { ...external, [key]: direct[key] })
+  for (const field of ['workspaceId', 'organizationId', 'actorRef', 'ticketToken', 'control']) {
+    reject(create, { ...direct, [field]: id(7) })
+  }
+  reject(create, { ...direct, summary: ' ' })
+  const rpc = report => ({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+    name: 'create_ticket', arguments: { workspaceId: id(2), idempotencyKey: 'request1', report },
+  } })
+  valid(request('reportMcp'), rpc(direct))
+  reject(request('reportMcp'), rpc(external))
+  const discovery = name => ({ jsonrpc: '2.0', id: 1, result: { tools: [{ name, inputSchema: { type: 'object' } }] } })
+  const reportReply = response('reportMcp')
+  for (const name of Object.keys(ops.get('reportMcp')['x-tools'])) valid(reportReply, discovery(name))
+  reject(reportReply, discovery('task_claim'))
+  reject(reportReply, discovery('unknown_tool'))
+  const supplement = { jsonrpc: '2.0', id: 2, method: 'tools/call', params: {
+    name: 'supplement_ticket', arguments: { workspaceId: id(2), ticketId: id(1),
+      idempotencyKey: 'supplement', ifMatch: '"i1"', body: '補充步驟' },
+  } }
+  valid(request('reportMcp'), supplement)
+  reject(request('claimMcp'), supplement)
+  const filters = ops.get('listTickets').parameters.map(resolve)
+  for (const name of ['unread', 'replyNeeded']) {
+    const filter = filters.find(p => p.in === 'query' && p.name === name)
+    assert(filter && !filter.required, name)
+    const check = compile(filter.schema)
+    valid(check, true)
+    valid(check, false)
+    reject(check, 'false')
+    reject(check, 1)
+  }
+  const claim = request('claimMcp')
+  const call = { jsonrpc: '2.0', id: 1, method: 'tools/call', params: {
+    name: 'task_claim', arguments: { taskId: id(6), operationKey: 'synthetic' },
+  } }
+  valid(claim, call)
+  reject(claim, rpc(direct))
+  reject(request('reportMcp'), call)
+  for (const { input, output } of Object.values(require('../agents/examples.json'))) {
+    valid(schema('AgentInput'), input)
+    valid(schema('AgentResult'), output)
+    reject(schema('AgentInput'), { ...input, credential: 'hidden' })
+    reject(schema('AgentResult'), { ...output, attempt_ref: '' })
+    const args = { attemptId: output.attempt_ref, leaseToken: 1, operationKey: 'submit', result: output }
+    valid(claim, { ...call, params: { name: 'task_submit', arguments: args } })
+    reject(claim, { ...call, params: { name: 'task_submit', arguments: { ...args, leaseToken: 0 } } })
+  }
+  const tag = compile(doc.components.parameters['If-Match'].schema)
+  valid(tag, '"v1"')
+  for (const bad of ['*', 'W/"v1"', 'v1', '""', '"v1", "v2"']) reject(tag, bad)
+  const conflict = { requestId: id(3), code: 'conflict', message: '內容衝突' }
+  valid(response('createTicket', 409), conflict)
+  reject(response('createTicket', 409), { ...conflict, body: direct })
+  reject(response('controlTicket', 412), conflict)
+
+  // E01. A persisted report may have zero tasks. Only an actual claim can show execution.
+  const ticketId = id(1)
+  const versions = { sourceRevision: 'r1', inputRevision: 'i1', controlVersion: 1, round: 1 }
+  const ids = { operationId: id(4), receiptId: id(5), resourceId: ticketId }
+  const receipt = { ...ids, ...versions, ticketId, displayKey: 'BUG-1', state: 'accepted' }
+  const accepted = response('createTicket', 202)
+  valid(accepted, receipt)
+  for (const key of Object.keys(receipt)) reject(accepted, { ...receipt, [key]: undefined })
+  const first = { ...receipt, ticketToken: 'synthetic', expiresAt: at }
+  valid(response('createPublicTicket', 202), first)
+  valid(response('createPublicTicket', 202), receipt)
+  reject(accepted, first)
+  const detail = response('readTicket')
+  const ticket = { ticketId, displayKey: 'BUG-1', ...versions, summary: direct.summary, original: direct,
+    sourceKind: 'builtin', sourceState: 'open', progress: 'received', control: 'active', updatedAt: at,
+    allowedActions: ['help'], waitingFor: 'team', nextStep: '等待處理', tasks: [], timeline: [] }
+  const taskId = id(6)
+  const queued = { taskId, state: 'queued', dispatchedAt: at }
+  const running = { taskId, state: 'running', executionConfirmed: true, startedAt: at }
+  valid(detail, ticket)
+  valid(detail, { ...ticket, tasks: [queued] })
+  reject(detail, { ...ticket, progress: 'analysis', tasks: [queued] })
+  const worker = response('readTask')
+  const status = { state: 'running', leaseId: id(7), executionRef: 'run-1', startedAt: at }
+  const task = { ...versions, ticketId, taskId, stage: 'triage', target: 'ticket', attempt: 1, status }
+  valid(worker, task)
+  reject(worker, { ...task, status: { ...status, leaseId: undefined } })
+  reject(detail, { ...ticket, tasks: [{ ...running, leaseToken: 'private' }] })
+  const analysis = { ...ticket, progress: 'analysis', tasks: [running], waitingFor: 'worker' }
+  valid(detail, analysis)
+  for (const k of ['startedAt', 'executionConfirmed']) reject(detail, { ...analysis, tasks: [{ ...running, [k]: undefined }] })
+  const classification = { kind: 'test', severity: 'S3', priority: 'P2', confidence: 0.8, impact: '部分使用者',
+    gaps: [], possibleMisunderstanding: false, needsAnalysis: true, rationale: '合成證據', origin: 'ai_generated' }
+  const assessed = { ...ticket, classification, publishedSummary: { text: '待查證', origin: 'ai_confirmed' } }
+  valid(detail, assessed)
+  reject(detail, { ...assessed, publishedSummary: { text: '缺標示' } })
+  reject(detail, { ...assessed, privateDraft: 'hidden' })
+  reject(detail, { ...ticket, sourceKind: 'jira' })
+  valid(request('supplementTicket'), { body: '補充步驟' })
+  reject(request('supplementTicket'), { body: '補充', inputRevision: 'i2' })
+  for (const outcome of ['help', 'resolved', 'unresolved']) valid(request('acceptTicket'), { outcome })
+  reject(request('acceptTicket'), { outcome: 'expired' })
+
+  // E06. A stop request is not a stop receipt. A delayed result cannot reopen dispatch.
+  const blocked = { ...ticket, control: 'awaiting_human', progress: 'manual', controlVersion: 2, allowedActions: [] }
+  const stopping = { taskId, state: 'stopping', blocked: true }
+  const stopped = { taskId, state: 'stopped', blocked: true, stopReceiptId: id(8), releaseReceiptId: id(9) }
+  valid(detail, { ...blocked, tasks: [stopping] })
+  valid(detail, { ...blocked, control: 'manual_takeover', tasks: [stopped] })
+  for (const task of [running, queued, { ...stopped, stopReceiptId: undefined }, { ...stopped, releaseReceiptId: undefined }]) {
+    reject(detail, { ...blocked, tasks: [task] })
+  }
+  for (const action of ['retry', 'return_ai', 'analyze']) reject(detail, { ...blocked, tasks: [stopping], allowedActions: [action] })
+  valid(request('controlTicket'), { action: 'takeover' })
+  reject(request('controlTicket'), { action: 'approve', planId: id(7) })
+  valid(request('cancelTask'), { reason: '接手' })
+  const action = { ...ids, ticketId, ...versions, controlVersion: 2, state: 'stopping', control: 'awaiting_human' }
+  valid(response('acceptTicket', 202), action)
+  const cancel = response('cancelTask', 202)
+  for (const state of ['stopping', 'reconciling']) {
+    valid(cancel, { ...action, state, control: 'paused' })
+    reject(cancel, { ...action, state, control: 'active' })
+  }
+  for (const state of ['accepted', 'recorded', 'stopped']) {
+    reject(cancel, { ...action, state, control: 'active' })
+    reject(cancel, { ...action, state, control: 'paused' })
+  }
+  valid(response('postMessage', 202), { ...action, state: 'accepted', control: 'active' })
+
+  // E12. Check recovery evidence at the API and event boundaries.
+  const operation = response('readOperation')
+  const record = { ...ids, actorRef: 'worker', action: 'publish', updatedAt: at, state: 'reconciling' }
+  reject(operation, record)
+  const envelope = { schemaVersion: '1.0', eventId: id(10), organizationId: id(11), workspaceId: id(12),
+    bindingId: id(13), externalId: '17', occurredAt: at }
+  const source = { ...envelope, kind: 'comment.created', sourceRevision: 'r2', commentId: 'c1' }
+  valid(schema('SourceEvent'), source)
+  reject(schema('SourceEvent'), { ...source, kind: 'ticket.created' })
+  reject(schema('SourceEvent'), { ...source, bindingId: undefined })
+  const event = { ...envelope, ...versions, ticketId, operationId: ids.operationId, receiptId: ids.receiptId }
+  const workflow = schema('WorkflowEvent')
+  valid(workflow, { ...event, kind: 'ticket.accepted' })
+  reject(workflow, { ...event, kind: 'ticket.accepted', schemaVersion: '0.9' })
+  for (const phase of ['claimed', 'sent_unknown', 'stopping', 'committed_unacked']) {
+    const recovery = { phase, retryAllowed: false }
+    if (phase === 'committed_unacked') {
+      reject(operation, { ...record, recovery })
+      recovery.replayReceiptId = ids.receiptId
+    }
+    const state = phase === 'committed_unacked' ? 'recorded' : 'reconciling'
+    valid(operation, { ...record, state, recovery })
+    valid(workflow, { ...event, kind: 'operation.recovered', recovery })
+    reject(operation, { ...record, state, recovery: { ...recovery, retryAllowed: true } })
+    const incompatible = phase === 'committed_unacked' ? ['pending', 'reconciling'] : ['recorded']
+    for (const other of [...incompatible, 'accepted', 'failed']) {
+      reject(operation, { ...record, state: other, recovery })
+    }
+  }
+  const safe = { phase: 'released', reconciliationId: id(14), retryAllowed: true,
+    stopReceiptId: id(8), releaseReceiptId: id(9) }
+  reject(operation, { ...record, recovery: safe })
+  valid(operation, { ...record, state: 'failed', recovery: safe })
+  reject(schema('Recovery'), { ...safe, reconciliationId: undefined })
+  const notify = compile(json(doc.webhooks.ticketStatus.post.requestBody).schema)
+  const notice = { eventId: id(10), ticketId, displayKey: 'BUG-1', visibleRevision: 'r1', occurredAt: at }
+  valid(notify, notice)
+  for (const field of ['ticketToken', 'body', 'leaseToken', 'organizationId']) reject(notify, { ...notice, [field]: 'private' })
+}

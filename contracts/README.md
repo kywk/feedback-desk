@@ -1,4 +1,8 @@
-# V1 跨專案契約
+# Airedale V1.0 契約
+
+U1-01 唯一目標為[整併契約](unified/README.md)與[OpenAPI 3.1](unified/openapi.yaml)。新版只產生 `@airedale/airedale-client/unified`，兩個既有套件根入口凍結於 `253adb7`。根目錄執行 `node contracts/verify.cjs` 驗證歷史回歸及新版正反例。所有 U 版操作均待服務實作。
+
+## 舊版跨專案契約回歸索引
 
 R0 定義核心交付邊界。實作與實機驗收仍待各波完成。此處的版本只適用新版，不接受舊格式。R1 將 ajv 8、ajv-formats、yaml 2 固定為開發依賴。根目錄執行 `node contracts/verify.cjs`，檢查 YAML、操作識別、路徑參數、JSON Schema 編譯、正反例及跨模式誤用。這不涵蓋完整 OpenAPI 規範驗證、身分、狀態競態或實站通訊。
 

@@ -1,0 +1,11690 @@
+// Generated from contracts/unified/openapi.yaml. Do not edit.
+// SHA-256: f7d1be1bd41f3d2aae15a6e5972bc53e2177a4a94219392e9218e574564e07ba
+export interface paths {
+    "/api/v1/workspaces/{workspaceId}/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 逐單驗工作區與來源後才篩選分頁。條件取交集，status 為標準化狀態，依 updatedAt 降冪及 ticketId 排序，游標綁定身分、工作區及條件 */
+        get: operations["listTickets"];
+        put?: never;
+        /**
+         * 建立原單或接入外部原單
+         * @description 內建單由本人建立，無 AI 仍受理。外部 connectionId 為工作區綁定，須逐單重讀核對 externalId、sourceRevision 與來源授權。失敗不得另建。重送按工作區、主體、操作及目標查原收據，內容或版本衝突回 409。
+         */
+        post: operations["createTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 讀取授權工單
+         * @description 限本人單或有來源與工作區授權的成員，只回授權投影。原文與已發布分析分離。
+         */
+        get: operations["readTicket"];
+        put?: never;
+        post?: never;
+        /** 管理員軟刪並保留同步標記 */
+        delete: operations["deleteTicket"];
+        options?: never;
+        head?: never;
+        /** 本人或獲授權團隊更新原單，保留最初原文 */
+        patch: operations["updateTicket"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 每頁重驗，排除收回、未發布及無權讀取的內部留言 */
+        get: operations["listMessages"];
+        put?: never;
+        /**
+         * 新增留言或內部討論
+         * @description 依來源授權回覆，公開留言禁止私人附件。內部留言無私密通道只留工作台。有效補件使用 supplementTicket。
+         */
+        post: operations["postMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/acceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 原單驗收紀錄 */
+        get: operations["listAcceptances"];
+        put?: never;
+        /**
+         * 報案人確認解決、異議重開或要求人工。help 先封鎖再取消，停止前不可重派。
+         * @description 限有權報案人。resolved 依來源權限結案，unresolved 或 help 保留後續處理。外部單以原站狀態為準。
+         */
+        post: operations["acceptTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 指派不解鎖。接手先阻寫再取消。交回與重試須停止、回收、對帳及重驗。方案決策限真人 Reviewer。
+         * @description 開發人員指派不停止 AI。接手、取消或關單立即封鎖舊寫入，任務確認停止前維持 stopping。交回須重驗來源、輸入與政策。close、reopen 限內建單，重開新輪。reconcile 只對帳。核准或退回限人員審查者，重驗方案、政策、輸入及各庫基底。 reconcile 重讀原單，單一外送結果改用 reconcileOperation。
+         */
+        post: operations["controlTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tasks/{taskId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 取得任務執行狀態
+         * @description 依關聯工單重驗可見性。
+         */
+        get: operations["readTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tasks/{taskId}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 先提升控制版本並阻寫，發出取消不等於已停止。
+         * @description 限有權開發人員。回 202 只表示取消意圖已落盤，先封鎖再取消，以 readTask 查證停止及回收。
+         */
+        post: operations["cancelTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 限管理員，列出本區授權綁定及同步健康 */
+        get: operations["listSources"];
+        put?: never;
+        /** 工作區管理員依連線與專案授權建立外部綁定。回寫與同步不得超過 grant 及即時來源權限。回傳綁定 ID，通知模式附 Webhook URL */
+        post: operations["createSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/sources/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理員查綁定，未同步省略 lastSyncAt */
+        get: operations["readSource"];
+        /** 管理員變更設定或停用外部綁定。停用、縮權立即阻止舊寫入，禁止替換原站與專案 */
+        put: operations["updateSource"];
+        post?: never;
+        /** 管理員撤銷外部綁定並停止工作，保留歷史 */
+        delete: operations["deleteSource"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/sources/{connectionId}/imports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 管理員指定外部歷史區間，含起不含迄，僅登記匯入，不觸發分析 */
+        post: operations["importSource"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/workbench": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 僅限工作區成員，缺 AI 仍可人工處理 */
+        get: operations["readWorkbench"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/workbench/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 僅列本人可見來源供篩選，排除管理設定 */
+        get: operations["listVisibleSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 限授權團隊，依時間追蹤去重事件、有效版本與操作 */
+        get: operations["listTicketEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 限授權團隊，查延遲、重試、租約及隔離，不回租約憑證 */
+        get: operations["listTicketJobs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/receipts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 限授權團隊，追蹤操作及 Outbox，結果不明先對帳，禁止盲目重送 */
+        get: operations["listTicketReceipts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/operations/{operationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按操作 ID 查收據。先驗原目標與操作人權限，失權或不可見回 404 */
+        get: operations["readOperation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/local": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 本機人員登入 */
+        post: operations["loginLocal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 建立短效登入交易，綁定瀏覽器、state、nonce 與 PKCE */
+        post: operations["startOidc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 單次驗證交易、簽發者、受眾與主體，不依名稱或信箱合併 */
+        post: operations["finishOidc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查目前身分 */
+        get: operations["readPrincipal"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查目前登入身分與工作階段版本 */
+        get: operations["readSession"];
+        put?: never;
+        post?: never;
+        /** 撤銷目前工作階段 */
+        delete: operations["logout"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出可見組織 */
+        get: operations["listOrganizations"];
+        put?: never;
+        /** 平台管理員建立組織 */
+        post: operations["createOrganization"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 讀取可見組織 */
+        get: operations["readOrganization"];
+        /** 平台管理員更名或啟停組織 */
+        put: operations["updateOrganization"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 組織管理員新增本機一般成員 */
+        post: operations["createLocalUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織管理員列出成員 */
+        get: operations["listOrganizationMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/members/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 讀取成員或待加入者的資格與版本 */
+        get: operations["readOrganizationMember"];
+        /** 組織管理員設定成員，保留最後一位管理員 */
+        put: operations["putOrganizationMember"];
+        post?: never;
+        /** 組織管理員移除成員，保留最後一位管理員 */
+        delete: operations["removeOrganizationMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 工作區管理員列出成員 */
+        get: operations["listWorkspaceMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/members/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 讀取成員或待加入者的資格與版本 */
+        get: operations["readWorkspaceMember"];
+        /** 工作區管理員設定成員，保留最後一位管理員 */
+        put: operations["putWorkspaceMember"];
+        post?: never;
+        /** 工作區管理員移除成員，保留最後一位管理員 */
+        delete: operations["removeWorkspaceMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/service-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織管理員列出服務帳號 */
+        get: operations["listServiceAccounts"];
+        put?: never;
+        /** 組織管理員建立受限服務成員 */
+        post: operations["createServiceAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/service-accounts/{userId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織管理員查服務帳號 */
+        get: operations["readServiceAccount"];
+        /** 組織管理員啟停服務帳號，停用立即撤權 */
+        put: operations["updateServiceAccount"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/workspaces": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出可進入的工作區 */
+        get: operations["listWorkspaces"];
+        put?: never;
+        /** 組織管理員建立工作區，選用同組織範本快照，逐項重建授權 */
+        post: operations["createWorkspace"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 切換時重新驗權，回傳當前角色、政策及缺項 */
+        get: operations["readWorkspace"];
+        /** 組織管理員更名或啟停工作區 */
+        put: operations["updateWorkspace"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/external-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出本人已驗證的來源帳號 */
+        get: operations["listExternalAccounts"];
+        put?: never;
+        /** 本人提交來源證明，依已授權連線的實例與穩定帳號驗證後綁定 */
+        post: operations["bindExternalAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/external-accounts/{accountId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 讀取本人綁定 */
+        get: operations["readExternalAccount"];
+        put?: never;
+        post?: never;
+        /** 解除本人綁定並撤權 */
+        delete: operations["unbindExternalAccount"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出本人或受管服務的 Token 中繼資料 */
+        get: operations["listTokens"];
+        put?: never;
+        /** 本人或管理員為受管服務簽發，限制用途、角色及效期，只顯示一次 */
+        post: operations["issueToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tokens/{tokenId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查 Token 狀態 */
+        get: operations["readToken"];
+        put?: never;
+        post?: never;
+        /** 立即撤銷本人或受管服務的 Token */
+        delete: operations["revokeToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出組織內可用的範本版本 */
+        get: operations["listTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/templates/{templateId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 讀取不可變政策快照 */
+        get: operations["readTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/connections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織管理員列出共用與專屬連線 */
+        get: operations["listConnections"];
+        put?: never;
+        /** 組織管理員建立核准端點，專屬工作區與密鑰須同組織 */
+        post: operations["createConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/connections/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織管理員查連線健康度 */
+        get: operations["readConnection"];
+        /** 組織管理員更新連線，變更實例須重新授權 */
+        put: operations["updateConnection"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/connections/{connectionId}/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 組織管理員唯讀探測核准端點，AI 連線回傳 version、checks，禁止派工與建案 */
+        post: operations["probeConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/connection-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理員查本工作區獨立資源與動作範圍 */
+        get: operations["listConnectionGrants"];
+        put?: never;
+        /** 組織管理員授予同組織連線，專屬連線限指定工作區 */
+        post: operations["grantConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/connection-grants/{grantId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 管理員查本工作區單一授權 */
+        get: operations["readConnectionGrant"];
+        put?: never;
+        post?: never;
+        /** 組織管理員撤權並阻止舊工作寫入 */
+        delete: operations["revokeConnectionGrant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織管理員查密鑰版本 */
+        get: operations["listSecrets"];
+        put?: never;
+        /** 組織管理員建立內建加密或外部管理密鑰 */
+        post: operations["createSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/secrets/{secretId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 組織管理員查單一密鑰版本 */
+        get: operations["readSecret"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/secrets/{secretId}/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 組織管理員輪替同一供應者的憑證並保留舊版解密能力 */
+        post: operations["rotateSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/master-key": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 平台管理員查內建主金鑰版本 */
+        get: operations["readMasterKey"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/master-key/rotate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 平台管理員切換至受控金鑰版本，保留舊版解密能力 */
+        post: operations["rotateMasterKey"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 工作區管理員發布純政策範本，同名新增版本 */
+        post: operations["createTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 以來源及協定登記，須符合授權的連線類型 */
+        post: operations["registerAgentProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/binding": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 明示啟用或停用，僅 Corgi 可指定母案及建立子案 */
+        post: operations["setAgentBinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 合併同範圍同步，失敗保留最後成功快照 */
+        post: operations["syncAgentCatalog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-providers/{providerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查詢提供者、綁定及最近同步狀態 */
+        get: operations["readAgentProvider"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查詢可見助手，快照不授予派工權 */
+        get: operations["listAgentCatalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 取得指定角色階段的生效版或草稿 */
+        get: operations["readAgentRules"];
+        put?: never;
+        /** 儲存角色草稿，回傳草稿版本 */
+        post: operations["saveAgentRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-rules/activate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 核對版本、權限、能力與唯一順位，原子發布整組候選 */
+        post: operations["activateAgentRules"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/agent-selection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出工單目前可人工指定的助手，ETag 為工單版本 */
+        get: operations["listTicketAgents"];
+        put?: never;
+        /** 人工指定仍須通過政策及外送重驗 */
+        post: operations["selectTicketAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-trials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 明示確認後執行合成範例，禁止正式寫入與建立 MR */
+        post: operations["startAgentTrial"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tasks/{taskId}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查詢去敏事件及待處理動作 */
+        get: operations["listAgentEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-usage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 分列每次嘗試的用量及幣別 */
+        get: operations["listAgentUsage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 僅回有權查看的去敏稽核紀錄 */
+        get: operations["listAgentAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 限授權來源依序續讀，排除內部內容與草稿 */
+        get: operations["readChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/public/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 限已開放入口，依伺服器設定綁定工作區與產品，限流簽發單次報案及暫存上傳 Bearer */
+        post: operations["startPublicReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/public/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 限短效報案階段，原子認領本人附件，限單憑證只發一次
+         * @description 產品與工作區由入口固定，若提供 productId 必須一致。重送先重驗交易，僅首次回限單 Bearer。
+         */
+        post: operations["createPublicTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/read-position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 只推進本人已讀至已取得的活動時間 */
+        put: operations["markRead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/handoffs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 限團隊查閱交接紀錄 */
+        get: operations["listHandoffs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/messages/{commentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 同編輯權限，交易內同步封鎖附件 */
+        delete: operations["withdrawMessage"];
+        options?: never;
+        head?: never;
+        /** 團隊管理團隊留言，客戶限本人 */
+        patch: operations["editMessage"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 限本人暫存，回傳短效上傳授權與初始 ETag */
+        post: operations["startUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 上傳者查詢處理狀態與版本 */
+        get: operations["readUpload"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/attachments/{attachmentId}/content": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 上傳者出示限次授權並傳送原始位元組，回傳新版 ETag */
+        put: operations["uploadContent"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/attachments/{attachmentId}/complete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 核對大小、類型與 SHA-256，僅 available 可認領 */
+        post: operations["completeUpload"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/attachments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 逐次驗權，排除收回附件及未獲授權的草稿 */
+        get: operations["listAttachments"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/attachments/{attachmentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 每次核對原單、父留言或草稿可見性，失效回 404 */
+        get: operations["downloadAttachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/drafts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 團隊審閱待發布草稿 */
+        get: operations["listDrafts"];
+        put?: never;
+        /** 團隊建立私有草稿，附件一併隔離 */
+        post: operations["createDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/drafts/{draftId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 團隊編輯未發布草稿與附件 */
+        put: operations["updateDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/drafts/{draftId}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 團隊限一次發布成公開留言或捨棄並封鎖附件 */
+        post: operations["actOnDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/inspection/tickets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 限 inspection:read，逐單驗權並稽核，不含本文 */
+        get: operations["inspectTickets"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/inspection/tickets/{ticketId}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 限 inspection:reply 管理留言或 inspection:confirm 請求確認，使用巡檢列 etag 並稽核 */
+        post: operations["inspectTicketAction"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/mcp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 僅 Airedale mcp 範圍，工具另驗對應操作權，留言固定公開，文字結果為對應 API JSON，讀單附 etag */
+        post: operations["reportMcp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/webhooks/jira/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 收取原生通知，先驗證原始內容 */
+        post: operations["receivejira"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/webhooks/gitlab/{connectionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 收取原生通知，先驗證原始內容 */
+        post: operations["receivegitlab"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{connectionId}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 內網按連線取得最早一批尚未確認的通知 */
+        get: operations["pullDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{connectionId}/deliveries/{deliveryId}/ack": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 驗證內網服務身分，持久化後逐件確認 */
+        post: operations["ackDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{connectionId}/deliveries/{deliveryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 限本綁定維運者，讀取狀態與強版本，不發租約 */
+        get: operations["readDelivery"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{connectionId}/deliveries/{deliveryId}/quarantine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 隔離未確認且無有效租約的通知 */
+        post: operations["quarantineDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/connections/{connectionId}/deliveries/{deliveryId}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 重播未到期隔離件，保留事件識別 */
+        post: operations["replayDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查詢工作區角色與實例 */
+        get: operations["listAgentRegistry"];
+        put?: never;
+        /** 定義角色與指令版本 */
+        post: operations["defineAgent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查詢角色設定 */
+        get: operations["readAgentDefinition"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agents/{id}/pairings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 首次簽發短效配對碼 */
+        post: operations["issueAgentPairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agent-pairings/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 一次交換實例憑證 */
+        post: operations["exchangeAgentPairing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-instances/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查詢執行實例 */
+        get: operations["readAgentInstance"];
+        put?: never;
+        post?: never;
+        /**
+         * 撤銷實例並阻擋在途寫入
+         * @description 封鎖憑證並對未結束任務記錄取消意圖，後續由工作程序對帳。
+         */
+        delete: operations["revokeAgentInstance"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/analysis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 讀取目前輸入的分析、能力缺口與審查歷史 */
+        get: operations["readAnalysis"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/analysis-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查詢工作區初判及修復政策，缺能力時顯示人工退路 */
+        get: operations["readAnalysisPolicy"];
+        /** 發布新版或停用分析 */
+        put: operations["replaceAnalysisPolicy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/repositories": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出工作區程式庫與有效規則 */
+        get: operations["listRepositories"];
+        put?: never;
+        /** 登記已核准的來源與首版規則 */
+        post: operations["createRepository"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/repositories/{repositoryId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 讀取單庫設定 */
+        get: operations["readRepository"];
+        /** 更新設定與規則，全部拒絕即停用 */
+        put: operations["replaceRepository"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 依原單權限查驗證及案例 */
+        get: operations["readResolution"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/case-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 逐單重驗後關聯或解除案例 */
+        post: operations["changeCaseLink"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/verifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 核對部署版本與驗證證據 */
+        post: operations["verifyDeployment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 邀請報案人驗收 */
+        post: operations["inviteAcceptance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/supplements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 有效補件提升輸入版本，阻擋舊結果及核准 */
+        post: operations["supplementTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/operations/{operationId}/reconcile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 只查核送出、停止與回收證據，不重派 */
+        post: operations["reconcileOperation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/subscriptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 僅允許核准且已驗證端點 */
+        post: operations["createSubscription"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查詢本人訂閱 */
+        get: operations["readSubscription"];
+        put?: never;
+        post?: never;
+        /** 撤權立即停送 */
+        delete: operations["revokeSubscription"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 查詢隔離通知及版本 */
+        get: operations["listNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}/notifications/{eventId}/replay": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 使用通知清單版本，重驗後沿用事件 ID */
+        post: operations["replayNotification"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/knowledge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 只取仍有權的已確認版本 */
+        get: operations["searchKnowledge"];
+        put?: never;
+        /** 登記候選來源 */
+        post: operations["proposeKnowledge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/knowledge/{knowledgeId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 候選限審閱者 */
+        get: operations["readKnowledge"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/knowledge/{knowledgeId}/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 重驗出處及版本 */
+        post: operations["reviewKnowledge"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/cases": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 逐單重驗，關聯不授權 */
+        get: operations["listCases"];
+        put?: never;
+        /** 同區可見原單人工確認 */
+        post: operations["createCase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 只顯示授權待辦 */
+        get: operations["listDecisions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 任務狀態獨立於工單進度 */
+        get: operations["listTasks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 確認與逾期分列，缺值回 null */
+        get: operations["readReport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 僅去敏事件 */
+        get: operations["readAudit"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/budget": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 工作區額度，依操作收據去重 */
+        get: operations["readBudget"];
+        /** 工作區額度，依操作收據去重 */
+        put: operations["replaceBudget"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 保留政策與清理。使用 readRetention 取得版本，執行前重驗保留清單 */
+        get: operations["readRetention"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/retention/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 保留政策與清理。使用 readRetention 取得版本，執行前重驗保留清單 */
+        put: operations["setRetention"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/retention/organization-policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 保留政策與清理。使用 readRetention 取得版本，執行前重驗保留清單 */
+        put: operations["setOrganizationRetention"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/retention/hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** 保留政策與清理。使用 readRetention 取得版本，執行前重驗保留清單 */
+        put: operations["holdResource"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/retention/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 保留政策與清理。使用 readRetention 取得版本，執行前重驗保留清單 */
+        post: operations["previewCleanup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/retention/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 保留政策與清理。使用 readRetention 取得版本，執行前重驗保留清單 */
+        post: operations["executeCleanup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/claims": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 領件 MCP 與 Bridge 限配對實例，工具逐次核對嘗試及租約。配對走 exchangeAgentPairing。 */
+        post: operations["claimMcp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/cleanup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 僅登記待查證的停止與回收參照，不提供讀取權或直接重派 */
+        post: operations["reportCleanup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/routes/{routeId}/retention": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Receiver 限獲授路由維運者，使用該路由保留政策版本 */
+        get: operations["readRetentionForReceiver"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/routes/{routeId}/retention/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Receiver 限獲授路由維運者，使用該路由保留政策版本 */
+        put: operations["setRetentionForReceiver"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/routes/{routeId}/retention/hold": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Receiver 限獲授路由維運者，使用該路由保留政策版本 */
+        put: operations["holdResourceForReceiver"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/routes/{routeId}/retention/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receiver 限獲授路由維運者，使用該路由保留政策版本 */
+        post: operations["previewCleanupForReceiver"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/ops/v1/routes/{routeId}/retention/execute": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Receiver 限獲授路由維運者，使用該路由保留政策版本 */
+        post: operations["executeCleanupForReceiver"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export interface webhooks {
+    ticketStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 簽章涵蓋時間戳與原始本文，核對時間窗後按事件去重並回查。 */
+        post: operations["notifyTicketStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+}
+export interface components {
+    schemas: {
+        LocalLogin: {
+            login: string;
+            password: string;
+        };
+        OidcStart: {
+            /** Format: uuid */
+            providerId: string;
+        };
+        OidcChallenge: {
+            /** Format: uri */
+            authorizationUrl: string;
+            state: string;
+        };
+        OidcCallback: {
+            code: string;
+            state: string;
+        };
+        Session: {
+            accessToken: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: uuid */
+            userId: string;
+        };
+        Principal: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            /** @enum {string} */
+            kind: "human" | "service";
+            platformAdmin: boolean;
+            issuer?: string;
+            subject?: string;
+        };
+        OrganizationInput: {
+            slug: string;
+            name: string;
+        };
+        Organization: {
+            /** Format: uuid */
+            organizationId: string;
+            slug: string;
+            name: string;
+            /** @enum {string} */
+            state: "active" | "disabled";
+        };
+        UpdateOrganization: {
+            name: string;
+            /** @enum {string} */
+            state: "active" | "disabled";
+        };
+        OrganizationMembership: {
+            /** @enum {string} */
+            role: "organization_admin" | "member";
+            /** @enum {string} */
+            state: "active" | "disabled";
+        };
+        OrganizationMember: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            /** @enum {string} */
+            kind: "human" | "service";
+            /** @enum {string} */
+            role: "organization_admin" | "member";
+            /** @enum {string} */
+            state: "active" | "disabled";
+        };
+        LocalUser: {
+            login: string;
+            password: string;
+            displayName: string;
+        };
+        ServiceAccountInput: {
+            displayName: string;
+        };
+        ServiceAccount: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            /** @enum {string} */
+            state: "active" | "disabled";
+        };
+        AccountState: {
+            /** @enum {string} */
+            state: "active" | "disabled";
+        };
+        WorkspaceInput: {
+            slug: string;
+            name: string;
+            /** Format: uuid */
+            templateId?: string;
+            publicReporting?: boolean;
+            /** Format: uuid */
+            defaultProductId?: string;
+            /** @default true */
+            autoTriage: boolean;
+            confirmationPolicy?: {
+                /**
+                 * @default [
+                 *       3,
+                 *       7
+                 *     ]
+                 */
+                reminderDays: number[];
+                /** @default 14 */
+                expireAfterDays: number | null;
+            };
+        };
+        WorkspaceSummary: {
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            organizationId: string;
+            name: string;
+            slug: string;
+            /** @enum {string} */
+            state: "active" | "disabled";
+        };
+        Workspace: {
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            organizationId: string;
+            name: string;
+            slug: string;
+            /** @enum {string} */
+            state: "active" | "disabled";
+            roles: ("workspace_admin" | "developer" | "reviewer" | "viewer" | "reporter")[];
+            /** Format: uuid */
+            templateId?: string;
+            defaults?: components["schemas"]["TemplateDefaults"];
+            missing: ("credentials" | "grants" | "members" | "sources" | "repositories" | "agents" | "verification")[];
+            publicReporting?: boolean;
+            /** Format: uuid */
+            defaultProductId?: string;
+            /** @default true */
+            autoTriage: boolean;
+            confirmationPolicy?: {
+                /**
+                 * @default [
+                 *       3,
+                 *       7
+                 *     ]
+                 */
+                reminderDays: number[];
+                /** @default 14 */
+                expireAfterDays: number | null;
+            };
+        };
+        UpdateWorkspace: {
+            name: string;
+            /** @enum {string} */
+            state: "active" | "disabled";
+            publicReporting?: boolean;
+            /** Format: uuid */
+            defaultProductId?: string;
+            /** @default true */
+            autoTriage: boolean;
+            confirmationPolicy?: {
+                /**
+                 * @default [
+                 *       3,
+                 *       7
+                 *     ]
+                 */
+                reminderDays: number[];
+                /** @default 14 */
+                expireAfterDays: number | null;
+            };
+        };
+        Membership: {
+            roles: ("workspace_admin" | "developer" | "reviewer" | "viewer" | "reporter")[];
+        };
+        Member: {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            roles: ("workspace_admin" | "developer" | "reviewer" | "viewer" | "reporter")[];
+        };
+        ExternalVerification: {
+            /** Format: uuid */
+            connectionId: string;
+            externalUserId: string;
+            proof: string;
+        };
+        ExternalAccount: {
+            /** Format: uuid */
+            accountId: string;
+            /** Format: uuid */
+            userId: string;
+            instanceKey: string;
+            externalUserId: string;
+            /** Format: date-time */
+            verifiedAt: string;
+        };
+        IssueToken: {
+            /** Format: uuid */
+            userId: string;
+            /** @enum {string} */
+            kind: "api" | "cli";
+            scopes: ("tickets:read" | "tickets:write")[];
+            /** Format: date-time */
+            expiresAt: string;
+        } | {
+            /** Format: uuid */
+            userId: string;
+            /** @enum {string} */
+            kind: "service";
+            scopes: ("tickets:read" | "tickets:write")[];
+            /** Format: date-time */
+            expiresAt: string;
+        } | {
+            /** Format: uuid */
+            userId: string;
+            /** @enum {string} */
+            kind: "inspection";
+            scopes: "inspection:write"[];
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        Token: {
+            /** Format: uuid */
+            tokenId: string;
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            userId: string;
+            /** @enum {string} */
+            kind: "api" | "cli";
+            scopes: ("tickets:read" | "tickets:write")[];
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            revokedAt?: string;
+        } | {
+            /** Format: uuid */
+            tokenId: string;
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            userId: string;
+            /** @enum {string} */
+            kind: "service";
+            scopes: ("tickets:read" | "tickets:write")[];
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            revokedAt?: string;
+        } | {
+            /** Format: uuid */
+            tokenId: string;
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            userId: string;
+            /** @enum {string} */
+            kind: "inspection";
+            scopes: "inspection:write"[];
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            revokedAt?: string;
+        };
+        IssuedToken: {
+            metadata: components["schemas"]["Token"];
+            accessToken: string;
+        };
+        TemplateRoute: {
+            /** @enum {string} */
+            role: "pm" | "rd" | "reviewer" | "qa";
+            /** @enum {string} */
+            mode: "hosted_llm" | "mcp_bridge" | "external_a2a" | "corgi_a2a";
+        };
+        TemplateDefaults: {
+            routes: components["schemas"]["TemplateRoute"][];
+            analysisTriggers: ("type" | "label" | "command" | "manual")[];
+            minimumConfidence: number;
+            /** @enum {string} */
+            riskCeiling: "low" | "medium" | "high";
+            repositorySelection: ("module" | "keyword" | "dependency" | "manual")[];
+            /** @description 僅允許通過政策檢查、不含憑證的建置指令，不授予執行權 */
+            buildCommands: string[];
+            /** @description 僅允許通過政策檢查、不含憑證的測試指令，不授予執行權 */
+            testCommands: string[];
+            /** @enum {string} */
+            repair: "disabled" | "proposal" | "isolated";
+            /** @enum {string} */
+            mergeRequest: "disabled" | "draft" | "review";
+            notifications: ("question" | "review" | "failure" | "completion")[];
+        };
+        TemplateInput: {
+            name: string;
+            defaults: components["schemas"]["TemplateDefaults"];
+        };
+        Template: {
+            /** Format: uuid */
+            templateId: string;
+            name: string;
+            version: number;
+            defaults: components["schemas"]["TemplateDefaults"];
+        };
+        ConnectionInput: {
+            /** @enum {unknown} */
+            authScheme?: "bearer" | "api_key";
+            name: string;
+            /** @enum {string} */
+            kind: "jira" | "gitlab" | "git" | "llm" | "mcp" | "bridge" | "corgi" | "a2a" | "whippet";
+            /** Format: uri */
+            endpoint: string;
+            /**
+             * Format: uuid
+             * @description 同組織的密鑰 ID，不接受原文或外部管理路徑
+             */
+            secretRef: string;
+            /** Format: uuid */
+            privateWorkspaceId?: string;
+        };
+        Connection: {
+            /** @enum {unknown} */
+            authScheme?: "bearer" | "api_key";
+            version?: number;
+            checks?: {
+                /** @enum {unknown} */
+                transport: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                identity: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                discover: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                invoke: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                read: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                cancel: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                createSubproject: "allowed" | "denied" | "unknown" | "unavailable";
+            };
+            /** Format: uuid */
+            connectionId: string;
+            name: string;
+            /** @enum {string} */
+            kind: "jira" | "gitlab" | "git" | "llm" | "mcp" | "bridge" | "corgi" | "a2a" | "whippet";
+            /** Format: uri */
+            endpoint: string;
+            /**
+             * Format: uuid
+             * @description 同組織的密鑰 ID，不接受原文或外部管理路徑
+             */
+            secretRef: string;
+            /** Format: uuid */
+            privateWorkspaceId?: string;
+            enabled: boolean;
+            instanceKey: string;
+            /** @enum {string} */
+            health: "unknown" | "healthy" | "failed";
+            /** Format: date-time */
+            checkedAt?: string;
+            /** Format: date-time */
+            lastSuccessAt?: string;
+            /** @enum {string} */
+            failureReason?: "timeout" | "unauthorized" | "unavailable" | "denied";
+        } & ({
+            /** @enum {unknown} */
+            kind: "llm" | "mcp" | "bridge" | "corgi" | "a2a";
+            version: number;
+            checks: {
+                /** @enum {unknown} */
+                transport: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                identity: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                discover: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                invoke: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                read: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                cancel: "allowed" | "denied" | "unknown" | "unavailable";
+                /** @enum {unknown} */
+                createSubproject: "allowed" | "denied" | "unknown" | "unavailable";
+            };
+        } | {
+            /** @enum {unknown} */
+            kind: "jira" | "gitlab" | "git" | "whippet";
+        });
+        UpdateConnection: {
+            /** @enum {unknown} */
+            authScheme?: "bearer" | "api_key";
+            name: string;
+            /** Format: uri */
+            endpoint: string;
+            /**
+             * Format: uuid
+             * @description 同組織的密鑰 ID，不接受原文或外部管理路徑
+             */
+            secretRef: string;
+            enabled: boolean;
+        };
+        GrantInput: {
+            /** Format: uuid */
+            connectionId: string;
+            resourceRef: string;
+            actions: ("read" | "webhook" | "sync" | "comment" | "update" | "push" | "merge_request" | "invoke" | "discover" | "cancel" | "create_subproject")[];
+            /**
+             * @description 省略時採 hybrid
+             * @enum {string}
+             */
+            mode?: "webhook" | "api" | "hybrid";
+        };
+        Grant: {
+            /** Format: uuid */
+            grantId: string;
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            connectionId: string;
+            /** @description 此工作區仍獲探索或呼叫授權的 AI 服務名稱 */
+            serviceName?: string;
+            /** @enum {unknown} */
+            serviceKind?: "llm" | "mcp" | "bridge" | "corgi" | "a2a";
+            resourceRef: string;
+            actions: ("read" | "webhook" | "sync" | "comment" | "update" | "push" | "merge_request" | "invoke" | "discover" | "cancel" | "create_subproject")[];
+            /**
+             * @description 省略時採 hybrid
+             * @enum {string}
+             */
+            mode: "webhook" | "api" | "hybrid";
+            /** Format: date-time */
+            revokedAt?: string;
+        };
+        SecretInput: {
+            /** @constant */
+            provider: "builtin";
+            value: string;
+        } | {
+            /** @constant */
+            provider: "external";
+            /** @description 已核准外部秘密管理服務內的參照 */
+            secretRef: string;
+        };
+        Secret: {
+            /** Format: uuid */
+            secretId: string;
+            /** @enum {string} */
+            provider: "builtin" | "external";
+            keyVersion: string;
+            /** Format: date-time */
+            rotatedAt?: string;
+        };
+        MasterKey: {
+            keyVersion: string;
+        };
+        RotateMasterKey: {
+            /** @description 已預置的版本代號，不接受主金鑰原文 */
+            targetVersion: string;
+        };
+        Receipt: {
+            /** Format: uuid */
+            resourceId: string;
+            /** Format: uuid */
+            operationId: string;
+            /** @constant */
+            state: "recorded";
+        };
+        OrganizationPage: {
+            items: components["schemas"]["Organization"][];
+            nextCursor: string | null;
+        };
+        OrganizationMemberPage: {
+            items: components["schemas"]["OrganizationMember"][];
+            nextCursor: string | null;
+        };
+        MemberPage: {
+            items: components["schemas"]["Member"][];
+            nextCursor: string | null;
+        };
+        ServiceAccountPage: {
+            items: components["schemas"]["ServiceAccount"][];
+            nextCursor: string | null;
+        };
+        WorkspaceSummaryPage: {
+            items: components["schemas"]["WorkspaceSummary"][];
+            nextCursor: string | null;
+        };
+        ExternalAccountPage: {
+            items: components["schemas"]["ExternalAccount"][];
+            nextCursor: string | null;
+        };
+        TokenPage: {
+            items: components["schemas"]["Token"][];
+            nextCursor: string | null;
+        };
+        TemplatePage: {
+            items: components["schemas"]["Template"][];
+            nextCursor: string | null;
+        };
+        ConnectionPage: {
+            items: components["schemas"]["Connection"][];
+            nextCursor: string | null;
+        };
+        GrantPage: {
+            items: components["schemas"]["Grant"][];
+            nextCursor: string | null;
+        };
+        SecretPage: {
+            items: components["schemas"]["Secret"][];
+            nextCursor: string | null;
+        };
+        MemberView: components["schemas"]["Member"] | {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            /** @constant */
+            state: "eligible";
+        };
+        OrganizationMemberView: components["schemas"]["OrganizationMember"] | {
+            /** Format: uuid */
+            userId: string;
+            displayName: string;
+            /** @constant */
+            state: "eligible";
+        };
+        /** @description 省略或空陣列不限制。欄位間取交集，同欄取聯集。原生查詢不得擴大專案或授權範圍。 */
+        SourceFilters: {
+            issueTypes?: string[];
+            statuses?: string[];
+            labels?: string[];
+            priorities?: string[];
+            components?: string[];
+            query?: string;
+        };
+        SourceTrigger: {
+            /** @enum {string} */
+            kind: "automatic" | "manual";
+        } | {
+            /** @enum {string} */
+            kind: "label" | "command";
+            value: string;
+        };
+        /** @description read 唯讀，comment 加留言，update 再開放指定欄位，transition 僅允許列出的轉換與欄位。逐次重驗來源權限。 */
+        SourcePermissions: {
+            /** @enum {string} */
+            level: "read" | "comment";
+        } | {
+            /** @enum {string} */
+            level: "update";
+            fields: string[];
+        } | {
+            /** @enum {string} */
+            level: "transition";
+            fields: string[];
+            transitions: string[];
+        };
+        /** @description 僅 Jira、GitLab。部署須符合連線且不可變更。api 禁用通知設定，其他模式須同時指定入口與驗證密鑰。 */
+        NativeSource: {
+            /** @enum {string} */
+            deployment: "jira_cloud" | "jira_data_center" | "gitlab_com" | "gitlab_self_managed";
+            /** @enum {string} */
+            ingress?: "direct" | "receiver";
+            /**
+             * Format: uuid
+             * @description 已授權的綁定專用驗證密鑰 ID，與來源 API 憑證分離
+             */
+            verifySecretRef?: string;
+        };
+        /** @description 使用授權組織連線與專案，預設正式新單自動初判。歷史匯入不觸發。 */
+        SourceInput: {
+            /**
+             * Format: uuid
+             * @description 組織連線 ID，與 projectRef 一起解析本工作區有效授權
+             */
+            connectionRef: string;
+            projectRef: string;
+            /** @enum {string} */
+            mode: "webhook" | "api" | "hybrid";
+            trigger: components["schemas"]["SourceTrigger"];
+            permissions: components["schemas"]["SourcePermissions"];
+            filters?: components["schemas"]["SourceFilters"];
+            native: components["schemas"]["NativeSource"];
+            intervalSeconds?: number;
+            enabled?: boolean;
+            autoTriage?: boolean;
+        };
+        SourceUpdate: {
+            /** @enum {string} */
+            mode: "webhook" | "api" | "hybrid";
+            trigger: components["schemas"]["SourceTrigger"];
+            permissions: components["schemas"]["SourcePermissions"];
+            filters: components["schemas"]["SourceFilters"];
+            native?: components["schemas"]["NativeSource"];
+            intervalSeconds?: number;
+            enabled: boolean;
+            autoTriage?: boolean;
+        };
+        Source: {
+            /**
+             * Format: uuid
+             * @description 工作區來源綁定 ID，供外部參照及篩選使用
+             */
+            connectionId: string;
+            /** @enum {string} */
+            health: "ready" | "degraded" | "unavailable" | "disabled" | "unknown";
+            /** Format: date-time */
+            lastSyncAt?: string;
+            /** @constant */
+            kind: "builtin";
+            /** @constant */
+            mode: "builtin";
+            /** @constant */
+            enabled: true;
+        } | ({
+            /**
+             * Format: uuid
+             * @description 工作區來源綁定 ID，供外部參照及篩選使用
+             */
+            connectionId: string;
+            /** @enum {string} */
+            health: "ready" | "degraded" | "unavailable" | "disabled" | "unknown";
+            /** Format: date-time */
+            lastSyncAt?: string;
+            /** @enum {string} */
+            kind: "jira" | "gitlab";
+            /** Format: uuid */
+            grantId: string;
+            /**
+             * Format: uuid
+             * @description 組織連線 ID，與 projectRef 一起解析本工作區有效授權
+             */
+            connectionRef: string;
+            projectRef: string;
+            /** @enum {string} */
+            mode: "webhook" | "api" | "hybrid";
+            trigger: components["schemas"]["SourceTrigger"];
+            permissions: components["schemas"]["SourcePermissions"];
+            filters: components["schemas"]["SourceFilters"];
+            native?: components["schemas"]["NativeSource"];
+            capabilities?: components["schemas"]["SourcePermissions"];
+            intervalSeconds?: number;
+            enabled: boolean;
+            /** Format: uri */
+            webhookUrl?: string;
+        } & ({
+            native: Record<string, never>;
+        } & unknown));
+        SourceSummary: {
+            /** Format: uuid */
+            connectionId: string;
+            /** @enum {string} */
+            kind: "builtin" | "jira" | "gitlab";
+            name: string;
+            /** @enum {string} */
+            health: "ready" | "degraded" | "unavailable" | "disabled" | "unknown";
+            /** Format: date-time */
+            lastSyncAt?: string;
+        };
+        Workbench: {
+            /** Format: uuid */
+            workspaceId: string;
+            capabilities: ("report" | "sync" | "comment" | "assign" | "takeover" | "analyze" | "investigate" | "repair" | "test" | "push" | "merge_request" | "manage_sources")[];
+            missing: ("credentials" | "grants" | "members" | "sources" | "repositories" | "agents" | "verification" | "ai" | "repository_read" | "repository_write" | "git_push" | "merge_request")[];
+            aiConfigured: boolean;
+        };
+        TicketSummary: {
+            /** Format: uuid */
+            ticketId: string;
+            displayKey: string;
+            summary: string;
+            /** @enum {string} */
+            sourceKind: "builtin" | "jira" | "gitlab";
+            /** @enum {string} */
+            sourceState: "open" | "closed" | "reopened" | "deleted";
+            sourceRevision: string;
+            inputRevision: string;
+            controlVersion: number;
+            round: number;
+            /** @enum {string} */
+            progress: "received" | "analysis" | "waiting_input" | "waiting_review" | "manual" | "repair" | "verification" | "waiting_confirmation" | "completed";
+            /** @enum {string} */
+            control: "active" | "paused" | "awaiting_human" | "manual_takeover" | "blocked";
+            /** Format: date-time */
+            updatedAt: string;
+            allowedActions: ("assign" | "claim" | "handoff" | "guide" | "takeover" | "return_ai" | "pause" | "cancel" | "reconcile" | "retry" | "analyze" | "approve" | "reject" | "request_changes" | "close" | "reopen" | "share" | "request_confirmation" | "classify" | "help" | "resolved" | "unresolved" | "reply" | "supplement")[];
+            /** Format: uuid */
+            assigneeId?: string;
+            /** Format: uuid */
+            productId?: string;
+            unread?: boolean;
+            attachmentCount?: number;
+            messageCount?: number;
+            version?: string;
+            /** @enum {string} */
+            status?: "new" | "open" | "in_progress" | "waiting" | "resolved" | "closed" | "cancelled";
+            source?: components["schemas"]["ExternalReference"];
+        } & (unknown & unknown & unknown & unknown);
+        ImportRange: {
+            /** Format: date-time */
+            from: string;
+            /** Format: date-time */
+            until: string;
+        };
+        /** @description 依綁定及事件 ID 去重，異內容 409。亂序重讀原單，關單、失權、刪除及輸入過期均阻擋舊寫入。 */
+        TicketEvent: {
+            eventId: string;
+            /** Format: uuid */
+            connectionId: string;
+            kind: string;
+            sourceRevision: string;
+            inputRevision: string;
+            version: string;
+            /** Format: date-time */
+            occurredAt: string;
+            actorRef: string;
+            /** Format: uuid */
+            operationId?: string;
+            commentId?: string;
+            /** @enum {string} */
+            control: "active" | "paused" | "awaiting_human" | "manual_takeover" | "blocked";
+            /** @enum {string} */
+            progress: "received" | "analysis" | "waiting_input" | "waiting_review" | "manual" | "repair" | "verification" | "waiting_confirmation" | "completed";
+            controlVersion: number;
+            round: number;
+        };
+        /** @description 依原單、輪次、輸入版本、階段與目標去重。leased 表示領件，須有執行證據才投影 running。 */
+        TicketJob: {
+            /** Format: uuid */
+            jobId: string;
+            eventId: string;
+            inputRevision: string;
+            stage: string;
+            /** @enum {string} */
+            state: "pending" | "leased" | "completed" | "failed" | "cancelled" | "reconciling" | "quarantined";
+            priority: number;
+            attempts: number;
+            /** Format: date-time */
+            availableAt: string;
+            /** Format: date-time */
+            leaseUntil?: string;
+            /** Format: uuid */
+            taskId?: string;
+            /** Format: uuid */
+            operationId?: string;
+            errorCode?: string;
+            controlVersion: number;
+            round: number;
+            target: string;
+        };
+        /** @description 依操作 ID 查詢。重驗主體與原目標，不回原文、操作鍵或租約。已提交未 ACK 只重放原收據。 */
+        OperationReceipt: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            resourceId: string;
+            /** Format: uuid */
+            ticketId?: string;
+            actorRef: string;
+            action: string;
+            /** @enum {string} */
+            state: "pending" | "accepted" | "recorded" | "reconciling" | "failed";
+            /** Format: date-time */
+            updatedAt: string;
+            externalRef?: string;
+            /** Format: date-time */
+            checkedAt?: string;
+            eventId?: string;
+            /** Format: uuid */
+            jobId?: string;
+            /** Format: uuid */
+            outboxId?: string;
+            deliveryAttempts?: number;
+            /** Format: date-time */
+            deliveredAt?: string;
+            /** Format: uuid */
+            receiptId: string;
+            recovery?: components["schemas"]["Recovery"];
+        } & ({
+            /** @enum {unknown} */
+            state?: "pending" | "reconciling";
+            recovery: {
+                /** @enum {unknown} */
+                phase?: "claimed" | "sent_unknown" | "stopping";
+            };
+        } | {
+            /** @constant */
+            state?: "recorded";
+            recovery?: {
+                /** @constant */
+                phase?: "committed_unacked";
+            };
+        } | {
+            /** @constant */
+            state?: "accepted";
+            recovery?: never;
+        } | {
+            /** @constant */
+            state?: "failed";
+            recovery?: {
+                /** @enum {unknown} */
+                phase?: "not_sent" | "released";
+            };
+        });
+        SourcePage: {
+            items: components["schemas"]["Source"][];
+            nextCursor: string | null;
+        };
+        SourceSummaryPage: {
+            items: components["schemas"]["SourceSummary"][];
+            nextCursor: string | null;
+        };
+        TicketEventPage: {
+            items: components["schemas"]["TicketEvent"][];
+            nextCursor: string | null;
+        };
+        TicketJobPage: {
+            items: components["schemas"]["TicketJob"][];
+            nextCursor: string | null;
+        };
+        OperationReceiptPage: {
+            items: components["schemas"]["OperationReceipt"][];
+            nextCursor: string | null;
+        };
+        AgentProviderInput: {
+            /** Format: uuid */
+            grantId: string;
+            /** @enum {unknown} */
+            kind: "managed" | "external" | "corgi";
+            /** @enum {unknown} */
+            protocol: "responses" | "chat_completions" | "mcp" | "bridge" | "a2a_1.0";
+        } & ({
+            /** @constant */
+            kind?: "managed";
+            /** @enum {unknown} */
+            protocol?: "responses" | "chat_completions";
+        } | {
+            /** @constant */
+            kind?: "external";
+            /** @enum {unknown} */
+            protocol?: "mcp" | "bridge" | "a2a_1.0";
+        } | {
+            /** @constant */
+            kind?: "corgi";
+            /** @constant */
+            protocol?: "a2a_1.0";
+        });
+        AgentProvider: {
+            /** Format: uuid */
+            providerId: string;
+            version: number;
+            registration: components["schemas"]["AgentProviderInput"];
+            binding: components["schemas"]["AgentBinding"];
+            sync: components["schemas"]["AgentSync"];
+        };
+        AgentResource: {
+            /** Format: uuid */
+            resourceId: string;
+        };
+        AgentBindingInput: {
+            enabled: boolean;
+            parentRef?: string;
+            /** @constant */
+            confirmParentChange?: true;
+        };
+        AgentBinding: {
+            /** @enum {unknown} */
+            state: "pending" | "active" | "disabled" | "reconciling";
+            version: number;
+            parentRef?: string;
+            subprojectRef?: string;
+        };
+        AgentRevision: {
+            version: number;
+        };
+        AgentSync: {
+            /** @enum {unknown} */
+            state: "never" | "syncing" | "ready" | "stale" | "failed";
+            /** Format: date-time */
+            lastSuccessAt: string | null;
+        } & ({
+            /** @constant */
+            state: "ready";
+            /** Format: date-time */
+            lastSuccessAt: string;
+        } | {
+            /** @enum {unknown} */
+            state: "never" | "syncing" | "stale" | "failed";
+        });
+        AgentTarget: {
+            alias: string;
+            /** @description 查詢時依提供者及別名附上目前可選的角色定義，未指派為空陣列。 */
+            definitions: {
+                /** @enum {unknown} */
+                role: "pm" | "rd" | "reviewer" | "qa";
+                /** Format: uuid */
+                definitionId: string;
+            }[];
+            name: string;
+            description: string;
+            capabilities: string[];
+            roles: ("pm" | "rd" | "reviewer" | "qa")[];
+            /** @enum {unknown} */
+            state: "available" | "unavailable" | "stale" | "denied";
+            /** @enum {unknown} */
+            mode: "consultation" | "execution" | "disabled";
+            cardDigest?: string;
+            /** Format: date-time */
+            lastSuccessAt: string | null;
+        };
+        AgentCandidate: {
+            /** Format: uuid */
+            definitionId: string;
+            priority: number;
+            ticketTypes: string[];
+            repositoryIds: string[];
+            capabilities: string[];
+            /** @enum {unknown} */
+            dataLevel: "basic" | "deep" | "development";
+            tools: string[];
+            /** @default false */
+            fallback: boolean;
+            tokenLimit: number;
+            /** @description 幣別的億分之一 */
+            costLimit: number;
+            currency: string;
+        };
+        AgentRules: {
+            /** @enum {unknown} */
+            role: "pm" | "rd" | "reviewer" | "qa";
+            phase: string;
+            candidates: components["schemas"]["AgentCandidate"][];
+        };
+        AgentRuleView: {
+            /** @enum {unknown} */
+            role: "pm" | "rd" | "reviewer" | "qa";
+            phase: string;
+            candidates: components["schemas"]["AgentCandidate"][];
+            /** @description 指定狀態的政策版本。未儲存為零，空草稿儲存後也有獨立正版本。集合併發控制使用 ETag。 */
+            version: number;
+        };
+        AgentActivation: {
+            /** @enum {unknown} */
+            role: "pm" | "rd" | "reviewer" | "qa";
+            phase: string;
+            version: number;
+        };
+        AgentChoice: {
+            /** @enum {unknown} */
+            role: "pm" | "rd" | "reviewer" | "qa";
+            phase: string;
+            /** Format: uuid */
+            definitionId: string;
+            policyVersion: number;
+        };
+        AgentChoiceItem: {
+            /** Format: uuid */
+            definitionId: string;
+            name: string;
+            /** @enum {unknown} */
+            role: "pm" | "rd" | "reviewer" | "qa";
+            phase: string;
+            policyVersion: number;
+            /** @enum {unknown} */
+            dataLevel: "basic" | "deep" | "development";
+            /** @constant */
+            mode: "execution";
+        };
+        AgentChoicePage: {
+            items: components["schemas"]["AgentChoiceItem"][];
+        };
+        AgentTrial: {
+            /** Format: uuid */
+            definitionId: string;
+            /** @enum {unknown} */
+            sampleId: "synthetic_basic" | "synthetic_deep";
+            /** @constant */
+            confirmed: true;
+        };
+        AgentDecision: {
+            reason: string;
+            /** @enum {unknown} */
+            mode: "execution" | "consultation" | "manual";
+            /** Format: uuid */
+            taskId?: string;
+        };
+        AgentEvent: {
+            /** Format: uuid */
+            attemptId: string;
+            eventKey: string;
+            summary: string;
+            waitReason?: string;
+            nextAction: string;
+            /** Format: date-time */
+            occurredAt: string;
+            stopVerified: boolean;
+            releaseVerified: boolean;
+        };
+        AgentMeter: {
+            /** Format: uuid */
+            attemptId: string;
+            trial: boolean;
+            source: string;
+            /** @enum {unknown} */
+            quality: "unknown" | "estimated" | "measured";
+            amount: number | null;
+            unit: string;
+            currency?: string;
+        };
+        AgentAuditEntry: {
+            /** Format: uuid */
+            requestId: string;
+            actorRef: string;
+            action: string;
+            outcome: string;
+            /** Format: date-time */
+            occurredAt: string;
+        };
+        AgentTargetPage: {
+            items: components["schemas"]["AgentTarget"][];
+            nextCursor: string | null;
+        };
+        AgentEventPage: {
+            items: components["schemas"]["AgentEvent"][];
+            nextCursor: string | null;
+        };
+        AgentMeterPage: {
+            items: components["schemas"]["AgentMeter"][];
+            nextCursor: string | null;
+        };
+        AgentAuditEntryPage: {
+            items: components["schemas"]["AgentAuditEntry"][];
+            nextCursor: string | null;
+        };
+        ReportingReceipt: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            resourceId: string;
+            /** @enum {unknown} */
+            state: "accepted" | "recorded" | "reconciling";
+        };
+        ReportingCredential: {
+            accessToken: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        ReportingReport: components["schemas"]["DirectReport"];
+        ReportingMessage: {
+            /** Format: uuid */
+            commentId: string;
+            revision: string;
+            authorRef: string;
+            authorName: string;
+            /** Format: date-time */
+            occurredAt: string;
+            /** @enum {string} */
+            authorKind: "reporter" | "team" | "agent" | "service" | "system";
+            /** @enum {string} */
+            visibility: "public" | "internal";
+            body: string;
+            attachmentIds: string[];
+            /** Format: uuid */
+            operationId?: string;
+            /** @enum {string} */
+            origin: "ai_generated" | "ai_confirmed" | "ai_assisted" | "human";
+        };
+        ReportingEditMessage: {
+            body: string;
+        };
+        ReportingUploadInput: {
+            name: string;
+            size: number;
+            mediaType: string;
+            digest: string;
+        };
+        ReportingUpload: {
+            /** Format: uuid */
+            attachmentId: string;
+            uploadToken: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        ReportingUploadState: {
+            /** Format: uuid */
+            attachmentId: string;
+            /** @enum {string} */
+            state: "pending" | "available" | "quarantined" | "failed";
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        ReportingCompleteUpload: {
+            digest: string;
+        };
+        ReportingAttachment: {
+            /** Format: uuid */
+            attachmentId: string;
+            revision: string;
+            name: string;
+            mediaType: string;
+            size: number;
+            authorRef: string;
+            /** @enum {string} */
+            visibility: "public" | "internal";
+            /** Format: uuid */
+            commentId?: string;
+            /** Format: uuid */
+            draftId?: string;
+            caption?: string;
+        };
+        ReportingDraftInput: {
+            body: string;
+            attachmentIds: string[];
+        };
+        ReportingDraft: {
+            /** Format: uuid */
+            draftId: string;
+            body: string;
+            attachmentIds: string[];
+            authorRef: string;
+            authorName: string;
+            /** Format: date-time */
+            occurredAt: string;
+            revision: string;
+            /** @enum {string} */
+            state: "draft";
+        };
+        ReportingDraftAction: {
+            /** @enum {string} */
+            action: "publish" | "discard";
+        };
+        ReportingReadPosition: {
+            /** Format: date-time */
+            through: string;
+        };
+        ReportingHandoff: {
+            /** Format: uuid */
+            handoffId: string;
+            authorRef: string;
+            authorName: string;
+            /** Format: date-time */
+            occurredAt: string;
+            body: string;
+            /** Format: uuid */
+            assigneeId?: string;
+        };
+        ReportingAcceptance: {
+            /** @enum {string} */
+            outcome: "resolved" | "unresolved" | "help";
+            reporterRef: string;
+            revision: string;
+            /** Format: date-time */
+            occurredAt: string;
+            comment?: string;
+        };
+        ReportingInspection: {
+            /** Format: uuid */
+            ticketId: string;
+            displayKey: string;
+            /** @enum {string} */
+            status: "open" | "in_progress" | "waiting" | "resolved" | "closed" | "reopened";
+            replyNeeded: boolean;
+            /** Format: date-time */
+            latestActivityAt: string;
+            etag: string;
+        };
+        ReportingInspectionAction: {
+            /** @enum {string} */
+            action: "reply";
+            body: string;
+        } | {
+            /** @enum {string} */
+            action: "edit";
+            /** Format: uuid */
+            commentId: string;
+            body: string;
+        } | {
+            /** @enum {string} */
+            action: "withdraw";
+            /** Format: uuid */
+            commentId: string;
+        } | {
+            /** @enum {string} */
+            action: "request_confirmation";
+            body: string;
+        };
+        ReportingHandoffPage: {
+            items: components["schemas"]["ReportingHandoff"][];
+            nextCursor: string | null;
+        };
+        ReportingAcceptancePage: {
+            items: components["schemas"]["ReportingAcceptance"][];
+            nextCursor: string | null;
+        };
+        ReportingAttachmentPage: {
+            items: components["schemas"]["ReportingAttachment"][];
+            nextCursor: string | null;
+        };
+        ReportingDraftPage: {
+            items: components["schemas"]["ReportingDraft"][];
+            nextCursor: string | null;
+        };
+        ReportingInspectionPage: {
+            items: components["schemas"]["ReportingInspection"][];
+            nextCursor: string | null;
+        };
+        ReportingMcpRequest: {
+            /** @enum {string} */
+            jsonrpc: "2.0";
+            id: string | number;
+            /** @enum {string} */
+            method: "initialize";
+            params: {
+                /** @enum {string} */
+                protocolVersion: "2025-06-18";
+                clientInfo: {
+                    name: string;
+                    version: string;
+                };
+                capabilities: Record<string, never>;
+            };
+        } | {
+            /** @enum {string} */
+            jsonrpc: "2.0";
+            /** @enum {string} */
+            method: "notifications/initialized";
+            params?: Record<string, never>;
+        } | {
+            /** @enum {string} */
+            jsonrpc: "2.0";
+            id: string | number;
+            /** @enum {string} */
+            method: "tools/list";
+        } | {
+            /** @enum {string} */
+            jsonrpc: "2.0";
+            id: string | number;
+            /** @enum {string} */
+            method: "tools/call";
+            params: {
+                /** @enum {string} */
+                name: "create_ticket";
+                arguments: {
+                    /** Format: uuid */
+                    workspaceId: string;
+                    idempotencyKey: string;
+                    report: components["schemas"]["ReportingReport"];
+                };
+            } | {
+                /** @enum {string} */
+                name: "read_ticket";
+                arguments: {
+                    /** Format: uuid */
+                    workspaceId: string;
+                    /** Format: uuid */
+                    ticketId: string;
+                };
+            } | {
+                /** @enum {string} */
+                name: "list_messages";
+                arguments: {
+                    /** Format: uuid */
+                    workspaceId: string;
+                    /** Format: uuid */
+                    ticketId: string;
+                    cursor?: string;
+                    limit?: number;
+                };
+            } | {
+                /** @enum {string} */
+                name: "post_message";
+                arguments: {
+                    /** Format: uuid */
+                    workspaceId: string;
+                    /** Format: uuid */
+                    ticketId: string;
+                    idempotencyKey: string;
+                    ifMatch: string;
+                    body: string;
+                    attachmentIds?: string[];
+                };
+            } | {
+                /** @enum {string} */
+                name: "edit_message";
+                arguments: {
+                    /** Format: uuid */
+                    workspaceId: string;
+                    /** Format: uuid */
+                    ticketId: string;
+                    idempotencyKey: string;
+                    ifMatch: string;
+                    /** Format: uuid */
+                    commentId: string;
+                    body: string;
+                };
+            } | {
+                /** @enum {string} */
+                name: "withdraw_message";
+                arguments: {
+                    /** Format: uuid */
+                    workspaceId: string;
+                    /** Format: uuid */
+                    ticketId: string;
+                    idempotencyKey: string;
+                    ifMatch: string;
+                    /** Format: uuid */
+                    commentId: string;
+                };
+            } | {
+                /** @enum {string} */
+                name: "request_confirmation";
+                arguments: {
+                    /** Format: uuid */
+                    workspaceId: string;
+                    /** Format: uuid */
+                    ticketId: string;
+                    idempotencyKey: string;
+                    ifMatch: string;
+                    body: string;
+                };
+            } | {
+                /** @enum {string} */
+                name: "accept_ticket";
+                arguments: {
+                    /** Format: uuid */
+                    workspaceId: string;
+                    /** Format: uuid */
+                    ticketId: string;
+                    idempotencyKey: string;
+                    ifMatch: string;
+                    acceptance: components["schemas"]["AcceptanceInput"];
+                };
+            } | {
+                /** @enum {string} */
+                name: "supplement_ticket";
+                arguments: {
+                    /** Format: uuid */
+                    workspaceId: string;
+                    /** Format: uuid */
+                    ticketId: string;
+                    idempotencyKey: string;
+                    ifMatch: string;
+                    body: string;
+                    attachmentIds?: string[];
+                };
+            };
+        };
+        ReportingMcpResponse: {
+            /** @enum {string} */
+            jsonrpc: "2.0";
+            id: string | number;
+            result: {
+                /** @enum {string} */
+                protocolVersion: "2025-06-18";
+                serverInfo: {
+                    name: string;
+                    version: string;
+                };
+                capabilities: {
+                    tools: Record<string, never>;
+                };
+            };
+        } | {
+            /** @enum {string} */
+            jsonrpc: "2.0";
+            id: string | number;
+            result: {
+                tools: {
+                    /** @enum {string} */
+                    name: "create_ticket" | "read_ticket" | "list_messages" | "post_message" | "edit_message" | "withdraw_message" | "request_confirmation" | "accept_ticket" | "supplement_ticket";
+                    inputSchema: Record<string, never>;
+                }[];
+            };
+        } | {
+            /** @enum {string} */
+            jsonrpc: "2.0";
+            id: string | number;
+            result: {
+                content: {
+                    /** @enum {string} */
+                    type: "text";
+                    text: string;
+                }[];
+                isError: boolean;
+            };
+        } | {
+            /** @enum {string} */
+            jsonrpc: "2.0";
+            id: string | number;
+            error: {
+                code: number;
+                message: string;
+            };
+        };
+        RegistryId: string;
+        /** @enum {unknown} */
+        RegistryProtocol: "responses" | "chat_completions" | "bridge" | "mcp" | "a2a_1.0";
+        RegistryPositive: number;
+        RegistryDefinitionFields: {
+            /** @enum {unknown} */
+            role: "pm" | "rd" | "reviewer" | "qa";
+            providerId: components["schemas"]["RegistryId"];
+            /** @description 目錄型服務必填，須符合目前提供者、授權範圍及角色的可用別名。保存至 agent_definitions.target，查詢時回傳。 */
+            targetAlias?: string;
+            instructionRevision: components["schemas"]["RegistryPositive"];
+            capabilities: ("text" | "image" | "structured" | "read" | "search" | "command" | "test" | "modify" | "commit" | "mr")[];
+        } & (unknown & unknown);
+        RegistryDefinitionInput: components["schemas"]["RegistryDefinitionFields"];
+        RegistryDefinition: components["schemas"]["RegistryDefinitionFields"];
+        RegistryPairing: {
+            instanceName: string;
+            concurrency: components["schemas"]["RegistryPositive"];
+        };
+        RegistryExchange: {
+            code: string;
+            instanceRef: components["schemas"]["RegistryId"];
+        };
+        RegistryCredential: {
+            credential: string;
+        };
+        RegistryResource: {
+            resourceId: components["schemas"]["RegistryId"];
+        };
+        RegistryIssued: {
+            resourceId: components["schemas"]["RegistryId"];
+            code?: string;
+        };
+        RegistryInstance: {
+            id: components["schemas"]["RegistryId"];
+            definitionId: components["schemas"]["RegistryId"];
+            instanceName: string;
+            concurrency: components["schemas"]["RegistryPositive"];
+            /** @enum {unknown} */
+            state: "pending" | "expired" | "paired" | "revoked";
+            version: number;
+            lastSeenAt: string | null;
+        };
+        RegistryRegistry: {
+            definitions: components["schemas"]["RegistryDefinition"][];
+            instances: components["schemas"]["RegistryInstance"][];
+            providers: ({
+                id: components["schemas"]["RegistryId"];
+                grantId: components["schemas"]["RegistryId"];
+                /** @enum {unknown} */
+                kind: "managed" | "external" | "corgi";
+                protocol: components["schemas"]["RegistryProtocol"];
+                enabled: boolean;
+            } & ({
+                /** @constant */
+                kind?: "managed";
+                /** @enum {unknown} */
+                protocol?: "responses" | "chat_completions";
+            } | {
+                /** @constant */
+                kind?: "external";
+                /** @enum {unknown} */
+                protocol?: "mcp" | "bridge" | "a2a_1.0";
+            } | {
+                /** @constant */
+                kind?: "corgi";
+                /** @constant */
+                protocol?: "a2a_1.0";
+            }))[];
+        };
+        /** Format: uuid */
+        AnalysisID: string;
+        AnalysisText: string;
+        AnalysisList: components["schemas"]["AnalysisText"][];
+        /**
+         * @default collaborative
+         * @enum {unknown}
+         */
+        AnalysisMode: "observe" | "collaborative" | "controlled_repair" | "autonomous_repair";
+        /** @enum {unknown} */
+        AnalysisRisk: "R0" | "R1" | "R2" | "R3" | "R4";
+        AnalysisAnalysis: {
+            ticketId: components["schemas"]["AnalysisID"];
+            inputRevision: string;
+            sourceRevision: components["schemas"]["AnalysisText"];
+            policyRevision?: components["schemas"]["AnalysisText"];
+            mode: components["schemas"]["AnalysisMode"];
+            capabilities: components["schemas"]["AnalysisList"];
+            gaps: components["schemas"]["AnalysisList"];
+            deliveredRounds: number;
+            pm?: components["schemas"]["AnalysisPM"];
+            rd?: components["schemas"]["AnalysisRD"];
+            plan?: components["schemas"]["AnalysisPlan"];
+            history: components["schemas"]["AnalysisApproval"][];
+        } & (unknown & unknown);
+        AnalysisPM: {
+            /** @enum {unknown} */
+            classification: "explanation" | "needs_information" | "bug" | "change_request" | "environment" | "data" | "duplicate" | "unclassified";
+            summary: components["schemas"]["AnalysisText"];
+            title?: components["schemas"]["AnalysisText"];
+            steps?: components["schemas"]["AnalysisList"];
+            actual?: components["schemas"]["AnalysisText"];
+            expected?: components["schemas"]["AnalysisText"];
+            impact?: components["schemas"]["AnalysisText"];
+            urgency?: components["schemas"]["AnalysisText"];
+            missing?: components["schemas"]["AnalysisList"];
+            suggestedRepositories?: components["schemas"]["AnalysisList"];
+            evidenceRefs: components["schemas"]["AnalysisList"];
+            /** @enum {unknown} */
+            nextAction: "ask" | "reply" | "technical_analysis" | "handoff";
+            questions: components["schemas"]["AnalysisList"];
+            replyDraft?: components["schemas"]["AnalysisText"];
+            delivery?: components["schemas"]["AnalysisDelivery"];
+        } & ({
+            /** @constant */
+            nextAction?: "ask";
+            questions?: unknown;
+        } | {
+            /** @constant */
+            nextAction?: "reply";
+            questions?: unknown;
+        } | {
+            /** @enum {unknown} */
+            nextAction?: "technical_analysis" | "handoff";
+            questions?: unknown;
+        });
+        AnalysisDelivery: {
+            operationId: components["schemas"]["AnalysisID"];
+            /** @enum {unknown} */
+            state: "pending" | "reconciling" | "delivered" | "failed";
+            receiptRef?: components["schemas"]["AnalysisText"];
+        };
+        AnalysisFactor: {
+            score: number;
+            reason: components["schemas"]["AnalysisText"];
+            evidence_refs: components["schemas"]["AnalysisList"];
+        };
+        AnalysisAssessment: {
+            cause_or_requirement: components["schemas"]["AnalysisFactor"];
+            implementation: components["schemas"]["AnalysisFactor"];
+            impact: components["schemas"]["AnalysisFactor"];
+            scope_and_checks: components["schemas"]["AnalysisFactor"];
+            verification: components["schemas"]["AnalysisFactor"];
+        };
+        AnalysisRD: {
+            summary: components["schemas"]["AnalysisText"];
+            assessment: components["schemas"]["AnalysisAssessment"];
+            total: number;
+            risk: components["schemas"]["AnalysisRisk"];
+            repositories: components["schemas"]["AnalysisID"][];
+            proposedChanges: components["schemas"]["AnalysisList"];
+            verificationPlan: components["schemas"]["AnalysisList"];
+            acceptanceCriteria: components["schemas"]["AnalysisList"];
+            gaps: components["schemas"]["AnalysisList"];
+            /** @enum {unknown} */
+            decision: "supplement" | "engineer_review" | "proposal" | "approval_required" | "repair_candidate" | "handoff";
+            independentReview: boolean;
+        } & (unknown & unknown & unknown & unknown & unknown);
+        AnalysisPlan: {
+            planId: components["schemas"]["AnalysisID"];
+            planRevision: components["schemas"]["AnalysisText"];
+            digest: components["schemas"]["AnalysisText"];
+            scope: components["schemas"]["AnalysisText"];
+            strategy: components["schemas"]["AnalysisText"];
+            verification: components["schemas"]["AnalysisText"];
+            acceptance: components["schemas"]["AnalysisText"];
+            targets: components["schemas"]["AnalysisTarget"][];
+        };
+        AnalysisTarget: {
+            repositoryId: components["schemas"]["AnalysisID"];
+            baseCommit: components["schemas"]["AnalysisText"];
+            allowedPaths: components["schemas"]["AnalysisList"];
+            ruleVersion: number;
+            deployOrder: number;
+        };
+        AnalysisReview: {
+            /** @enum {unknown} */
+            action: "approve" | "reject";
+            planId: components["schemas"]["AnalysisID"];
+            planRevision: components["schemas"]["AnalysisText"];
+            policyRevision: components["schemas"]["AnalysisText"];
+            reason: components["schemas"]["AnalysisText"];
+        };
+        AnalysisApproval: {
+            review: components["schemas"]["AnalysisReview"];
+            reviewerId: components["schemas"]["AnalysisID"];
+            inputRevision: string;
+            planDigest: components["schemas"]["AnalysisText"];
+            /** Format: date-time */
+            decidedAt: string;
+            effective: boolean;
+        };
+        AnalysisReceipt: {
+            operationId: components["schemas"]["AnalysisID"];
+            resourceId: components["schemas"]["AnalysisID"];
+            /** @enum {unknown} */
+            state: "accepted" | "recorded" | "reconciling";
+        };
+        AnalysisPolicyView: {
+            policyRevision: components["schemas"]["AnalysisText"];
+            policy: components["schemas"]["AnalysisPolicy"];
+        };
+        AnalysisRoleRoute: {
+            /** @enum {unknown} */
+            role: "pm" | "rd";
+            priority: number;
+            definitionId: components["schemas"]["AnalysisID"];
+            enabled: boolean;
+        };
+        AnalysisPolicy: {
+            routes: components["schemas"]["AnalysisRoleRoute"][];
+            /**
+             * @description 新單預設初判，未配置能力時改列人工待辦，歷史匯入不觸發。
+             * @default true
+             */
+            enabled: boolean;
+            mode: components["schemas"]["AnalysisMode"];
+            /** @default 2 */
+            maxRounds: number;
+            /** @default 3 */
+            questionsPerRound: number;
+            /** @default 8 */
+            autoScore: number;
+            maxRisk: number;
+            /** @default 3 */
+            maxAttempts: number;
+            /** @default 30 */
+            minutes: number;
+            maxParallel: number;
+            tokenBudget: number;
+            costLimit: string;
+        };
+        AnalysisRepository: {
+            repositoryId: components["schemas"]["AnalysisID"];
+            ruleVersion: number;
+            config: components["schemas"]["AnalysisRepositoryInput"];
+        };
+        AnalysisRepositoryInput: {
+            name: components["schemas"]["AnalysisText"];
+            /** @enum {unknown} */
+            mode: "remote" | "local" | "external";
+            locator: components["schemas"]["AnalysisText"];
+            grantId?: components["schemas"]["AnalysisID"];
+            instanceId?: components["schemas"]["AnalysisID"];
+            baseBranch: components["schemas"]["AnalysisText"];
+            purpose: components["schemas"]["AnalysisText"];
+            stack: components["schemas"]["AnalysisList"];
+            dependencies: components["schemas"]["AnalysisID"][];
+            rules: components["schemas"]["AnalysisRule"][];
+        } & ({
+            /** @constant */
+            mode?: "remote";
+            locator?: unknown;
+        } | {
+            /** @constant */
+            mode?: "local";
+            locator?: unknown;
+        } | {
+            /** @constant */
+            mode?: "external";
+            locator?: unknown;
+        });
+        AnalysisRule: {
+            /** @enum {unknown} */
+            action: "read" | "search" | "modify" | "command" | "test" | "commit" | "mr";
+            /** @enum {unknown} */
+            effect: "allow" | "deny";
+            pathPattern: string;
+            riskFloor: number;
+            sources: components["schemas"]["AnalysisID"][];
+            modules: components["schemas"]["AnalysisList"];
+            keywords: components["schemas"]["AnalysisList"];
+        };
+        ResolutionLink: {
+            /** @constant */
+            action: "create";
+            title: string;
+        } | {
+            /** @enum {unknown} */
+            action: "confirm" | "release";
+            /** Format: uuid */
+            caseId: string;
+        };
+        ResolutionVerify: {
+            /** Format: uuid */
+            planId: string;
+            /** Format: uuid */
+            environmentId: string;
+            /** @enum {unknown} */
+            mode: "inspect" | "whippet" | "manual";
+            manual?: {
+                deploymentDigest: string;
+                /** Format: date-time */
+                executedAt: string;
+                coverage: string[];
+                /** Format: uuid */
+                proofId: string;
+                /** @enum {unknown} */
+                result: "passed" | "failed" | "inconclusive";
+            };
+        };
+        ResolutionInvitation: {
+            /** Format: uuid */
+            planId: string;
+            /** Format: uuid */
+            environmentId: string;
+            evidenceDigest: string;
+            summary: string;
+            version: string;
+            steps: string[];
+        };
+        ResolutionResolution: {
+            /** Format: uuid */
+            ticketId: string;
+            cases: {
+                /** Format: uuid */
+                caseId: string;
+                ticketIds: string[];
+            }[];
+            checks: {
+                /** Format: uuid */
+                planId: string;
+                /** Format: uuid */
+                environmentId: string;
+                /** @enum {unknown} */
+                state: "blocked" | "deployed" | "verifying" | "failed" | "inconclusive" | "passed";
+                deploymentDigest?: string;
+                evidenceDigest?: string;
+            }[];
+        };
+        /** @description 產品可由入口帶入。sourceSystem、externalRef 僅供追蹤，原單屬內建來源。 */
+        DirectReport: {
+            summary: string;
+            description: string;
+            issueType?: string;
+            priority?: string;
+            labels?: string[];
+            environment?: {
+                name: string;
+                version: string;
+            };
+            attachmentIds?: string[];
+            reporterName?: string;
+            category?: string;
+            /** Format: uri */
+            pageUrl?: string;
+            /** Format: uuid */
+            productId?: string;
+            sourceSystem?: string;
+            externalRef?: string;
+            /** Format: date-time */
+            occurredAt?: string;
+            steps?: string;
+            expectedResult?: string;
+            impact?: string;
+            connectionId?: never;
+            externalId?: never;
+            sourceRevision?: never;
+        };
+        /** @description 僅授權轉接者。connectionId 指工作區綁定，重讀來源後受理。 */
+        ExternalReference: {
+            /** Format: uuid */
+            connectionId: string;
+            externalId: string;
+            sourceRevision: string;
+            summary?: never;
+            description?: never;
+            issueType?: never;
+            priority?: never;
+            labels?: never;
+            environment?: never;
+            attachmentIds?: never;
+            reporterName?: never;
+            category?: never;
+            pageUrl?: never;
+            productId?: never;
+            sourceSystem?: never;
+            externalRef?: never;
+            occurredAt?: never;
+            steps?: never;
+            expectedResult?: never;
+            impact?: never;
+        };
+        CreateTicket: components["schemas"]["DirectReport"] | components["schemas"]["ExternalReference"];
+        TicketReceipt: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            receiptId: string;
+            /** Format: uuid */
+            resourceId: string;
+            /** Format: uuid */
+            ticketId: string;
+            displayKey: string;
+            sourceRevision: string;
+            inputRevision: string;
+            controlVersion: number;
+            round: number;
+            /** @constant */
+            state: "accepted";
+        };
+        /** @description 首次另發限單 Bearer，原鍵重送僅回原收據。 */
+        PublicTicketReceipt: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            receiptId: string;
+            /** Format: uuid */
+            resourceId: string;
+            /** Format: uuid */
+            ticketId: string;
+            displayKey: string;
+            sourceRevision: string;
+            inputRevision: string;
+            controlVersion: number;
+            round: number;
+            /** @constant */
+            state: "accepted";
+            ticketToken: string;
+            /** Format: date-time */
+            expiresAt: string;
+        } | components["schemas"]["TicketReceipt"];
+        Classification: {
+            /** @enum {string} */
+            kind: "defect" | "operation" | "misunderstanding" | "feature" | "environment" | "data" | "test" | "insufficient";
+            /** @enum {string} */
+            severity: "S1" | "S2" | "S3" | "S4";
+            /** @enum {string} */
+            priority: "P0" | "P1" | "P2" | "P3";
+            confidence: number;
+            impact: string;
+            gaps: string[];
+            possibleMisunderstanding: boolean;
+            needsAnalysis: boolean;
+            rationale: string;
+            /** @enum {string} */
+            origin: "ai_generated" | "ai_confirmed" | "ai_assisted" | "human";
+        };
+        /** @description 委派才排隊。領件且有執行證據才執行。失聯維持阻寫，查證停止及回收後才能顯示已停止。 */
+        TaskState: {
+            /** @constant */
+            state: "queued";
+            /** Format: date-time */
+            dispatchedAt: string;
+        } | {
+            /** @constant */
+            state: "running";
+            /** Format: date-time */
+            startedAt: string;
+            executionRef: string;
+            /**
+             * Format: uuid
+             * @description 領件紀錄識別，不能用於授權
+             */
+            leaseId: string;
+        } | {
+            /** @enum {string} */
+            state: "stopping" | "reconciling";
+            /** @constant */
+            blocked: true;
+        } | {
+            /** @constant */
+            state: "stopped";
+            /** @constant */
+            blocked: true;
+            /** Format: uuid */
+            stopReceiptId: string;
+            /** Format: uuid */
+            releaseReceiptId: string;
+        } | {
+            /** @enum {string} */
+            state: "completed" | "failed";
+            /** Format: uuid */
+            receiptId: string;
+        };
+        Task: {
+            /** Format: uuid */
+            taskId: string;
+            /** Format: uuid */
+            ticketId: string;
+            sourceRevision: string;
+            inputRevision: string;
+            controlVersion: number;
+            round: number;
+            stage: string;
+            target: string;
+            /** @description 同一工作鍵下的嘗試序號，重試不得改變工作目標。 */
+            attempt: number;
+            status: components["schemas"]["TaskState"];
+        };
+        /** @description 原文、摘要與來源修訂分離。只投影允許閱覽的內容與動作，失權後拒絕整份查詢。 */
+        TicketDetail: {
+            /** Format: uuid */
+            ticketId: string;
+            displayKey: string;
+            summary: string;
+            /** @enum {string} */
+            sourceKind: "builtin" | "jira" | "gitlab";
+            /** @enum {string} */
+            sourceState: "open" | "closed" | "reopened" | "deleted";
+            sourceRevision: string;
+            inputRevision: string;
+            controlVersion: number;
+            round: number;
+            /** @enum {string} */
+            progress: "received" | "analysis" | "waiting_input" | "waiting_review" | "manual" | "repair" | "verification" | "waiting_confirmation" | "completed";
+            /** @enum {string} */
+            control: "active" | "paused" | "awaiting_human" | "manual_takeover" | "blocked";
+            /** Format: date-time */
+            updatedAt: string;
+            allowedActions: ("assign" | "claim" | "handoff" | "guide" | "takeover" | "return_ai" | "pause" | "cancel" | "reconcile" | "retry" | "analyze" | "approve" | "reject" | "request_changes" | "close" | "reopen" | "share" | "request_confirmation" | "classify" | "help" | "resolved" | "unresolved" | "reply" | "supplement")[];
+            /** Format: uuid */
+            assigneeId?: string;
+            /** Format: uuid */
+            productId?: string;
+            unread?: boolean;
+            attachmentCount?: number;
+            messageCount?: number;
+            original: components["schemas"]["DirectReport"];
+            /** @enum {string} */
+            waitingFor: "reporter" | "team" | "reviewer" | "worker" | "none";
+            nextStep: string;
+            /** @description 僅回傳可公開識別，不發租約憑證。未委派時為空。 */
+            tasks: components["schemas"]["VisibleTask"][];
+            classification?: components["schemas"]["Classification"];
+            publishedSummary?: {
+                text: string;
+                /** @enum {string} */
+                origin: "ai_generated" | "ai_confirmed" | "ai_assisted" | "human";
+            };
+            /**
+             * @description 逾期與確認分列。外部來源關單由來源決定。
+             * @enum {string}
+             */
+            closureReason?: "confirmed" | "expired" | "manual" | "source";
+            timeline: {
+                /** Format: date-time */
+                at: string;
+                /** @enum {string} */
+                progress: "received" | "analysis" | "waiting_input" | "waiting_review" | "manual" | "repair" | "verification" | "waiting_confirmation" | "completed";
+                /** @enum {string} */
+                origin: "ai_generated" | "ai_confirmed" | "ai_assisted" | "human";
+                text: string;
+            }[];
+            /** @description 限具來源讀取權者，原單識別與綁定須逐次驗權 */
+            source?: components["schemas"]["ExternalReference"];
+            version?: string;
+            automationMode?: components["schemas"]["AnalysisMode"];
+            preventAutoClose?: boolean;
+        } & (unknown & unknown & unknown & unknown & unknown & unknown);
+        /** @description 取消意圖落盤前已阻擋舊寫入。只回停止中或待對帳，停止與回收證據由 readTask 取得。 */
+        CancellationReceipt: components["schemas"]["ActionReceipt"] & {
+            /** @enum {unknown} */
+            state?: "stopping" | "reconciling";
+            /** @enum {unknown} */
+            control?: "paused" | "awaiting_human" | "manual_takeover" | "blocked";
+            recovery?: {
+                /** @enum {unknown} */
+                phase?: "claimed" | "sent_unknown" | "stopping";
+            };
+        };
+        /** @description 控制版本在取消前遞增。stopping 及 reconciling 均不可發布或重派。 */
+        ActionReceipt: {
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            receiptId: string;
+            /** Format: uuid */
+            resourceId: string;
+            /** Format: uuid */
+            ticketId: string;
+            sourceRevision: string;
+            inputRevision: string;
+            controlVersion: number;
+            round: number;
+            /** @enum {string} */
+            control: "active" | "paused" | "awaiting_human" | "manual_takeover" | "blocked";
+            /** @enum {string} */
+            state: "recorded" | "accepted" | "stopping" | "reconciling";
+            recovery?: components["schemas"]["Recovery"];
+        } & (unknown & unknown & unknown);
+        AcceptanceInput: {
+            /** @enum {string} */
+            outcome: "resolved" | "unresolved" | "help";
+            comment?: string;
+        };
+        Control: {
+            /** @enum {string} */
+            action: "assign";
+            /** Format: uuid */
+            assigneeId: string;
+        } | {
+            /** @enum {string} */
+            action: "claim";
+        } | {
+            /** @enum {string} */
+            action: "handoff";
+            /** Format: uuid */
+            assigneeId: string;
+            body: string;
+        } | {
+            /** @enum {string} */
+            action: "request_confirmation";
+            body: string;
+        } | {
+            /** @enum {string} */
+            action: "close";
+        } | {
+            /** @enum {string} */
+            action: "reopen";
+        } | {
+            /** @enum {string} */
+            action: "share";
+            shared: boolean;
+        } | {
+            /** @enum {string} */
+            action: "takeover" | "return_ai" | "pause" | "cancel" | "analyze";
+        } | {
+            /** @constant */
+            action: "guide";
+            body: string;
+        } | {
+            /** @constant */
+            action: "classify";
+            /** @enum {string} */
+            severity: "S1" | "S2" | "S3" | "S4";
+            /** @enum {string} */
+            priority: "P0" | "P1" | "P2" | "P3";
+            reason: string;
+        } | {
+            /** @constant */
+            action: "retry";
+            /** Format: uuid */
+            operationId: string;
+        } | {
+            /** @enum {string} */
+            action: "approve" | "reject" | "request_changes";
+            /** Format: uuid */
+            planId: string;
+            planRevision: string;
+            inputRevision: string;
+            policyRevision: string;
+            bases: {
+                /** Format: uuid */
+                repositoryId: string;
+                revision: string;
+            }[];
+            reason: string;
+        } | {
+            /** @constant */
+            action: "reconcile";
+        };
+        Recovery: {
+            /** @enum {string} */
+            phase: "claimed" | "sent_unknown" | "stopping";
+            /** @constant */
+            retryAllowed: false;
+        } | {
+            /** @constant */
+            phase: "committed_unacked";
+            /** @constant */
+            retryAllowed: false;
+            /** Format: uuid */
+            replayReceiptId: string;
+        } | {
+            /** @constant */
+            phase: "not_sent";
+            /** @constant */
+            retryAllowed: true;
+            /** Format: uuid */
+            reconciliationId: string;
+        } | {
+            /** @constant */
+            phase: "released";
+            /** @constant */
+            retryAllowed: true;
+            /** Format: uuid */
+            reconciliationId: string;
+            /** Format: uuid */
+            stopReceiptId: string;
+            /** Format: uuid */
+            releaseReceiptId: string;
+        };
+        /** @description 發送前重驗原單、訂閱及端點。重送沿用事件識別。不得攜帶憑證、原文或內部判斷。 */
+        StatusNotification: {
+            /** Format: uuid */
+            eventId: string;
+            /** Format: uuid */
+            ticketId: string;
+            displayKey: string;
+            visibleRevision: string;
+            /** Format: date-time */
+            occurredAt: string;
+        };
+        AgentInput_text: string;
+        AgentInput_list: components["schemas"]["AgentInput_text"][];
+        AgentInput_refs: components["schemas"]["AgentInput_list"];
+        AgentInput: {
+            /** @constant */
+            schema_version: "1.0";
+            /** @enum {unknown} */
+            role: "pm" | "rd" | "reviewer" | "qa";
+            ticket_ref: components["schemas"]["AgentInput_text"];
+            input_revision: components["schemas"]["AgentInput_text"];
+            summary: components["schemas"]["AgentInput_text"];
+            evidence_refs: components["schemas"]["AgentInput_list"];
+            task_ref: components["schemas"]["AgentInput_text"];
+            attempt_ref: components["schemas"]["AgentInput_text"];
+            policy_revision: components["schemas"]["AgentInput_text"];
+            instruction_revision: components["schemas"]["AgentInput_text"];
+        } & ({
+            /** @constant */
+            role?: "pm";
+            rounds_used?: number;
+        } | {
+            /** @constant */
+            role?: "rd";
+            repositories: components["schemas"]["AgentInput_refs"];
+            acceptance_criteria: components["schemas"]["AgentInput_list"];
+            /** @enum {unknown} */
+            stage: "analysis" | "repair";
+            approval_ref?: components["schemas"]["AgentInput_text"];
+        } | {
+            /** @constant */
+            role?: "reviewer";
+            requirement_ref: components["schemas"]["AgentInput_text"];
+            diff_refs: components["schemas"]["AgentInput_refs"];
+            verification_refs: components["schemas"]["AgentInput_list"];
+        } | {
+            /** @constant */
+            role?: "qa";
+            acceptance_criteria: components["schemas"]["AgentInput_refs"];
+            run_refs: components["schemas"]["AgentInput_list"];
+            deployment_ref?: components["schemas"]["AgentInput_text"];
+        });
+        AgentResult_factor: {
+            score: number;
+            reason: components["schemas"]["AgentResult_text"];
+            evidence_refs: components["schemas"]["AgentResult_list"];
+        };
+        AgentResult_assessment: {
+            cause_or_requirement: components["schemas"]["AgentResult_factor"];
+            implementation: components["schemas"]["AgentResult_factor"];
+            impact: components["schemas"]["AgentResult_factor"];
+            scope_and_checks: components["schemas"]["AgentResult_factor"];
+            verification: components["schemas"]["AgentResult_factor"];
+        };
+        AgentResult_text: string;
+        AgentResult_list: components["schemas"]["AgentResult_text"][];
+        AgentResult_nonempty: components["schemas"]["AgentResult_text"][];
+        AgentResult: {
+            /** @constant */
+            schema_version: "1.0";
+            input_revision: components["schemas"]["AgentResult_text"];
+            /** @enum {unknown} */
+            role: "pm" | "rd" | "reviewer" | "qa";
+            summary: components["schemas"]["AgentResult_text"];
+            evidence_refs: components["schemas"]["AgentResult_list"];
+            task_ref: components["schemas"]["AgentResult_text"];
+            attempt_ref: components["schemas"]["AgentResult_text"];
+            policy_revision: components["schemas"]["AgentResult_text"];
+            instruction_revision: components["schemas"]["AgentResult_text"];
+        } & (({
+            /** @constant */
+            role?: "pm";
+            /** @enum {unknown} */
+            classification: "explanation" | "needs_information" | "bug" | "change_request" | "environment" | "data" | "duplicate" | "unclassified";
+            questions: components["schemas"]["AgentResult_list"];
+            /** @enum {unknown} */
+            next_action: "reply" | "ask" | "technical_analysis" | "handoff";
+            reply_draft?: components["schemas"]["AgentResult_text"];
+            title?: components["schemas"]["AgentResult_text"];
+            expected?: components["schemas"]["AgentResult_text"];
+            actual?: components["schemas"]["AgentResult_text"];
+            impact?: components["schemas"]["AgentResult_text"];
+            urgency?: components["schemas"]["AgentResult_text"];
+            steps?: components["schemas"]["AgentResult_list"];
+            missing?: components["schemas"]["AgentResult_list"];
+            suggested_repositories?: components["schemas"]["AgentResult_list"];
+        } & unknown) | {
+            /** @constant */
+            role?: "rd";
+            assessment: components["schemas"]["AgentResult_assessment"];
+            acceptance_criteria?: components["schemas"]["AgentResult_list"];
+            pending_decisions?: components["schemas"]["AgentResult_list"];
+            /** @enum {unknown} */
+            risk_level: "R0" | "R1" | "R2" | "R3" | "R4";
+            repositories: components["schemas"]["AgentResult_list"];
+            root_cause?: components["schemas"]["AgentResult_text"];
+            proposed_changes: components["schemas"]["AgentResult_list"];
+            verification_plan: components["schemas"]["AgentResult_list"];
+            diff_refs?: components["schemas"]["AgentResult_list"];
+            /** @enum {unknown} */
+            stage: "analysis" | "repair";
+        } | {
+            /** @constant */
+            role?: "reviewer";
+            /** @enum {unknown} */
+            verdict: "pass" | "changes_requested" | "blocked";
+            findings: components["schemas"]["AgentResult_list"];
+            diff_refs: components["schemas"]["AgentResult_nonempty"];
+        } | {
+            /** @constant */
+            role?: "qa";
+            /** @enum {unknown} */
+            outcome: "passed" | "failed" | "inconclusive" | "plan";
+            coverage: components["schemas"]["AgentResult_list"];
+            gaps: components["schemas"]["AgentResult_list"];
+            run_refs?: components["schemas"]["AgentResult_list"];
+        });
+        ClaimArguments: {
+            /** @constant */
+            name: "task_list";
+            arguments: {
+                cursor: string;
+            };
+        } | {
+            /** @constant */
+            name: "task_claim";
+            arguments: {
+                taskId: string;
+                operationKey: string;
+            };
+        } | {
+            /** @constant */
+            name: "task_heartbeat";
+            arguments: {
+                attemptId: string;
+                leaseToken: number;
+            };
+        } | {
+            /** @constant */
+            name: "task_tool_call";
+            arguments: {
+                attemptId: string;
+                leaseToken: number;
+                operationKey: string;
+                tool: string;
+                arguments: Record<string, never>;
+            };
+        } | {
+            /** @constant */
+            name: "task_submit";
+            arguments: {
+                attemptId: string;
+                leaseToken: number;
+                operationKey: string;
+                result: components["schemas"]["AgentResult"];
+            };
+        };
+        ClaimResult: {
+            taskIds: string[];
+            cursor: string;
+        } | {
+            attemptId: string;
+            leaseToken: number;
+            /** Format: date-time */
+            expiresAt: string;
+            /** Format: date-time */
+            deadline: string;
+            tools: string[];
+            instructionId: string;
+            input: components["schemas"]["AgentInput"];
+        } | {
+            /** Format: date-time */
+            expiresAt: string;
+            /** @enum {string} */
+            decision: "continue" | "stop";
+        } | {
+            evidenceRefs: string[];
+        } | {
+            receiptId: string;
+            /** @enum {string} */
+            state: "validating";
+        };
+        /** @description 來源事件識別由來源提供，依租戶、綁定及事件識別去重。與同一連線下其他專案隔離。 */
+        SourceEvent: {
+            /** @constant */
+            schemaVersion: "1.0";
+            eventId: string;
+            /** Format: uuid */
+            organizationId: string;
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            bindingId: string;
+            externalId: string;
+            /** Format: date-time */
+            occurredAt: string;
+            sourceRevision: string;
+            /** @enum {string} */
+            kind: "ticket.created" | "ticket.updated" | "ticket.closed" | "ticket.reopened" | "ticket.deleted" | "comment.created" | "comment.updated" | "comment.deleted" | "analysis.requested";
+            commentId?: string;
+        };
+        WorkflowEvent: {
+            /** @constant */
+            schemaVersion: "1.0";
+            /** Format: uuid */
+            eventId: string;
+            /** Format: uuid */
+            organizationId: string;
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            bindingId: string;
+            externalId: string;
+            /** Format: date-time */
+            occurredAt: string;
+            sourceRevision: string;
+            inputRevision: string;
+            controlVersion: number;
+            round: number;
+            /** Format: uuid */
+            ticketId: string;
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            receiptId: string;
+            /** @enum {string} */
+            kind: "ticket.accepted" | "input.changed" | "acceptance.confirmed" | "acceptance.expired" | "ticket.reopened";
+        } | {
+            /** @constant */
+            schemaVersion: "1.0";
+            /** Format: uuid */
+            eventId: string;
+            /** Format: uuid */
+            organizationId: string;
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            bindingId: string;
+            externalId: string;
+            /** Format: date-time */
+            occurredAt: string;
+            sourceRevision: string;
+            inputRevision: string;
+            controlVersion: number;
+            round: number;
+            /** Format: uuid */
+            ticketId: string;
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            receiptId: string;
+            /** @constant */
+            kind: "control.blocked";
+            /** @enum {string} */
+            control: "paused" | "awaiting_human" | "manual_takeover" | "blocked";
+        } | {
+            /** @constant */
+            schemaVersion: "1.0";
+            /** Format: uuid */
+            eventId: string;
+            /** Format: uuid */
+            organizationId: string;
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            bindingId: string;
+            externalId: string;
+            /** Format: date-time */
+            occurredAt: string;
+            sourceRevision: string;
+            inputRevision: string;
+            controlVersion: number;
+            round: number;
+            /** Format: uuid */
+            ticketId: string;
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            receiptId: string;
+            /** @constant */
+            kind: "task.changed";
+            /** Format: uuid */
+            taskId: string;
+            stage: string;
+            target: string;
+            attempt: number;
+            status: components["schemas"]["TaskState"];
+        } | {
+            /** @constant */
+            schemaVersion: "1.0";
+            /** Format: uuid */
+            eventId: string;
+            /** Format: uuid */
+            organizationId: string;
+            /** Format: uuid */
+            workspaceId: string;
+            /** Format: uuid */
+            bindingId: string;
+            externalId: string;
+            /** Format: date-time */
+            occurredAt: string;
+            sourceRevision: string;
+            inputRevision: string;
+            controlVersion: number;
+            round: number;
+            /** Format: uuid */
+            ticketId: string;
+            /** Format: uuid */
+            operationId: string;
+            /** Format: uuid */
+            receiptId: string;
+            /** @constant */
+            kind: "operation.recovered";
+            recovery: components["schemas"]["Recovery"];
+        };
+        VisibleTask: {
+            /** Format: uuid */
+            taskId: string;
+            /** @constant */
+            state: "queued";
+            /** Format: date-time */
+            dispatchedAt: string;
+        } | {
+            /** Format: uuid */
+            taskId: string;
+            /** @constant */
+            state: "running";
+            /** Format: date-time */
+            startedAt: string;
+            /** @constant */
+            executionConfirmed: true;
+        } | {
+            /** Format: uuid */
+            taskId: string;
+            /** @enum {string} */
+            state: "stopping" | "reconciling";
+            /** @constant */
+            blocked: true;
+        } | {
+            /** Format: uuid */
+            taskId: string;
+            /** @constant */
+            state: "stopped";
+            /** @constant */
+            blocked: true;
+            /** Format: uuid */
+            stopReceiptId: string;
+            /** Format: uuid */
+            releaseReceiptId: string;
+        } | {
+            /** Format: uuid */
+            taskId: string;
+            /** @enum {string} */
+            state: "completed" | "failed";
+            /** Format: uuid */
+            receiptId: string;
+        };
+    };
+    responses: {
+        /** @description too_large */
+        Error413: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @constant */
+                    code: "too_large";
+                    message: string;
+                    /** Format: uuid */
+                    requestId: string;
+                };
+            };
+        };
+        /** @description bad_request */
+        Error400: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @constant */
+                    code: "bad_request";
+                    message: string;
+                    /** Format: uuid */
+                    requestId: string;
+                };
+            };
+        };
+        /** @description unauthenticated */
+        Error401: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @constant */
+                    code: "unauthenticated";
+                    message: string;
+                    /** Format: uuid */
+                    requestId: string;
+                };
+            };
+        };
+        /** @description denied */
+        Error403: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @constant */
+                    code: "denied";
+                    message: string;
+                    /** Format: uuid */
+                    requestId: string;
+                };
+            };
+        };
+        /** @description hidden */
+        Error404: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @constant */
+                    code: "hidden";
+                    message: string;
+                    /** Format: uuid */
+                    requestId: string;
+                };
+            };
+        };
+        /** @description conflict */
+        Error409: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    code: "conflict" | "lease_lost" | "reconciliation_required";
+                    message: string;
+                    /** Format: uuid */
+                    requestId: string;
+                };
+            };
+        };
+        /** @description stale */
+        Error412: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @constant */
+                    code: "stale";
+                    message: string;
+                    /** Format: uuid */
+                    requestId: string;
+                };
+            };
+        };
+        /** @description invalid */
+        Error422: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @constant */
+                    code: "invalid";
+                    message: string;
+                    /** Format: uuid */
+                    requestId: string;
+                };
+            };
+        };
+        /** @description precondition_required */
+        Error428: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @constant */
+                    code: "precondition_required";
+                    message: string;
+                    /** Format: uuid */
+                    requestId: string;
+                };
+            };
+        };
+        /** @description rate_limited */
+        Error429: {
+            headers: {
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @constant */
+                    code: "rate_limited";
+                    message: string;
+                    /** Format: uuid */
+                    requestId: string;
+                };
+            };
+        };
+        /** @description unavailable */
+        Error503: {
+            headers: {
+                "Retry-After"?: number;
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    /** @constant */
+                    code: "unavailable";
+                    message: string;
+                    /** Format: uuid */
+                    requestId: string;
+                };
+            };
+        };
+        /** @description 已落盤的資源 ID */
+        RegistryCreated: {
+            headers: {
+                "Cache-Control": "no-store";
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["RegistryResource"];
+            };
+        };
+        /** @description 不含憑證 */
+        AnalysisRepository: {
+            headers: {
+                ETag: string;
+                "Cache-Control": "no-store";
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AnalysisRepository"];
+            };
+        };
+        /** @description 目前設定 */
+        AnalysisPolicy: {
+            headers: {
+                ETag: string;
+                "Cache-Control": "no-store";
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["AnalysisPolicyView"];
+            };
+        };
+    };
+    parameters: {
+        providerId: string;
+        taskId: string;
+        ticketId: string;
+        operationId: string;
+        "Idempotency-Key": string;
+        "If-Match": string;
+        cursor: string;
+        limit: number;
+        organizationId: string;
+        userId: string;
+        workspaceId: string;
+        accountId: string;
+        tokenId: string;
+        templateId: string;
+        connectionId: string;
+        grantId: string;
+        secretId: string;
+        Reportingcursor: string;
+        Reportinglimit: number;
+        ReportingworkspaceId: string;
+        ReportingticketId: string;
+        ReportingcommentId: string;
+        ReportingattachmentId: string;
+        "ReportingUpload-Token": string;
+        ReportingdraftId: string;
+        RegistryWorkspace: components["schemas"]["RegistryId"];
+        RegistryId: components["schemas"]["RegistryId"];
+        AnalysisWorkspace: components["schemas"]["AnalysisID"];
+        AnalysisTicket: components["schemas"]["AnalysisID"];
+    };
+    requestBodies: {
+        AnalysisRepository: {
+            content: {
+                "application/json": components["schemas"]["AnalysisRepositoryInput"];
+            };
+        };
+    };
+    headers: never;
+    pathItems: never;
+}
+export type $defs = Record<string, never>;
+export interface operations {
+    listTickets: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["limit"];
+                cursor?: components["parameters"]["cursor"];
+                unread?: boolean;
+                replyNeeded?: boolean;
+                sourceKind?: "builtin" | "jira" | "gitlab";
+                connectionId?: string;
+                projectRef?: string;
+                status?: "new" | "open" | "in_progress" | "waiting" | "resolved" | "closed" | "cancelled";
+                sourceState?: string;
+                control?: "active" | "paused" | "blocked" | "manual_takeover" | "cancelled" | "reconciling";
+                progress?: string;
+                keyword?: string;
+                assigneeId?: string;
+                issueType?: string;
+                label?: string;
+                priority?: string;
+                component?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["TicketSummary"][];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createTicket: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateTicket"];
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readTicket: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketDetail"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    deleteTicket: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 同步完成，state 為 recorded */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    updateTicket: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportingReport"];
+            };
+        };
+        responses: {
+            /** @description 同步完成，state 為 recorded */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listMessages: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["limit"];
+                cursor?: components["parameters"]["cursor"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["ticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["ReportingMessage"][];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    postMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    body: string;
+                    /** @enum {unknown} */
+                    visibility: "public" | "internal";
+                    attachmentIds?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listAcceptances: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Reportingcursor"];
+                limit?: components["parameters"]["Reportinglimit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingAcceptancePage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    acceptTicket: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AcceptanceInput"];
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    controlTicket: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Control"];
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    cancelTask: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancellationReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listSources: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["limit"];
+                cursor?: components["parameters"]["cursor"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourcePage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createSource: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                connectionId: components["parameters"]["connectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    updateSource: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                connectionId: components["parameters"]["connectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SourceUpdate"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Source"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    deleteSource: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                connectionId: components["parameters"]["connectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    importSource: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                connectionId: components["parameters"]["connectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportRange"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readWorkbench: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workbench"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listVisibleSources: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["limit"];
+                cursor?: components["parameters"]["cursor"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceSummaryPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listTicketEvents: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["limit"];
+                cursor?: components["parameters"]["cursor"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["ticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketEventPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listTicketJobs: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["limit"];
+                cursor?: components["parameters"]["cursor"];
+                state?: "pending" | "leased" | "completed" | "failed" | "cancelled" | "reconciling" | "quarantined";
+                eventId?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["ticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketJobPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listTicketReceipts: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["limit"];
+                cursor?: components["parameters"]["cursor"];
+                operationId?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["ticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationReceiptPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                operationId: components["parameters"]["operationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    loginLocal: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalLogin"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    startOidc: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OidcStart"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OidcChallenge"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    finishOidc: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OidcCallback"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readPrincipal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Principal"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Principal"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 撤銷或移除已生效 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listOrganizations: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createOrganization: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Organization"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readOrganization: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Organization"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    updateOrganization: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateOrganization"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Organization"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createLocalUser: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocalUser"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationMember"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listOrganizationMembers: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationMemberPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readOrganizationMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                userId: components["parameters"]["userId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationMemberView"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    putOrganizationMember: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                userId: components["parameters"]["userId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationMembership"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationMember"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    removeOrganizationMember: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                userId: components["parameters"]["userId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 撤銷或移除已生效 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listWorkspaceMembers: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readWorkspaceMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                userId: components["parameters"]["userId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemberView"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    putWorkspaceMember: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                userId: components["parameters"]["userId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Membership"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Member"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    removeWorkspaceMember: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                userId: components["parameters"]["userId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 撤銷或移除已生效 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listServiceAccounts: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccountPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createServiceAccount: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceAccountInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccount"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readServiceAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                userId: components["parameters"]["userId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccount"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    updateServiceAccount: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                userId: components["parameters"]["userId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AccountState"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccount"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listWorkspaces: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceSummaryPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createWorkspace: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    updateWorkspace: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateWorkspace"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Workspace"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listExternalAccounts: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalAccountPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    bindExternalAccount: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExternalVerification"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalAccount"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readExternalAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                accountId: components["parameters"]["accountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExternalAccount"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    unbindExternalAccount: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                accountId: components["parameters"]["accountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 撤銷或移除已生效 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listTokens: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TokenPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    issueToken: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IssueToken"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IssuedToken"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                tokenId: components["parameters"]["tokenId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Token"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    revokeToken: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                tokenId: components["parameters"]["tokenId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 撤銷或移除已生效 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listTemplates: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplatePage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                templateId: components["parameters"]["templateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Template"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listConnections: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConnectionPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConnectionInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                connectionId: components["parameters"]["connectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    updateConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                connectionId: components["parameters"]["connectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateConnection"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    probeConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                connectionId: components["parameters"]["connectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Connection"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listConnectionGrants: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    grantConnection: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GrantInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grant"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readConnectionGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                grantId: components["parameters"]["grantId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grant"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    revokeConnectionGrant: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                grantId: components["parameters"]["grantId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 撤銷或移除已生效 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Receipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listSecrets: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SecretPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createSecret: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Secret"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                secretId: components["parameters"]["secretId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Secret"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    rotateSecret: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                secretId: components["parameters"]["secretId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SecretInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Secret"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readMasterKey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MasterKey"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    rotateMasterKey: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RotateMasterKey"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MasterKey"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createTemplate: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Template"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    registerAgentProvider: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentProviderInput"];
+            };
+        };
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentResource"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    setAgentBinding: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                providerId: components["parameters"]["providerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentBindingInput"];
+            };
+        };
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentBinding"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    syncAgentCatalog: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                providerId: components["parameters"]["providerId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentRevision"];
+            };
+        };
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentSync"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readAgentProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                providerId: components["parameters"]["providerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProvider"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listAgentCatalog: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                providerId: components["parameters"]["providerId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTargetPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readAgentRules: {
+        parameters: {
+            query: {
+                role: "pm" | "rd" | "reviewer" | "qa";
+                phase: string;
+                state: "draft" | "active";
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRuleView"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    saveAgentRules: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentRules"];
+            };
+        };
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRevision"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    activateAgentRules: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentActivation"];
+            };
+        };
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentRevision"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listTicketAgents: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["ticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentChoicePage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    selectTicketAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["ticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentChoice"];
+            };
+        };
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDecision"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    startAgentTrial: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentTrial"];
+            };
+        };
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentDecision"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listAgentEvents: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                taskId: components["parameters"]["taskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentEventPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listAgentUsage: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentMeterPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listAgentAudit: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功，版本由 ETag 提供 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentAuditEntryPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readChanges: {
+        parameters: {
+            query?: {
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權後的現況 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        changes: {
+                            eventId: string;
+                            /** Format: uuid */
+                            ticketId: string;
+                            sourceRevision: string;
+                            /** @enum {unknown} */
+                            kind: "ticket.created" | "ticket.updated" | "ticket.reopened" | "ticket.closed" | "ticket.deleted" | "comment.created" | "comment.updated" | "comment.deleted" | "analysis.requested";
+                            /** Format: date-time */
+                            occurredAt: string;
+                            commentId?: string;
+                        }[];
+                        nextCursor: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    startPublicReport: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 僅首次顯示，禁止記錄或快取 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingCredential"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createPublicTicket: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DirectReport"];
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicTicketReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    markRead: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportingReadPosition"];
+            };
+        };
+        responses: {
+            /** @description 同步完成，state 為 recorded */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listHandoffs: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Reportingcursor"];
+                limit?: components["parameters"]["Reportinglimit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingHandoffPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    withdrawMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+                commentId: components["parameters"]["ReportingcommentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 同步完成，state 為 recorded */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    editMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+                commentId: components["parameters"]["ReportingcommentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportingEditMessage"];
+            };
+        };
+        responses: {
+            /** @description 同步完成，state 為 recorded */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    startUpload: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportingUploadInput"];
+            };
+        };
+        responses: {
+            /** @description 僅首次顯示，禁止記錄或快取 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingUpload"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readUpload: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                attachmentId: components["parameters"]["ReportingattachmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingUploadState"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    uploadContent: {
+        parameters: {
+            query?: never;
+            header: {
+                "Upload-Token": components["parameters"]["ReportingUpload-Token"];
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                attachmentId: components["parameters"]["ReportingattachmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingUploadState"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    completeUpload: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                attachmentId: components["parameters"]["ReportingattachmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportingCompleteUpload"];
+            };
+        };
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingUploadState"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listAttachments: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Reportingcursor"];
+                limit?: components["parameters"]["Reportinglimit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingAttachmentPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    downloadAttachment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+                attachmentId: components["parameters"]["ReportingattachmentId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listDrafts: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Reportingcursor"];
+                limit?: components["parameters"]["Reportinglimit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingDraftPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportingDraftInput"];
+            };
+        };
+        responses: {
+            /** @description 同步完成，state 為 recorded */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    updateDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+                draftId: components["parameters"]["ReportingdraftId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportingDraftInput"];
+            };
+        };
+        responses: {
+            /** @description 同步完成，state 為 recorded */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    actOnDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+                draftId: components["parameters"]["ReportingdraftId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportingDraftAction"];
+            };
+        };
+        responses: {
+            /** @description 同步完成，state 為 recorded */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    inspectTickets: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Reportingcursor"];
+                limit?: components["parameters"]["Reportinglimit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingInspectionPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    inspectTicketAction: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["ReportingworkspaceId"];
+                ticketId: components["parameters"]["ReportingticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportingInspectionAction"];
+            };
+        };
+        responses: {
+            /** @description 同步完成，state 為 recorded */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    reportMcp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportingMcpRequest"];
+            };
+        };
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReportingMcpResponse"];
+                };
+            };
+            /** @description 僅 initialized 通知，無本文 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    receivejira: {
+        parameters: {
+            query?: never;
+            header?: {
+                "X-Atlassian-Webhook-Identifier"?: string;
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {unknown} */
+                    webhookEvent: "jira:issue_created" | "jira:issue_updated" | "jira:issue_deleted" | "comment_created" | "comment_updated" | "comment_deleted";
+                    issue: {
+                        id: number | string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                    comment?: {
+                        id: number | string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                } & {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久化受理，不代表後續完成 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                        /** @enum {unknown} */
+                        state: "accepted" | "recorded" | "reconciling";
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    receivegitlab: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Gitlab-Event": "Issue Hook" | "Note Hook";
+                "X-Gitlab-Event-UUID"?: string;
+            };
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": ({
+                    /** @constant */
+                    object_kind: "issue";
+                    project: {
+                        id: number | string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                    object_attributes: {
+                        id: number | string;
+                        iid: number | string;
+                        /** @enum {unknown} */
+                        action: "open" | "update" | "close" | "reopen";
+                    } & {
+                        [key: string]: unknown;
+                    };
+                } & {
+                    [key: string]: unknown;
+                }) | ({
+                    /** @constant */
+                    object_kind: "note";
+                    project: {
+                        id: number | string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                    object_attributes: {
+                        id: number | string;
+                        /** @constant */
+                        noteable_type: "Issue";
+                    } & {
+                        [key: string]: unknown;
+                    };
+                    issue: {
+                        id: number | string;
+                        iid: number | string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                } & {
+                    [key: string]: unknown;
+                });
+            };
+        };
+        responses: {
+            /** @description 已持久化受理，不代表後續完成 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                        /** @enum {unknown} */
+                        state: "accepted" | "recorded" | "reconciling";
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    pullDeliveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權後的現況 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            deliveryId: string;
+                            /** @enum {unknown} */
+                            provider: "jira" | "gitlab";
+                            /** @description 僅傳 NativeHint。消費端另驗 components.schemas.NativeHint，禁止原文、憑證與授權旗標。 */
+                            payload: Record<string, never>;
+                            eventId: string;
+                            /** @description 不透明租約識別，續領時須輪替。 */
+                            leaseToken: string;
+                            /** Format: date-time */
+                            leaseUntil: string;
+                        }[] & unknown;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    ackDelivery: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                connectionId: string;
+                deliveryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    receiptId: string;
+                    /** @description 不透明租約識別，續領時須輪替。 */
+                    leaseToken: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久化受理，不代表後續完成 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                        /** @enum {unknown} */
+                        state: "accepted" | "recorded" | "reconciling";
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readDelivery: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                connectionId: string;
+                deliveryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 去敏中繼狀態 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        deliveryId: string;
+                        eventId: string;
+                        /** @enum {unknown} */
+                        state: "pending" | "leased" | "quarantined" | "acked" | "expired";
+                        /** Format: date-time */
+                        expiresAt: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    quarantineDelivery: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                connectionId: string;
+                deliveryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {unknown} */
+                    reason: "invalid_hint" | "unverifiable" | "retry_exhausted";
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久化受理，不代表後續完成 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                        /** @enum {unknown} */
+                        state: "accepted" | "recorded" | "reconciling";
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    replayDelivery: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                connectionId: string;
+                deliveryId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {unknown} */
+                    reason: "reviewed";
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久化受理，不代表後續完成 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                        /** @enum {unknown} */
+                        state: "accepted" | "recorded" | "reconciling";
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listAgentRegistry: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["RegistryWorkspace"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 工作區登記清單，執行前須重驗授權。 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistryRegistry"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    defineAgent: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: components["parameters"]["RegistryWorkspace"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistryDefinitionInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["RegistryCreated"];
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readAgentDefinition: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["RegistryWorkspace"];
+                id: components["parameters"]["RegistryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 不可變角色定義 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistryDefinition"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    issueAgentPairing: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["RegistryWorkspace"];
+                id: components["parameters"]["RegistryId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistryPairing"];
+            };
+        };
+        responses: {
+            /** @description 新實例及僅首次回傳的配對碼 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistryIssued"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    exchangeAgentPairing: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RegistryExchange"];
+            };
+        };
+        responses: {
+            /** @description 僅回傳該實例憑證 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistryCredential"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readAgentInstance: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["RegistryWorkspace"];
+                id: components["parameters"]["RegistryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 實例狀態 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RegistryInstance"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    revokeAgentInstance: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["RegistryWorkspace"];
+                id: components["parameters"]["RegistryId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["RegistryCreated"];
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readAnalysis: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["AnalysisWorkspace"];
+                ticketId: components["parameters"]["AnalysisTicket"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 尚未取得成果時省略相應階段 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisAnalysis"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readAnalysisPolicy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["AnalysisWorkspace"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["AnalysisPolicy"];
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    replaceAnalysisPolicy: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["AnalysisWorkspace"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AnalysisPolicy"];
+            };
+        };
+        responses: {
+            200: components["responses"]["AnalysisPolicy"];
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listRepositories: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["AnalysisWorkspace"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 含已停用規則的程式庫 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisRepository"][];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createRepository: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: components["parameters"]["AnalysisWorkspace"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["AnalysisRepository"];
+        responses: {
+            201: components["responses"]["AnalysisRepository"];
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readRepository: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["AnalysisWorkspace"];
+                repositoryId: components["schemas"]["AnalysisID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["AnalysisRepository"];
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    replaceRepository: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["AnalysisWorkspace"];
+                repositoryId: components["schemas"]["AnalysisID"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["AnalysisRepository"];
+        responses: {
+            200: components["responses"]["AnalysisRepository"];
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readResolution: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["AnalysisWorkspace"];
+                ticketId: components["parameters"]["AnalysisTicket"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 工程師依原單授權取得的投影 */
+            200: {
+                headers: {
+                    ETag: string;
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResolutionResolution"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    changeCaseLink: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["AnalysisWorkspace"];
+                ticketId: components["parameters"]["AnalysisTicket"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolutionLink"];
+            };
+        };
+        responses: {
+            /** @description 持久受理，resourceId 指原單 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    verifyDeployment: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["AnalysisWorkspace"];
+                ticketId: components["parameters"]["AnalysisTicket"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolutionVerify"];
+            };
+        };
+        responses: {
+            /** @description 持久受理，resourceId 指原單 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    inviteAcceptance: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["AnalysisWorkspace"];
+                ticketId: components["parameters"]["AnalysisTicket"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResolutionInvitation"];
+            };
+        };
+        responses: {
+            /** @description 持久受理，resourceId 指原單 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AnalysisReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    supplementTicket: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    body: string;
+                    attachmentIds?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    reconcileOperation: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+                operationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OperationReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createSubscription: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    endpointRef: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        subscriptionId: string;
+                        /** Format: uuid */
+                        endpointRef: string;
+                        enabled: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readSubscription: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+                subscriptionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        subscriptionId: string;
+                        /** Format: uuid */
+                        endpointRef: string;
+                        enabled: boolean;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    revokeSubscription: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+                subscriptionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        receiptId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listNotifications: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: string;
+                subscriptionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            eventId: string;
+                            /** @enum {string} */
+                            state: "pending" | "delivered" | "quarantined";
+                            attempts: number;
+                        }[];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    replayNotification: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+                subscriptionId: string;
+                eventId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        receiptId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    searchKnowledge: {
+        parameters: {
+            query?: {
+                keyword?: string;
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            knowledgeId: string;
+                            revision: string;
+                            title: string;
+                            body: string;
+                            sourceRefs: string[];
+                            /** @enum {string} */
+                            state: "candidate" | "confirmed" | "rejected";
+                        }[];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    proposeKnowledge: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title: string;
+                    body: string;
+                    sourceRefs: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        knowledgeId: string;
+                        revision: string;
+                        title: string;
+                        body: string;
+                        sourceRefs: string[];
+                        /** @enum {string} */
+                        state: "candidate" | "confirmed" | "rejected";
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readKnowledge: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+                knowledgeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        knowledgeId: string;
+                        revision: string;
+                        title: string;
+                        body: string;
+                        sourceRefs: string[];
+                        /** @enum {string} */
+                        state: "candidate" | "confirmed" | "rejected";
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    reviewKnowledge: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+                knowledgeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "confirm" | "reject" | "edit";
+                    body?: string;
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        knowledgeId: string;
+                        revision: string;
+                        title: string;
+                        body: string;
+                        sourceRefs: string[];
+                        /** @enum {string} */
+                        state: "candidate" | "confirmed" | "rejected";
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listCases: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            caseId: string;
+                            ticketIds: string[];
+                        }[];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createCase: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ticketIds: string[];
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        receiptId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listDecisions: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            ticketId: string;
+                            reason: string;
+                            risk: string;
+                            impact: string;
+                            /** @enum {string} */
+                            kind: "todo" | "handover" | "review";
+                        }[];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listTasks: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["Task"][];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readReport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: date-time */
+                        from: string;
+                        /** Format: date-time */
+                        until: string;
+                        metrics: {
+                            name: string;
+                            group: string;
+                            value: number | null;
+                            unit: string;
+                            coverage: number;
+                        }[];
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readAudit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: {
+                            /** Format: uuid */
+                            operationId: string;
+                            action: string;
+                            /** Format: date-time */
+                            at: string;
+                            actorRef: string;
+                        }[];
+                        nextCursor?: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readBudget: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        currency: string;
+                        maxCost: number;
+                        maxTokens: number;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    replaceBudget: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    currency: string;
+                    maxCost: number;
+                    maxTokens: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        currency: string;
+                        maxCost: number;
+                        maxTokens: number;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readRetention: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        days: number;
+                        holds: string[];
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    setRetention: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    days: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        receiptId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    setOrganizationRetention: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    days: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        receiptId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    holdResource: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    resourceId: string;
+                    held: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        receiptId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    previewCleanup: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    before: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        previewId: string;
+                        count: number;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    executeCleanup: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    previewId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        receiptId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    claimMcp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    jsonrpc: "2.0";
+                    id: string | number;
+                    /** @enum {string} */
+                    method: "initialize";
+                    params: {
+                        /** @enum {string} */
+                        protocolVersion: "2025-06-18";
+                        clientInfo: {
+                            name: string;
+                            version: string;
+                        };
+                        capabilities: Record<string, never>;
+                    };
+                } | {
+                    /** @enum {string} */
+                    jsonrpc: "2.0";
+                    /** @enum {string} */
+                    method: "notifications/initialized";
+                    params?: Record<string, never>;
+                } | {
+                    /** @enum {string} */
+                    jsonrpc: "2.0";
+                    id: string | number;
+                    /** @enum {string} */
+                    method: "tools/list";
+                } | {
+                    /** @constant */
+                    jsonrpc: "2.0";
+                    id: string | number;
+                    /** @constant */
+                    method: "tools/call";
+                    params: components["schemas"]["ClaimArguments"];
+                };
+            };
+        };
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        jsonrpc: "2.0";
+                        id: string | number;
+                        result: {
+                            content: {
+                                /** @constant */
+                                type: "text";
+                                text: string;
+                            }[];
+                            structuredContent: components["schemas"]["ClaimResult"];
+                        };
+                    } | {
+                        /** @constant */
+                        jsonrpc: "2.0";
+                        id: string | number;
+                        error: {
+                            code: number;
+                            message: string;
+                        };
+                    } | {
+                        /** @constant */
+                        jsonrpc: "2.0";
+                        id: string | number;
+                        result: {
+                            tools: {
+                                /** @enum {string} */
+                                name: "task_list" | "task_claim" | "task_heartbeat" | "task_tool_call" | "task_submit";
+                                inputSchema: Record<string, never>;
+                            }[];
+                        };
+                    } | {
+                        /** @constant */
+                        jsonrpc: "2.0";
+                        id: string | number;
+                        result: {
+                            protocolVersion: string;
+                            serverInfo: {
+                                name: string;
+                                version: string;
+                            };
+                            capabilities: Record<string, never>;
+                        };
+                    };
+                };
+            };
+            /** @description 初始化通知已收件 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    reportCleanup: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    attemptId: string;
+                    leaseToken: number;
+                    stopRef: string;
+                    releaseRef: string;
+                    exitCode: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        receiptId: string;
+                        /** @constant */
+                        state: "reconciling";
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readRetentionForReceiver: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                routeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權結果 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        days: number;
+                        holds: string[];
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    setRetentionForReceiver: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                routeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    days: number;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        receiptId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    holdResourceForReceiver: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                routeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    resourceId: string;
+                    held: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        receiptId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    previewCleanupForReceiver: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                routeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: date-time */
+                    before: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        previewId: string;
+                        count: number;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    executeCleanupForReceiver: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                routeId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: uuid */
+                    previewId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已持久受理，依操作識別查收據 */
+            202: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uuid */
+                        operationId: string;
+                        /** Format: uuid */
+                        receiptId: string;
+                        /** Format: uuid */
+                        resourceId: string;
+                    };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    notifyTicketStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Timestamp": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StatusNotification"];
+            };
+        };
+        responses: {
+            /** @description 已落盤 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 簽章或時間窗無效 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description 同事件異內容 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+}
+
+export type CreateTicket = operations['createTicket']['requestBody']['content']['application/json']
+export type DirectReport = components['schemas']['DirectReport']
+export type ExternalReference = components['schemas']['ExternalReference']
+export type SourceEvent = components['schemas']['SourceEvent']
+export type WorkflowEvent = components['schemas']['WorkflowEvent']
+export const externalReferenceExample = {
+  "connectionId": "01900000-0000-7000-8000-000000000011",
+  "externalId": "17",
+  "sourceRevision": "r2"
+} satisfies ExternalReference
+export const createTicketExample = {
+  "summary": "匯出空白",
+  "description": "選擇本月後沒有資料"
+} satisfies CreateTicket

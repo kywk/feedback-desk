@@ -135,3 +135,4 @@ for(const app of ['airedale','collie','integrations']){
   }
 }
 console.log('Contract checks passed:',n,'operations, 4 roles, ticket events')
+require('./unified/verify.cjs')

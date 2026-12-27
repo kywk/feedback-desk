@@ -1,0 +1,51 @@
+# U1-01 整併契約
+
+[OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。所有操作均為 **planned**。波次表示預定開始供應的能力，服務、資料庫、工具、實站均未由本卡驗收。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
+
+## 操作對照與產生
+
+從根目錄執行下列指令。第一個指令輸出完整 TSV，含舊來源、方法、路徑、操作、呼叫端、唯一新方法與路徑、權限、冪等、條件寫入、錯誤、呼叫端、案例、波次及狀態。新操作的舊欄為 `-`。
+
+```sh
+unset GOROOT
+node contracts/unified/inventory.cjs
+node contracts/verify.cjs
+make generate
+make check-generated
+```
+
+[來源清單](migration.tsv) 的 target 對應 OpenAPI operationId。歷史三份主規格共 143 項，R6 管理、R7 與 R9 另有 20 項，重疊的 provider 註冊及審查歸同一操作。另列 21 筆實際路由。兩服務的保留政策合併，Receiver 保留獨立路由。一次性檔案授權從路徑移至標頭，下載按原單重驗。健康探針與管理程序不屬產品 API。歷史清單只供追溯，服務不可載入作轉接。
+
+- 盤點依據含兩個 apps/*-cli/vite.config.mjs 白名單、services/airedale/internal/api、services/collie/internal 下的 ticket、identity、workspace、agentadmin、analysisapi、resolutionapi、repository、integration/mcp、兩端與 Receiver 的 retention，以及 runtimes/agent-bridge。caller 為呼叫介面分類，web/api 涵蓋供介面或一般 API 使用的操作。實際 CLI 收錄以白名單為準。
+- 報案 MCP 的 `x-tools` 指向對應 HTTP 操作，另驗各動作權限。工具寫入用 idempotencyKey，既有資源另帶 ifMatch。create_ticket 僅收直接報案，post_message 僅發公開留言，request_confirmation 限有權團隊。
+- 領件 MCP 與 Bridge 改由 claimMcp 提供 task_list、task_claim、task_heartbeat、task_tool_call、task_submit。task_pair 統一走 exchangeAgentPairing，需一次性 code 與 instanceRef。操作鍵綁嘗試、工具及輸入，心跳核對租約。reportCleanup 只受理查證，不能自行宣告已停止。合成試跑不得取得正式工具。派工端 dispatch、waiting_input、resume、cancel、reconcile 沿用[執行協定](../agents/operations.json)及[查證收據](../agents/receipt.schema.json)，不得由報案端呼叫。
+- PM、RD、Reviewer、QA 的 AgentInput、AgentResult 由 [四角色範例](../agents/examples.json) 交叉驗證。仍須遵循 [AI 接入](../../docs/requirements/ai-integration.md)，逐次重驗角色、來源、模型、工具、額度與外送。角色結果不能直接核准、發布或結案。
+
+### 型別隔離
+
+新版程式一律由 `@airedale/airedale-client/unified` 匯入。唯一產物為 [unified.ts](../../packages/airedale-client/src/unified.ts)，直接取自整併 OpenAPI，不引用或轉接舊型別。
+
+```ts
+import type { CreateTicket, WorkflowEvent } from '@airedale/airedale-client/unified'
+```
+
+兩個套件的 `src/index.ts` 凍結於 `253adb7`，既有套件根入口只供尚未搬移的 Web、CLI 使用。產生和檢查時各套件驗證自己的凍結檔摘要，拒絕漂移且不改寫。現行 Makefile 仍呼叫兩個目標，舊處理端只檢查凍結檔。U1-05 可將共同目標縮至 `@airedale/airedale-client`，對應 `node packages/generate.mjs airedale` 與附加 `--check` 的檢查命令。舊根入口與 R9 讀取器待消費端搬完再移除。
+
+## 權限、修訂與錯誤
+
+1. x-access 是最低操作身分。每次取主體用途、組織、工作區、產品、來源綁定、原單及可見範圍的交集。管理權不授予原單權，服務身分不得互動登入或核准。限單 Bearer 只讀寫本人該單獲准內容，不得列舉。先驗權再查收據或回快取。時效、失權、切換、收回及來源關閉須阻擋晚到寫入。
+2. Idempotency-Key 依主體、工作區、操作、目標隔離，登入綁交易。內容和預期版本相同回原收據，異內容 409，不重發明文憑證。既有資源用對應 GET 的強 ETag，工單動作用 readTicket，任務取消用 readTask，對帳用 readOperation。缺少 428，過期 412。租約 ACK 另核對有效租約、原收據與資料庫時間，失租 409 lease_lost。
+3. 400 格式、401 未驗證、403 已知目標禁止、404 不可見、413 超限、422 語意不符。429 或 503 依 Retry-After 或退避原鍵重試。結果不明先對帳。拒絕重複鍵，錯誤與日誌不回顯原文、憑證或可用網址。202 只表示持久受理。收據、狀態、稽核與 Outbox 同交易。
+4. 來源事件依組織、工作區、綁定、事件 ID 去重，異內容 409。SourceEvent 的 bindingId 即受信任綁定所解析的 connectionId。外部事件只提示重讀。WorkflowEvent 是內部事件。外送 StatusNotification 只到驗證且獲授權的端點，簽章覆蓋時間戳與原始本文，驗時間窗後依事件識別去重並回查。撤權停送，重播不換事件 ID。簽章演算法、時窗及金鑰輪替在 U3 串接前固定。
+
+## 同單案例
+
+| 案例 | 操作與不變條件 |
+| --- | --- |
+| E01 | createTicket 的 DirectReport 只需 summary、description，產品可由入口帶入。sourceSystem、externalRef 不變更歸屬。ExternalReference 僅三欄，重讀失敗不得建副本。readTicket 的 original 與 publishedSummary 分離，無 AI 時 tasks 為空。委派才 queued，領件且有證據才 running。工作鍵依原單、輪次、輸入版本、階段與目標去重。 |
+| E06 | supplementTicket 有效變更才提升 inputRevision，撤銷舊核准。acceptTicket 的 help 立即提升 controlVersion、封鎖派工與發布、建立待辦，再要求停止。takeover 轉人工，assign 不解鎖。停止與回收均確認後才 stopped。明確 return_ai 且最新輸入、權限與政策有效才可再派。 |
+| E12 | readOperation 查原操作。claimed、sent_unknown、stopping 均先阻寫，committed_unacked 只重放原收據。reconcileOperation 查證未送或已安全回收後才可能重試，仍需重驗版本與權限。不得重複扣額、發布或交付。版本不符停止復工。 |
+
+resolved 依原單授權確認解決，unresolved 沿用原單開新輪。內建單逾期結案另記 expired，必須重驗 [Q9、Q18](../../docs/requirements/unified-airedale.md) 全部排除條件。外部單僅依來源合法轉換。
+
+[合成正反例](examples.cjs) 驗資料形狀與狀態組合。跨請求的原子性、去重、簽章、真實權限、時間、Worker 重啟與副作用次數須在服務整合時驗證。

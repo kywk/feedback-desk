@@ -1,0 +1,154 @@
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const yaml = require('yaml')
+const Ajv = require('ajv/dist/2020')
+const ajv = new Ajv({ strict: true, strictTypes: false, strictRequired: false })
+require('ajv-formats')(ajv)
+const read = file => fs.readFileSync(__dirname + '/' + file, 'utf8')
+const doc = yaml.parse(read('openapi.yaml'))
+assert.equal(doc.openapi, '3.1.0')
+assert.deepEqual(doc.security, [{ bearer: [] }])
+
+// Compile in document scope, including inline schemas with local references.
+const base = 'urn:airedale:unified'
+ajv.addKeyword('components')
+ajv.addSchema({ $id: base, components: doc.components })
+const resolve = item => {
+  if (!item.$ref) return item
+  assert.match(item.$ref, /^#\/components\/\w+\/[\w.-]+$/)
+  const value = item.$ref.slice(2).split('/').reduce((parent, key) => parent[key], doc)
+  assert(value, item.$ref)
+  return value
+}
+function compile(schema) {
+  if (schema.$ref) {
+    resolve(schema)
+    return ajv.getSchema(base + schema.$ref)
+  }
+  return ajv.compile(JSON.parse(JSON.stringify(schema, (key, value) =>
+    key === '$ref' ? base + value : value)))
+}
+for (const name of Object.keys(doc.components.schemas)) {
+  assert(compile({ $ref: '#/components/schemas/' + name }), name)
+}
+function media(item) {
+  for (const body of Object.values(resolve(item).content || {})) {
+    const validate = compile(body.schema)
+    for (const example of Object.values(body.examples || {})) {
+      assert(validate(example.value), ajv.errorsText(validate.errors))
+    }
+    if (body.example !== undefined) assert(validate(body.example), ajv.errorsText(validate.errors))
+  }
+}
+const ops = new Map()
+const routes = new Set()
+const byTarget = new Map()
+const unauthenticated = ['loginLocal', 'startOidc', 'finishOidc', 'startPublicReport', 'exchangeAgentPairing']
+for (const [path, methods] of Object.entries(doc.paths)) {
+  for (const [method, op] of Object.entries(methods)) {
+    const id = op.operationId
+    assert(id && !ops.has(id), id)
+    ops.set(id, op)
+    byTarget.set(id, { path, method: method.toUpperCase() })
+    const route = method + ' ' + path.replace(/\{\w+\}/g, '{}')
+    assert(!routes.has(route), route)
+    routes.add(route)
+    assert.equal(op['x-status'], 'planned', id)
+    assert.match(op['x-wave'], /^U[1-9]$/)
+    assert(op['x-access'] && op['x-callers'].length && op['x-acceptance'].length, id)
+    for (const test of op['x-acceptance']) assert.match(test, /^E(0[1-9]|1[0-2])$/)
+    const security = op.security || doc.security
+    assert.equal(security.length === 0, unauthenticated.includes(id), id)
+    for (const rule of security) {
+      assert(Object.keys(rule).length)
+      for (const key of Object.keys(rule)) assert(doc.components.securitySchemes[key], id)
+    }
+    const params = op.parameters.map(resolve)
+    assert.deepEqual(params.filter(p => p.in === 'path' && p.required).map(p => p.name).sort(),
+      Array.from(path.matchAll(/{(\w+)}/g), m => m[1]).sort(), id)
+    assert.equal(new Set(params.map(p => p.in + ':' + p.name)).size, params.length, id)
+    for (const p of params) compile(p.schema)
+    const header = name => params.some(p => p.name === name && p.in === 'header' && p.required)
+    const policy = method === 'get' ? 'read' : ['reportMcp', 'claimMcp'].includes(id) ? 'tool-arguments'
+      : ['receivejira', 'receivegitlab'].includes(id) ? 'binding-event' : 'operation-key'
+    assert.equal(op['x-idempotency'], policy, id)
+    assert.equal(header('Idempotency-Key'), policy === 'operation-key', id)
+    if (['put', 'patch', 'delete'].includes(method) ||
+        ['acceptTicket', 'postMessage', 'supplementTicket', 'controlTicket', 'cancelTask',
+          'reconcileOperation', 'completeUpload', 'reviewKnowledge', 'replayNotification'].includes(id)) {
+      assert(header('If-Match'), id)
+    }
+    const errors = [400, 401, 403, 404, 409, 422, 429, 503]
+    if (header('If-Match')) errors.push(412, 428)
+    for (const code of errors) assert.equal(op.responses[code]?.$ref, '#/components/responses/Error' + code, id)
+    if (op.requestBody) media(op.requestBody)
+    assert(Object.keys(op.responses).some(code => code.startsWith('2')), id)
+    for (const response of Object.values(op.responses)) media(response)
+    if (method === 'get') assert(resolve(op.responses[200]).headers.ETag.required, id)
+  }
+}
+const maintenance = Object.entries(doc.paths)
+  .filter(([path]) => path.startsWith('/ops/v1/routes/{routeId}/retention'))
+  .flatMap(([, methods]) => Object.values(methods))
+assert.equal(maintenance.length, 5)
+for (const op of maintenance) {
+  const security = op.security ?? doc.security
+  assert(security.length && security.every(option =>
+    Object.keys(option).some(name => doc.components.securitySchemes[name].type === 'mutualTLS')),
+  op.operationId + ' requires mutual TLS on every authorization path')
+}
+const webhook = doc.webhooks.ticketStatus.post
+assert.deepEqual(webhook.security, [{ signature: [] }])
+assert(webhook.parameters.some(p => p.required && p.name === 'X-Timestamp'))
+media(webhook.requestBody)
+
+// Legacy manifests are regression inputs only. No runtime routing uses this table.
+const expected = new Set()
+const sources = {
+  airedale: 'airedale/openapi', collie: 'collie/openapi', integrations: 'integrations/openapi',
+  r6: 'agents/r6-admin.openapi', r7: 'agents/r7.openapi', r9: 'agents/r9.openapi',
+}
+for (const [source, file] of Object.entries(sources)) {
+  for (const [path, methods] of Object.entries(yaml.parse(read('../' + file + '.yaml')).paths)) {
+    for (const [method, op] of Object.entries(methods)) {
+      if (op.operationId) expected.add([source, method.toUpperCase(), path, op.operationId].join('\t'))
+    }
+  }
+  if (source === 'integrations') assert.equal(expected.size, 143)
+}
+const manifestCount = expected.size
+const extra = new Set()
+for (const line of read('migration.tsv').trim().split('\n').slice(1)) {
+  const fields = line.split('\t')
+  const [source, method, path, id, target, caller] = fields
+  assert(fields.length === 6 && caller && ops.has(target), line)
+  const key = [source, method, path, id].join('\t')
+  const destination = byTarget.get(target)
+  assert.equal(destination.method, method, key)
+  if (id !== 'route' && ops.has(id)) assert.equal(target, id, key)
+  if (id === 'route') {
+    if (path.includes('/retention')) assert.equal(destination.path, path, key)
+    assert(!extra.has(key), key)
+    extra.add(key)
+  } else assert(expected.delete(key), key)
+}
+assert.deepEqual([...expected], [])
+assert.equal(extra.size, 21)
+for (const id of ['createTicket', 'readTicket', 'supplementTicket', 'acceptTicket', 'controlTicket',
+  'cancelTask', 'readOperation', 'reconcileOperation', 'readTask', 'claimMcp', 'reportCleanup']) {
+  assert(ops.has(id), id)
+}
+const claimTools = Object.keys(require('../agents/operations.json').operations)
+  .filter(name => name.startsWith('task_') && name !== 'task_pair')
+assert.deepEqual(ops.get('claimMcp')['x-tools'], claimTools)
+const actions = doc.components.schemas.Control.oneOf.flatMap(branch => {
+  const action = branch.properties.action
+  return action.enum || [action.const]
+})
+assert.deepEqual(Object.values(ops.get('controlTicket')['x-action-waves']).flat().sort(), actions.sort())
+const tools = ops.get('reportMcp')['x-tools']
+const names = doc.components.schemas.ReportingMcpRequest.oneOf.at(-1).properties.params.oneOf
+assert.deepEqual(names.map(x => x.properties.name.enum[0]).sort(), Object.keys(tools).sort())
+for (const target of Object.values(tools)) assert(ops.get(target)['x-callers'].includes('mcp'))
+require('./examples.cjs')({ doc, ops, compile, resolve })
+console.log('Unified contract:', ops.size, 'operations, 1 webhook,', manifestCount, 'mapped operations +', extra.size, 'routes')

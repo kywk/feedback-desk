@@ -49,7 +49,7 @@ func (q *request) issueToken() {
 	choices([]string{kind}, "api cli inspection service")
 	switch kind {
 	case "inspection":
-		choices(scopes, "inspection:write")
+		choices(scopes, "inspection:read inspection:reply inspection:confirm")
 	case "api", "cli":
 		choices(scopes, "tickets:read tickets:write mcp")
 	case "service":
@@ -89,7 +89,9 @@ func canIssue(roles, scopes []string) bool {
 				allowed = role == "developer" || role == "reviewer" || role == "viewer" || role == "reporter"
 			case "tickets:write":
 				allowed = role == "developer" || role == "reporter"
-			case "inspection:write":
+			case "inspection:confirm":
+				allowed = role == "developer"
+			case "inspection:read", "inspection:reply":
 				allowed = role == "reviewer" || role == "developer"
 			}
 			if allowed {
@@ -129,6 +131,11 @@ func (q *request) tokenPrincipal() {
  AND g.state='active' AND s.state='active'`+lock, digest(raw), q.user).Scan(&name, &kind, &q.kind, &q.scopes)
 	require(!errors.Is(err, pgx.ErrNoRows), 401)
 	check(err)
-	require(slices.Contains([]string{"api", "cli", "service"}, q.kind) && q.membership() && canIssue(q.roles, q.scopes), 403)
+	if q.op == "inspectTickets" || q.op == "inspectTicketAction" {
+		require(q.kind == "inspection", 403)
+	} else {
+		require(slices.Contains([]string{"api", "cli", "service"}, q.kind), 403)
+	}
+	require(q.membership() && canIssue(q.roles, q.scopes), 403)
 	q.output = object{"userId": q.user, "displayName": name, "kind": kind, "platformAdmin": false, "organizationId": q.org, "workspaceId": q.ws}
 }

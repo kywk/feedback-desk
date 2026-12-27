@@ -111,7 +111,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     assert.equal(op['x-idempotency'], policy, id)
     assert.equal(header('Idempotency-Key'), policy === 'operation-key', id)
     if (['put', 'patch', 'delete'].includes(method) ||
-        ['switchWorkspace', 'acceptTicket', 'postMessage', 'supplementTicket', 'controlTicket', 'cancelTask',
+        ['switchWorkspace', 'acceptTicket', 'postMessage', 'supplementTicket', 'controlTicket', 'assistTicket', 'inspectTicketAction', 'cancelTask',
           'reconcileOperation', 'completeUpload', 'reviewKnowledge', 'replayNotification'].includes(id)) {
       assert(header('If-Match'), id)
     }
@@ -192,7 +192,7 @@ const actions = doc.components.schemas.Control.oneOf.flatMap(branch => {
 })
 assert.deepEqual(Object.values(ops.get('controlTicket')['x-action-waves']).flat().sort(), actions.sort())
 const waves = ops.get('controlTicket')['x-action-waves']
-assert.deepEqual(ops.get('controlTicket')['x-local-actions'], [...waves.U3, ...waves.U4])
+assert.deepEqual(ops.get('controlTicket')['x-local-actions'], [...waves.U3, ...waves.U4, ...waves.U5])
 const tools = ops.get('reportMcp')['x-tools']
 const names = doc.components.schemas.ReportingMcpRequest.oneOf.at(-1).properties.params.oneOf
 assert.deepEqual(names.map(x => x.properties.name.enum[0]).sort(), Object.keys(tools).sort())

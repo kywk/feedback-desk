@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"airedale/internal/review"
 )
 
 // Scope first. Internal messages, unpublished drafts and withdrawn files
@@ -14,7 +16,7 @@ const projection = taskRows + `, visible AS (
  SELECT r.*,assignee.user_id AS assigned_user,t.input_revision,t.source_revision,t.control,t.control_version,
  CASE WHEN t.progress IN ('received','analysis') THEN CASE
  WHEN EXISTS(SELECT FROM work WHERE ticket_id=t.id AND state='running') THEN 'analysis'
- WHEN EXISTS(SELECT FROM work WHERE ticket_id=t.id AND state IN ('stopping','reconciling')) THEN 'manual'
+ WHEN EXISTS(SELECT FROM work WHERE ticket_id=t.id AND attempt_id IS NOT NULL AND state IN ('stopping','reconciling')) THEN 'manual'
  ELSE 'received' END ELSE t.progress END AS progress,t.round,
  t.row_version AS ticket_version, b.id AS binding,
  CASE WHEN r.status IN ('resolved','closed','expired') THEN 'closed' WHEN r.status='reopened' THEN 'reopened' ELSE 'open' END AS source_state,
@@ -22,7 +24,8 @@ const projection = taskRows + `, visible AS (
  greatest(r.latest_activity_at, t.updated_at, last_message.created_at) AS activity,
  t.due_at IS NOT NULL AND t.due_at<statement_timestamp() AND r.status NOT IN ('resolved','closed','expired') AS overdue,
  coalesce(t.severity='S1',false) AS critical,
- t.control='awaiting_human' AND r.status NOT IN ('resolved','closed','expired') AS awaiting,
+ r.status NOT IN ('resolved','closed','expired') AND t.source_revision=r.revision::text
+ AND (t.control='awaiting_human' OR $2 AND (EXISTS (` + review.PendingSQL + `) OR EXISTS (` + pendingDraftSQL + `))) AS awaiting,
  coalesce(last_message.author_ref<>$1,r.reporter_ref<>$1) AND NOT EXISTS
  (SELECT FROM read_positions p WHERE p.report_id=r.id AND p.viewer_ref=$1 AND p.last_read_at>=coalesce(last_message.created_at,r.created_at)) AS unread,
  CASE WHEN $2 THEN r.status IN ('open','reopened','in_progress') AND coalesce(
@@ -52,10 +55,12 @@ const projection = taskRows + `, visible AS (
 `
 
 // One snapshot for progress and execution evidence, including lease expiry.
+// A prior control version's fenced queue entry never claimed by a worker
+// has no stop to reconcile. Keep every actual attempt and its evidence.
 const ticketDetail = projection + ` || jsonb_build_object('tasks',coalesce((
  SELECT jsonb_agg(jsonb_build_object('taskId',id) || CASE WHEN state='running' THEN
  jsonb_build_object('state',state,'executionConfirmed',true,'startedAt',started_at)
- ELSE ` + taskStatus + ` END ORDER BY id) FROM work WHERE ticket_id=v.id),'[]'::jsonb))
+ ELSE ` + taskStatus + ` END ORDER BY id) FROM work WHERE ticket_id=v.id AND NOT (write_blocked AND attempt_id IS NULL AND control_version<>v.control_version)),'[]'::jsonb))
  || CASE WHEN $2 THEN jsonb_strip_nulls(jsonb_build_object('classification',CASE WHEN manual.override IS NULL
  THEN a.result->'classification' ELSE (a.result->'classification') || jsonb_build_object('severity',manual.override->>'severity',
  'priority',manual.override->>'priority','rationale',manual.override->>'reason','origin','ai_assisted') END,
@@ -76,6 +81,11 @@ func (q *request) readTicket(tid string) object {
 		check(q.row(`SELECT true FROM reports r JOIN tickets t ON t.id=r.id WHERE r.id=$1 AND r.deleted_at IS NULL FOR UPDATE OF r,t`, tid).Scan(&locked))
 	}
 	m := q.one(ticketDetail, append(q.visibility(), tid)...)
+	if q.humanReviewer() && m["sourceState"] != "closed" {
+		if review := q.pendingReview(tid); review != nil {
+			m["review"] = review
+		}
+	}
 	q.tag(m, q.actor, q.kind)
 	return m
 }
@@ -119,7 +129,9 @@ func (q *request) present(m object, detail bool) object {
 		waiting, next = "reporter", "請確認處理結果"
 	case "manual":
 		next = "人工處理中"
-		if m["control"] == "awaiting_human" {
+		if m["control"] == "paused" {
+			next = "自動作業已暫停"
+		} else if m["control"] == "awaiting_human" {
 			next = "等待人工接手"
 		}
 	}
@@ -133,11 +145,30 @@ func (q *request) present(m object, detail bool) object {
 			actions = append(actions, "unresolved")
 		}
 	} else if q.kind != "service" || m["control"] == "active" {
+		if review, ok := m["review"].(object); ok {
+			actions = append(actions, review["actions"].([]string)...)
+		}
 		if canWrite || q.kind == "session" && slices.Contains(q.roles, "reviewer") {
 			actions = append(actions, "reply")
 		}
 		if canWrite && q.editor() {
 			actions = append(actions, "assign", "handoff", "takeover", "close", "share", "request_confirmation", "classify", "reconcile")
+			if detail && q.kind == "session" {
+				tid := m["ticketId"].(string)
+				switch m["control"] {
+				case "active", "awaiting_human":
+					if m["control"] == "active" {
+						actions = append(actions, "pause")
+					}
+					if q.offerDispatch(tid) {
+						actions = append(actions, "guide")
+					}
+				case "manual_takeover", "paused":
+					if q.offerDispatch(tid) {
+						actions = append(actions, "return_ai")
+					}
+				}
+			}
 			if detail && m["control"] == "active" {
 				items, _ := m["tasks"].([]any)
 				busy, canRetry := false, false

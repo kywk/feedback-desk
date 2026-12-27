@@ -715,10 +715,93 @@ paths:
       x-callers:
         - web
         - cli
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/assist:
+    post:
+      operationId: assistTicket
+      summary: 真人開發人員接手後依本機規則取得內部分析或草稿，不外送或發布
+      parameters:
+        - name: workspaceId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: ticketId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      responses:
+        "200":
+          description: 僅供內部參考
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [kind, method, inputRevision, body]
+                properties:
+                  kind:
+                    enum: [analysis, draft]
+                  method:
+                    const: local_rules
+                  inputRevision:
+                    type: string
+                    pattern: ^i[1-9][0-9]*$
+                  body:
+                    type: string
+                    pattern: \S
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [kind]
+              properties:
+                kind:
+                  enum: [analysis, draft]
+      x-access: human-developer
+      x-wave: U5
+      x-status: local
+      x-acceptance: [E05, E06]
+      x-idempotency: operation-key
+      x-callers: [web, cli, api]
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/actions:
     post:
       operationId: controlTicket
-      x-local-actions: [assign, claim, handoff, takeover, close, reopen, share, request_confirmation, cancel, reconcile, retry, analyze, classify]
+      x-local-actions: [assign, claim, handoff, takeover, close, reopen, share, request_confirmation, cancel, reconcile, retry, analyze, classify, pause, guide, approve, reject, request_changes, return_ai]
       summary: 指派不解鎖。接手先阻寫再取消。交回與重試須停止、回收、對帳及重驗。方案決策限真人 Reviewer。
       parameters:
         - name: workspaceId
@@ -1310,7 +1393,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-member
       x-wave: U2
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E05
         - E11
@@ -6233,7 +6316,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: inspection-scope
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: read
@@ -6291,7 +6374,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: inspection-scope
       x-wave: U3
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E04
       x-idempotency: operation-key
@@ -9218,7 +9301,13 @@ paths:
             format: uuid
         - $ref: "#/components/parameters/cursor"
         - $ref: "#/components/parameters/limit"
-      x-access: engineer
+        - name: kind
+          in: query
+          description: todo 限本人追蹤，保留實際決策類型。handover 為待介入，review 為待審查。
+          schema:
+            type: string
+            enum: [todo, handover, review]
+      x-access: engineer-or-human-reviewer
       x-wave: U5
       x-acceptance:
         - E05
@@ -9240,6 +9329,12 @@ paths:
                         ticketId:
                           type: string
                           format: uuid
+                        background:
+                          type: string
+                          pattern: \S
+                        suggestion:
+                          type: string
+                          pattern: \S
                         reason:
                           type: string
                           pattern: \S
@@ -9257,6 +9352,8 @@ paths:
                             - review
                       required:
                         - ticketId
+                        - background
+                        - suggestion
                         - reason
                         - risk
                         - impact
@@ -9292,10 +9389,11 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
         - web
+        - cli
         - api
   /api/v1/workspaces/{workspaceId}/tasks:
     get:
@@ -12174,7 +12272,9 @@ components:
               items:
                 type: string
                 enum:
-                  - inspection:write
+                  - inspection:read
+                  - inspection:reply
+                  - inspection:confirm
               minItems: 1
               uniqueItems: true
             expiresAt:
@@ -12297,7 +12397,9 @@ components:
               items:
                 type: string
                 enum:
-                  - inspection:write
+                  - inspection:read
+                  - inspection:reply
+                  - inspection:confirm
               minItems: 1
               uniqueItems: true
             expiresAt:
@@ -17668,10 +17770,76 @@ components:
         - target
         - attempt
         - status
+    PendingReview:
+      type: object
+      additionalProperties: false
+      required: [planId, planRevision, inputRevision, policyRevision, bases, risk, summary, evidence, impact, actions]
+      properties:
+        planId:
+          type: string
+          format: uuid
+        planRevision:
+          type: string
+          pattern: \S
+        inputRevision:
+          type: string
+          pattern: ^i[1-9][0-9]*$
+        policyRevision:
+          type: string
+          pattern: \S
+        bases:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            properties:
+              repositoryId:
+                type: string
+                format: uuid
+              revision:
+                type: string
+                pattern: \S
+            required:
+              - repositoryId
+              - revision
+          minItems: 1
+          uniqueItems: true
+        risk:
+          enum: [R0, R1, R2, R3, R4]
+        summary:
+          type: string
+          pattern: \S
+        evidence:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            pattern: \S
+        impact:
+          type: string
+          pattern: \S
+        actions:
+          type: array
+          uniqueItems: true
+          items:
+            enum: [approve, reject, request_changes]
+      allOf:
+        - if:
+            properties:
+              risk:
+                enum: [R0, R4]
+          then:
+            properties:
+              actions:
+                items:
+                  not:
+                    const: approve
     TicketDetail:
       type: object
       additionalProperties: false
       properties:
+        review:
+          $ref: "#/components/schemas/PendingReview"
         ticketId:
           type: string
           format: uuid

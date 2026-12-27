@@ -11,11 +11,13 @@ func (q *request) analysisControl(tid, action string, current object) {
 	state := "accepted"
 	resource := tid
 	switch action {
-	case "cancel":
+	case "cancel", "pause":
 		require(current["control"] == "active", 409)
 		q.exec(`UPDATE tickets SET control='paused',write_blocked=true,control_version=control_version+1,progress='manual' WHERE id=$1`, tid)
 		q.stopTasks(tid)
-		state = "reconciling"
+		if action == "cancel" {
+			state = "reconciling"
+		}
 		if q.hasPendingAttempt(tid) {
 			state = "stopping"
 		}
@@ -40,12 +42,16 @@ func (q *request) analysisControl(tid, action string, current object) {
 		q.exec(`UPDATE tickets SET severity=$2,control_version=control_version+1,
  progress=CASE WHEN progress IN ('received','analysis','waiting_review') THEN 'manual' ELSE progress END WHERE id=$1`, tid, q.input["severity"])
 		q.event(tid, rev, "ticket.updated", nil, q.input)
-	case "analyze", "retry":
-		require(current["control"] == "active" && !q.hasPendingAttempt(tid), 409)
+	case "analyze", "retry", "guide", "return_ai":
+		if action == "guide" || action == "return_ai" {
+			q.prepareHumanDispatch(tid, action, current)
+		} else {
+			require(current["control"] == "active" && !q.hasPendingAttempt(tid), 409)
+		}
 		var pinned string
 		if action == "retry" {
 			pinned = q.prepareRetry(tid)
-		} else {
+		} else if action == "analyze" {
 			var prior bool
 			check(q.row(`SELECT EXISTS(SELECT FROM tasks k JOIN tickets t ON k.ticket_id=t.id WHERE t.id=$1
  AND k.stage='pm' AND (k.round,k.input_revision)=(t.round,t.input_revision))`, tid).Scan(&prior))

@@ -175,9 +175,25 @@ module.exports = ({ doc, ops, compile, resolve }) => {
     reject(detail, { ...blocked, tasks: [task] })
   }
   for (const action of ['retry', 'return_ai', 'analyze']) reject(detail, { ...blocked, tasks: [stopping], allowedActions: [action] })
-  for (const action of ['takeover', 'analyze', 'cancel', 'reconcile']) valid(request('controlTicket'), { action })
+  for (const action of ['takeover', 'analyze', 'cancel', 'reconcile', 'pause', 'return_ai']) valid(request('controlTicket'), { action })
   valid(request('controlTicket'), { action: 'retry', operationId: id(12) })
   reject(request('controlTicket'), { action: 'retry' })
+  valid(request('controlTicket'), { action: 'guide', body: '檢查權限' })
+  reject(request('controlTicket'), { action: 'guide', body: ' ' })
+  const plan = { planId: id(8), planRevision: 'v1', inputRevision: 'i1', policyRevision: '2',
+    bases: [{ repositoryId: id(9), revision: 'base' }] }
+  const review = { ...plan, summary: '合成方案', evidence: ['artifact'], impact: '資料結構',
+    risk: 'R4', actions: ['reject', 'request_changes'] }
+  valid(detail, { ...ticket, review })
+  reject(detail, { ...ticket, review: { ...review, actions: ['approve'] } })
+  for (const action of ['approve', 'reject', 'request_changes']) {
+    valid(request('controlTicket'), { ...plan, action, reason: '已核對' })
+  }
+  valid(request('assistTicket'), { kind: 'draft' })
+  reject(request('assistTicket'), { kind: 'draft', publish: true })
+  const inspect = { kind: 'inspection', userId: id(4), expiresAt: at }
+  valid(request('issueToken'), { ...inspect, scopes: ['inspection:read', 'inspection:reply', 'inspection:confirm'] })
+  reject(request('issueToken'), { ...inspect, scopes: ['inspection:write'] })
   const grade = { severity: 'S2', priority: 'P0', reason: '人工分級' }
   valid(request('controlTicket'), { action: 'classify', ...grade })
   const appliedClassification = { ...grade, origin: 'human' }

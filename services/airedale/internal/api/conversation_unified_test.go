@@ -196,7 +196,10 @@ func TestConversationPostgres(t *testing.T) {
 	get(member, manager)
 	call(200, "PUT", member, manager, "", tag, object{"roles": []string{"developer"}})
 	team = login(dev)
-	testControl(t, pool, fixture, ownerID, ws, reporter, team, &tag, call)
+	testQueue(t, ws, reporter, team, &tag, call)
+	testInspection(t, pool, fixture, devID, ws, reporter, team, &tag, call)
+	testAssistant(t, ws, reporter, team, &tag, call)
+	stoppedPath := testControl(t, pool, fixture, ownerID, ws, reporter, team, &tag, call)
 	report := object{"summary": "test", "description": "original"}
 	created := call(202, "POST", ws+"/tickets", reporter, "", "", report)
 	path := ws + "/tickets/" + created["ticketId"].(string)
@@ -396,6 +399,12 @@ func TestConversationPostgres(t *testing.T) {
 		t.Fatal("manual history")
 	}
 	testPMDrafts(t, pool, fixture, devID, ws, manager, reporter, team, &tag, call)
+	get(stoppedPath, team)
+	if got := call(202, "POST", stoppedPath+"/actions", team, "", tag, object{"action": "return_ai"}); got["control"] != "active" {
+		t.Fatal("verified handback")
+	}
+	testHumanControl(t, ws, devID, reporter, team, &tag, call)
+	testReview(t, pool, fixture, devID, ws, manager, reporter, team, &tag, call, func() string { return login(dev) })
 	get(member, manager)
 	call(200, "PUT", member, manager, "", tag, object{"roles": []string{"reporter"}})
 	call(404, "POST", path+"/messages", team, key, version, private)

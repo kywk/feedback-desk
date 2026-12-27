@@ -1,6 +1,7 @@
 package api
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -8,7 +9,7 @@ import (
 
 // Exercise the control routes with the same scoped identities as the
 // conversation suite. Only the synthetic dispatch and verifier are fixtures.
-func testControl(t *testing.T, pool *pgxpool.Pool, q *request, ownerID, ws, reporter, team string, tag *string, call func(int, string, string, string, string, string, object) object) {
+func testControl(t *testing.T, pool *pgxpool.Pool, q *request, ownerID, ws, reporter, team string, tag *string, call func(int, string, string, string, string, string, object) object) string {
 	t.Helper()
 	get := func(path string) object { t.Helper(); return call(200, "GET", path, team, "", "", nil) }
 	tid := call(202, "POST", ws+"/tickets", reporter, "", "", object{"summary": "control", "description": "synthetic"})["ticketId"].(string)
@@ -97,6 +98,10 @@ func testControl(t *testing.T, pool *pgxpool.Pool, q *request, ownerID, ws, repo
 	if reconcile()["state"] != "reconciling" || get(resource)["status"].(object)["state"] != "stopping" {
 		t.Fatal("release evidence missing")
 	}
+	if slices.Contains(get(path)["allowedActions"].([]any), any("return_ai")) {
+		t.Fatal("return offered without release")
+	}
+	call(409, "POST", path+"/actions", team, "", *tag, object{"action": "return_ai"})
 	proof("release")
 	if reconcile()["state"] != "recorded" {
 		t.Fatal("verified observation")
@@ -108,6 +113,12 @@ func testControl(t *testing.T, pool *pgxpool.Pool, q *request, ownerID, ws, repo
 	if get(path)["tasks"].([]any)[0].(object)["state"] != "stopped" {
 		t.Fatal("ticket release projection")
 	}
+	// No route has been configured yet. A rejected return must not lift the fence.
+	before := *tag
+	call(409, "POST", path+"/actions", team, "", before, object{"action": "return_ai"})
+	if get(path)["control"] != "paused" || *tag != before {
+		t.Fatal("failed return changed ticket")
+	}
 	if get(path + "/events")["items"].([]any)[0].(object)["control"] != "active" {
 		t.Fatal("historical control changed")
 	}
@@ -116,4 +127,5 @@ func testControl(t *testing.T, pool *pgxpool.Pool, q *request, ownerID, ws, repo
 	call(404, "POST", cancel, team, key, match, reason)
 	call(404, "GET", operation, team, "", "", nil)
 	fixture(func() { q.exec("UPDATE source_bindings SET enabled=true WHERE id=$1", q.ws) })
+	return path
 }

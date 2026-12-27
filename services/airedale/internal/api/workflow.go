@@ -67,9 +67,21 @@ func (q *request) workflowAction(current object) string {
 		fields(q.input, "body", "attachmentIds")
 		return "supplement"
 	case "controlTicket":
-		require(q.editor(), 403)
 		action, _ := q.input["action"].(string)
+		if isReview(action) {
+			require(q.humanReviewer(), 403)
+			fields(q.input, "action planId planRevision inputRevision policyRevision bases reason", "")
+			return action
+		}
+		require(q.editor(), 403)
 		switch action {
+		case "pause", "return_ai", "guide":
+			require(q.kind == "session", 403)
+			if action == "guide" {
+				fields(q.input, "action body", "")
+			} else {
+				fields(q.input, "action", "")
+			}
 		case "assign":
 			fields(q.input, "action assigneeId", "")
 		case "handoff":
@@ -166,7 +178,12 @@ func (q *request) resumeExpiredPM(tid string) bool {
 }
 
 func workflow(q *request) {
-	q.authorize("tickets:write")
+	requested, _ := q.input["action"].(string)
+	if q.op == "controlTicket" && isReview(requested) {
+		q.authorize("tickets:read")
+	} else {
+		q.authorize("tickets:write")
+	}
 	tid := q.r.PathValue("ticketId")
 	current := q.readTicket(tid)
 	action := q.workflowAction(current)
@@ -177,7 +194,13 @@ func workflow(q *request) {
 	q.precondition()
 	q.requireWorkflowState(current, action)
 	switch action {
-	case "cancel", "reconcile", "analyze", "retry", "classify":
+	case "approve", "reject", "request_changes":
+		q.reviewControl(tid, action, current)
+		return
+	case "assign", "claim", "handoff":
+		q.assignResponsibility(tid, action, current)
+		return
+	case "pause", "guide", "return_ai", "cancel", "reconcile", "analyze", "retry", "classify":
 		q.analysisControl(tid, action, current)
 		return
 	}
@@ -204,9 +227,6 @@ func workflow(q *request) {
 	case "request_confirmation", "supplement":
 		mid := q.message(tid, rev, q.input["body"].(string), "public")
 		q.attach(tid, rev, mid, nil, "public")
-	case "handoff":
-		q.exec(`INSERT INTO handoff_notes(id,organization_id,workspace_id,report_id,author_id,assignee_id,body)
- VALUES($1,$2,$3,$4,$5,$6,$7)`, id(), q.org, q.ws, tid, q.member, member, q.input["body"])
 	case "resolved", "unresolved", "help":
 		q.exec(`INSERT INTO report_acceptances(id,organization_id,workspace_id,report_id,revision,reporter_ref,outcome,comment,receipt_id)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id(), q.org, q.ws, tid, rev, current["reporterRef"], action, q.input["comment"], q.receipt)
@@ -231,7 +251,7 @@ func inputProgress(current object) string {
 
 func confirmationState(current object, action string) (status, progress, event string) {
 	switch action {
-	case "assign", "claim", "handoff", "share":
+	case "share":
 		return current["status"].(string), current["progress"].(string), "ticket.updated"
 	case "request_confirmation":
 		return "waiting", "waiting_confirmation", "ticket.updated"

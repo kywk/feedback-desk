@@ -100,6 +100,9 @@ func handler(p *pgxpool.Pool) http.Handler {
 	registerProvider(route)
 	registerRouting(route)
 	registerAnalysis(route)
+	registerQueue(route)
+	registerInspection(route)
+	registerAssist(route)
 	registerClaims(route)
 	registerControl(route)
 	registerTickets(route)
@@ -250,6 +253,8 @@ func (q *request) parse(w http.ResponseWriter) {
 			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets", 400)
 		case "cursor":
 			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges", 400)
+		case "kind":
+			require(q.op == "listDecisions", 400)
 		case "role", "phase":
 			require(q.op == "readAgentRules", 400)
 		case "state":
@@ -341,7 +346,7 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		case '{':
 			m[k] = readObject(json.NewDecoder(bytes.NewReader(raw)), depth+1, rpc)
 		case '[':
-			if depth == 0 && (k == "routes" || k == "candidates") {
+			if depth == 0 && (k == "routes" || k == "candidates" || k == "bases") {
 				arr := json.NewDecoder(bytes.NewReader(raw))
 				_, err := arr.Token()
 				check(err)
@@ -381,6 +386,9 @@ func fields(m object, required, optional string) {
 	for k, v := range m {
 		require(slices.Contains(allowed, k), 400)
 		switch k {
+		case "bases":
+			a, ok := v.([]object)
+			require(ok && len(a) > 0, 400)
 		case "roles", "scopes", "labels", "attachmentIds":
 			_, ok := v.([]string)
 			require(ok, 400)

@@ -8,7 +8,7 @@ const allowed = new Set([
   'deleteTicket', 'postMessage', 'listMessages', 'acceptTicket',
   'listAcceptances', 'controlTicket', 'readTask', 'cancelTask',
   'listSources', 'createSource', 'readSource', 'updateSource',
-  'deleteSource', 'importSource', 'readWorkbench', 'listVisibleSources',
+  'deleteSource', 'importSource', 'readWorkbench', 'listDecisions', 'assistTicket', 'listVisibleSources',
   'listTicketEvents', 'listTicketJobs', 'listTicketReceipts', 'readOperation',
   'loginLocal', 'readPrincipal', 'readSession', 'logout',
   'switchWorkspace', 'listOrganizations', 'createOrganization', 'readOrganization',

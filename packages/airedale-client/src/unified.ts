@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: bb77bd51b11cf011df5b94a6b0c0fe78f72b3ee49da10f29067bf928b85c5606
+// SHA-256: 00d3d09ef86db3e64d0fcda90998f6c561662b45b96b3032cec8fc77f5366774
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -84,6 +84,23 @@ export interface paths {
          * @description 限有權報案人。resolved 依來源權限結案，unresolved 或 help 保留後續處理。外部單以原站狀態為準。
          */
         post: operations["acceptTicket"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/assist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 真人開發人員接手後依本機規則取得內部分析或草稿，不外送或發布 */
+        post: operations["assistTicket"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2515,7 +2532,7 @@ export interface components {
             userId: string;
             /** @enum {string} */
             kind: "inspection";
-            scopes: "inspection:write"[];
+            scopes: ("inspection:read" | "inspection:reply" | "inspection:confirm")[];
             /** Format: date-time */
             expiresAt: string;
         };
@@ -2556,7 +2573,7 @@ export interface components {
             userId: string;
             /** @enum {string} */
             kind: "inspection";
-            scopes: "inspection:write"[];
+            scopes: ("inspection:read" | "inspection:reply" | "inspection:confirm")[];
             /** Format: date-time */
             expiresAt: string;
             /** Format: date-time */
@@ -4193,8 +4210,27 @@ export interface components {
             attempt: number;
             status: components["schemas"]["TaskState"];
         };
+        PendingReview: {
+            /** Format: uuid */
+            planId: string;
+            planRevision: string;
+            inputRevision: string;
+            policyRevision: string;
+            bases: {
+                /** Format: uuid */
+                repositoryId: string;
+                revision: string;
+            }[];
+            /** @enum {unknown} */
+            risk: "R0" | "R1" | "R2" | "R3" | "R4";
+            summary: string;
+            evidence: string[];
+            impact: string;
+            actions: ("approve" | "reject" | "request_changes")[];
+        } & unknown;
         /** @description 原文、摘要與來源修訂分離。只投影允許閱覽的內容與動作，失權後拒絕整份查詢。 */
         TicketDetail: {
+            review?: components["schemas"]["PendingReview"];
             /** Format: uuid */
             ticketId: string;
             displayKey: string;
@@ -5365,6 +5401,58 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActionReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    assistTicket: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: string;
+                ticketId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {unknown} */
+                    kind: "analysis" | "draft";
+                };
+            };
+        };
+        responses: {
+            /** @description 僅供內部參考 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {unknown} */
+                        kind: "analysis" | "draft";
+                        /** @constant */
+                        method: "local_rules";
+                        inputRevision: string;
+                        body: string;
+                    };
                 };
             };
             400: components["responses"]["Error400"];
@@ -10808,6 +10896,8 @@ export interface operations {
             query?: {
                 cursor?: components["parameters"]["cursor"];
                 limit?: components["parameters"]["limit"];
+                /** @description todo 限本人追蹤，保留實際決策類型。handover 為待介入，review 為待審查。 */
+                kind?: "todo" | "handover" | "review";
             };
             header?: never;
             path: {
@@ -10829,6 +10919,8 @@ export interface operations {
                         items: {
                             /** Format: uuid */
                             ticketId: string;
+                            background: string;
+                            suggestion: string;
                             reason: string;
                             risk: string;
                             impact: string;

@@ -147,9 +147,16 @@ func (q *request) readProject() object {
 	var version int64
 	check(q.row(`SELECT jsonb_build_object('workspaceId',id,'organizationId',organization_id,'name',name,'slug',slug,'publicReporting',public_reporting,'state',state,
  'autoTriage',auto_triage,'confirmationPolicy',confirmation_policy) ||
+ CASE WHEN template_id IS NULL THEN '{}'::jsonb ELSE
+ (SELECT jsonb_build_object('templateId',t.id,'defaults',t.defaults) FROM templates t
+ WHERE t.organization_id=workspaces.organization_id AND t.id=workspaces.template_id) END ||
  CASE WHEN default_product_id IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('defaultProductId',default_product_id) END,row_version FROM workspaces WHERE id=$1`, q.ws).Scan(&m, &version))
+	require(m != nil, 404)
 	m["roles"] = q.roles
 	m["missing"] = []string{"sources", "repositories", "agents", "verification"}
+	if m["templateId"] != nil {
+		m["missing"] = []string{"credentials", "grants", "sources", "repositories", "agents", "verification"}
+	}
 	q.tag(q.session, m, version)
 	return m
 }
@@ -212,7 +219,7 @@ func project(q *request) {
 				continue
 			}
 			m := q.readProject()
-			for _, k := range []string{"roles", "missing", "publicReporting", "defaultProductId", "autoTriage", "confirmationPolicy"} {
+			for _, k := range []string{"roles", "missing", "publicReporting", "defaultProductId", "autoTriage", "confirmationPolicy", "templateId", "defaults"} {
 				delete(m, k)
 			}
 			items = append(items, m)
@@ -224,16 +231,21 @@ func project(q *request) {
 		q.page(items, "workspaceId")
 	case "createWorkspace":
 		om := q.orgAdmin()
-		fields(q.input, "name slug", "publicReporting defaultProductId autoTriage confirmationPolicy")
+		fields(q.input, "name slug", "publicReporting defaultProductId autoTriage confirmationPolicy templateId")
 		slug := q.input["slug"].(string)
 		require(slugPattern.MatchString(slug), 400)
+		if templateID, ok := q.input["templateId"].(string); ok {
+			require(uuid7.MatchString(templateID), 400)
+			var found bool
+			check(q.row("SELECT true FROM templates WHERE organization_id=$1 AND id=$2", q.org, templateID).Scan(&found))
+		}
 		if q.onceGlobal(q.org) {
 			return
 		}
 		q.ws = id()
 		q.scope(q.user)
 		public, _ := q.input["publicReporting"].(bool)
-		q.exec("INSERT INTO workspaces(id,organization_id,name,slug,key_prefix,next_number,public_reporting,state) VALUES($1,$2,$3,$4,$5,1,$6,'active')", q.ws, q.org, q.input["name"], slug, strings.ToUpper(slug), public)
+		q.exec("INSERT INTO workspaces(id,organization_id,name,slug,key_prefix,next_number,public_reporting,state,template_id) VALUES($1,$2,$3,$4,$5,1,$6,'active',$7)", q.ws, q.org, q.input["name"], slug, strings.ToUpper(slug), public, q.input["templateId"])
 		q.updatePolicy()
 		q.addMember(om, "workspace_admin")
 		q.roles = []string{"workspace_admin"}

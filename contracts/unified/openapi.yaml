@@ -3572,7 +3572,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -3621,7 +3621,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: organization-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: read
@@ -4444,7 +4444,7 @@ paths:
           $ref: "#/components/responses/Error503"
       x-access: workspace-admin
       x-wave: U1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - E01
       x-idempotency: operation-key
@@ -9501,6 +9501,18 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: from
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
+        - name: until
+          in: query
+          required: true
+          schema:
+            type: string
+            format: date-time
       x-access: analytics
       x-wave: U8
       x-acceptance:
@@ -9520,7 +9532,11 @@ paths:
                   until:
                     type: string
                     format: date-time
+                  timeZone:
+                    type: string
+                    minLength: 1
                   metrics:
+                    description: 各項共用工作區時區的 [from, until) 期間，無證據或分母為零時 value 為 null。
                     type: array
                     items:
                       type: object
@@ -9539,8 +9555,18 @@ paths:
                         unit:
                           type: string
                           pattern: \S
+                        numerator:
+                          type:
+                            - number
+                            - "null"
+                        denominator:
+                          type:
+                            - number
+                            - "null"
                         coverage:
-                          type: number
+                          type:
+                            - number
+                            - "null"
                           minimum: 0
                           maximum: 1
                       required:
@@ -9548,10 +9574,13 @@ paths:
                         - group
                         - value
                         - unit
+                        - numerator
+                        - denominator
                         - coverage
                 required:
                   - from
                   - until
+                  - timeZone
                   - metrics
           headers:
             Cache-Control:
@@ -9579,7 +9608,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
         - web
@@ -9595,6 +9624,8 @@ paths:
           schema:
             type: string
             format: uuid
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
       x-access: auditor
       x-wave: U8
       x-acceptance:
@@ -9625,7 +9656,7 @@ paths:
                           format: date-time
                         actorRef:
                           type: string
-                          pattern: \S
+                          pattern: ^[a-f0-9]{64}$
                       required:
                         - operationId
                         - action
@@ -9662,7 +9693,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
         - web

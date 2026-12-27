@@ -87,6 +87,16 @@ CREATE TABLE organization_members (
     state text NOT NULL
 );
 
+CREATE TABLE templates (
+    id uuid PRIMARY KEY CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    organization_id uuid NOT NULL REFERENCES organizations (id),
+    name text NOT NULL CHECK (name ~ '\S'),
+    version integer NOT NULL CHECK (version > 0),
+    defaults jsonb NOT NULL CHECK (jsonb_typeof(defaults) = 'object'),
+    UNIQUE (organization_id, id),
+    UNIQUE (organization_id, name, version)
+);
+
 CREATE TABLE workspaces (
     id uuid PRIMARY KEY,
     created_at timestamptz NOT NULL DEFAULT now(),
@@ -99,6 +109,10 @@ CREATE TABLE workspaces (
     key_prefix text NOT NULL,
     next_number bigint NOT NULL,
     public_reporting boolean NOT NULL,
+    time_zone text NOT NULL DEFAULT 'UTC'
+        CHECK (time_zone ~ '^[A-Za-z][A-Za-z0-9_+/-]*$' AND timezone(time_zone, created_at) IS NOT NULL),
+    template_id uuid,
+    FOREIGN KEY (organization_id, template_id) REFERENCES templates (organization_id, id),
     auto_triage boolean NOT NULL DEFAULT true,
     default_product_id uuid CHECK (default_product_id::text ~ '^.{14}7...-[89ab]'),
     confirmation_policy jsonb NOT NULL DEFAULT '{"reminderDays":[3,7],"expireAfterDays":14}'
@@ -993,6 +1007,37 @@ ALTER TABLE workspaces FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant ON workspaces TO airedale_app
     USING (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND id = scope_id('workspace_id'))
     WITH CHECK (organization_id = scope_id('organization_id') AND scope_id('user_id') IS NOT NULL AND id = scope_id('workspace_id'));
+
+ALTER TABLE templates ENABLE ROW LEVEL SECURITY;
+ALTER TABLE templates FORCE ROW LEVEL SECURITY;
+-- Publishers need the previous version number in the same organization.
+CREATE FUNCTION is_template_publisher() RETURNS boolean
+LANGUAGE sql STABLE SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT EXISTS (
+        SELECT FROM auth_workspace_index w
+        JOIN auth_assignment_index a USING (organization_id, workspace_id)
+        JOIN member_roles r ON (r.organization_id, r.workspace_id, r.member_id)
+                             = (a.organization_id, a.workspace_id, a.assignment_id)
+        WHERE w.organization_id = scope_id('organization_id') AND w.workspace_id = scope_id('workspace_id')
+          AND w.state = 'active' AND r.role = 'workspace_admin'
+    )
+$$;
+GRANT EXECUTE ON FUNCTION is_template_publisher() TO airedale_app;
+CREATE POLICY publisher ON templates FOR INSERT TO airedale_app
+    WITH CHECK (organization_id = scope_id('organization_id') AND is_template_publisher());
+CREATE POLICY versions ON templates FOR SELECT TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND is_template_publisher());
+CREATE POLICY reader ON templates FOR SELECT TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND EXISTS (
+        SELECT FROM auth_org_index o JOIN auth_member_index m USING (organization_id)
+        WHERE o.organization_id = templates.organization_id AND o.state = 'active'
+          AND (m.role = 'organization_admin' OR EXISTS (
+              SELECT FROM workspaces w JOIN auth_assignment_index a
+                ON (a.organization_id, a.workspace_id) = (w.organization_id, w.id)
+              WHERE w.organization_id = o.organization_id AND a.member_id = m.member_id
+                AND w.state = 'active' AND w.template_id = templates.id
+          ))
+    ));
 
 ALTER TABLE workspace_members ENABLE ROW LEVEL SECURITY;
 ALTER TABLE workspace_members FORCE ROW LEVEL SECURITY;
@@ -2298,6 +2343,7 @@ CREATE TABLE source_changes (
     source_revision text NOT NULL CHECK (source_revision ~ '\S'),
     kind text NOT NULL CHECK (kind ~ '\S'),
     comment_id text,
+    is_history boolean NOT NULL DEFAULT false,
     occurred_at timestamptz NOT NULL,
     PRIMARY KEY (organization_id,workspace_id,id),
     UNIQUE (organization_id,workspace_id,binding_id,event_key),
@@ -2647,6 +2693,7 @@ GRANT SELECT, INSERT ON
     auth_workspace_index,
     auth_assignment_index,
     organization_members,
+    templates,
     workspaces,
     workspace_members,
     member_roles,
@@ -2676,7 +2723,6 @@ GRANT UPDATE ON
     users,
     identities,
     organization_members,
-    workspaces,
     workspace_members,
     api_tokens,
     retention_defaults,
@@ -2688,6 +2734,8 @@ GRANT UPDATE ON
     report_holds,
     rate_limits
 TO airedale_app;
+GRANT UPDATE (name, state, next_number, public_reporting, auto_triage, default_product_id,
+              confirmation_policy, time_zone) ON workspaces TO airedale_app;
 GRANT UPDATE (reporter_name, reporter_token_hash, issue_type, priority, labels, environment_name,
               environment_version, page_url, category, status, shared, assignee_id, takeover,
               confirmation_started_at, reminded_days, auto_close_blocked,

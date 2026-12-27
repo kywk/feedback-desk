@@ -9,6 +9,18 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const reject = (check, value) => assert(!check(value), 'Unexpectedly valid: ' + JSON.stringify(value))
   const id = n => '01900000-0000-7000-8000-' + String(n).padStart(12, '0')
   const at = '2026-12-27T01:00:00Z'
+  const reportWindow = { from: at, until: '2026-12-28T01:00:00Z', timeZone: 'UTC' }
+  const ratio = { name: 'resolution_rate', group: 'all', unit: 'ratio',
+    numerator: 0, denominator: 0, value: null, coverage: null }
+  const statistics = response('readReport')
+  valid(statistics, { ...reportWindow, metrics: [ratio, { ...ratio, value: 0, denominator: 1 }] })
+  reject(statistics, { ...reportWindow, metrics: [{ ...ratio, denominator: undefined }] })
+  reject(statistics, { ...reportWindow, metrics: [{ ...ratio, coverage: 2 }] })
+  const auditRow = { operationId: id(1), at, actorRef: 'a'.repeat(64), action: 'createTicket' }
+  const auditPage = response('readAudit')
+  valid(auditPage, { items: [auditRow] })
+  reject(auditPage, { items: [{ ...auditRow, actorRef: id(2) }] })
+  reject(auditPage, { items: [{ ...auditRow, targetRef: 'synthetic' }] })
   const workspace = { workspaceId: id(2) }
   const scope = { organizationId: id(1), ...workspace }
   const jira = { webhookEvent: 'jira:issue_created', issue: { id: 1, fields: { project: { key: 'TEST' }, created: at } } }

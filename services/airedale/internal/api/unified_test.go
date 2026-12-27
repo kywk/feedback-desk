@@ -25,6 +25,15 @@ func TestUnifiedRoutes(t *testing.T) {
 		method, path, body string
 		status             int
 	}{
+		{"GET", "/organizations/" + id() + "/templates/invalid", "", 400},
+		{"POST", "/workspaces/" + id() + "/templates", `{"defaults":{"minimumConfidence":null}}`, 400},
+		{"GET", "/workspaces/" + id() + "/reports", "", 400},
+		{"GET", "/workspaces/" + id() + "/reports?from=2026-01-01&until=2026-01-02", "", 400},
+		{"GET", "/workspaces/" + id() + "/reports?from=2026-01-01T00:00:00Z&until=2026-01-01T00:00:00Z", "", 400},
+		{"GET", "/workspaces/" + id() + "/reports?from=2026-01-01T00:00:00Z&until=2026-01-01T01:00:00%2B08:00", "", 400},
+		{"GET", "/workspaces/" + id() + "/reports?from=a&from=b", "", 400},
+		{"GET", "/workspaces/" + id() + "/audit?keyword=hidden", "", 400},
+		{"GET", "/workspaces/" + id() + "/audit?limit=101", "", 400},
 		{"GET", "/workspaces", "", 404},
 		{"GET", "/workspaces/" + id() + "/external-accounts/invalid", "", 400},
 		{"GET", "/workspaces/" + id() + "/knowledge/invalid", "", 400},

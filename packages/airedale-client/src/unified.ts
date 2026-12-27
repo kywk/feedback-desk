@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 5f8838f60f40de3a8f3262a4e32468a7fbf93be01e684995aa72c906555b2c2b
+// SHA-256: beeacfbace16e4b735d0e50d65ec7c8a9eb93b7b563c3d883ccfa92603c13ed9
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -11064,7 +11064,10 @@ export interface operations {
     };
     readReport: {
         parameters: {
-            query?: never;
+            query: {
+                from: string;
+                until: string;
+            };
             header?: never;
             path: {
                 workspaceId: string;
@@ -11086,12 +11089,16 @@ export interface operations {
                         from: string;
                         /** Format: date-time */
                         until: string;
+                        timeZone: string;
+                        /** @description 各項共用工作區時區的 [from, until) 期間，無證據或分母為零時 value 為 null。 */
                         metrics: {
                             name: string;
                             group: string;
                             value: number | null;
                             unit: string;
-                            coverage: number;
+                            numerator: number | null;
+                            denominator: number | null;
+                            coverage: number | null;
                         }[];
                     };
                 };
@@ -11108,7 +11115,10 @@ export interface operations {
     };
     readAudit: {
         parameters: {
-            query?: never;
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
             header?: never;
             path: {
                 workspaceId: string;

@@ -32,7 +32,7 @@ func (q *request) replay(target string) bool {
 	}
 	q.exec(`INSERT INTO operation_receipts(id,organization_id,workspace_id,actor_ref,operation_id,operation_key,action,target_ref,request_digest,expected_revision,state)
  VALUES($1,$2,$3,$4,$1,$5,$6,$7,$8,nullif($9,''),'pending')`, q.receipt, q.org, q.ws, q.actor, key, q.op, target, fingerprint, q.match)
-	q.exec(`INSERT INTO audit_logs(id,organization_id,workspace_id,actor_ref,action,target_ref,trace_id,outcome) VALUES($1,$2,$3,$4,$5,$6,$7,'recorded')`, id(), q.org, q.ws, q.actor, q.op, target, q.trace)
+	q.exec(`INSERT INTO audit_logs(id,organization_id,workspace_id,actor_ref,action,target_ref,trace_id,outcome) VALUES($1,$2,$3,$4,$5,$6,$7,'recorded')`, q.receipt, q.org, q.ws, q.actor, q.op, target, q.trace)
 	return false
 }
 

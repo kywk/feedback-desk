@@ -26,6 +26,11 @@ func (q *request) reconcileExternalTicket(tid string) {
 	if action == "takeover" {
 		require(e.canTakeover(), 409)
 		stopping = q.confirmationControl(tid, "takeover", "manual")
+		// Replay returns above. The receipt identifies this local action even
+		// when the source revision has not changed.
+		q.exec(`INSERT INTO source_changes(organization_id,workspace_id,binding_id,ticket_id,id,event_key,source_revision,kind,occurred_at)
+ VALUES($1,$2,$3,$4,$5,$6,$7,'external.takeover',clock_timestamp())`,
+			q.org, q.ws, e.binding.ID, tid, q.receipt, "external.takeover:"+q.receipt, e.issue.Revision)
 	} else {
 		synced, err := sourcesync.Reconcile(q.ctx, q.tx, q.org, q.ws, e.binding, e.issue)
 		check(err)

@@ -209,9 +209,10 @@ func apply(ctx context.Context, tx pgx.Tx, org, ws string, b source.Binding, i t
 	}
 	for _, c := range changes {
 		event := id()
-		tag, err := tx.Exec(ctx, `INSERT INTO source_changes(organization_id,workspace_id,binding_id,ticket_id,id,event_key,source_revision,kind,comment_id,occurred_at)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,nullif($9,''),$10)
- ON CONFLICT (organization_id,workspace_id,binding_id,event_key) DO NOTHING`, org, ws, b.ID, tid, event, digest(i.ID, i.Revision, next.Input, c.kind, c.comment), i.Revision, c.kind, c.comment, i.UpdatedAt)
+		tag, err := tx.Exec(ctx, `INSERT INTO source_changes(organization_id,workspace_id,binding_id,ticket_id,id,event_key,source_revision,kind,comment_id,occurred_at,is_history)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,nullif($9,''),$10,$11)
+ ON CONFLICT (organization_id,workspace_id,binding_id,event_key) DO NOTHING`, org, ws, b.ID, tid, event,
+			digest(i.ID, i.Revision, next.Input, c.kind, c.comment), i.Revision, c.kind, c.comment, i.UpdatedAt, history)
 		if err != nil {
 			return "", err
 		}

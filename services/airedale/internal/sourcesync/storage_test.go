@@ -160,6 +160,12 @@ func TestSourceSyncStorage(t *testing.T) {
 			}
 		}
 		return tx.QueryRow(ctx, `SELECT 1 WHERE NOT EXISTS(SELECT FROM reports)
+ AND (SELECT count(*)=1 AND bool_and(e.is_history AND e.kind='ticket.created')
+ FROM source_changes e JOIN tickets t ON t.id=e.ticket_id JOIN source_refs r ON r.id=t.source_ref_id
+ WHERE r.external_id='43')
+ AND (SELECT count(*)=2 AND bool_and(NOT e.is_history)
+ FROM source_changes e JOIN tickets t ON t.id=e.ticket_id JOIN source_refs r ON r.id=t.source_ref_id
+ WHERE r.external_id='44')
  AND (SELECT count(*) FROM source_changes WHERE kind='analysis.requested')=1
  AND (SELECT count(*) FROM tasks WHERE target LIKE 'external:%')=1
  AND EXISTS(SELECT FROM tasks k JOIN source_changes e ON e.id=k.id

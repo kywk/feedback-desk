@@ -41,7 +41,10 @@ WITH events AS (
  ORDER BY sequence LIMIT 25)
  UNION ALL
  (SELECT true,seq,id,ticket_id,source_revision,kind,occurred_at,comment_id
- FROM source_changes WHERE seq>$2 ORDER BY seq LIMIT 25)
+ FROM source_changes WHERE seq>$2 AND kind IN
+ ('ticket.created','ticket.updated','ticket.reopened','ticket.closed','ticket.deleted','analysis.requested',
+  'comment.created','comment.updated','comment.deleted')
+ ORDER BY seq LIMIT 25)
 )
 SELECT remote,seq,id,ticket_id,revision,kind,occurred_at,coalesce(comment_id,'')
 FROM events ORDER BY remote,seq`

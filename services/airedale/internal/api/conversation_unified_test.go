@@ -197,6 +197,7 @@ func TestConversationPostgres(t *testing.T) {
 	call(200, "PUT", member, manager, "", tag, object{"roles": []string{"developer"}})
 	team = login(dev)
 	testQueue(t, ws, reporter, team, &tag, call)
+	testReporting(t, ws, manager, reporter, team, call)
 	testInspection(t, pool, fixture, devID, ws, reporter, team, &tag, call)
 	testAssistant(t, ws, reporter, team, &tag, call)
 	team = testKnowledge(t, ws, devID, manager, reporter, team, &tag, call, func() string { return login(dev) })

@@ -26,6 +26,7 @@ import (
 
 type object = map[string]any
 type request struct {
+	operations                       map[string]bool
 	external                         *externalTicket
 	afterCommit                      func()
 	vault                            *secrets.Vault
@@ -68,9 +69,11 @@ func handler(p *pgxpool.Pool) http.Handler {
 func handlerWithVault(p *pgxpool.Pool, vault *secrets.Vault) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", platform.Readiness(p))
+	operations := make(map[string]bool)
 	route := func(pattern, op string, fn endpoint) {
+		operations[op] = true
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			q := &request{vault: vault, ctx: r.Context(), r: r, trace: id(), receipt: id(), op: op, status: 200, limit: 50}
+			q := &request{operations: operations, vault: vault, ctx: r.Context(), r: r, trace: id(), receipt: id(), op: op, status: 200, limit: 50}
 			err := transaction(q, p, func() { fn(q) }, w)
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "application/json")
@@ -137,6 +140,8 @@ func handlerWithVault(p *pgxpool.Pool, vault *secrets.Vault) http.Handler {
 	registerChanges(route)
 	registerCases(route)
 	registerKnowledge(route)
+	registerReporting(route)
+	registerTemplates(route)
 	return mux
 }
 
@@ -259,7 +264,7 @@ var uuid = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-
 func (q *request) parse(w http.ResponseWriter) {
 	r := q.r
 	require(r.Method != "HEAD", 405)
-	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId", "taskId", "providerId", "connectionId", "grantId", "repositoryId", "secretId", "accountId", "knowledgeId", "id"} {
+	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId", "taskId", "providerId", "connectionId", "grantId", "repositoryId", "secretId", "accountId", "knowledgeId", "templateId", "id"} {
 		if v := r.PathValue(k); v != "" {
 			require(uuid7.MatchString(v), 400)
 			r.SetPathValue(k, strings.ToLower(v))
@@ -286,13 +291,15 @@ func (q *request) parse(w http.ResponseWriter) {
 	for k, v := range query {
 		require(len(v) == 1 && strings.TrimSpace(v[0]) != "", 400)
 		switch k {
+		case "from", "until":
+			require(q.op == "readReport", 400)
 		case "limit":
 			n, e := strconv.Atoi(v[0])
 			require(e == nil && n >= 1 && n <= 100, 400)
 			q.limit = n
-			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "searchKnowledge", 400)
+			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "searchKnowledge" || q.op == "readAudit", 400)
 		case "cursor":
-			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges" || q.op == "searchKnowledge", 400)
+			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges" || q.op == "searchKnowledge" || q.op == "readAudit", 400)
 		case "kind":
 			require(q.op == "listDecisions", 400)
 		case "role", "phase":
@@ -315,6 +322,9 @@ func (q *request) parse(w http.ResponseWriter) {
 		default:
 			require(false, 400)
 		}
+	}
+	if q.op == "readReport" {
+		q.reportWindow()
 	}
 	if q.op == "uploadContent" {
 		q.binary, e = io.ReadAll(http.MaxBytesReader(w, r.Body, maxUpload))
@@ -371,6 +381,12 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 			m[k] = ""
 			continue
 		}
+		if depth == 1 && k == "minimumConfidence" {
+			var confidence *float64
+			require(json.Unmarshal(raw, &confidence) == nil && confidence != nil, 400)
+			m[k] = *confidence
+			continue
+		}
 		if depth == 1 && k == "reminderDays" {
 			var days []int
 			require(raw[0] == '[' && json.Unmarshal(raw, &days) == nil, 400)
@@ -392,7 +408,7 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		case '{':
 			m[k] = readObject(json.NewDecoder(bytes.NewReader(raw)), depth+1, rpc)
 		case '[':
-			if depth == 0 && (k == "rules" || k == "routes" || k == "candidates" || k == "bases") {
+			if depth == 0 && (k == "rules" || k == "routes" || k == "candidates" || k == "bases") || depth == 1 && k == "routes" {
 				arr := json.NewDecoder(bytes.NewReader(raw))
 				_, err := arr.Token()
 				check(err)
@@ -441,7 +457,7 @@ func fields(m object, required, optional string) {
 		case "intervalSeconds", "size", "limit", "riskFloor":
 			_, ok := v.(int64)
 			require(ok, 400)
-		case "manual", "environment", "params", "arguments", "report", "acceptance", "clientInfo", "capabilities":
+		case "defaults", "manual", "environment", "params", "arguments", "report", "acceptance", "clientInfo", "capabilities":
 			_, ok := v.(object)
 			require(ok, 400)
 		case "confirmationPolicy":

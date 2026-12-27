@@ -111,6 +111,26 @@ func (q *request) assignee(action string, current object) any {
 	return nil
 }
 
+func (q *request) canObjectToExpiry(current object) bool {
+	return current["status"] == "expired" && current["reporterRef"] == q.actor &&
+		(q.kind != "service" || current["control"] == "paused")
+}
+
+func (q *request) requireWorkflowState(current object, action string) {
+	// Expiry pauses automation. Only the reporter's objection may cross that fence.
+	if action == "unresolved" && q.canObjectToExpiry(current) {
+		return
+	}
+	if q.kind == "service" {
+		require(current["control"] == "active", 409)
+	}
+	if action == "reopen" {
+		require(current["sourceState"] == "closed", 409)
+	} else {
+		requireOpenReport(current)
+	}
+}
+
 func workflow(q *request) {
 	q.authorize("tickets:write")
 	tid := q.r.PathValue("ticketId")
@@ -121,14 +141,7 @@ func workflow(q *request) {
 		return
 	}
 	q.precondition()
-	if q.kind == "service" {
-		require(current["control"] == "active", 409)
-	}
-	if action == "reopen" {
-		require(current["sourceState"] == "closed", 409)
-	} else if action != "unresolved" || current["status"] != "expired" {
-		requireOpenReport(current)
-	}
+	q.requireWorkflowState(current, action)
 	status, progress, event := confirmationState(current, action)
 	member := q.assignee(action, current)
 	var rev int64

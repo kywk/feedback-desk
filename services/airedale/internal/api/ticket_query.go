@@ -100,7 +100,7 @@ func (q *request) present(m object, detail bool) object {
 		if canWrite && q.editor() {
 			actions = append(actions, "reopen")
 		}
-		if canWrite && reporter && m["status"] == "expired" && q.kind != "service" {
+		if canWrite && q.canObjectToExpiry(m) {
 			actions = append(actions, "unresolved")
 		}
 	} else if q.kind != "service" || m["control"] == "active" {

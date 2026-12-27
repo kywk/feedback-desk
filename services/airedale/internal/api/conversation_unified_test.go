@@ -3,8 +3,10 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"testing"
 	"time"
 
@@ -55,6 +57,55 @@ func TestConfirmationState(t *testing.T) {
 			s, p, e := confirmationState(current, tc.action)
 			if s != tc.want || p != tc.progress || e != tc.event {
 				t.Fatal(s, p, e)
+			}
+		})
+	}
+}
+
+func TestServiceExpiryObjection(t *testing.T) {
+	q := request{kind: "service", actor: "owner", member: "owner", roles: []string{"reporter"}, scopes: []string{"tickets:write"}}
+	for _, tc := range []struct {
+		status, control, reporter, action string
+		allowed                           bool
+	}{
+		{"expired", "paused", "owner", "unresolved", true},
+		{"expired", "paused", "other", "unresolved", false},
+		{"expired", "paused", "owner", "resolved", false},
+		{"expired", "paused", "owner", "help", false},
+		{"closed", "paused", "owner", "unresolved", false},
+		{"expired", "manual_takeover", "owner", "unresolved", false},
+		{"waiting", "manual_takeover", "owner", "unresolved", false},
+		{"reopened", "paused", "owner", "supplement", false},
+		{"reopened", "paused", "owner", "unresolved", false},
+	} {
+		t.Run(tc.status+"_"+tc.control+"_"+tc.reporter+"_"+tc.action, func(t *testing.T) {
+			current := object{"status": tc.status, "control": tc.control, "reporterRef": tc.reporter}
+			if tc.status == "expired" || tc.status == "closed" {
+				current["sourceState"], current["completedAt"], current["progress"] = "closed", "now", "completed"
+			}
+			actions := q.present(maps.Clone(current), false)["allowedActions"].([]string)
+			if slices.Contains(actions, tc.action) != tc.allowed {
+				t.Fatalf("unexpected actions %v", actions)
+			}
+			if !tc.allowed {
+				want := 409
+				if tc.reporter != q.member {
+					want = 403
+				}
+				defer func() {
+					f, ok := recover().(failure)
+					if !ok || statusOf(f.err) != want {
+						t.Fatalf("expected HTTP %d", want)
+					}
+				}()
+			}
+			q.op, q.input = "acceptTicket", object{"outcome": tc.action}
+			if tc.action == "supplement" {
+				q.op, q.input = "supplementTicket", object{"body": "new input"}
+			}
+			q.requireWorkflowState(current, q.workflowAction(current))
+			if status, progress, event := confirmationState(current, tc.action); status != "reopened" || progress != "manual" || event != "ticket.reopened" {
+				t.Fatal(status, progress, event)
 			}
 		})
 	}

@@ -99,7 +99,7 @@ func runReminders(ctx context.Context, p *pgxpool.Pool, org, ws string, now time
 				after = r.ID
 				day, expire := policy.due(r, now)
 				if expire {
-					q.expireConfirmation(r.ID, now)
+					q.expireConfirmation(r, now)
 				} else if day > 0 {
 					var rev int64
 					check(q.row(`UPDATE reports SET reminded_days=array_append(reminded_days,$2::integer),
@@ -115,7 +115,8 @@ func runReminders(ctx context.Context, p *pgxpool.Pool, org, ws string, now time
 	}
 }
 
-func (q *request) expireConfirmation(tid string, now time.Time) {
+func (q *request) expireConfirmation(r pendingConfirmation, now time.Time) {
+	tid := r.ID
 	// Dispatch takes a conflicting ticket lock. A fresh READ COMMITTED
 	// statement sees any claim that committed while we waited for that lock.
 	var busy bool
@@ -128,5 +129,5 @@ func (q *request) expireConfirmation(tid string, now time.Time) {
 	check(q.row(`UPDATE reports SET status='expired',completed_at=$2,latest_activity_at=$2,
  confirmation_started_at=NULL,revision=revision+1 WHERE id=$1 RETURNING revision`, tid, now).Scan(&rev))
 	q.confirmationControl(tid, "resolved", "completed")
-	q.event(tid, rev, "ticket.closed", nil, object{"closureReason": "expired"})
+	q.event(tid, rev, "ticket.closed", nil, object{"closureReason": "expired", "previousControl": r.Control})
 }

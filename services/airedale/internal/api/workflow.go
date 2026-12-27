@@ -138,6 +138,33 @@ func (q *request) requireWorkflowState(current object, action string) {
 	}
 }
 
+// readTicket holds both rows. Match the exact expiry fence and the most
+// recent confirmation, even when reminders advanced the source revision.
+// An older PM reply cannot authorize a later human confirmation.
+func (q *request) resumeExpiredPM(tid string) bool {
+	tag, err := q.tx.Exec(q.ctx, `UPDATE tickets t SET control='active',write_blocked=false,control_version=control_version+1
+ FROM reports r JOIN report_events e ON e.report_id=r.id AND e.revision=r.revision
+ JOIN LATERAL (SELECT actor_ref,payload,snapshot FROM report_events
+ WHERE report_id=r.id AND kind='ticket.updated' AND payload->>'action'='request_confirmation'
+ ORDER BY revision DESC LIMIT 1) answer ON true
+ JOIN pm_publications pub ON pub.ticket_id=r.id AND pub.kind='reply' AND pub.receipt_id::text=answer.payload->>'receiptId'
+ WHERE t.id=$1 AND t.id=r.id AND r.status='expired' AND r.reporter_ref=$2 AND NOT r.takeover
+ AND t.source_revision=r.revision::text AND t.control='paused' AND t.write_blocked AND t.progress='completed'
+ AND e.kind='ticket.closed' AND e.actor_ref='system:confirmation'
+ AND e.payload @> '{"closureReason":"expired","previousControl":"active"}'
+ AND e.snapshot @> jsonb_build_object('control','paused','progress','completed','controlVersion',t.control_version,
+ 'round',t.round,'inputRevision',t.input_revision)
+ AND answer.actor_ref='agent:pm' AND answer.snapshot @> jsonb_build_object('control','active',
+ 'progress','waiting_confirmation','controlVersion',t.control_version-1,'round',t.round,'inputRevision',t.input_revision)
+ AND EXISTS (SELECT FROM workspaces aw JOIN organizations ao ON ao.id=aw.organization_id
+ JOIN analysis_policies ap ON ap.workspace_id=aw.id AND ap.organization_id=ao.id
+ WHERE aw.id=r.workspace_id AND aw.state='active' AND ao.state='active' AND aw.auto_triage
+ AND ap.policy @> '{"enabled":true,"routes":[{"role":"pm","enabled":true}]}'
+ FOR SHARE OF aw,ao,ap)`, tid, q.actor)
+	check(err)
+	return tag.RowsAffected() == 1
+}
+
 func workflow(q *request) {
 	q.authorize("tickets:write")
 	tid := q.r.PathValue("ticketId")
@@ -155,6 +182,14 @@ func workflow(q *request) {
 		return
 	}
 	status, progress, event := confirmationState(current, action)
+	auto := current["control"] == "active"
+	if action == "unresolved" && current["status"] == "expired" {
+		auto = current["control"] == "paused" && q.canObjectToExpiry(current) && q.resumeExpiredPM(tid)
+		progress = "manual"
+		if auto {
+			progress = "received"
+		}
+	}
 	member := q.assignee(action, current)
 	var rev int64
 	check(q.row(`UPDATE reports SET status=$2,revision=revision+1,
@@ -177,7 +212,7 @@ func workflow(q *request) {
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id(), q.org, q.ws, tid, rev, current["reporterRef"], action, q.input["comment"], q.receipt)
 	}
 	q.event(tid, rev, event, nil, object{"action": action, "previousStatus": current["status"], "status": status, "progress": progress, "receiptId": q.receipt})
-	if current["control"] == "active" && (action == "supplement" || action == "unresolved" || action == "reopen") {
+	if auto && (action == "supplement" || action == "unresolved" || action == "reopen") {
 		q.enqueuePM(tid)
 	}
 	q.record(tid)

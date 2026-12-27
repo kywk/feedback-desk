@@ -1,5 +1,7 @@
 # R13｜AI 服務與助手規格
 
+> R 系列回歸參考。整併版先讀[U 系列基準](unified-airedale.md)，雙站、服務命名、獨立交付與預設觸發方式以新決策為準。
+
 2026-12-22 定案。以下 Q1～Q24 是 R13 訪談編號，與[產品決策 Q1～Q73](workspace-refactor.md) 分開。沿用[角色與修復門檻](ai-workflow.md)，外部 A2A 依 [ADR 0020](../adr/0020-external-a2a-corgi-sdk.md) 擴充。Corgi 接入依[現行 Rudy 流程](../integrations/corgi.md)，進度見[交接](../tracking/handoff/current.md)。
 
 ## 第一輪範圍

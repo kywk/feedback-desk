@@ -1,10 +1,10 @@
 # Domain Documentation
 
-Airedale 與 Collie 採 single-context，共用工單領域詞彙。根目錄維護共用決策，服務層保留 Collie 專屬決策。
+Airedale 採單一工單領域詞彙。根目錄維護現行決策，舊服務決策供回歸查考。
 
 ## 開工前閱讀
 
-1. 從根目錄 [GLOSSARY.md](../../GLOSSARY.md) 進入[完整領域詞彙表](../../services/collie/GLOSSARY.md)。
+1. 先讀[完整領域詞彙表](../../GLOSSARY.md)。
 2. 閱讀 [docs/adr/](../adr/) 與工作相關的決策。
 3. 涉及 Collie 時，另查 [services/collie/docs/adr/](../../services/collie/docs/adr/) 適用的服務決策。
 

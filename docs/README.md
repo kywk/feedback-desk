@@ -1,6 +1,13 @@
-# Airedale × Collie｜V1.0 文件入口
+# Airedale V1.0 文件入口
 
-從零實作先讀[重建規格](../SPECS.md)與[畫面設計](../DESIGN.md)，接續開發先看[目前交接](tracking/handoff/current.md)。[歷史封存](history/README.md)只供追溯。
+- 開工先讀[交接](tracking/handoff/current.md)、[重建規格](../SPECS.md)、[共同詞彙](../GLOSSARY.md)。
+- 產品與設計見[47 則故事](requirements/product.md)、[Q1～Q35](requirements/unified-airedale.md)、[介面與原型](../DESIGN.md)。
+- 工程依[模組與資料](architecture/unified.md)、[流程與競態](workflows/unified.md)、[交付 ADR](adr/0023-unified-release.md)。
+- 執行依[分波計畫](tracking/roadmap.md)、[任務卡](tracking/tasks/U.md)、[驗收與指標](tracking/acceptance-u.md)、[U0 紀錄](tracking/devlog/U0.md)。
+
+## 舊版回歸與證據索引
+
+以下 R 系列規格保留沿用行為及舊版證據。與 U 系列衝突時以整併版為準。
 
 | 想了解 | 相關文件 |
 | --- | --- |

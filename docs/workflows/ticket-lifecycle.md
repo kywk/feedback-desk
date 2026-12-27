@@ -1,5 +1,7 @@
 # 從報案到驗收
 
+> R 系列回歸參考。整併版先讀[U 系列基準](unified.md)，雙站、服務命名、獨立交付與預設觸發方式以新決策為準。
+
 這是[重構需求第六輪](../requirements/workspace-refactor.md)的目標流程。來源保有結案權，Collie 依[工作區角色與權限](../adr/0014-organization-workspace-access.md)管理處理進度。每一階段可包含多個 [AI 任務](../architecture/agent-execution.md)。
 
 ## 分流與補件

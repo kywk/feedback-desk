@@ -1,31 +1,24 @@
-# Airedale 與 Collie
+# Airedale
 
-Airedale 讓報案人在原單補件、溝通與驗收。Collie 將內建報案、Airedale、Jira 和 GitLab 工單集中到工作區，讓工程師接單、分析與審查修復。兩站可獨立部署，未設定 AI 也能人工處理。
+Airedale 將內建報案、外部工單、AI 初判與人工審查整合在同一工作區。報案人可隨時追蹤進度、補件或要求真人協助，工程師可追溯每次授權與驗證。
 
-[重建規格](SPECS.md) · [介面設計](DESIGN.md) · [產品規格](docs/requirements/product.md) · [文件索引](docs/README.md) · [開發規則](AGENTS.md) · [目前進度與待驗項目](docs/tracking/handoff/current.md)
+**V1.0 目前在 U0 規格階段。** 已確認整併方向，程式仍為整併前基準，尚未正式發行。從[開工交接](docs/tracking/handoff/current.md)取得下一卡。
 
-## 本機建置
+[產品故事](docs/requirements/product.md) · [重建規格](SPECS.md) · [介面](DESIGN.md) · [架構圖](docs/architecture/unified.md) · [文件索引](docs/README.md) · [開發規則](AGENTS.md)
 
-在乾淨的隔離工作樹根目錄使用 Node 26.15.x、pnpm 12.30.1、Go 1.27.5 與 Make。
+## 快速開始
+
+依開發規則在 ~/workspace/ 內的隔離副本使用 Node 26.15.x、pnpm 12.30.1、Go 1.27.5 與 Make。先核對範圍與版號，再檢查文件及現有契約。
 
 ```sh
 unset GOROOT
 make bootstrap
-make build
-node apps/airedale-cli/dist/index.js --help
-node apps/collie-cli/dist/index.js --help
+python3 -B scripts/verify-r0.py
+python3 -B scripts/verify-u0.py
+node contracts/verify.cjs
 ```
 
-單站建置用 `make build-airedale-web` 或 `make build-collie-web`。修改[契約](contracts/README.md)後執行 `make generate`，核對差異並執行 `make check-generated`。建置完成後再執行 `make verify`，避免同時重建 CLI 產物。另跑 `python3 -B scripts/verify-r0.py` 和[雙引擎介面回歸](tests/e2e/README.md#雙引擎介面回歸)。詳見[建置與目錄分工](docs/architecture/monorepo.md)。
-
-## 驗收與部署
-
-V1.0 暫緩發行簽核。僅支援全新安裝及同版復工，驗庫失敗時停止並保留現場。
-
-- [三庫初始化](deploy/r2/README.md) · [帳號與權限](docs/deployment/accounts.md) · [報案站隔離驗收](deploy/acceptance/airedale/README.md) · [端到端測試](tests/e2e/README.md)
-- [獨立報案站建置、離線預檢與復工（Linux amd64）](deploy/standalone/README.md)
-- [發行建置](scripts/release/BUILD.md) · [映像與網路](deploy/v1/README.md) · [單站、DMZ 與整合環境](scripts/release/LOCAL.md) · [同版驗收](docs/testing/README.md)
-- [維運](docs/deployment/operations.md) · [診斷](docs/deployment/observability.md) · [保存與清理](docs/deployment/retention.md) · [備份與復原](docs/deployment/recovery.md)
+現有程式建置與舊版回歸見[封存操作說明](docs/history/pre-u0/README.md)。新版安裝包於 U9 驗收。舊站不升級、不重置。
 
 ## 專案來源與授權
 

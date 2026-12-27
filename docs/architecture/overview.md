@@ -1,5 +1,7 @@
 # 系統邊界與資料流
 
+> R 系列回歸參考。整併版先讀[U 系列基準](unified.md)，雙站、服務命名、獨立交付與預設觸發方式以新決策為準。
+
 [產品規格](../requirements/product.md) · [目錄](monorepo.md) · [ER 圖](domain-model.md) · [資料字典](database.md) · [部署與復原](storage-operations.md)
 
 ## 服務與信任邊界

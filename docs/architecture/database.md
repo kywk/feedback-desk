@@ -1,5 +1,7 @@
 # V1 資料字典與 Flyway 建庫規格
 
+> R 系列回歸參考。整併版先讀[U 系列基準](unified.md)，雙站、服務命名、獨立交付與預設觸發方式以新決策為準。
+
 本頁是重構的邏輯與實體設計，供各波實作同一份 V1 與驗庫測試。表名與型別是實作基準，現行 D1 與 Collie 舊庫不適用。參閱[關聯圖](domain-model.md)、[部署及保留期限](storage-operations.md)、[需求 Q1～Q73](../requirements/workspace-refactor.md)。
 
 ## 讀表方式

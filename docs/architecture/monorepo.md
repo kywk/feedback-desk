@@ -1,5 +1,7 @@
 # Monorepo 目錄與建置
 
+> R 系列回歸參考。整併版先讀[U 系列基準](unified.md)，雙站、服務命名、獨立交付與預設觸發方式以新決策為準。
+
 目錄依[專案結構](../../.agent-rules/project-structure.md)分工。R10 T24 的發行範圍以 [layout.json](../../deploy/v1/layout.json) 為準。設計依據見 [ADR 0012](../adr/0012-monorepo.md) 和 [ADR 0013](../adr/0013-go-postgres.md)。
 
 ## 目錄分工

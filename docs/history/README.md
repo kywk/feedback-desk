@@ -1,4 +1,10 @@
-# 重構前文件封存
+# 歷史封存
+
+[U0 前產品規格](pre-u0/product.md) · [舊重建基準](pre-u0/SPECS.md) · [舊設計](pre-u0/DESIGN.md) · [舊路線](pre-u0/roadmap.md) · [舊交接](pre-u0/current.md) · [舊首頁](pre-u0/README.md)
+
+以上節錄自 11dbba7aa8a9e85aed3bdc63840d65def126e452，連結指向現行檔案。需完整還原當時內容請依 SHA 查閱。
+
+## R0 前文件
 
 以 main 基準 60df612714f9d973491d92b9dbead37b91e140f2 的相對目錄保存，修正跨目錄連結。文件內的命令、階段、限制及檔案清單只供查考，不能作為新版派工依據。
 

@@ -37,8 +37,8 @@ export const mcpTokens = {
 
 export function availability(route: Route) {
   if (route.availability !== 'local') return 'planned 尚未掛載 ' + route.wave
-  if (route.access === 'report-mcp-and-tool') return 'local 僅握手及空清單，報案工具尚未掛載'
-  if (route.access === 'paired-instance') return 'local 僅拒絕，領件尚未掛載'
+  if (route.access === 'report-mcp-and-tool') return 'local 依授權列出報案工具，呼叫時逐次驗權'
+  if (route.access === 'paired-instance') return 'local 領件入口目前拒絕探索與呼叫'
   return 'local 本機已掛載'
 }
 

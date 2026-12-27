@@ -44,7 +44,7 @@ pnpm --filter @airedale/airedale-cli test
 
 ## 報案與處理
 
-U2 尚未掛載原單、附件、來源、派工、分析及邀驗操作。下例僅供合成環境驗證。
+`createTicket` 已在本機掛載，直接報案使用內建來源。其他操作的掛載狀態請查 `airedale help`。下例使用合成資料。
 
 ```sh
 echo '{"workspaceId":"01900000-0000-7000-8000-000000000002","Idempotency-Key":"report-01","body":{"summary":"測試","description":"合成案例"}}' | airedale createTicket
@@ -67,14 +67,14 @@ echo '{"workspaceId":"01900000-0000-7000-8000-000000000002","Idempotency-Key":"r
 用戶端須支援環境變數代換。亦可直接執行下列 operationId，將 JSON-RPC 物件放入 body。
 兩種憑證分開注入，均不回退使用一般 API 權杖。MCP 不加 HTTP 操作鍵或版本標頭。
 
-| 命令 | 路徑 | 憑證 | U2 整合後的限制 |
+| 命令 | 路徑 | 憑證 | 權限與行為 |
 | --- | --- | --- | --- |
-| reportMcp | /mcp | AIREDALE_REPORT_TOKEN | api 或 cli 權杖需 mcp scope。僅握手、初始化通知及空工具清單。U3 前拒絕報案工具。 |
-| claimMcp | /api/v1/agents/claims | AIREDALE_CLAIM_TOKEN | 限配對實例。U4 前連查詢也拒絕。 |
+| reportMcp | /mcp | AIREDALE_REPORT_TOKEN | api 或 cli 權杖需 mcp scope。`tools/list` 依授權列出報案工具，`tools/call` 逐次驗權。 |
+| claimMcp | /api/v1/agents/claims | AIREDALE_CLAIM_TOKEN | 限配對實例。目前拒絕探索與呼叫。 |
 
-若建置用的契約仍標示 MCP 為 planned，兩條路由和 mcp scope 均尚未供應。
-整合後可用 `issueToken` 指定 userId、kind、scopes、expiresAt，service 不可取得 mcp。
-工具另需 tickets:read 或 tickets:write 及原單授權。報案僅限直接報案，留言限公開，
+可用 `issueToken` 指定 userId、kind、scopes、expiresAt，service 不可取得 mcp。
+讀取工具另需 tickets:read，寫入工具另需 tickets:write。操作既有原單須通過原單授權。
+`create_ticket` 僅限直接報案，留言限公開，
 寫入參數帶 idempotencyKey，異動既有資源加 ifMatch。
 
 ```sh

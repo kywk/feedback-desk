@@ -156,9 +156,13 @@ test('獨立產物只走公開 HTTP，憑證與錯誤本文不進輸出', async 
     'POST', '/mcp', Buffer.alloc(0), { status: 202 })
   await run('reportMcp', { body: { ...rpc, method: 'tools/list' } },
     'POST', '/mcp', { ...rpc, result: { tools: [] } })
+  const tools = [{ name: 'create_ticket', inputSchema: { type: 'object' } }]
+  const discovery = await run('reportMcp', { body: { ...rpc, method: 'tools/list' } },
+    'POST', '/mcp', { ...rpc, result: { tools } })
+  assert.deepEqual(discovery.data.result.tools, tools)
   await run('reportMcp', submit, 'POST', '/mcp', { message: password }, { fail: true, status: 403 })
   await run('claimMcp', claim, 'POST', claims, { message: password }, { fail: true, status: 403 })
-  // Future tool responses only exercise client validation against synthetic fixtures.
+  // The claim response only exercises client validation against a synthetic fixture.
   await run('claimMcp', claim, 'POST', claims, { ...rpc,
     result: { content: [], structuredContent: { taskIds: [], cursor: '' } } })
   await run('reportMcp', submit, 'POST', '/mcp', { ...rpc,

@@ -26,7 +26,13 @@ test('單一入口與操作清單涵蓋移轉表，產物不含舊品牌', () =>
     if (['startUpload', 'uploadContent', 'completeUpload'].includes(name)) continue
     assert.equal(usage.split('\n').filter(line => line.startsWith(name + '  ' + route.availability)).length, 1, name)
   }
-  assert.match(usage, /switchWorkspace  local/)
-  assert.match(usage, /createTicket  planned 尚未掛載/)
-  for (const op of ['claimMcp', 'reportMcp']) assert.match(JSON.parse(help(op)).availability, /尚未掛載/)
+  for (const op of ['switchWorkspace', 'createTicket', 'claimMcp', 'reportMcp']) {
+    const { availability, wave } = routes[op]
+    const detail = JSON.parse(help(op)).availability
+    assert.ok(usage.includes(op + '  ' + detail + '  '), op)
+    if (availability === 'planned') assert.equal(detail, 'planned 尚未掛載 ' + wave)
+    else if (op === 'reportMcp') assert.match(detail, /^local .*依授權列出報案工具.*逐次驗權/)
+    else if (op === 'claimMcp') assert.match(detail, /^local .*拒絕探索與呼叫/)
+    else assert.equal(detail, 'local 本機已掛載')
+  }
 })

@@ -59,6 +59,20 @@ func testReview(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, admin, 
 			t.Fatal("missing review")
 		}
 	}
+	get(path, team)
+	assigned := call(202, "POST", path+"/actions", team, "", *tag, object{"action": "assign", "assigneeId": devID})
+	assignment := ws + "/operations/" + assigned["operationId"].(string)
+	get(assignment, team)
+	checkDecision := func(receipt object) string {
+		t.Helper()
+		op := ws + "/operations/" + receipt["operationId"].(string)
+		got := get(op, team)
+		if got["ticketId"] != tid || got["resourceId"] != p.ID || got["receiptId"] != receipt["receiptId"] ||
+			got["operationId"] != receipt["operationId"] || got["action"] != "controlTicket" || got["state"] != "recorded" {
+			t.Fatal("wrong review receipt")
+		}
+		return op
+	}
 	body := propose()
 	for _, actor := range []string{reporter, team} {
 		if get(path, actor)["review"] != nil {
@@ -68,12 +82,18 @@ func testReview(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, admin, 
 	}
 	roles("reviewer")
 	team = login()
+	call(404, "GET", assignment, team, "", "", nil)
 	queue(true)
 	get(path, team)
 	stale := *tag
 	call(409, "POST", path+"/actions", team, "", stale, body)
 	body["action"] = "request_changes"
-	call(202, "POST", path+"/actions", team, "", stale, body)
+	changes := checkDecision(call(202, "POST", path+"/actions", team, "", stale, body))
+	fixture(func() { q.exec("UPDATE source_bindings SET enabled=false WHERE kind='native'") })
+	call(404, "GET", changes, team, "", "", nil)
+	fixture(func() {
+		check(q.row("UPDATE source_bindings SET enabled=true WHERE kind='native' RETURNING row_version").Scan(&p.BindingVersion))
+	})
 	queue(false)
 	p.Risk = "R4"
 	body = propose()
@@ -81,7 +101,7 @@ func testReview(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, admin, 
 	version := *tag
 	call(409, "POST", path+"/actions", team, "", version, body)
 	body["action"] = "reject"
-	call(202, "POST", path+"/actions", team, "", version, body)
+	checkDecision(call(202, "POST", path+"/actions", team, "", version, body))
 	p.Risk, p.IndependentReview, p.Evidence.IndependentRef = "R3", true, "independent"
 	body = propose()
 	call(412, "POST", path+"/actions", team, "", stale, body)
@@ -93,11 +113,16 @@ func testReview(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, admin, 
 	call(409, "POST", path+"/actions", team, "", version, body)
 	body["bases"] = p.Bases
 	key := id()
+	var approval string
 	for range 2 {
-		if call(202, "POST", path+"/actions", team, key, version, body)["resourceId"] != p.ID {
+		receipt := call(202, "POST", path+"/actions", team, key, version, body)
+		op := checkDecision(receipt)
+		if receipt["resourceId"] != p.ID || approval != "" && approval != op {
 			t.Fatal("receipt")
 		}
+		approval = op
 	}
+	call(404, "GET", approval, reporter, "", "", nil)
 	approved := func(plan review.Plan, want bool) {
 		t.Helper()
 		fixture(func() {
@@ -114,9 +139,11 @@ func testReview(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, admin, 
 	approved(changed, false)
 	roles("developer")
 	approved(p, false)
+	call(404, "GET", approval, login(), "", "", nil)
 	call(404, "POST", path+"/actions", team, key, version, body)
 	roles("reviewer")
 	team = login()
+	call(404, "GET", approval, team, "", "", nil)
 	approved(p, false) // A new grant cannot resurrect the old approval.
 	body = propose()
 	queue(true)

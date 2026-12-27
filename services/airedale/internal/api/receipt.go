@@ -127,7 +127,20 @@ func readAuthorizedOperation(q *request) {
 		target = q.output["resourceId"].(string)
 	case "createDraft", "updateDraft", "actOnDraft":
 		require(q.team() && (q.editor() || slices.Contains(q.roles, "reviewer")), 404)
-	case "controlTicket", "cancelTask", "reconcileOperation":
+	case "controlTicket":
+		// Only receipts bound to a plan decision use the original reviewer grant.
+		// A later developer or reviewer grant cannot restore that access.
+		var allowed bool
+		check(q.row(`SELECT coalesce((
+ SELECT $1 AND p.ticket_id::text=$2 AND p.id::text=$3 AND p.reviewer_id=$4
+ AND p.state IN ('approved','rejected','changes_requested') AND EXISTS (
+ SELECT FROM workspace_members w JOIN member_roles m ON m.member_id=w.id
+ WHERE w.id=p.reviewer_id AND m.role='reviewer'
+ AND w.updated_at<=p.decided_at AND m.created_at<=p.decided_at)
+ FROM repair_plans p WHERE p.receipt_id=$5), $6)`,
+			q.humanReviewer(), target, q.output["resourceId"], q.member, q.output["receiptId"], q.editor()).Scan(&allowed))
+		require(allowed, 404)
+	case "cancelTask", "reconcileOperation":
 		require(q.editor(), 404)
 	case "postMessage", "editMessage", "withdrawMessage":
 		mid, ok := q.output["resourceId"].(string)

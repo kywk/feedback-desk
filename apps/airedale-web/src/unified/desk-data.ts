@@ -1,5 +1,5 @@
 import type { operations } from '@airedale/airedale-client/unified'
-import { ApiError, id, type Schema } from './api.ts'
+import { ApiError, id, readAll, type Schema } from './api.ts'
 import { queues } from './routes.ts'
 import type { PageContext } from './views.ts'
 
@@ -68,19 +68,8 @@ export function column(t: Row) {
 }
 
 async function all<T extends { visibility: string }>(ctx: PageContext, path: string, signal: AbortSignal) {
-  const items: T[] = []
-  const seen = new Set<string>()
-  let cursor = ''
-  do {
-    signal.throwIfAborted()
-    const suffix: string = cursor ? '?' + new URLSearchParams({ cursor }) : ''
-    const { data } = await ctx.request<{ items: T[]; nextCursor?: string | null }>(path + suffix, { signal })
-    signal.throwIfAborted()
-    items.push(...data.items.filter(i => i.visibility === 'public' || (ctx.page !== 'reports' && i.visibility === 'internal')))
-    cursor = data.nextCursor ?? ''
-    if (seen.has(cursor)) throw new ApiError(503)
-    seen.add(cursor)
-  } while (cursor)
+  const items = (await readAll<T>(ctx.request, path, signal))
+    .filter(i => i.visibility === 'public' || (ctx.page !== 'reports' && i.visibility === 'internal'))
   return items
 }
 

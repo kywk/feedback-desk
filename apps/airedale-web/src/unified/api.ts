@@ -54,19 +54,30 @@ export async function request<T>(signal: AbortSignal, path: string, options: Opt
   return { data, etag: response.headers.get('ETag') ?? '' }
 }
 
-export async function directory<T extends { state: string }>(signal: AbortSignal, path: string, token: string) {
-  const rows: T[] = []
+type Page<T> = { items: T[]; nextCursor?: string | null }
+
+// Reads every page in order. A repeated cursor means a broken source, so
+// nothing partial is returned.
+export async function readAll<T>(send: WorkspaceRequest, path: string, signal: AbortSignal) {
+  const items: T[] = []
   const seen = new Set<string>()
-  let cursor: string | null = null
-  do {
-    const query: string = cursor ? '?' + new URLSearchParams({ cursor }) : ''
-    const { data } = await request<{ items: T[]; nextCursor: string | null }>(signal, path + query, { token })
-    rows.push(...data.items.filter(item => item.state === 'active'))
-    cursor = data.nextCursor
-    if (cursor && seen.has(cursor)) throw new ApiError(503)
-    if (cursor) seen.add(cursor)
-  } while (cursor)
-  return rows
+  let query = ''
+  for (;;) {
+    signal.throwIfAborted()
+    const { data } = await send<Page<T>>(path + query, { signal })
+    signal.throwIfAborted()
+    items.push(...data.items)
+    const cursor = data.nextCursor
+    if (!cursor) return items
+    if (seen.has(cursor)) throw new ApiError(503)
+    seen.add(cursor)
+    query = '?' + new URLSearchParams({ cursor })
+  }
+}
+
+export async function directory<T extends { state: string }>(signal: AbortSignal, path: string, token: string) {
+  const rows = await readAll<T>((path, options) => request(signal, path, { ...options, token }), path, signal)
+  return rows.filter(item => item.state === 'active')
 }
 
 export async function identity(signal: AbortSignal, session: Schema['Session']) {
@@ -76,12 +87,16 @@ export async function identity(signal: AbortSignal, session: Schema['Session']) 
 }
 
 export async function verify(signal: AbortSignal, session: Schema['Session'], org: string, space: string) {
-  const account = await identity(signal, session)
+  // Independent live checks. Nothing is shown until all of them pass.
+  const [account, { data }, orgAdmin] = await Promise.all([
+    identity(signal, session),
+    request<Schema['Workspace']>(signal, '/workspaces/' + id(space), { token: session.accessToken }),
+    organizationAdmin(signal, session, org),
+  ])
   if (account.principal.organizationId !== org || account.principal.workspaceId !== space) throw new ApiError(403)
-  const { data } = await request<Schema['Workspace']>(signal, '/workspaces/' + id(space), { token: session.accessToken })
   if (data.state !== 'active' || data.organizationId !== org || data.workspaceId !== space || !data.roles.length)
     throw new ApiError(403)
-  return { ...account, workspace: data }
+  return { ...account, workspace: data, orgAdmin }
 }
 
 export type WorkspaceRequest = <T>(path: string, options?: Options) => Promise<{ data: T; etag: string }>
@@ -168,17 +183,8 @@ export async function publicDetail(send: WorkspaceRequest, ticketId: string) {
   if (ticket.ticketId !== ticketId || ticket.sourceKind !== 'builtin' || ticket.sourceState === 'deleted')
     throw new ApiError(403)
   if (!etag) throw new ApiError(428)
-  const messages: Schema['ReportingMessage'][] = []
-  const seen = new Set<string>()
-  let cursor = ''
-  do {
-    const query: string = cursor ? '?' + new URLSearchParams({ cursor }) : ''
-    const { data } = await send<{ items: Schema['ReportingMessage'][]; nextCursor?: string }>(path + '/messages' + query)
-    messages.push(...data.items.filter(m => m.visibility === 'public'))
-    cursor = data.nextCursor ?? ''
-    if (seen.has(cursor)) throw new ApiError(503)
-    seen.add(cursor)
-  } while (cursor)
+  const messages = (await readAll<Schema['ReportingMessage']>(send, path + '/messages', new AbortController().signal))
+    .filter(m => m.visibility === 'public')
   return { ticket, etag, messages }
 }
 
@@ -205,19 +211,8 @@ export function acceptanceSender(send: WorkspaceRequest, ticket: Schema['TicketD
 
 export async function externalSources(send: WorkspaceRequest, signal: AbortSignal) {
   const sources = new Map<string, Schema['SourceSummary']>()
-  const seen = new Set<string>()
-  let cursor = ''
-  do {
-    signal.throwIfAborted()
-    const query: string = cursor ? '?' + new URLSearchParams({ cursor }) : ''
-    const { data } = await send<Schema['SourceSummaryPage']>('/workbench/sources' + query, { signal })
-    signal.throwIfAborted()
-    for (const source of data.items) {
-      if (source.kind === 'jira' || source.kind === 'gitlab') sources.set(id(source.connectionId), source)
-    }
-    cursor = data.nextCursor ?? ''
-    if (seen.has(cursor)) throw new ApiError(503)
-    seen.add(cursor)
-  } while (cursor)
+  for (const source of await readAll<Schema['SourceSummary']>(send, '/workbench/sources', signal)) {
+    if (source.kind === 'jira' || source.kind === 'gitlab') sources.set(id(source.connectionId), source)
+  }
   return [...sources.values()]
 }

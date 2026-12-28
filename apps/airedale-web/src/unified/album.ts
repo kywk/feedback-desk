@@ -1,6 +1,6 @@
 import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef, type PropType } from 'vue'
 import { observeAlbum } from '../album-visibility.ts'
-import { ApiError, id, type Schema } from './api.ts'
+import { ApiError, id, readAll } from './api.ts'
 import { button } from './controls.ts'
 import { album, type FileInfo } from './desk-data.ts'
 import type { PageContext } from './views.ts'
@@ -9,24 +9,9 @@ import { image, video } from './upload.ts'
 import './upload.css'
 
 async function publicFiles(request: WorkspaceRequest, ticketId: string, signal: AbortSignal) {
-  const files: FileInfo[] = []
-  const seen = new Set<string>()
-  let cursor = ''
-  do {
-    signal.throwIfAborted()
-    const query: string = cursor ? '?' + new URLSearchParams({ cursor }) : ''
-    const options = { method: 'GET', signal } as const
-    const { data } = await request<Schema['ReportingAttachmentPage']>('/tickets/' + id(ticketId) + '/attachments' + query, options)
-    signal.throwIfAborted()
-    for (const file of data.items) {
-      if (file.visibility !== 'public' || file.draftId) continue
-      id(file.attachmentId)
-      files.push(file)
-    }
-    cursor = data.nextCursor ?? ''
-    if (seen.has(cursor)) throw new ApiError(503)
-    seen.add(cursor)
-  } while (cursor)
+  const files = (await readAll<FileInfo>(request, '/tickets/' + id(ticketId) + '/attachments', signal))
+    .filter(file => file.visibility === 'public' && !file.draftId)
+  for (const file of files) id(file.attachmentId)
   return files
 }
 

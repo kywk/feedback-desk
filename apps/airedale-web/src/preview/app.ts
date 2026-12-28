@@ -1,7 +1,7 @@
 import { defineComponent, h, nextTick, reactive, ref, watch, type VNodeChild } from 'vue'
 import { loginPoster } from '@airedale/ui'
 import '@airedale/ui/style.css'
-import art from '../brand/login-art.png'
+import art from '../brand/login-art.webp'
 import mark from '../brand/mark.svg'
 import { Sidebar, groups } from '../unified/navigation.ts'
 import { ReportForm, button, field, progress, select, status, origins, taskLabel } from '../unified/controls.ts'

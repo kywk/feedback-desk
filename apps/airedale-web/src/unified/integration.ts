@@ -1,7 +1,7 @@
 import { defineComponent, h, onBeforeUnmount, ref, shallowRef, watch, type PropType, type VNodeChild } from 'vue'
 import { ApiError, id, type Schema, type Options } from './api.ts'
 import type { AdminContext } from './views.ts'
-import { button } from './controls.ts'
+import { button, time } from './controls.ts'
 import { list } from './sources-data.ts'
 import { actions, connectionForm, grantForm, kinds, modes, repositoryForm, repoModes } from './integration-forms.ts'
 import './integration.css'
@@ -25,7 +25,6 @@ const reasons = { timeout: '逾時', unauthorized: '驗證失敗', unavailable: 
 const checks = { transport: '傳輸', identity: '身分', discover: '探索', invoke: '呼叫', read: '讀取',
   cancel: '取消', createSubproject: '建立子專案' }
 const results = { allowed: '允許', denied: '拒絕', unknown: '未知', unavailable: '無法使用' }
-const time = (value: string) => new Date(value).toLocaleString('zh-TW')
 function status(c: Summary) {
   return h('div', [
     h('p', [c.enabled ? health[c.health] : 'Ⅱ 已停用', c.failureReason && ' · ' + reasons[c.failureReason],

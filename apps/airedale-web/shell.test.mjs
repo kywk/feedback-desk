@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { acceptanceSender, ApiError, directory, organizationAdmin, scopedRequest, publicDetail, reportSender, request, ticketRequest, verify } from './src/unified/api.ts'
+import { acceptanceSender, ApiError, directory, organizationAdmin, scopedRequest, publicDetail, readAll, reportSender, request, ticketRequest, verify } from './src/unified/api.ts'
 import { homeSections, permitted, preferredPage, publicRoute, resolve } from './src/unified/routes.ts'
 
 const space = crypto.randomUUID()
@@ -377,4 +377,37 @@ test('U8 管理請求鎖定範圍、支援 204，拒絕後只通知一次且不�
     await assert.rejects(send('/members?cursor=a%2Bb'), { status })
   assert.deepEqual(denied, [404, 403, 401])
   assert.equal(calls.length, 6)
+})
+
+test('進入工作區的三項驗權並行送出，任一失敗即拒絕', async t => {
+  const principal = { userId, kind: 'human', organizationId: org, workspaceId: space }
+  const workspace = { organizationId: org, workspaceId: space, state: 'active', roles: ['developer'] }
+  const member = { userId, kind: 'human', state: 'active', role: 'organization_admin' }
+  let waiting = [], denied = ''
+  t.mock.method(globalThis, 'fetch', async url => {
+    await new Promise(resolve => {
+      waiting.push(resolve)
+      if (waiting.length === 3) waiting.splice(0).forEach(run => run())
+    })
+    if (denied && url.endsWith(denied)) return Response.json({}, { status: 403 })
+    return Response.json(url.endsWith('/auth/session') ? principal : url.includes('/members/') ? member : workspace,
+      { headers: { ETag: '"v1"' } })
+  })
+  assert.equal((await verify(signal, session, org, space)).orgAdmin, true)
+  denied = '/workspaces/' + space
+  await assert.rejects(verify(signal, session, org, space), { status: 403 })
+})
+
+test('完整清單依序讀完，循環游標或中途離開不交付部分內容', async () => {
+  const paths = []
+  const replies = [{ items: [1], nextCursor: 'a+b' }, { items: [2], nextCursor: null }]
+  const send = async path => { paths.push(path); return { data: replies[paths.length - 1] } }
+  assert.deepEqual(await readAll(send, '/items', signal), [1, 2])
+  assert.deepEqual(paths, ['/items', '/items?cursor=a%2Bb'])
+  await assert.rejects(readAll(async () => ({ data: { items: [1], nextCursor: 'x' } }), '/items', signal), { status: 503 })
+  const leaving = new AbortController()
+  await assert.rejects(readAll(async () => {
+    leaving.abort()
+    return { data: { items: [1] } }
+  }, '/items', leaving.signal), { name: 'AbortError' })
 })

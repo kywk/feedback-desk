@@ -1,5 +1,5 @@
 import { defineComponent, h, onBeforeUnmount, ref, shallowRef, watch, type PropType, type VNodeChild } from 'vue'
-import { ApiError, uuid, type Schema, type WorkspaceRequest } from './api.ts'
+import { ApiError, readAll, uuid, type Schema, type WorkspaceRequest } from './api.ts'
 import type { AdminContext, SetupContext } from './views.ts'
 import { creation, FieldError, names, reporting, reportingFields, stateFields, update, value } from './workspace-fields.ts'
 import { preview, templateFields, templateInput } from './workspace-template.ts'
@@ -14,20 +14,8 @@ const gaps = {
   repositories: '程式庫', agents: 'Agent', verification: '驗證',
 }
 
-async function templates(request: WorkspaceRequest, signal: AbortSignal) {
-  const items: Template[] = []
-  const seen = new Set<string>()
-  let cursor = ''
-  do {
-    signal.throwIfAborted()
-    const query = cursor ? '?' + new URLSearchParams({ cursor }) : ''
-    const page = await request<Schema['TemplatePage']>('/templates' + query, { signal })
-    items.push(...page.data.items)
-    cursor = page.data.nextCursor ?? ''
-    if (seen.has(cursor)) throw new ApiError(502)
-    seen.add(cursor)
-  } while (cursor)
-  return items
+function templates(request: WorkspaceRequest, signal: AbortSignal) {
+  return readAll<Template>(request, '/templates', signal)
 }
 
 const Editor = defineComponent({

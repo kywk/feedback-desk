@@ -1,6 +1,6 @@
 import { defineComponent, h, nextTick, onUnmounted, ref, shallowRef, type PropType } from 'vue'
 import { acceptanceSender, ApiError, id, publicDetail, reportSender, ticketRequest, uuid, type Schema, type WorkspaceRequest } from './api.ts'
-import { button, field, nextStep, publishedSummary, ReportForm, ticketProgress, timeline } from './controls.ts'
+import { ReportForm, button, field, nextStep, publishedSummary, ticketProgress, time, timeline } from './controls.ts'
 import { Thread } from './thread.ts'
 import { Album } from './album.ts'
 import { uploadFiles } from './upload.ts'
@@ -230,7 +230,7 @@ export const Intake = defineComponent({
           'ticketToken' in r ? [
             h('p', '請先保存工作區、案件 ID 與限單憑證。離開收據後，憑證不再顯示。'),
             h('code', r.ticketToken),
-            h('small', '有效至 ' + new Date(r.expiresAt).toLocaleString('zh-TW')),
+            h('small', '有效至 ' + time(r.expiresAt)),
             button('追蹤案件', () => track(r.ticketId, r.ticketToken), true),
           ] : p.track ? button('追蹤案件', () => p.track!(r.ticketId), true)
             : h('p', '這是重送收據，請使用首次取得的限單憑證查詢。'),

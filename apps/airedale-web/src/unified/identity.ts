@@ -1,6 +1,6 @@
 import { computed, defineComponent, h, onBeforeUnmount, onMounted, ref, shallowRef, type PropType } from 'vue'
 import { ApiError, id, uuid, type Schema, type WorkspaceRequest } from './api.ts'
-import { button, field, select } from './controls.ts'
+import { button, field, select, time } from './controls.ts'
 import { notifications } from './identity-notifications.ts'
 import type { AdminContext as PageContext } from './views.ts'
 
@@ -212,7 +212,7 @@ export const Identity = defineComponent({
         h('strong', kinds[token.kind] + ' · ' + (token.revokedAt ? '已撤銷' : expired ? '已到期' : '使用中')),
         h('span', 'Token ID ' + token.tokenId),
         service && h('span', '服務帳號 ' + token.userId),
-        h('span', token.scopes.map(s => labels[s]).join('、') + ' · 到期 ' + new Date(token.expiresAt).toLocaleString('zh-TW')),
+        h('span', token.scopes.map(s => labels[s]).join('、') + ' · 到期 ' + time(token.expiresAt)),
         !token.revokedAt && !expired && h('div', { class: 'row' }, current ? [
           button('確認撤銷 Token', () => run(revoke, load)),
           button('取消', () => { confirm.value = undefined }),

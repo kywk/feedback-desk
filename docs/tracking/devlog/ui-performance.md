@@ -4,7 +4,7 @@
 
 ## 實測
 
-Node 26.15.1、pnpm 12.30.1、Go 1.27.5，Apple M5 Pro。用相同的[前端量測腳本](../../../tests/bench/ticket-list.mjs)分別載入基準與候選，執行 `node tests/bench/ticket-list.mjs`，暖機兩次後取 11 次中位數。合成清單使用 Vue renderToString，不含瀏覽器排版、網路、附件下載和資料庫。
+Node 26.15.1、pnpm 12.30.1、Go 1.27.5，Apple M5 Pro。用相同的前端量測腳本（`tests/bench/ticket-list.mjs`，已隨舊模組移除，見提交 a3b5985）分別載入基準與候選，執行 `node tests/bench/ticket-list.mjs`，暖機兩次後取 11 次中位數。合成清單使用 Vue renderToString，不含瀏覽器排版、網路、附件下載和資料庫。
 
 | 工作量 | 基準 | 候選 |
 | --- | ---: | ---: |

@@ -43,7 +43,9 @@ function suite(name, run) {
           if (pathname === '/' || /^\/assets\/[\w.-]+$/.test(pathname))
             return route.fulfill({ path: path.join(__dirname, 'dist', pathname === '/' ? 'index.html' : pathname) })
           const key = pathname.slice('/api/v1'.length)
-          if (responses[key]) return route.fulfill({ json: responses[key], headers: { ETag: '"session"' } })
+          const known = responses[key]
+          if (typeof known === 'function') return route.fulfill(await known(req))
+          if (known) return route.fulfill({ json: known, headers: { ETag: '"session"' } })
           if (key === '/workspaces/' + workspaceId + '/decisions')
             return route.fulfill(await respond('/decisions', searchParams, req))
           if (!key.startsWith(root)) return route.abort()
@@ -58,7 +60,7 @@ function suite(name, run) {
         await button('測試 · qa').click()
         await page.locator('[data-ticket]').first().waitFor()
       }
-      await run({ login, tickets, button, page, width, workspace })
+      await run({ login, tickets, button, page, width, workspace, responses, session })
       assert.deepEqual(errors, [])
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     })

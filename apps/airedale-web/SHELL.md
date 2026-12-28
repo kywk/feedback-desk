@@ -1,6 +1,6 @@
 # Airedale 正式 Web 入口
 
-正式建置從 `index.html` 載入 `src/index.ts`，同源呼叫 `/api/v1`。合成入口見 [PREVIEW.md](PREVIEW.md)。兩者共用 DESIGN 2.0.0 的側欄、表單、品牌與樣式。沿用 Whippet 1.0.0、Husky 1.0.1 的側欄斷點與鍵盤行為，功能分組依 Airedale Q22。
+正式建置從 `index.html` 載入 `src/index.ts`，同源呼叫 `/api/v1`。合成入口見 [PREVIEW.md](PREVIEW.md)。兩者共用 DESIGN 2.1.0 的側欄、表單、品牌與樣式。沿用 Whippet 1.0.0、Husky 1.0.1 的側欄斷點與鍵盤行為，功能分組依 Airedale Q22。
 
 ## 登入與切區
 
@@ -8,6 +8,14 @@
 - `#/choose` 讓使用者選組織、工作區。先讀工作階段 ETag，切換後換發憑證，再核對登入者、組織、工作區與角色。平台管理、工作區管理、審查及報案分開授權。
 - 工作階段、單案憑證、送件重試與案件內容只留在記憶體。重新載入須登入並選區。瀏覽器僅保存該分頁的側欄偏好及依使用者、工作區區分的預設頁，進入時重驗頁面權限。
 - 直接開啟 `#/public/{workspaceId}/{productId}` 可指定工作區和產品，產品可省略。限單查詢用 `#/lookup/{workspaceId}`，另輸入案件 UUID 與限單憑證。公開頁無內部導覽。
+
+## 載入與換頁
+
+- 登入頁只載入 `index.ts`。[views.ts](src/unified/views.ts) 與各頁面在登入期間預先下載，公開入口另載 `intake.ts`。下載失敗會顯示重新整理按鈕。
+- 進入工作區、換頁及定期重驗都由 `verify()` 並行查詢工作階段、工作區與本人組織角色，全部通過才顯示內容。
+- 同一工作區換頁時，`frame` 保留側欄與頂列，內容區立即清空並取消舊請求。切換組織或工作區、登出、失權時連同側欄一併移除。連續點選以最後一次為準。
+- 帳密錯誤時保留帳號與原本要開啟的網址，密碼一律清除。
+- 完整讀取清單使用 `readAll()`。游標重複或中途離開即拋錯，不交付部分資料。逐頁瀏覽使用 `useTicketPages()`。
 
 ## U3-03 報案與驗收
 
@@ -18,7 +26,7 @@
 
 ## 工作台接點
 
-[views.ts](src/unified/views.ts) 的 `content(ctx: AdminContext)` 掛載正式頁面。AdminContext 延伸工作台的 PageContext，合成預覽沿用原有介面。正式版使用 `@airedale/airedale-client/unified` 型別。
+[views.ts](src/unified/views.ts) 的 `PageContent` 依 `ctx: AdminContext` 掛載正式頁面。AdminContext 延伸工作台的 PageContext，合成預覽沿用原有介面。正式版使用 `@airedale/airedale-client/unified` 型別。
 
 - `#/{workspaceId}/{page}` 的頁名與角色映射見 [routes.ts](src/unified/routes.ts)。reports、todo、tickets、handoffs、reviews 可再接 `/{ticketId}`。首頁捷徑以 `?filter=` 傳入 waiting_input、waiting_confirmation、urgent、attention、usage。這些是畫面篩選意圖，須依操作契約轉成查詢。
 - 用 `ctx.go(page, filter?, ticketId?)` 導覽。新頁由外殼提供標題與焦點。清單若要在返回時恢復位置，可把捲動位置與非敏感的畫面選項保留在同一筆 history state。避免保存案件或草稿。
@@ -32,7 +40,8 @@
 - 開啟詳情先取得原單及全部可見對話，再用原單 ETag 和 updatedAt 推進已讀。412 須重新讀取。報案檢視排除內部對話及內部附件，所有檢視排除草稿附件。回覆與補件依原單授權顯示。
 - 清單與看板共用搜尋、來源、進度和未讀篩選。單頁返回重查原頁，歷史紀錄只存隨機識別，位置和查詢留在工作階段記憶體。附件可用左右鍵切換，Esc 先關預覽再關詳情或面板。
 - 在隔離副本建置後，從此目錄執行 `pnpm test`，自動執行本目錄所有 `*.test.mjs`。
-- 瀏覽器測試另備 Playwright Core，依需要設定 `CHROMIUM_EXECUTABLE`、`WEBKIT_EXECUTABLE`，執行 `node --test albums.test.cjs focus.test.cjs pagination.test.cjs board.test.cjs`。四組共用離線攔截，分驗附件、詳情、分頁與看板移動。舊版五種檢視的共用操作案例一併核對編號、未讀和原文跳脫。
+- 清單整列可點，鍵盤與輔助技術使用列內按鈕。撤權時清空清單、關閉詳情並聚焦說明。
+- 瀏覽器測試見[瀏覽器回歸](../../tests/e2e/README.md)。
 
 ### U5-02 人工決策
 

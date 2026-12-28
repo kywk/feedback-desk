@@ -1,6 +1,6 @@
 import { defineComponent, h, onBeforeUnmount, ref, shallowRef, type PropType } from 'vue'
 import type { AdminContext } from './views.ts'
-import { ApiError, id, uuid, type Schema } from './api.ts'
+import { ApiError, id, readAll, uuid, type Schema } from './api.ts'
 import { button, field } from './controls.ts'
 import { MemberEditor, summary, type Account, type Change, type Scope } from './members-editor.ts'
 import './members.css'
@@ -63,19 +63,7 @@ export const Members = defineComponent({
     }
     async function list(notice = '') {
       reset()
-      const items: Account[] = []
-      const seen = new Set<string>()
-      let cursor = ''
-      do {
-        const suffix = cursor ? '?' + new URLSearchParams({ cursor }) : ''
-        const { data } = await send<Schema['MemberPage' | 'OrganizationMemberPage' | 'ServiceAccountPage']>(
-          path(scope.value) + suffix, { signal })
-        signal.throwIfAborted()
-        items.push(...data.items)
-        cursor = data.nextCursor ?? ''
-        if (seen.has(cursor)) throw new ApiError(503)
-        seen.add(cursor)
-      } while (cursor)
+      const items = await readAll<Account>(send, path(scope.value), signal)
       rows.value = items
       stale.value = false
       message.value = notice

@@ -10,12 +10,11 @@ import { Human } from './human.ts'
 import { Review } from './review.ts'
 import { Repair } from './repair.ts'
 import { Analysis } from './analysis.ts'
-import { button, nextStep, publishedSummary, ticketProgress, timeline } from './controls.ts'
+import { button, nextStep, publishedSummary, ticketProgress, time, timeline } from './controls.ts'
 import { markRead, readDetail, readWorkbench, restrictActions } from './desk-data.ts'
 import type { PageContext } from './views.ts'
 
 export const sources = { builtin: '內建', jira: 'Jira', gitlab: 'GitLab' }
-export const time = (at: string) => new Date(at).toLocaleString('zh-TW')
 export const unread = () => h('span', { role: 'img', 'aria-label': '未讀', class: 'unread' }, '● ')
 
 const capabilities = {
@@ -63,7 +62,7 @@ export const Detail = defineComponent({
     function denied() {
       clear()
       emit('denied')
-      error.value = '無法存取此工單，已清除內容。'
+      error.value = '無法存取此工單或權限已變更，已清除內容。'
     }
 
     async function load(message = '') {

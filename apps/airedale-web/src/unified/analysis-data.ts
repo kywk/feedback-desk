@@ -1,4 +1,4 @@
-import { ApiError, id, uuid, type Schema, type WorkspaceRequest } from './api.ts'
+import { ApiError, id, readAll, uuid, type Schema, type WorkspaceRequest } from './api.ts'
 
 type Ticket = Schema['TicketDetail']
 type Receipt = Schema['OperationReceipt']
@@ -16,23 +16,10 @@ export function permits(ticket: Ticket, action: Action) {
 }
 
 async function receipts(request: WorkspaceRequest, ticketId: string, signal: AbortSignal) {
-  const rows: Receipt[] = []
-  const seen = new Set<string>()
-  let cursor = ''
-  do {
-    signal.throwIfAborted()
-    const query = cursor ? '?' + new URLSearchParams({ cursor }) : ''
-    const { data } = await request<Schema['OperationReceiptPage']>('/tickets/' + id(ticketId) + '/receipts' + query, { signal })
-    for (const row of data.items) {
-      if (row.ticketId !== ticketId) throw new ApiError(403)
-      if (row.actorRef === 'worker' && row.state === 'recorded' && row.checkedAt && !row.recovery &&
-          uuid.test(row.resourceId) && uuid.test(row.receiptId)) rows.push(row)
-    }
-    cursor = data.nextCursor ?? ''
-    if (seen.has(cursor)) throw new ApiError(503)
-    seen.add(cursor)
-  } while (cursor)
-  return rows
+  const rows = await readAll<Receipt>(request, '/tickets/' + id(ticketId) + '/receipts', signal)
+  if (rows.some(row => row.ticketId !== ticketId)) throw new ApiError(403)
+  return rows.filter(row => row.actorRef === 'worker' && row.state === 'recorded' && row.checkedAt && !row.recovery &&
+    uuid.test(row.resourceId) && uuid.test(row.receiptId))
 }
 
 // A receipt ID is not an operation ID. Bind the worker proof to this attempt,

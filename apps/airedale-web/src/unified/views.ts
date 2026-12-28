@@ -1,9 +1,6 @@
 import { defineComponent, h, ref, type PropType } from 'vue'
-import { loginPoster } from '@airedale/ui'
-import art from '../brand/login-art.png'
-import mark from '../brand/mark.svg'
 import { button, field, select } from './controls.ts'
-import { homeSections, pages, pageFor, partitions, preferredPage, sectionsFor, type Page, type Destination } from './routes.ts'
+import { defaultKey, homeSections, pages, pageFor, partitions, preferredPage, sectionsFor, type Page, type Destination } from './routes.ts'
 import { Desk, type DeskMemory } from './desk.ts'
 import { Intake, type WorkspaceRequest } from './intake.ts'
 import { Sources, SourceProfile } from './sources.ts'
@@ -20,42 +17,6 @@ import { Identity } from './identity.ts'
 import { Policy } from './policy.ts'
 import { Retention } from './retention.ts'
 import { Vault } from './vault.ts'
-
-export const title = (label: string) => h('h1', { tabindex: -1 }, label)
-export function loginView(error: string, submit: (body: Schema['LocalLogin']) => void, oidc: (providerId: string) => void) {
-  return h('main', { class: 'login-shell' }, [
-    loginPoster('Airedale', '報案、追蹤與團隊協作', art),
-    h('section', { class: 'login-card' }, [
-      h('img', { src: mark, alt: '', width: 44 }),
-      title('登入 Airedale'),
-      error && h('p', { class: 'notice', role: 'alert' }, error),
-      h('form', { class: 'stack', onSubmit(e: Event) {
-        e.preventDefault()
-        const form = e.currentTarget as HTMLFormElement
-        const data = new FormData(form)
-        form.reset()
-        submit({ login: String(data.get('login')).trim(), password: String(data.get('password')) })
-      } }, [
-        h('label', ['帳號', h('input', { name: 'login', autocomplete: 'username', required: true })]),
-        h('label', ['密碼', h('input', { name: 'password', type: 'password', autocomplete: 'current-password', required: true })]),
-        h('button', { type: 'submit', class: 'primary' }, '登入'),
-      ]),
-      h('details', [
-        h('summary', '使用組織帳號登入（OIDC）'),
-        h('form', { class: 'stack', onSubmit(e: Event) {
-          e.preventDefault()
-          oidc(String(new FormData(e.currentTarget as HTMLFormElement).get('provider')).trim())
-        } }, [
-          h('label', ['身分提供者 ID', h('input', { name: 'provider', required: true })]),
-          h('button', { type: 'submit' }, '前往組織登入'),
-        ]),
-      ]),
-      h('div', { class: 'row' }, [
-        h('a', { href: '#/public' }, '公開報案'), h('a', { href: '#/lookup' }, '限單查詢'),
-      ]),
-    ]),
-  ])
-}
 
 export type PageContext = Destination & {
   workspace: Schema['Workspace']
@@ -87,10 +48,6 @@ export type AdminContext = PageContext & SetupContext & {
 const panels = {
   workspace: Workspace, members: Members, integration: Integration, providers: Providers,
   policy: Policy, retention: Retention, identity: Identity, vault: Vault,
-}
-
-export function defaultKey(user: string, space: string) {
-  return 'airedale.home.' + user + '.' + space
 }
 
 export function content(ctx: AdminContext) {
@@ -137,6 +94,11 @@ export function content(ctx: AdminContext) {
   }
   return h(Desk, { ctx })
 }
+
+export const PageContent = defineComponent({
+  props: { ctx: { type: Object as PropType<AdminContext>, required: true } },
+  setup: p => () => content(p.ctx),
+})
 
 const ExternalIntake = defineComponent({
   props: { ctx: { type: Object as PropType<PageContext>, required: true } },

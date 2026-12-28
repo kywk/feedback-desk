@@ -1,7 +1,7 @@
 import { defineComponent, h, onBeforeUnmount, ref, shallowRef, watch, type PropType } from 'vue'
 import { ApiError, id, type Schema, type Options } from './api.ts'
 import type { AdminContext as PageContext } from './views.ts'
-import { button, field, select } from './controls.ts'
+import { button, field, select, time as at } from './controls.ts'
 import { available, canTrial, capabilities, detail, kinds, pairable, protocols, registry, roles,
   type Definition, type Target } from './providers-data.ts'
 import { check, Define, positive, Register } from './providers-forms.ts'
@@ -16,7 +16,7 @@ const reasons = new Map(Object.entries({
   synthetic_completed: '完成', synthetic_draft: '取得草稿', synthetic_failed: '失敗', synthetic_running: '執行中，請先對帳',
   synthetic_unsent: '未送出', synthetic_cancelled: '已取消', synthetic_unknown: '結果不明，請先對帳',
 }))
-const time = (v: string | null) => v ? new Date(v).toLocaleString('zh-TW') : '無紀錄'
+const time = (v: string | null) => v ? at(v) : '無紀錄'
 const names = (items: string[]) => items.map(c => Object.hasOwn(capabilities, c)
   ? capabilities[c as keyof typeof capabilities] : c).join('、') || '無'
 type Instance = Schema['RegistryInstance']

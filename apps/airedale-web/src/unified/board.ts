@@ -105,7 +105,6 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
       if (signal.aborted) return
       if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
         denied()
-        notice.value = '已失去存取權，已清除案件。'
         return
       }
       notice.value = e instanceof ApiError && e.status === 412 ? '案件或權限已變更，請重新確認。'

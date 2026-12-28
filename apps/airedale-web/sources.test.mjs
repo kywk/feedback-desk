@@ -97,7 +97,7 @@ test('分頁游標編碼、循環中止，拒絕倒置區間', async () => {
   await assert.rejects(list(async url => {
     paths.push(url)
     return result({ items: [], nextCursor: 'a&b' })
-  }, '/sources', new AbortController().signal, sourceView), { status: 502 })
+  }, '/sources', new AbortController().signal, sourceView), { status: 503 })
   assert.deepEqual(paths, ['/sources', '/sources?cursor=a%26b'])
   assert.throws(() => range('2026-01-02', '2026-01-01'), { status: 422 })
 })

@@ -1,0 +1,44 @@
+const assert = require('node:assert/strict')
+const { suite } = require('./desk-browser.cjs')
+
+suite('登入失敗保留帳號並清除密碼，換頁保留側欄', async ({ login, tickets, page, button, width, workspace, responses, session }) => {
+  let attempts = 0
+  responses['/auth/local'] = () => attempts++ ? { json: session } : { status: 401, json: {} }
+  const signIn = page.locator('[name=login]')
+  const first = login('tickets', path => path ? { status: 503, json: {} } : { json: { items: tickets } }).catch(e => e)
+  await page.getByRole('alert').filter({ hasText: '帳號或密碼不正確' }).waitFor()
+  assert.equal(await signIn.inputValue(), 'qa')
+  assert.equal(await page.locator('[name=password]').inputValue(), '')
+  await page.locator('[name=password]').fill('synthetic')
+  await button('登入').click()
+  assert.equal(await first, undefined)
+
+  // Hold the next verification open. Case data must be gone while the shell stays.
+  const key = '/workspaces/' + workspace.workspaceId
+  let release
+  responses[key] = async () => {
+    await new Promise(resolve => { release = resolve })
+    return { json: workspace, headers: { ETag: '"session"' } }
+  }
+  const nav = width > 960 ? page.locator('nav.rail') : page.locator('header.bar')
+  await nav.evaluate(el => { el.dataset.kept = 'yes' })
+  const open = async label => {
+    if (width <= 960) await button('切換側欄').click()
+    await button(label).click()
+  }
+  await open('我要報案')
+  await page.locator('main[aria-busy=true] h1').filter({ hasText: '我要報案' }).waitFor()
+  assert.equal(await page.locator('[data-ticket]').count(), 0)
+  // A second choice wins over the pending one.
+  await open('首頁')
+  responses[key] = workspace
+  release()
+  await open('全部工單')
+  await page.locator('[data-ticket]').first().waitFor()
+  assert.equal(await nav.getAttribute('data-kept'), 'yes')
+  // The whole row opens the case.
+  await page.locator('article.ticket').first().click({ position: { x: 4, y: 4 } })
+  await page.locator('dialog.ticket-detail').getByRole('alert').waitFor()
+  await button('返回清單').click()
+  await page.locator('[data-ticket="' + tickets[0].ticketId + '"]:focus').waitFor()
+})

@@ -3,10 +3,10 @@ import { useTicketPages } from '../ticket-pages.ts'
 import { columns, useBoard } from './board.ts'
 import { ApiError } from './api.ts'
 import { Album } from './album.ts'
-import { button, select, status } from './controls.ts'
+import { button, select, status, time } from './controls.ts'
 import { column, decisions, type Decision, initialFilters, tickets, type Filters, type Row } from './desk-data.ts'
 import { queues } from './routes.ts'
-import { Detail, sources, time, unread } from './detail.ts'
+import { Detail, sources, unread } from './detail.ts'
 import type { PageContext } from './views.ts'
 import './desk.css'
 
@@ -43,7 +43,7 @@ export const Desk = defineComponent({
     const locked = ref(false)
 
     let changed = false
-    const movement = useBoard(ctx, refresh, clearPages)
+    const movement = useBoard(ctx, refresh, revoked)
     async function refresh(ticketId?: string) {
       const path = pages.value.path()
       pages.value.clear()
@@ -58,8 +58,8 @@ export const Desk = defineComponent({
       try {
         await action()
       } catch (e) {
-        if (e instanceof ApiError && [401, 403, 404].includes(e.status)) clearPages()
-        error.value = '無法載入案件，請重試。'
+        if (e instanceof ApiError && [401, 403, 404].includes(e.status)) revoked()
+        else error.value = '無法載入案件，請重試。'
       }
       busy.value = false
       await nextTick()
@@ -80,6 +80,15 @@ export const Desk = defineComponent({
       list.clear()
       pending.clear()
     }
+    // Remove every case from the page, close an open detail and say why.
+    function revoked() {
+      clearPages()
+      selected.value = ctx.ticketId
+      changed = false
+      if (ctx.ticketId) return
+      error.value = '無法存取案件或權限已變更，已清除內容。'
+      nextTick(() => alert.value?.focus())
+    }
     function toggleQueue() {
       queue.value = !queue.value
       refresh()
@@ -90,9 +99,16 @@ export const Desk = defineComponent({
       pages.value.clear()
       load(pages.value.first)
     }
-    function open(ticketId: string, event: MouseEvent) {
+    // Pointer shortcut for the whole row. The case button stays the only
+    // control for keyboards and assistive technology.
+    function openRow(ticketId: string, event: MouseEvent) {
+      const at = event.target as HTMLElement
+      if (busy.value || at.closest('button, select, a, input, dialog') || getSelection()?.toString()) return
+      open(ticketId, (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-ticket]')!)
+    }
+    function open(ticketId: string, from: HTMLElement) {
       movement.notice.value = ''
-      trigger = event.currentTarget as HTMLElement
+      trigger = from
       y = window.scrollY
       mode.value = '詳情'
       selected.value = ticketId
@@ -156,19 +172,20 @@ export const Desk = defineComponent({
           search()
         } }, '只看未讀'),
         h('button', { class: 'primary' }, '查詢'), button('重新整理', search),
-        ...['清單', '看板'].map((label, i) => h('button', {
+        h('div', { class: 'segments', role: 'group', 'aria-label': '檢視方式' }, ['清單', '看板'].map((label, i) => h('button', {
           type: 'button', 'aria-pressed': board.value === !!i, onClick: () => { board.value = !!i },
-        }, label)),
+        }, label))),
       ])
     }
     function row(t: Row) {
       const card = board.value ? movement.card(t, busy.value) : undefined
-      return h('article', { key: t.ticketId, class: 'ticket panel', ...card?.drag }, [
+      return h('article', { key: t.ticketId, class: 'ticket panel', ...card?.drag,
+        onClick: board.value ? undefined : (e: MouseEvent) => openRow(t.ticketId, e) }, [
         h('div', [
           h('button', { class: 'ticket-link', 'data-ticket': t.ticketId, disabled: busy.value,
-            onClick: (e: MouseEvent) => open(t.ticketId, e) },
+            onClick: (e: MouseEvent) => open(t.ticketId, e.currentTarget as HTMLElement) },
           [t.unread && unread(), t.displayKey, h('strong', t.summary)]),
-          !!t.attachmentCount && h(Album, { ctx, ticketId: t.ticketId, compact: true, onDenied: clearPages }),
+          !!t.attachmentCount && h(Album, { ctx, ticketId: t.ticketId, compact: true, onDenied: revoked }),
         ]),
         h('span', { class: 'tag' }, status(t)),
         h('span', sources[t.sourceKind]), h('small', time(t.updatedAt)), card?.control,
@@ -181,7 +198,7 @@ export const Desk = defineComponent({
           h('strong', d.reason),
         ]),
         h('button', { class: 'ticket-link', 'data-ticket': d.ticketId, disabled: busy.value,
-          onClick: (e: MouseEvent) => open(d.ticketId, e) }, [h('strong', d.background)]),
+          onClick: (e: MouseEvent) => open(d.ticketId, e.currentTarget as HTMLElement) }, [h('strong', d.background)]),
         h('p', 'AI 建議 · ' + d.suggestion),
         h('p', '風險 · ' + d.risk),
         h('p', '決策影響 · ' + d.impact),
@@ -229,7 +246,7 @@ export const Desk = defineComponent({
       ],
       selected.value && h(Detail, { ctx, ticketId: selected.value, mode: mode.value, onBack: back, onSwitch: switchMode, onRead,
         onLocked: (value: boolean) => { locked.value = value },
-        onDenied: () => { clearPages(); changed = true },
+        onDenied: revoked,
         onChanged: () => { changed = true } }),
     ])
   },

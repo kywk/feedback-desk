@@ -1,4 +1,4 @@
-import { ApiError, id, type Options, type Schema, uuid } from './api.ts'
+import { ApiError, id, readAll, uuid, type Options, type Schema } from './api.ts'
 import type { WorkspaceRequest } from './intake.ts'
 
 type Ticket = Schema['TicketDetail']
@@ -68,23 +68,10 @@ type PrivatePages = {
   attachments: Schema['ReportingAttachmentPage']
   handoffs: Schema['ReportingHandoffPage']
 }
-export async function privateRows<K extends keyof PrivatePages>(
+export function privateRows<K extends keyof PrivatePages>(
   request: WorkspaceRequest, ticketId: string, signal: AbortSignal, resource: K,
 ) {
-  const result: PrivatePages[K]['items'][number][] = []
-  const seen = new Set<string>()
-  let cursor = ''
-  do {
-    signal.throwIfAborted()
-    const query: string = cursor ? '?' + new URLSearchParams({ cursor }) : ''
-    const { data } = await request<PrivatePages[K]>('/tickets/' + id(ticketId) + '/' + resource + query, { signal })
-    signal.throwIfAborted()
-    result.push(...data.items)
-    cursor = data.nextCursor ?? ''
-    if (seen.has(cursor)) throw new ApiError(503)
-    seen.add(cursor)
-  } while (cursor)
-  return result
+  return readAll<PrivatePages[K]['items'][number]>(request, '/tickets/' + id(ticketId) + '/' + resource, signal)
 }
 
 export type Input = { body: string; attachmentIds: string[]; assigneeId: string; checked: boolean }

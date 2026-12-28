@@ -57,6 +57,47 @@ button:disabled {
   outline: 3px solid #2169ce;
   outline-offset: 3px;
 }
+/* Headings receive focus after navigation for screen readers, not as controls. */
+:is(h1, h2, .results)[tabindex='-1']:focus-visible {
+  outline: none;
+}
+a {
+  color: var(--color-brand-primary);
+}
+.pending {
+  color: var(--color-text-secondary);
+  animation: appear 120ms 250ms backwards;
+}
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+.segments {
+  display: flex;
+  margin-inline-start: auto;
+}
+.segments button {
+  border-radius: 0;
+}
+.segments button:first-child {
+  border-radius: 8px 0 0 8px;
+}
+.segments button:last-child {
+  border-radius: 0 8px 8px 0;
+  margin-inline-start: -1px;
+}
+::file-selector-button {
+  font: inherit;
+  font-weight: 600;
+  margin-inline-end: 12px;
+  padding: 4px 12px;
+  border: 1px solid #8998a8;
+  border-radius: 8px;
+  background: white;
+  color: inherit;
+  cursor: pointer;
+}
 label {
   display: grid;
   gap: 4px;

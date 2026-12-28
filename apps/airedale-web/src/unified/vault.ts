@@ -1,6 +1,6 @@
 import { defineComponent, h, nextTick, ref, shallowRef, watch, type PropType } from 'vue'
 import { ApiError, id, type Schema } from './api.ts'
-import { button } from './controls.ts'
+import { button, time } from './controls.ts'
 import type { AdminContext } from './views.ts'
 import './vault.css'
 
@@ -199,7 +199,7 @@ export const Vault = defineComponent({
             ...rows.value.map(row => h('article', { key: row.secretId }, [
               h('div', [h('strong', names[row.provider]), h('div', '識別碼 ' + row.secretId),
                 h('div', '版本 ' + row.keyVersion),
-                row.rotatedAt && h('div', '上次輪替 ' + new Date(row.rotatedAt).toLocaleString('zh-TW'))]),
+                row.rotatedAt && h('div', '上次輪替 ' + time(row.rotatedAt))]),
               h('button', { type: 'button', disabled: busy.value, 'aria-label': '輪替秘密 ' + row.secretId,
                 onClick: () => rotate(row) }, '輪替秘密'),
             ])),

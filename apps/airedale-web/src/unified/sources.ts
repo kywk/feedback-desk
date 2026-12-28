@@ -1,7 +1,7 @@
 import { defineComponent, h, onBeforeUnmount, ref, shallowRef, watch, type PropType } from 'vue'
 import { ApiError, id, type Schema, type Options } from './api.ts'
 import type { PageContext } from './views.ts'
-import { button } from './controls.ts'
+import { button, time } from './controls.ts'
 import { bound, eligible, importable, list, modes, ownAccount, range, sourceView,
   type Account, type External, type Grant, type Source } from './sources-data.ts'
 import { consume, Editor, modeNames, secret, submit } from './sources-editor.ts'
@@ -9,7 +9,6 @@ import './sources.css'
 
 const health = { ready: '✓ 正常', degraded: '△ 同步異常', unavailable: '！無法使用', disabled: 'Ⅱ 已停用', unknown: '○ 尚未確認' }
 const kinds = { builtin: '內建來源', jira: 'Jira', gitlab: 'GitLab' }
-const time = (value: string) => new Date(value).toLocaleString('zh-TW')
 const grantName = (g: Grant) => g.resourceRef + ' · ' + g.connectionId
 const accountName = (a: Account) => a.externalUserId + '（綁定編號末八碼 ' + a.accountId.slice(-8) + '）'
 const props = { ctx: { type: Object as PropType<PageContext>, required: true } } as const

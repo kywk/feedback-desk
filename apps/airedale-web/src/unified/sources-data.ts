@@ -1,4 +1,4 @@
-import { ApiError, id, uuid, type Schema, type WorkspaceRequest } from './api.ts'
+import { ApiError, id, readAll, uuid, type Schema, type WorkspaceRequest } from './api.ts'
 
 export type Grant = Schema['Grant']
 type Builtin = Extract<Schema['Source'], { kind: 'builtin' }>
@@ -9,20 +9,7 @@ export type Source = Builtin | External
 export type Account = Schema['ExternalAccount']
 
 export async function list<T, U = T>(send: WorkspaceRequest, path: string, signal: AbortSignal, project: (row: T) => U) {
-  const rows: U[] = []
-  const seen = new Set<string>()
-  let query = ''
-  for (;;) {
-    signal.throwIfAborted()
-    const { data } = await send<{ items: T[]; nextCursor?: string | null }>(path + query, { signal })
-    signal.throwIfAborted()
-    rows.push(...data.items.map(project))
-    const cursor = data.nextCursor
-    if (!cursor) return rows
-    if (seen.has(cursor)) throw new ApiError(502)
-    seen.add(cursor)
-    query = '?' + new URLSearchParams({ cursor })
-  }
+  return (await readAll<T>(send, path, signal)).map(project)
 }
 
 // Keep webhook verification references and delivery URLs out of view state.

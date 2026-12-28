@@ -1,13 +1,26 @@
-import { createApp, defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { createApp, defineAsyncComponent, defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import '@airedale/ui/style.css'
 import './unified/style.css'
 import { ApiError, directory, id, identity, organizationAdmin, request, scopedRequest, uuid, verify, type Schema } from './unified/api.ts'
 import { button, select } from './unified/controls.ts'
-import { PublicEntry, type WorkspaceRequest } from './unified/intake.ts'
+import type { WorkspaceRequest } from './unified/intake.ts'
+import { loginView, title } from './unified/login.ts'
 import { Sidebar, groups } from './unified/navigation.ts'
-import { pages, pageFor, permitted, preferredPage, publicRoute, resolve, type Page } from './unified/routes.ts'
-import { content, defaultKey, loginView, title, type AdminContext, type SetupContext } from './unified/views.ts'
-import { WorkspaceSetup } from './unified/workspace.ts'
+import { defaultKey, pages, pageFor, permitted, preferredPage, publicRoute, resolve, type Page } from './unified/routes.ts'
+import type { AdminContext, SetupContext } from './unified/views.ts'
+
+const Loading = () => h('p', { role: 'status', class: 'pending' }, '載入中…')
+// A replaced release removes old chunks. Offer a reload instead of a blank page.
+const Failed = () => h('div', { role: 'alert', class: 'notice row' }, ['無法載入頁面元件，請檢查連線後重新整理。',
+  button('重新整理頁面', () => location.reload())])
+const states = { delay: 200, loadingComponent: Loading, errorComponent: Failed }
+const loadPages = () => import('./unified/views.ts')
+const loadEntry = () => import('./unified/intake.ts')
+const PageContent = defineAsyncComponent({ ...states, loader: () => loadPages().then(m => m.PageContent) })
+const PublicEntry = defineAsyncComponent({ ...states, loader: () => loadEntry().then(m => m.PublicEntry) })
+const WorkspaceSetup = defineAsyncComponent({ ...states, loader: () => import('./unified/workspace.ts').then(m => m.WorkspaceSetup) })
+
+type Frame = Pick<AdminContext, 'page' | 'workspace' | 'allowed' | 'orgAdmin'>
 
 const Shell = defineComponent({
   setup() {
@@ -19,6 +32,11 @@ const Shell = defineComponent({
     const org = ref('')
     const context = shallowRef<AdminContext>()
     const setup = shallowRef<SetupContext>()
+    // Navigation of the current workspace. It holds no case data and stays
+    // mounted while a page change is verified again.
+    const frame = shallowRef<Frame>()
+    const signing = ref(false)
+    let account = ''
     let desk: AdminContext['desk'] = {}
     let session: Schema['Session'] | undefined
     let scope = new AbortController()
@@ -36,19 +54,22 @@ const Shell = defineComponent({
         heading?.focus()
       })
     }
-    function resetPage() {
+    function resetPage(hold?: 'frame' | 'login') {
       scope.abort()
       scope = new AbortController()
       context.value = undefined
       setup.value = undefined
       checking = false
-      phase.value = 'busy'
+      if (hold !== 'frame') frame.value = undefined
+      signing.value = hold === 'login'
+      if (!hold) phase.value = 'busy'
       error.value = ''
       return scope.signal
     }
     function clear(message = '', redirect = true) {
       resetPage()
       clearTimeout(expiry)
+      if (session) account = ''
       desk = {}
       session = undefined
       orgs.value = []
@@ -64,8 +85,8 @@ const Shell = defineComponent({
       clear(e instanceof ApiError && [401, 403, 404, 412].includes(e.status)
         ? '身分或工作區權限無法確認，請重新登入。' : '無法連線或驗證回應，請重新登入。')
     }
-    async function transition(run: (signal: AbortSignal) => Promise<void>) {
-      const signal = resetPage()
+    async function transition(run: (signal: AbortSignal) => Promise<void>, hold?: 'frame' | 'login') {
+      const signal = resetPage(hold)
       try {
         await run(signal)
         if (!signal.aborted) focus()
@@ -100,6 +121,10 @@ const Shell = defineComponent({
       }
     }
     async function loadDirectory(signal: AbortSignal) {
+      if (frame.value) {
+        frame.value = undefined
+        phase.value = 'busy'
+      }
       const rows = await directory<Schema['Organization']>(signal, '/organizations', session!.accessToken)
       signal.throwIfAborted()
       orgs.value = rows
@@ -107,24 +132,22 @@ const Shell = defineComponent({
     }
     async function choose(signal: AbortSignal, organizationId: string) {
       desk = {}
-      const { principal } = await identity(signal, session!)
-      const orgAdmin = await organizationAdmin(signal, session!, organizationId)
+      const [{ principal }, orgAdmin, listed] = await Promise.all([
+        identity(signal, session!),
+        organizationAdmin(signal, session!, organizationId),
+        organizationId ? directory<Schema['WorkspaceSummary']>(signal, '/organizations/' + id(organizationId) + '/workspaces',
+          session!.accessToken).then(rows => ({ rows, failure: undefined }), (failure: unknown) => ({ rows: [], failure })) : undefined,
+      ])
       signal.throwIfAborted()
-      spaces.value = []
       org.value = organizationId
-      if (organizationId) {
-        const path = '/organizations/' + id(organizationId) + '/workspaces'
-        try {
-          const rows = await directory<Schema['WorkspaceSummary']>(signal, path, session!.accessToken)
-          signal.throwIfAborted()
-          spaces.value = rows.filter(row => row.organizationId === organizationId && uuid.test(row.workspaceId))
-        } catch (e) {
-          // A platform administrator can list an organization without being a member.
-          if (signal.aborted || !(e instanceof ApiError) || ![403, 404].includes(e.status)) throw e
-          if (!principal.platformAdmin) {
-            orgs.value = orgs.value.filter(o => o.organizationId !== organizationId)
-            org.value = ''
-          }
+      spaces.value = listed?.rows.filter(row => row.organizationId === organizationId && uuid.test(row.workspaceId)) ?? []
+      if (listed?.failure) {
+        // A platform administrator can list an organization without being a member.
+        const e = listed.failure
+        if (!(e instanceof ApiError) || ![403, 404].includes(e.status)) throw e
+        if (!principal.platformAdmin) {
+          orgs.value = orgs.value.filter(o => o.organizationId !== organizationId)
+          org.value = ''
         }
       }
       setup.value = access(signal, principal, orgAdmin && !!org.value)
@@ -134,11 +157,21 @@ const Shell = defineComponent({
     function login(body: Schema['LocalLogin'] | Schema['OidcCallback']) {
       return transition(async signal => {
         const path = 'login' in body ? '/auth/local' : '/auth/oidc/callback'
-        const { data } = await request<Schema['Session']>(signal, path, { method: 'POST', body })
-        signal.throwIfAborted()
-        install(data)
+        if ('login' in body) account = body.login
+        try {
+          const { data } = await request<Schema['Session']>(signal, path, { method: 'POST', body })
+          signal.throwIfAborted()
+          install(data)
+        } catch (e) {
+          if (signal.aborted || !('login' in body) || !(e instanceof ApiError) || e.status !== 401) throw e
+          // Keep the requested page for the next attempt.
+          const link = pending
+          clear('帳號或密碼不正確，請再試一次。')
+          pending = link
+          return
+        }
         await loadDirectory(signal)
-      })
+      }, 'login')
     }
     function oidc(providerId: string) {
       return transition(async signal => {
@@ -149,7 +182,7 @@ const Shell = defineComponent({
           throw new ApiError(403)
         signal.throwIfAborted()
         location.assign(url)
-      })
+      }, 'login')
     }
     function logout() {
       const current = session!
@@ -160,7 +193,7 @@ const Shell = defineComponent({
         if (!signal.aborted) clear()
       })
     }
-    function workspaceTransition(run: (signal: AbortSignal) => Promise<void>) {
+    function workspaceTransition(run: (signal: AbortSignal) => Promise<void>, hold?: 'frame') {
       transition(async signal => {
         try {
           await run(signal)
@@ -170,7 +203,7 @@ const Shell = defineComponent({
           await loadDirectory(signal)
           if (!signal.aborted) error.value = '工作區權限已變更或無法進入，請重新選擇。'
         }
-      })
+      }, hold)
     }
     function enter(space: string) {
       if (!spaces.value.some(row => row.workspaceId === space)) return clear()
@@ -187,18 +220,16 @@ const Shell = defineComponent({
       })
     }
     function go(page: Page, filter?: string, ticketId?: string) {
-      const ctx = context.value
-      if (!ctx || !ctx.allowed.has(page)) return
-      const hash = '#/' + ctx.workspace.workspaceId + '/' + page + (ticketId ? '/' + id(ticketId) : '')
+      const at = frame.value
+      if (!at || !at.allowed.has(page)) return
+      const hash = '#/' + at.workspace.workspaceId + '/' + page + (ticketId ? '/' + id(ticketId) : '')
         + (filter ? '?filter=' + encodeURIComponent(filter) : '')
       history.pushState(null, '', hash)
       route()
     }
     async function open(signal: AbortSignal, space: string, hash: string) {
       const current = session!
-      const { principal, workspace } = await verify(signal, current, org.value, space)
-      signal.throwIfAborted()
-      const orgAdmin = await organizationAdmin(signal, current, org.value)
+      const { principal, workspace, orgAdmin } = await verify(signal, current, org.value, space)
       signal.throwIfAborted()
       const common = access(signal, principal, orgAdmin)
       if (!common.organization) throw new ApiError(403)
@@ -219,6 +250,7 @@ const Shell = defineComponent({
         reload: () => { if (!signal.aborted) route() },
         go: (...args) => { if (!signal.aborted) go(...args) },
         request: scopedRequest(signal, current, '/workspaces/' + id(space), denied) }
+      frame.value = { page: destination.page, workspace, allowed, orgAdmin }
       phase.value = 'workspace'
     }
     function route() {
@@ -233,11 +265,13 @@ const Shell = defineComponent({
       } else if (!session || hash === '#/login') {
         clear()
         if (/^#\/[a-f0-9-]{36}\//i.test(hash)) pending = hash
-      } else if (hash === '#/choose' || !context.value) {
+      } else if (hash === '#/choose' || !frame.value) {
         transition(signal => choose(signal, org.value))
       } else {
-        const space = context.value.workspace.workspaceId
-        workspaceTransition(signal => open(signal, space, hash))
+        const at = frame.value
+        const space = at.workspace.workspaceId
+        workspaceTransition(signal => open(signal, space, hash), 'frame')
+        frame.value = { ...at, page: resolve(hash, space, at.allowed, at.orgAdmin)?.page ?? at.page }
       }
     }
     async function refresh(force = false) {
@@ -246,10 +280,10 @@ const Shell = defineComponent({
       if (!ctx || checking || (!force && document.hidden)) return
       checking = true
       try {
-        const { principal, workspace } = active
+        const { principal, workspace, orgAdmin } = active
           ? await verify(ctx.signal, session!, org.value, active.workspace.workspaceId)
-          : { ...await identity(ctx.signal, session!), workspace: undefined }
-        const orgAdmin = await organizationAdmin(ctx.signal, session!, org.value)
+          : await Promise.all([identity(ctx.signal, session!), organizationAdmin(ctx.signal, session!, org.value)])
+            .then(([current, orgAdmin]) => ({ ...current, workspace: undefined, orgAdmin }))
         ctx.signal.throwIfAborted()
         if (principal.platformAdmin !== ctx.principal.platformAdmin || orgAdmin !== ctx.orgAdmin)
           throw new ApiError(403)
@@ -282,6 +316,8 @@ const Shell = defineComponent({
         if (code && state && !params.has('error')) login({ code, state })
         else clear('組織登入未完成，請重試。')
       } else route()
+      // Fetch the workspace pages while the user signs in.
+      void (phase.value === 'public' ? loadEntry() : loadPages()).catch(() => {})
     })
     onUnmounted(() => {
       scope.abort()
@@ -297,7 +333,7 @@ const Shell = defineComponent({
     const organizations = () => orgs.value.map(o => ({ value: o.organizationId, label: o.name }))
     const switchOrg = (value: string) => transition(signal => choose(signal, value))
     return () => {
-      if (phase.value === 'login') return loginView(error.value, login, oidc)
+      if (phase.value === 'login') return loginView({ error: error.value, account, busy: signing.value }, login, oidc)
       if (phase.value === 'public') return h(PublicEntry, { ...entry.value, key: location.hash })
       if (phase.value === 'busy') return h('main', { role: 'status' }, '正在確認身分與權限…')
       if (phase.value === 'choose') return h('main', { class: 'public stack' }, [
@@ -312,16 +348,18 @@ const Shell = defineComponent({
           h(WorkspaceSetup, { ctx: setup.value }),
         button('登出', logout),
       ])
-      const ctx = context.value!
+      const at = frame.value!
+      const ctx = context.value
       const menu = Object.fromEntries(Object.entries(groups(true, true)).map(([group, items]) =>
-        [group, items.filter(label => ctx.allowed.has(pageFor(label)!))]))
+        [group, items.filter(label => at.allowed.has(pageFor(label)!))]))
       return h(Sidebar, {
-        page: pages[ctx.page], org: org.value, organizations: organizations(), groups: menu,
-        space: ctx.workspace.workspaceId, spaceName: ctx.workspace.name,
+        page: pages[at.page], org: org.value, organizations: organizations(), groups: menu,
+        space: at.workspace.workspaceId, spaceName: at.workspace.name,
         spaces: spaces.value.map(s => ({ value: s.workspaceId, label: s.name })),
-        canChoose: ctx.allowed.has('system'),
+        canChoose: at.allowed.has('system'),
         onOrg: switchOrg, onChoose: () => transition(loadDirectory), onSpace: enter, onLogout: logout, onGo: (label: string) => go(pageFor(label)!),
-      }, () => h('main', { class: 'stack' }, [title(pages[ctx.page]), content(ctx)]))
+      }, () => h('main', { class: 'stack', key: ctx ? 'page' : 'pending', 'aria-busy': !ctx }, [title(pages[at.page]),
+        ctx ? h(PageContent, { ctx }) : h('p', { role: 'status', class: 'pending' }, '載入中…')]))
     }
   },
 })

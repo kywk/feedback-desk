@@ -84,3 +84,7 @@ export function homeSections(allowed: Set<Page>) {
   for (const section of sections) section.actions = section.actions.filter(([, page]) => allowed.has(page))
   return sections
 }
+
+export function defaultKey(user: string, space: string) {
+  return 'airedale.home.' + user + '.' + space
+}

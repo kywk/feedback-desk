@@ -1,7 +1,7 @@
 import { defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import { ApiError, id, uuid, type Schema } from './api.ts'
 import type { WorkspaceRequest } from './intake.ts'
-import { button, field, origins } from './controls.ts'
+import { button, field, origins, time } from './controls.ts'
 import { commentStatus, postExternal, draftBlocked, privateRows, permitted, prepare, type Command } from './thread-data.ts'
 import { uploadFiles } from './upload.ts'
 import { UploadPicker } from './upload-picker.ts'
@@ -14,7 +14,6 @@ const labels = {
   close: '人工結案', reopen: '重開案件', share: '設定分享',
 }
 const controls = ['claim', 'assign', 'takeover', 'handoff', 'request_confirmation', 'close', 'reopen', 'share'] as const
-const time = (at: string) => new Date(at).toLocaleString('zh-TW')
 const impacts = {
   takeover: '接手後維持自動化暫停。在途任務須等候停止確認。',
   close: '結案後將停止派工，無法繼續留言或補件。',

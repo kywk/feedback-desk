@@ -1,6 +1,11 @@
 import { defineComponent, h, reactive, ref, type PropType } from 'vue'
 import type { components } from '@airedale/airedale-client/unified'
 
+const minutes = new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+// Intl throws on an invalid date. One bad timestamp must not blank the page.
+export const time = (at: string) => Number.isNaN(Date.parse(at)) ? '時間不明' : minutes.format(new Date(at))
+
 type Report = components['schemas']['DirectReport']
 export function button(label: string, onClick: () => void, primary = false, disabled = false) {
   return h('button', { type: 'button', onClick, class: { primary }, disabled }, label)
@@ -178,7 +183,7 @@ export function ticketProgress(t: Ticket) {
       current !== phase && h('span', '階段 · ' + phase),
       ...t.tasks.map(task => h('span', { class: 'tag', key: task.taskId }, taskLabel(task))),
     ]),
-    h('small', '最後更新 ' + new Date(t.updatedAt).toLocaleString('zh-TW')),
+    h('small', '最後更新 ' + time(t.updatedAt)),
   ]
 }
 
@@ -201,7 +206,7 @@ export function publishedSummary(t: Ticket) {
 export function timeline(t: Ticket) {
   return t.timeline.map(event => h('article', [
     h('strong', event.progress === 'manual' ? '● 人工處理階段' : status({ progress: event.progress, control: 'active' })),
-    h('small', ' · ' + new Date(event.at).toLocaleString('zh-TW') + ' · ' + origins[event.origin]),
+    h('small', ' · ' + time(event.at) + ' · ' + origins[event.origin]),
     h('p', event.text),
   ]))
 }

@@ -38,35 +38,53 @@ func Poll(ctx context.Context, c Config, from time.Time) ([]Issue, error) {
 
 // Matches takes the entire locked binding configuration, not a caller query.
 func Matches(ctx context.Context, c Config, i Issue, config json.RawMessage) (bool, error) {
+	ok, query, e := matchFields(i, config)
+	if !ok || e != nil || query == "" {
+		return ok, e
+	}
+	s, e := connect(ctx, c, true)
+	if e != nil {
+		return false, e
+	}
+	return s.matchQuery(i, query)
+}
+
+func (s *session) matches(i Issue, config json.RawMessage) (bool, error) {
+	ok, query, e := matchFields(i, config)
+	if !ok || e != nil || query == "" {
+		return ok, e
+	}
+	return s.matchQuery(i, query)
+}
+
+// matchFields checks local filters and returns the native query left to run.
+func matchFields(i Issue, config json.RawMessage) (bool, string, error) {
 	var b struct{ Filters map[string]json.RawMessage }
 	if json.Unmarshal(config, &b) != nil || !decimal.MatchString(i.ID) || i.Revision == "" {
-		return false, ErrDenied
+		return false, "", ErrDenied
 	}
 	fields := map[string][]string{"issueTypes": {i.IssueType}, "statuses": {i.Status}, "labels": i.Labels, "priorities": {i.Priority}, "components": i.Components}
 	var query string
 	for k, v := range b.Filters {
 		if k == "query" {
 			if json.Unmarshal(v, &query) != nil || strings.TrimSpace(query) == "" || strings.ContainsRune(query, 0) {
-				return false, ErrDenied
+				return false, "", ErrDenied
 			}
 			continue
 		}
 		options, ok := fields[k]
 		var values []string
 		if !ok || json.Unmarshal(v, &values) != nil || values == nil {
-			return false, ErrDenied
+			return false, "", ErrDenied
 		}
 		if len(values) > 0 && !slices.ContainsFunc(values, func(v string) bool { return strings.TrimSpace(v) != "" && slices.Contains(options, v) }) {
-			return false, nil
+			return false, "", nil
 		}
 	}
-	if query == "" {
-		return true, nil
-	}
-	s, e := connect(ctx, c, true)
-	if e != nil {
-		return false, e
-	}
+	return true, query, nil
+}
+
+func (s *session) matchQuery(i Issue, query string) (bool, error) {
 	ids, e := s.search(time.Time{}, &i, query)
 	if e != nil {
 		return false, e

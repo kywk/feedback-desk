@@ -161,12 +161,7 @@ func (q *request) mergeExternal(items []object, f map[string]string, after any, 
 		return items
 	}
 	rows := collect[object](q, externalRows+` AND ($2='' OR b.kind=$2) AND ($3='' OR b.id::text=lower($3)) AND ($4='' OR b.project_ref=$4) ORDER BY t.id`, q.actor, f["sourceKind"], f["connectionId"], f["projectRef"])
-	for _, r := range rows {
-		e, err := q.lookupExternal(r["binding"].(string), r["ref"].(string))
-		if err != nil {
-			continue
-		}
-		e.tid, e.row = r["ticketId"].(string), r
+	for _, e := range q.lookupExternals(rows) {
 		m := e.project(q, false)
 		if t, ok := after.(time.Time); ok && (activity(m).After(t) || activity(m).Equal(t) && e.tid <= last) {
 			continue

@@ -95,17 +95,15 @@ func (q *request) externalDecisions(items []object, after string) []object {
 	// Denied issues never consume a page slot. Stop when later IDs cannot
 	// change the page or its lookahead.
 	native := len(items)
-	for _, r := range rows {
-		tid := r["ticketId"].(string)
-		if len(items)-native > q.limit || native > q.limit && tid > items[native-1]["ticketId"].(string) {
+	for batch := range slices.Chunk(rows, q.limit+1) {
+		if len(items)-native > q.limit || native > q.limit && batch[0]["ticketId"].(string) > items[native-1]["ticketId"].(string) {
 			break
 		}
-		e, err := q.lookupExternal(r["binding"].(string), r["ref"].(string))
-		if err != nil || e.issue.Closed {
-			continue
+		for _, e := range q.lookupExternals(batch) {
+			if !e.issue.Closed {
+				items = append(items, e.decision(e.analysis(q)))
+			}
 		}
-		e.tid, e.row = tid, r
-		items = append(items, e.decision(e.analysis(q)))
 	}
 	slices.SortFunc(items, func(a, b object) int { return strings.Compare(a["ticketId"].(string), b["ticketId"].(string)) })
 	return items

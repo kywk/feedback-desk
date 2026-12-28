@@ -18,6 +18,7 @@ import (
 	"path"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -34,6 +35,7 @@ type Config struct {
 	Org, Kind, BaseURL, Project, Deployment, Token, Username, ActorID string
 	ExpectedRevision                                                  string
 	roots                                                             *x509.CertPool
+	reuse                                                             bool
 }
 
 type Issue struct {
@@ -194,7 +196,7 @@ func connect(ctx context.Context, c Config, project bool) (*session, error) {
 		return nil, e
 	}
 	s := &session{Config: c, ctx: ctx, addressPin: addr, base: strings.TrimSuffix(c.BaseURL, "/")}
-	s.transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: c.roots}, DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 32768,
+	s.transport = &http.Transport{TLSClientConfig: &tls.Config{RootCAs: c.roots}, DisableKeepAlives: !c.reuse, MaxIdleConnsPerHost: readers, IdleConnTimeout: 10 * time.Second, DisableCompression: true, MaxResponseHeaderBytes: 32768,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		}}
@@ -284,6 +286,49 @@ func Read(ctx context.Context, c Config, id string) (Issue, error) {
 		return Issue{}, e
 	}
 	return s.read(id)
+}
+
+// readers bounds simultaneous issue reads so a listing cannot flood a source.
+const readers = 6
+
+// ReadMatching reads the listed issues that satisfy the binding filters. The
+// account and project are verified once, then every issue is read live. An
+// issue that is denied, filtered or unavailable is left out of the result.
+func ReadMatching(ctx context.Context, c Config, ids []string, binding json.RawMessage) (map[string]Issue, error) {
+	// Connections are shared within this call only.
+	c.reuse = true
+	s, e := connect(ctx, c, true)
+	if e != nil {
+		return nil, e
+	}
+	defer s.transport.CloseIdleConnections()
+	result := make(map[string]Issue, len(ids))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	queue := make(chan string)
+	for range min(readers, len(ids)) {
+		wg.Go(func() {
+			for id := range queue {
+				one := *s // the size limit applies to each issue
+				one.received = 0
+				i, e := one.read(id)
+				if e != nil || i.ID != id || i.Revision == "" {
+					continue
+				}
+				if ok, e := one.matches(i, binding); e == nil && ok {
+					mu.Lock()
+					result[id] = i
+					mu.Unlock()
+				}
+			}
+		})
+	}
+	for _, id := range ids {
+		queue <- id
+	}
+	close(queue)
+	wg.Wait()
+	return result, nil
 }
 
 func (s *session) read(id string) (Issue, error) {

@@ -73,6 +73,42 @@ func (q *request) lookupExternal(binding, ref string) (*externalTicket, error) {
 	return e, err
 }
 
+// lookupExternals authorizes each binding once, then reads its issues live
+// and concurrently. Denied or unavailable issues are left out, as in a single
+// lookup. Results keep the order of rows.
+func (q *request) lookupExternals(rows []object) []*externalTicket {
+	refs := map[string][]string{}
+	for _, r := range rows {
+		b := r["binding"].(string)
+		refs[b] = append(refs[b], r["ref"].(string))
+	}
+	found := map[[2]string]*externalTicket{}
+	for id, list := range refs {
+		b, err := source.Resolve(q.ctx, q.tx, q.org, q.ws, id)
+		if err != nil {
+			continue
+		}
+		// A failed binding hides only its own tickets.
+		_ = q.withExternalConfig(b, func(cfg tracker.Config) error {
+			issues, err := tracker.ReadMatching(q.ctx, cfg, list, b.Config)
+			for ref, issue := range issues {
+				if q.team() || issue.ReporterID == cfg.ActorID {
+					found[[2]string{id, ref}] = &externalTicket{binding: b, issue: issue, actor: cfg.ActorID}
+				}
+			}
+			return err
+		})
+	}
+	var tickets []*externalTicket
+	for _, r := range rows {
+		if e := found[[2]string{r["binding"].(string), r["ref"].(string)}]; e != nil {
+			e.tid, e.row = r["ticketId"].(string), r
+			tickets = append(tickets, e)
+		}
+	}
+	return tickets
+}
+
 func (q *request) canReadTicket(tid string) bool {
 	_, ok := q.ticketAccess(tid)
 	return ok

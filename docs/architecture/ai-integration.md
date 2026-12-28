@@ -41,7 +41,7 @@ flowchart LR
 | 任務與嘗試 | 工單版本、階段、任務 ID、嘗試 ID、操作鍵、租約、授權快照、messageId、遠端 task/context ID | 首派輸入不可變，送件前保存。重啟按原來源及版本查回，遲到事件不可覆寫新結果 |
 | 事件、用量與收據 | 嘗試、操作、事件鍵、原件參照、用量來源、單位與幣別 | 重播去重。逐嘗試計費，累計快照不重複相加。估算、實測、未知分列，跨幣別不直接加總 |
 
-優先沿用 connections、connection_grants、ai_providers、agent_instances、agent_tasks、agent_attempts 和 operation_receipts。R13-01 對照 [Collie DB](../../services/collie/db/) 實際結構列出差異，涉及儲存時同步單一 V1、指紋、RLS、外鍵、權限及驗庫。只在全新隔離庫安裝，舊庫不清除、不自動轉換。正式部署前核對相容基準，指紋不符停止。
+優先沿用 connections、connection_grants、ai_providers、agent_instances、agent_tasks、agent_attempts 和 operation_receipts。R13-01 對照 Collie DB（`services/collie/db`） 實際結構列出差異，涉及儲存時同步單一 V1、指紋、RLS、外鍵、權限及驗庫。只在全新隔離庫安裝，舊庫不清除、不自動轉換。正式部署前核對相容基準，指紋不符停止。
 
 ### 公開操作面
 

@@ -48,6 +48,6 @@ AI01～AI12 為本批驗收編號。下表為通過條件，實際覆蓋與待�
 
 ### Gateway 與工單證據
 
-- 兩個入口及限制見[重跑說明](../../tests/e2e/v1/r13/README.md)與[工單說明](../../tests/e2e/v1/r13/lifecycle/README.md)。qa4/REPORT.md 與 10/smoke-s4u0cc7l.json 對應同一候選。真正的 Gateway、PG、Redis 搭配合成 Outbound 程序。兩件共送兩次，查回一次。取消與程序退出皆未解除阻擋，槽位釋放後才成立。第二件核驗收據後中斷，重啟再驗成功，過期寫入遭拒。
+- 兩個入口及限制見重跑說明（`tests/e2e/v1/r13/README.md`）與工單說明（`tests/e2e/v1/r13/lifecycle/README.md`）。qa4/REPORT.md 與 10/smoke-s4u0cc7l.json 對應同一候選。真正的 Gateway、PG、Redis 搭配合成 Outbound 程序。兩件共送兩次，查回一次。取消與程序退出皆未解除阻擋，槽位釋放後才成立。第二件核驗收據後中斷，重啟再驗成功，過期寫入遭拒。
 - 同一工單 i1 至 i2，公開追問、補件、審查、兩個交付目標、兩筆驗證、一次驗收。另有六項協定控制通過。模型決策、沙箱、Git、部署證據均為合成或替身，未驗人工作業核准 API、正式 Worker 全服務重啟與對外送件。
 - 後續只改兩個測試替身、人工交回介面與授權顯示契約。最終候選及定向複驗見[第五波紀錄](devlog/R13.md)，不將前版報告改標為新版測試。

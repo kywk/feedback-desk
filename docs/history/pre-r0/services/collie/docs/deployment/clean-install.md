@@ -1,6 +1,6 @@
 # 全新安裝與同版恢復演練
 
-依 [ADR 0007](../../../../../../../services/collie/docs/adr/0007-clean-baseline.md) 僅使用空庫建立環境。部署前核對程式版本、目標庫、卷、角色、設定及來源授權。安裝順序與拒絕條件見[架構圖](../../../../docs/architecture/clean-baseline.md)，實測見 [T4、T5](../../../../docs/guides/clean-baseline.md)。
+依 [ADR 0007](../../../../../../adr/0007-clean-baseline.md) 僅使用空庫建立環境。部署前核對程式版本、目標庫、卷、角色、設定及來源授權。安裝順序與拒絕條件見[架構圖](../../../../docs/architecture/clean-baseline.md)，實測見 [T4、T5](../../../../docs/guides/clean-baseline.md)。
 
 ## C9 演練
 

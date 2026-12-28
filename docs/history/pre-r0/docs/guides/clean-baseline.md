@@ -41,7 +41,7 @@ git diff --check
 ```
 
 - D1 用當版 Wrangler 在獨立 persist 目錄套用，核對 sqlite_schema、PRAGMA foreign_key_check、integrity_check 與 d1_migrations。檔名不足以驗證內容，建置時產生結構指紋，對正規化後的應用物件比對，排除平台內部表。部署前檢查既有庫，安裝後再驗。另測容器入口與 CLI 部署流程，禁止使用真實遠端庫。
-- Collie 依[部署說明](../../../../../services/collie/README.md)指定隔離 Compose 專案。核對 Flyway validate、flyway_schema_history、pg_catalog、角色權限與 readyz。測試逾期租約回收、跨租戶拒讀和操作鍵重送。只改隔離庫做故障注入，不在正式程式加測試旁路。
+- Collie 依部署說明（`services/collie/README.md`）指定隔離 Compose 專案。核對 Flyway validate、flyway_schema_history、pg_catalog、角色權限與 readyz。測試逾期租約回收、跨租戶拒讀和操作鍵重送。只改隔離庫做故障注入，不在正式程式加測試旁路。
 - 有跨服務行為時依[實機矩陣](../../services/collie/docs/testing/acceptance.md)區分契約、本機整合、受控實機及未驗項目。C9 演練使用 C8 後的新基準。
 
 ## 交付紀錄

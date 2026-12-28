@@ -19,7 +19,7 @@
 
 我的案件依伺服器排序，每次只查一頁（預設 50 筆）。清單與看板切換保留頁碼與資料，數量只計本頁。上一頁依游標重查，切換專案或重新整理回第一頁。暫時性翻頁失敗保留原頁供重試，撤權或登出清除案件與游標。以[分頁測試](../../../apps/airedale-web/pagination.test.cjs)驗證。
 
-以[網站契約測試](../../../apps/airedale-web/contract.test.mjs)及[焦點測試](../../../apps/airedale-web/focus.test.cjs)核對三種詳情檢視、附件及拒權結果。
+以網站契約測試（`apps/airedale-web/contract.test.mjs`，已移除）及[焦點測試](../../../apps/airedale-web/focus.test.cjs)核對三種詳情檢視、附件及拒權結果。
 
 ## Collie 工作區
 

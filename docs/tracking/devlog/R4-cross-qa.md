@@ -22,7 +22,7 @@
 
 ## 原版初驗
 
-**未通過（6/11）。** R3 的 body version 是來源修訂，強 ETag 另以可見內容與 row_version 計算。R4 [reader.go](../../../services/collie/internal/integration/airedale/reader.go#L82) 要求兩者相等，且以來源修訂設定 If-Match，導致合法讀取與回寫失敗。
+**未通過（6/11）。** R3 的 body version 是來源修訂，強 ETag 另以可見內容與 row_version 計算。R4 `services/collie/internal/integration/airedale/reader.go` 要求兩者相等，且以來源修訂設定 If-Match，導致合法讀取與回寫失敗。
 
 | 子案例 | 實測證據 |
 | --- | --- |

@@ -6,7 +6,7 @@
 
 ## Collie 接線
 
-使用 [collie/internal/agent](../../services/collie/internal/agent) 的 Store{DB, Auth}。DB 使用 collie_app 的頂層 pgx 連線或池，scope 來自已驗證的組織、工作區與使用者。僅 Collie 服務端建立 Request、Route、Event。不可將 Task 或 Grant 整份回傳。以下方法皆以 ctx、scope 開頭。
+使用 `services/collie/internal/agent` 的 Store{DB, Auth}。DB 使用 collie_app 的頂層 pgx 連線或池，scope 來自已驗證的組織、工作區與使用者。僅 Collie 服務端建立 Request、Route、Event。不可將 Task 或 Grant 整份回傳。以下方法皆以 ctx、scope 開頭。
 
 1. R7 先持有 work_items 租約。Dispatch(ctx, scope, request, route, retry) 傳入工作、任務、工單版本及政策 UUIDv7、WorkLease、WriterEpoch、Phase、固定 Key、授權摘要、必要能力、硬期限、累計預算及角色 JSON。ticket_ref 是 tickets.id，task_ref 是 Task，attempt_ref 每次新建 UUIDv7。三種 revision 依序取 ticket_versions.revision、policies.version、instructions.version 的十進位字串。金額以幣別的億分之一計，零為零額度。Route 指定 Source、Protocol、Definition，僅 external 的 MCP、Bridge 必填 Instance，兩種 A2A 皆禁止 Instance。以資料庫回查提供者、目標與指引。首派 retry 空字串。工作租約由 R7 續租，與外部心跳分開。
 2. 只有 Dispatch 成功提交後才能用 Task.Assignment() 交付一次。Executor.Send、Lookup、Cancel 在交易外呼叫。代管選 chat_completions 或 responses。external 的 mcp、bridge Send 僅回應認證後的 MCP 或 Bridge 主動領件。external 的 a2a_1.0 直連核准端點。Corgi 使用 a2a_1.0，先完成子案及能力探索。Attempt 作為派工 operationKey 與 A2A messageId，外部任務與上下文存入 External、Context。同步執行沒有遠端 ID 時由接入端建立可查證的本機參照。工具與取消使用各自的穩定操作鍵。

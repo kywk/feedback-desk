@@ -2,7 +2,7 @@
 
 [跨服務架構、事件時序與資料庫啟動圖](../../../../docs/architecture/clean-baseline.md)
 
-目標設計，尚未部署。參閱[業務需求](../../SPEC.md)、[來源契約](../requirements/ticket-integrations.md)及[部署決策](../../../../../../../services/collie/docs/adr/0005-modular-service-and-isolated-runner.md)。
+目標設計，尚未部署。參閱[業務需求](../../SPEC.md)、[來源契約](../requirements/ticket-integrations.md)及[部署決策](../../../../../../adr/0005-modular-service-and-isolated-runner.md)。
 
 ## 部署與模組（Q31～Q33、Q40、Q41）
 
@@ -36,7 +36,7 @@
 | Reviewer | 原始需求、實際差異、測試結果 | 審查發現、範圍偏差與證據 |
 | QA | 驗收條件、修改範圍、部署版本 | 覆蓋範圍、結果、缺口與補測建議 |
 
-交換結構化內容與證據參照，避免轉送完整對話。C0 版核心 API（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:services/collie/contracts/openapi-v1.yaml`）與[服務操作契約](../../../../../../../services/collie/contracts/service-boundaries.md)涵蓋操作條件與拒絕行為。實作各波以供應商版本及實測回應核對。
+交換結構化內容與證據參照，避免轉送完整對話。C0 版核心 API（Git `918c8c4cdfe4c492fcf3a305f498612f5f5a28b7:services/collie/contracts/openapi-v1.yaml`）與服務操作契約（`services/collie/contracts/service-boundaries.md`）涵蓋操作條件與拒絕行為。實作各波以供應商版本及實測回應核對。
 
 ## 證據與隔離執行（Q37、Q38）
 

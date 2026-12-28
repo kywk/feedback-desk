@@ -33,6 +33,8 @@ python3 -IB "$tool" check "$sha" "$folder"
 
 ## 每列命令、證據及失敗回歸
 
+> 引用 Collie 目錄、`tests/e2e/v1/{aipg,fixpg,r13}` 或 `make *-collie` 的歷史步驟已無法執行，程式見 Git `17b4926`。現行驗證依[驗證規則](../../.agent-rules/verification.md)。
+
 命令為定位測試的起點，人工步驟與實站另做。先在無外網的新隔離環境準備固定快取、清空外部設定，指定 Go 1.27.4。`C` 表示先 cd services/collie，其他從根執行。標 † 的歷史腳本可能成功刪卷或回收現場，只查閱其測例，禁止直接執行。另以本次新留卷環境重現，未有等效受控入口即 BLOCKED。每輪成功或故障均只停止當輪資源並核對保留卷。Go 使用 `-count=1 -v` 查實際 SKIP，make test 不涵蓋旗標實庫。
 
 | ID | 環境 | 實際命令或操作入口 | 回歸與補充證據 |
@@ -55,7 +57,7 @@ python3 -IB "$tool" check "$sha" "$folder"
 | V16 | synthetic local ui authorized-git | C `go test -count=1 -v ./internal/policy ./internal/workflow`，同 V15 | 4/5、7/8、零分與缺證，十分權限升 R3，競態 202/412，b817ce7 撤一庫再授兩庫仍 412，核准 Esc 回焦。 |
 | V17 | local synthetic | `make test-repair-runner`，C `sh internal/repair/test-postgres.sh multi` †，另驗 focused | f4ef5aa 第二庫 RD 可派，兩庫共用 30 分鐘，三次含首次，5df38bf 四秒到期與取消分列，附原樹摘要及回收。 |
 | V18 | synthetic local authorized-gitlab-com authorized-gitlab-self | C `sh internal/repair/test-postgres.sh t21` †、`sh internal/git/test-worker.sh` † | 逐級 R0～4、缺第二庫核准 412、服務核准 403，row_version 由觸發器維護，首庫 MR 斷線只查回，次庫未知保留首據。 |
-| V19 | synthetic local-manual authorized-whippet authorized-model authorized-airedale sites ui | C `sh internal/verification/test-postgres.sh` †，依 [續查](../../services/collie/internal/resolution/README.md) TestVerificationResume † | ba64334 直接取 ETag 拒絕，管理 HTTP 逐單觀測後原 QAKey 續查，缺庫、錯版、僅 CI 綠燈或取消未明禁邀驗。 |
+| V19 | synthetic local-manual authorized-whippet authorized-model authorized-airedale sites ui | C `sh internal/verification/test-postgres.sh` †，依 續查（`services/collie/internal/resolution/README.md`） TestVerificationResume † | ba64334 直接取 ETag 拒絕，管理 HTTP 逐單觀測後原 QAKey 續查，缺庫、錯版、僅 CI 綠燈或取消未明禁邀驗。 |
 | V20 | synthetic local authorized-airedale sites | C `sh internal/cases/test-postgres.sh` †、`sh internal/invitation/test-postgres.sh` †，同 V19 跑 TestComposition † | b15bac4、763234a 雙單各持證據，B 不讀 A 快照，關 A 後 B 可獨立邀驗，借證、解除、撤權拒絕，再分析留原單。 |
 | V21 | profiles synthetic | `make up-airedale`、`make up-collie`、`make up-dmz`、`make up-all`，另跑下節兩探針 | 逐組新裝復工、錯版停用、CLI 拒特權，併發首帳拒絕也要 SHA，心跳後 last_seen_at 更新，附資源清單、救援及追蹤。 |
 | V22 | local synthetic authorized-s3 authorized-vault | `python3 -I scripts/ops/recovery_test.py -v`、`make test-airedale test-collie test-webhook-receiver`，另做下節還原 | 不能沿用 reserved，缺外部版本、錯摘要、未結收據拒復工，跨桶拒讀、輪替後解密、保留案不刪、預覽過期與重放 409。 |
@@ -67,9 +69,9 @@ python3 -IB "$tool" check "$sha" "$folder"
 下列入口使用同一份乾淨候選版，分別產生測試資源。執行前清除外部服務設定並備妥各組映像。保留成功與失敗的卷及去敏索引。若執行器遇錯停止，記下未跑的組別，另以單組命令完成。每組的通過僅涵蓋該組實際斷言。
 
 - V05～V10 依[核心服務](../../tests/e2e/v1/corepg/README.md)分組操作，另跑 [R3 CLI](../../tests/e2e/README.md) 與 [API 及附件](../../deploy/acceptance/airedale/README.md)。
-- V11～V16 依[來源及 AI](../../tests/e2e/v1/aipg/README.md)執行 r5、r6、r7。直接套用 SQL 的測例另列，驗庫以 Flyway 及 dbcheck 為準。
-- V17～V20 執行[修復、逐庫交付與邀驗](../../tests/e2e/v1/fixpg/README.md)的 all 組，再依矩陣補隔離 Runner 與介面操作。
-- V21～V22 參閱[實際部署](../../scripts/release/LOCAL.md)、[分區取件](../../scripts/release/dmz.md)、[受控服務](../deployment/scoped.md)、[分站觀測](../../deploy/v1/RENDER.md)及[復原](../deployment/recovery.md)。以三站各自的保存測例驗證[報案](../../services/airedale/internal/retention/README.md)、[接單](../../services/collie/internal/retention/README.md)及[接收端](../../services/webhook-receiver/internal/retention/README.md)。
+- V11～V16 依來源及 AI（`tests/e2e/v1/aipg/README.md`）執行 r5、r6、r7。直接套用 SQL 的測例另列，驗庫以 Flyway 及 dbcheck 為準。
+- V17～V20 執行修復、逐庫交付與邀驗（`tests/e2e/v1/fixpg/README.md`）的 all 組，再依矩陣補隔離 Runner 與介面操作。
+- V21～V22 參閱[實際部署](../../scripts/release/LOCAL.md)、[分區取件](../../scripts/release/dmz.md)、[受控服務](../deployment/scoped.md)、[分站觀測](../../deploy/v1/RENDER.md)及[復原](../deployment/recovery.md)。以三站各自的保存測例驗證[報案](../../services/airedale/internal/retention/README.md)、接單（`services/collie/internal/retention/README.md`）及[接收端](../../services/webhook-receiver/internal/retention/README.md)。
 - V23～V24 以[凍結程序](../../deploy/release/README.md)核對產物後，使用本頁開頭的索引對應各環境及同版證據。實站需受控授權與實際送達收據。
 
 ## 串案與維運操作

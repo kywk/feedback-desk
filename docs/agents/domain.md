@@ -6,7 +6,7 @@ Airedale 採單一工單領域詞彙。根目錄維護現行決策，舊服務�
 
 1. 先讀[完整領域詞彙表](../../GLOSSARY.md)。
 2. 閱讀 [docs/adr/](../adr/) 與工作相關的決策。
-3. 追溯舊 Collie 行為才查 [services/collie/docs/adr/](../../services/collie/docs/adr/)。
+3. 追溯舊 Collie 行為才查 [封存說明](../history/README.md)，程式在 Git `17b4926`。
 
 ## 使用原則
 

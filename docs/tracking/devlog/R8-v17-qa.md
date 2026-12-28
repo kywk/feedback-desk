@@ -37,7 +37,7 @@
 
 `TestDenied`、`TestStrict`、`TestEvidence` 均通過。四秒期限另外複驗三輪（3992、3995、3972 ms），結果依序 cancelled、timed_out、cancelled，合計四輪三次分類失敗。三輪追加測試均續驗 Inspect、無封存、原檔及回收通過。獨立 Runner 的四秒到期則正確 timed_out（4201 ms），回收為 true。
 
-到期分類競態位於 Adapter 同期截止時間的 SIGTERM（[runner.go](../../../services/collie/internal/repairsandbox/runner.go#L37) 與 [launch](../../../services/collie/internal/repairsandbox/runner.go#L74)）及 Runner 的取消優先判定（[main.go](../../../runtimes/repair-runner/main.go#L94)）。原基準尚無法穩定區別到期與主動取消。
+到期分類競態位於 Adapter 同期截止時間的 SIGTERM（`services/collie/internal/repairsandbox/runner.go` 與 launch（`services/collie/internal/repairsandbox/runner.go`））及 Runner 的取消優先判定（[main.go](../../../runtimes/repair-runner/main.go#L94)）。原基準尚無法穩定區別到期與主動取消。
 
 成功與失敗案例的 diff、report 原始位元組已擷取並重算 SHA-256，與 Runner 輸出一致。成功 diff `269f7af56d14975b8ea09654170f90c5cbe0b165d888d64863d7d3fbd4437b7d`、report `0fd6e86b6e8916aab57fa7210291b337d1ce98c6fac7e2e25b21635d2aeab07d`。失敗 diff `835fc99c773183d4ef86457f9007c0bfdcbeaf06fabb4540c8532abf10c16ff1`、report `4579d2c426ddbca9cc2cd99031ddd09dd272ddbaba62f63470dd959ce88c1278`。
 

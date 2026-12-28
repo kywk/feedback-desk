@@ -1,5 +1,7 @@
 # Collie 工作區健康診斷（R10 T24）
 
+> 已退役，不可照做。本頁的 Collie 程式與指令已移除，原始碼見 Git `17b4926`。
+
 受控主機上的維運人員從 services/collie 建置 `go build ./cmd/collie-health`。由受控執行器注入 Collie 的 `DATABASE_URL`（collie_app）、`COLLIE_ORG_ID`、`COLLIE_WORKSPACE_ID`，以同版 `db/manifest.json` 驗庫，亦可用 `DB_MANIFEST` 指定受保護的同版檔。只支援 V1。
 
 執行 `./collie-health`，透過受保護的標準輸入管線傳入人員工作階段 accessToken 原值後關閉管線。禁止把憑證放在命令列、紀錄、終端回顯或報告中。僅允許有效組織與工作區內的在職人員管理員。平台管理權、服務身分與日常 API Token 均不授權。外層執行器須限制主機和資料庫存取，記錄操作者、範圍、執行時間及結果，禁止收集輸入與原始輸出。

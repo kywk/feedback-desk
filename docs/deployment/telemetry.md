@@ -1,6 +1,6 @@
 # T24 三站 HTTP 追蹤
 
-適用於 `airedale-api`、`collie-management`、`receiver` 的主 HTTP 入口。receiver 的獨立 mTLS 維運入口不在範圍內。
+適用於 `airedale-api`、`receiver` 的主 HTTP 入口。receiver 的獨立 mTLS 維運入口不在範圍內。
 
 ## Compose 注入
 

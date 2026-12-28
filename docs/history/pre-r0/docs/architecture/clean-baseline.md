@@ -1,6 +1,6 @@
 # 單一版本架構與執行流程
 
-[規格](../requirements/clean-baseline.md) · [來源介面](../../../../../services/collie/contracts/ticket-adapter.md) · [跨服務收據](../../../../../services/collie/contracts/service-boundaries.md) · [生命週期](../../services/collie/docs/workflows/lifecycle.md)
+[規格](../requirements/clean-baseline.md) · 來源介面（`services/collie/contracts/ticket-adapter.md`） · 跨服務收據（`services/collie/contracts/service-boundaries.md`） · [生命週期](../../services/collie/docs/workflows/lifecycle.md)
 
 ## 服務責任與網路方向
 

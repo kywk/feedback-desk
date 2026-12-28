@@ -2,7 +2,7 @@
 
 [R13 設計](../architecture/ai-integration.md) · [ADR 0020](../adr/0020-external-a2a-corgi-sdk.md) · [驗收](../tracking/acceptance-r13.md)
 
-[Rudy 導入紀錄](../tracking/devlog/rudy.md) 的本機 Gateway 固定 df0f1632，官方 SDK 固定 v0.1.0，Rudy 固定 v0.2.0。子案查找與建立、目錄、派工、查回與取消都使用 Rudy，不再提供原 SDK 派工入口。在途盤點與回退見 [SIT 手冊](../deployment/rudy-sit.md)。實站版本未確認。停止證據及回條的執行者欄位為 agentId，舊 nodeId 無效。Collie 本地獨立觀測的 NodeID 欄位維持原名。只有 [R13 跨庫測試](../../tests/e2e/v1/r13/README.md) 呼叫 Corgi 管理 API 來準備合成 Agent 與雙人覆核。受信的 GetTask 停止證據另需[獨立觀測與對帳](../../services/collie/cmd/collie-worker/README.md)，不支援或缺證時留待查核。
+[Rudy 導入紀錄](../tracking/devlog/rudy.md) 的本機 Gateway 固定 df0f1632，官方 SDK 固定 v0.1.0，Rudy 固定 v0.2.0。子案查找與建立、目錄、派工、查回與取消都使用 Rudy，不再提供原 SDK 派工入口。在途盤點與回退見 [SIT 手冊](../deployment/rudy-sit.md)。實站版本未確認。停止證據及回條的執行者欄位為 agentId，舊 nodeId 無效。Collie 本地獨立觀測的 NodeID 欄位維持原名。只有 R13 跨庫測試（`tests/e2e/v1/r13/README.md`） 呼叫 Corgi 管理 API 來準備合成 Agent 與雙人覆核。受信的 GetTask 停止證據另需獨立觀測與對帳（`services/collie/cmd/collie-worker/README.md`），不支援或缺證時留待查核。
 
 | 步驟 | SDK 與必要核對 |
 | --- | --- |

@@ -59,7 +59,7 @@
 
 ## 跨服務正反例（C4 起，E01、E10、E15）
 
-依 [Ticket Adapter](../../../../../services/collie/contracts/ticket-adapter.md)、[操作與收據](../../../../../services/collie/contracts/service-boundaries.md) 及 [架構流程](clean-baseline.md)。Airedale 決定原單、版本、可見性、接手與結案。Collie 決定案例階段、授權、租約與重試。工作完成、核准、部署成功皆不等於原單完成。
+依 Ticket Adapter（`services/collie/contracts/ticket-adapter.md`）、操作與收據（`services/collie/contracts/service-boundaries.md`） 及 [架構流程](clean-baseline.md)。Airedale 決定原單、版本、可見性、接手與結案。Collie 決定案例階段、授權、租約與重試。工作完成、核准、部署成功皆不等於原單完成。
 
 ### 收件與版本
 

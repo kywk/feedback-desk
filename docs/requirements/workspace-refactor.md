@@ -15,7 +15,7 @@
 | Q5 角色混用 | 同一工單可由 LLM Gateway 分類、外部 MCP Agent 分析程式、Corgi A2A 審查。各階段可獨立追蹤及取消。 |
 | Q6 修復上限 | 預設 0～4 分補證或追問，5～7 分送工程師確認，8～10 分在證據、風險和授權均符合時可自動修改、測試及建立 MR。高信心的權限變更仍送人工審查。預設不自動合併、部署或異動正式資料。 |
 
-依據為 [ADR 0008](../adr/0008-workspace-intake.md)、[ADR 0009](../adr/0009-ai-role-providers.md) 與[領域詞彙](../../services/collie/GLOSSARY.md)。
+依據為 [ADR 0008](../adr/0008-workspace-intake.md)、[ADR 0009](../adr/0009-ai-role-providers.md) 與領域詞彙（`services/collie/GLOSSARY.md`）。
 
 ## 第二輪決策
 

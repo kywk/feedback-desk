@@ -1,17 +1,16 @@
 # Q67 首位管理員和本機帳號救援
 
-僅在受控維運主機執行。從各服務目錄建置 `go build ./cmd/airedale-admin` 或 `go build ./cmd/collie-admin`。兩者使用相同參數。一般 CLI、網站和常駐服務均不得取得維運密碼。
+僅在受控維運主機執行。從 `services/airedale` 建置 `go build ./cmd/airedale-admin`。一般 CLI、網站和常駐服務均不得取得維運密碼。
 
 ## 前置設定
 
-- DBA 在對應的 PostgreSQL 16 庫外部配置角色。建立 NOLOGIN 群組 `airedale_account_ops` 或 `collie_account_ops`，每位維運人員使用獨立 LOGIN，直接加入該群組，只授予對應庫 CONNECT。群組不授予業務表權限。禁止使用超級使用者、建庫、建角色、複寫或 BYPASSRLS 權限。撤權時移除群組成員資格。勿修改 V1 或應用角色。
+- DBA 在對應的 PostgreSQL 16 庫外部配置角色。建立 NOLOGIN 群組 `airedale_account_ops`，每位維運人員使用獨立 LOGIN，直接加入該群組，只授予對應庫 CONNECT。群組不授予業務表權限。禁止使用超級使用者、建庫、建角色、複寫或 BYPASSRLS 權限。撤權時移除群組成員資格。勿修改 V1 或應用角色。
 - 每次執行由信任的秘密管理程序注入下表變數。使用單一可信 PostgreSQL 直連端點、正式環境驗證 TLS 主機名與憑證，維運登入強制 SCRAM-SHA-256。禁止輸出環境、開啟 shell 追蹤、記錄輸入或 SQL 綁定值。保護應用連線字串，持有者具備直接寫庫能力。
 - `DB_MANIFEST` 指向同版可信指紋，預設為服務目錄的 `db/manifest.json`。每次先驗應用角色、權限、Flyway 歷史與結構，再以同一端點獨立驗證維運登入和群組。舊的 Airedale 伺服器 bootstrap 也須提供維運身分，原 JSON 和 DATABASE_URL 介面保留。
 
 | 服務 | 應用角色連線 | 維運登入及密碼 | 核發檔案路徑 |
 | --- | --- | --- | --- |
 | Airedale | AIREDALE_DATABASE_URL | AIREDALE_OPS_USER、AIREDALE_OPS_PASSWORD | AIREDALE_RECOVERY_FILE |
-| Collie | COLLIE_DATABASE_URL | COLLIE_OPS_USER、COLLIE_OPS_PASSWORD | COLLIE_RECOVERY_FILE |
 
 ## 腳本介面
 
@@ -28,7 +27,7 @@ umask 077
 
 ```sh
 # 先向目標本人確認身分及核准紀錄，使用私有暫存目錄下尚不存在的檔名
-export AIREDALE_RECOVERY_FILE="$CODE_FILE"  # Collie 改用 COLLIE_RECOVERY_FILE
+export AIREDALE_RECOVERY_FILE="$CODE_FILE"
 "$ADMIN" issue-recovery "$LOGIN"
 ```
 

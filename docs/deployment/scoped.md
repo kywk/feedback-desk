@@ -1,5 +1,7 @@
 # V21｜已配置 Collie 的本機隔離驗收
 
+> 已退役，不可照做。本頁的 Collie 程式與指令已移除，原始碼見 Git `17b4926`。
+
 依 [T24 部署契約](../../deploy/v1/README.md)、[Renderer](../../deploy/v1/RENDER.md) 及 [健康診斷](observability.md)，從整合版儲存庫根目錄執行。需要管理端保留連線核准及外部帳號驗證設定的版本。
 
 ```sh

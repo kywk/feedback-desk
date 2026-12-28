@@ -28,6 +28,6 @@
 | 授權、Runner、Git | 政策、Runner、Integration | Review 檢查越權及失敗恢復，QA 查遠端收據 |
 | 發布、安裝及恢復 | 維運、平台負責人 | QA 比對事件、工作與收據，PM 判定是否放行及更新交接 |
 
-跨系統整合先讀[服務邊界與操作收據](../../../../../../../services/collie/contracts/service-boundaries.md)。QA 依[整合旅程](../testing/scenarios.md)準備去敏測試資料。
+跨系統整合先讀服務邊界與操作收據（`services/collie/contracts/service-boundaries.md`）。QA 依[整合旅程](../testing/scenarios.md)準備去敏測試資料。
 
 [G 批次](../../../../docs/tracking/clean-baseline.md) 已完成清理，G4 與 C3-05 均通過才派 C4。每次交付應附可重跑的檢查與去敏證據，格式依[波次表](waves.md)。

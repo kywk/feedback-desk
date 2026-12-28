@@ -11,7 +11,7 @@ Airedale 供報案人與團隊提交、追蹤、補件及驗收原單。Collie �
 
 ## 品牌與色彩
 
-兩款犬種圖像均為暫定版。[Airedale 資產](../../../apps/airedale-web/src/brand)與 [Collie 資產](../../../apps/collie-web/src/brand)各含完整識別 logo.png、導覽 mark.svg、分頁 favicon.svg 與登入插畫 login-art.png。公開表單與高密度工單頁使用小圖示和產品名，保留完整識別供品牌展示。
+兩款犬種圖像均為暫定版。[Airedale 資產](../../../apps/airedale-web/src/brand)與 Collie 資產（`apps/collie-web/src/brand`）各含完整識別 logo.png、導覽 mark.svg、分頁 favicon.svg 與登入插畫 login-art.png。公開表單與高密度工單頁使用小圖示和產品名，保留完整識別供品牌展示。
 
 | CSS 變數 | Airedale | Collie |
 | --- | --- | --- |

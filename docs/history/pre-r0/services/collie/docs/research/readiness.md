@@ -6,8 +6,8 @@
 | --- | --- | --- |
 | C0 → C1 · PM | [六輪決策](../requirements/decisions.md)、[設計走查](../tracking/devlog/c0.md) 已有紀錄 | C0 驗收後完整整合版本、派工檔案清單。起始版本不能代填 |
 | C1 · 平台 | [部署拓撲](../deployment/topology.md) 為目標設計 | Go、容器引擎、Compose、PostgreSQL、Flyway 的實際版本及空資料卷啟動、重啟、錯誤版本拒絕就緒的紀錄 |
-| C2、C4 · 來源整合 | [Ticket Adapter](../../../../../../../services/collie/contracts/ticket-adapter.md) 定義讀寫能力與收據 | Airedale 隔離專案、限權身分、可重播來源版本及自身事件排除證據。禁止從服務直接讀 D1 |
-| C3 · Agent 整合 | [Corgi 契約](../../../../../../../services/collie/contracts/corgi-integration.md) 已有角色及輸出格式 | 真實 Project 及四角色已發布，無人值守身分、結果釋出、取消回收與異人拒絕均有實測 |
+| C2、C4 · 來源整合 | Ticket Adapter（`services/collie/contracts/ticket-adapter.md`） 定義讀寫能力與收據 | Airedale 隔離專案、限權身分、可重播來源版本及自身事件排除證據。禁止從服務直接讀 D1 |
+| C3 · Agent 整合 | Corgi 契約（`services/collie/contracts/corgi-integration.md`） 已有角色及輸出格式 | 真實 Project 及四角色已發布，無人值守身分、結果釋出、取消回收與異人拒絕均有實測 |
 | C5～C7 · 政策、Runner 與 Git | [授權與修復規格](../../SPEC.md) 已確認 | 隔離程式庫、允許目錄、基底、必要檢查、受控工具、測試映像與專用 GitLab 權限，取得真實 MR |
 | C8 · QA | [流程](../workflows/lifecycle.md) 已定義驗收門檻 | 目標部署及 Whippet 正式測試版本對應，重測可查到環境與 Run，舊成功不誤結案 |
 | C9、C10 · 維運 | [安裝與恢復](../deployment/clean-install.md) | 空庫啟動、錯版拒絕、停機補件、未決收據及接手後拒寫均可核對 |

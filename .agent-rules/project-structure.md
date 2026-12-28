@@ -13,4 +13,4 @@
 
 模組與資料責任見[整併架構](../docs/architecture/unified.md)。前端不得讀後端內部模組，各服務不得直查他庫。
 
-`apps/collie-*`、`services/collie`、`packages/collie-client` 已退出工作區、建置與發行，只供查考。勿匯入、修改或以其行為為準。
+舊 Collie 程式已移除，最後版本在 Git `17b4926`。`contracts/collie` 只供整併契約核對操作對應，勿依其實作。

@@ -1,6 +1,6 @@
 # R5 原生來源與中繼
 
-[OpenAPI](openapi.yaml) · [合成案例](examples.yaml) · [Collie 設定](../collie/openapi.yaml) · [T10](../../services/collie/internal/queue/README.md)
+[OpenAPI](openapi.yaml) · [合成案例](examples.yaml) · [Collie 設定](../collie/openapi.yaml) · T10（`services/collie/internal/queue/README.md`）
 
 根目錄執行 `node contracts/integrations/verify-r5.cjs`、`node contracts/collie/verify-r4.cjs`、`node packages/generate.mjs collie --check`。前置契約未接服務。下列簽名供三卡實作。
 
@@ -13,7 +13,7 @@
 
 ## T11 Jira、T12 GitLab
 
-兩套件 `internal/integration/{jira,gitlab}` 各實作 [native.Adapter](../../services/collie/internal/source/native/contract.go)。注入受控 HTTP client、路由及密鑰解析器。以下為各自 Adapter 的方法。
+兩套件 `internal/integration/{jira,gitlab}` 各實作 native.Adapter（`services/collie/internal/source/native/contract.go`）。注入受控 HTTP client、路由及密鑰解析器。以下為各自 Adapter 的方法。
 
 ```go
 Kind() string

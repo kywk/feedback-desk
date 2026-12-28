@@ -13,4 +13,4 @@ python3 -B tests/e2e/v1/corepg/run.py scope accounts
 
 整併 API 由 [test.sh](../../../../services/airedale/internal/api/test.sh) 驗證，不在本入口。
 
-每組建立無外網的新庫，只用合成資料。每組輸出一行 JSON，`result` 為 `PASS` 才算通過，略過、漏跑或未停止容器都算失敗。腳本只停止容器，容器與匿名卷會保留，由執行者依輸出的 `container`、`volume` 清除。
+每組建立無外網的新庫，只用合成資料。每組輸出一行 JSON，`result` 為 `PASS` 才算通過，略過、漏跑或未停止容器都算失敗。腳本只停止容器，由執行者依輸出的 `container`、`volume` 清除。每次執行另留下已結束的 Flyway 容器，須一併移除。

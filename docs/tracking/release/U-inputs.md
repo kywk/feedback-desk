@@ -1,6 +1,6 @@
 # U9 整合來源與依賴
 
-受測 Git 提交 `f8bb84b345a928423001e964f82c843edbe824c3`。本表依 Git 物件計算，供核對原始碼與建置輸入。離線包和簽核狀態另見[候選紀錄](U-candidate.md)。
+受測 Git 提交 `9dc2c1c825cc3099cf855f2941d511c9134c3367`。本表依 Git 物件計算，供核對原始碼與建置輸入。離線包和簽核狀態另見[候選紀錄](U-candidate.md)。
 
 ## Linux arm64 建置輸入
 
@@ -55,9 +55,9 @@ Node 26.15.1、pnpm 12.30.1、Go 1.27.5。前 12 筆為工作區依賴，另列�
 | 命令 | SHA-256 |
 | --- | --- |
 | agent-bridge | `55b9b4917170dd6f4f0bfa4fbbf4e0d5aa1a89d73387924751e798da4d1abe75` |
-| airedale-admin | `d0aab0f58810bf8412d4c1b71c3052acbe561e9e82662e0d0401ee722a01846b` |
-| airedale-api | `6bea0d3a8dbe866f5c7e3068bdb7de66667516ece56c0307a7174022ded8808a` |
-| airedale-worker | `ddcac4d2e2af0f2eeef2c2c21be06be8702a09ba1a9da63d1e2d60beda411563` |
+| airedale-admin | `71840af06fc5bb8c592506a9f599edcd0dea3611d442dff8e36579a74fe5eb66` |
+| airedale-api | `db3526a6c5b63c781fef32c99b31b070410812390b555cda88fc6b4ff0f69153` |
+| airedale-worker | `86f9c6180db8176ed05213504428ead6695c6ef4c181189cf23cd5b61fdeffd5` |
 | dbcheck | `51580380bd74c1c730fa51a2fb75fc2235d5999ee286062bcf345dc738ca0d06` |
 | receiver | `7ccbd31af95b47118c702392af6df579ac9def8a0df1199c57f591e47e62ddd4` |
 | repair-runner | `dadd03b5926fc47356bb6d87c2acfeb2428a5dfc91f10cf2169c3c6f7410527f` |

@@ -322,9 +322,11 @@ def gateway_config(direct_webhook):
     port = LAYOUT["services"]["gateway"]["ports"]["airedale"]["port"]
     config += f"""    server {{
         listen {port} ssl;
+        http2 on;
         ssl_certificate /run/v1/tls/server.crt;
         ssl_certificate_key /run/v1/tls/server.key;
         ssl_protocols TLSv1.2 TLSv1.3;
+        ssl_session_cache shared:web:1m;
         root /opt/v1/web/airedale;
         index index.html;
         location = /healthz {{ default_type text/plain; return 200 "ok\\n"; }}
@@ -336,11 +338,28 @@ def gateway_config(direct_webhook):
         require(item["upstream"] == "https://airedale-api:8080", "invalid gateway upstream")
         for path in item["paths"]:
             config += proxy_location(path, item["upstream"], prefix=path.endswith("/"), tls_name="airedale-api")
+    # Compress static files only. On an API reply gzip would turn the strong
+    # ETag that every versioned write depends on into a weak one.
     config += """        location /api/ { return 404; }
         location /mcp { return 404; }
         location /bridge { return 404; }
         location /webhooks/ { return 404; }
-        location / { try_files $uri $uri/ /index.html; }
+        location /assets/ {
+            try_files $uri =404;
+            add_header Cache-Control "public, max-age=31536000, immutable";
+            add_header X-Content-Type-Options nosniff;
+            gzip on;
+            gzip_types text/css application/javascript text/javascript image/svg+xml;
+            gzip_min_length 1024;
+            gzip_vary on;
+        }
+        location / {
+            try_files $uri $uri/ /index.html;
+            add_header Cache-Control no-cache;
+            add_header X-Content-Type-Options nosniff;
+            add_header X-Frame-Options DENY;
+            add_header Referrer-Policy no-referrer;
+        }
     }
 """
     return config + "}\n"

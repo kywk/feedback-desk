@@ -151,6 +151,11 @@ class ScopeTest(unittest.TestCase):
             self.assertEqual(config.count("proxy_ssl_name airedale-api;"), 5 if direct else 3)
             self.assertEqual(config.count("proxy_ssl_verify on;"), 5 if direct else 3)
             self.assertNotIn("http://", config)
+            # API replies keep strong ETags, so only static files are compressed.
+            self.assertEqual(config.count("gzip on;"), 1)
+            assets = config.split("location /assets/ {")[1].split("}")[0]
+            for rule in ("try_files $uri =404;", "gzip on;", "immutable"):
+                self.assertIn(rule, assets)
 
     def test_storage_resume(self):
         r = self.run_config

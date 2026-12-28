@@ -7,7 +7,6 @@ unset GOROOT
 qa=tests/e2e/v1/corepg/run.py
 python3 "$qa" scope management
 python3 "$qa" identity vault
-python3 "$qa" api
 python3 "$qa" accounts
 python3 "$qa" ticket queue
 python3 "$qa" native-crud native-sync
@@ -17,7 +16,7 @@ python3 "$qa" native-crud native-sync
 | --- | --- |
 | V05、V06 | scope 驗 Airedale 跨庫拒絕與租戶隔離。management 驗 Collie 指紋、交易範圍、連線、工作區與範本邊界。兩組都重啟並再跑 migrate validate。 |
 | V06 | identity 驗本機身分、合成 OIDC 與權限。vault 驗金鑰輪替與資料隔離。 |
-| V07、V08 | api 跑 TestV07，使用本機 HTTP 及儲存替身。accounts 分庫跑兩服務原管理命令的 CHECK，含首次建帳競爭、救援及稽核。 |
+| V07、V08 | 整併 API 改用 [test.sh](../../../../services/airedale/internal/api/test.sh)。accounts 分庫跑兩服務原管理命令的 CHECK，含首次建帳競爭、救援及稽核。 |
 | V09、V10 | ticket 跑 TestFreshV09。queue 的競領、租約及收據在 integration/airedale 的 TestFreshWorker，使用兩個 goroutine 與傳輸替身。 |
 | 附帶入口 | 原腳本帶入的 R5 TestNativeCRUD 與 TestFreshNativeSync 各需空庫，拆為最後兩組，獨立計分。 |
 
@@ -25,7 +24,7 @@ python3 "$qa" native-crud native-sync
 
 每服務輸出一行去敏 JSON，依 sha、group、service、stage、passed、result、container、volume、stopped 索引。只計 run.py 的 CASES 清單。跳過、漏跑、重複、非零退出或未確認停止均不得通過。失敗依 stage 定位，重跑另建新庫。保留停止的容器及卷，勿散布原始日誌、環境或卷內容。
 
-Q67 首次建帳需要獨立驗權。僅 identity（collie-admin）、vault（TestVault 直接呼叫 identity.Bootstrap）與 api（TestV07）由執行器建立 fixture_ops，加入該服務的 account_ops 群組。accounts 的原版 CHECK 自建 synthetic，驗證未授權、授權與撤權，勿預先授權。其餘組別不建立維運角色。
+Q67 首次建帳需要獨立驗權。僅 identity（collie-admin）與 vault（TestVault 直接呼叫 identity.Bootstrap）由執行器建立 fixture_ops，加入該服務的 account_ops 群組。accounts 的原版 CHECK 自建 synthetic，驗證未授權、授權與撤權，勿預先授權。其餘組別不建立維運角色。
 
 ## 本卡乾跑索引
 

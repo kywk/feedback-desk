@@ -27,7 +27,6 @@ CASES = {
     "native-crud": {"internal/ticket": "TestNativeCRUD"},
     "native-sync": {"internal/intake": "TestFreshNativeSync TestNotification TestNativeProof"},
     "scope": {"internal/platform": "TestSynthetic TestMissingScope"},
-    "api": {"internal/api": "TestV07"},
     "accounts": {},
 }
 
@@ -155,9 +154,8 @@ def exercise(group, svc, dest, cid, env, report):
         "native-crud": dict(T09_FRESH=cid, T09_URL=url, R5_VAULT_URL=vault),
         "native-sync": dict(R5_FRESH=cid, R5_URL=url),
         "scope": dict(AIREDALE_SYNTHETIC="1"),
-        "api": dict(AIREDALE_V07="1"),
     }[group])
-    if group in ("identity", "vault", "api"):
+    if group in ("identity", "vault"):
         variables[svc.upper()+"_OPS_USER"] = "fixture_ops"
         variables[svc.upper()+"_OPS_PASSWORD"] = env["OPS_PASSWORD"]
         sql(f"""\\getenv pw OPS_PASSWORD

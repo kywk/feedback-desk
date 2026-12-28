@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"encoding/json"
+	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
@@ -199,6 +200,7 @@ func TestReportPostgres(t *testing.T) {
 	call(404, "POST", ws+"/tickets", api, "mcp", "", report)
 	call(404, "POST", ws+"/public/sessions", "", "", "", nil)
 	change("UPDATE source_bindings SET enabled=true WHERE kind='native'")
+	concurrentCreate(t, h, ws+"/tickets", b)
 	member := ws + "/members/" + user.(string)
 	call(200, "GET", member, a, "", "", nil)
 	call(200, "PUT", member, a, "", tag, object{"roles": []string{"viewer"}})
@@ -207,6 +209,34 @@ func TestReportPostgres(t *testing.T) {
 	call(200, "GET", ws, a, "", "", nil)
 	call(200, "PUT", ws, a, "", tag, object{"name": "Synthetic", "state": "active", "publicReporting": false})
 	call(404, "GET", op, single, "", "", nil)
+}
+
+// Four simultaneous retries of one operation key must share one receipt.
+func concurrentCreate(t *testing.T, h http.Handler, list, auth string) {
+	t.Helper()
+	key := id()
+	results := make(chan string, 4)
+	for range 4 {
+		go func() {
+			r := httptest.NewRequest("POST", "/api/v1"+list, bytes.NewBufferString(`{"summary":"parallel","description":"synthetic"}`))
+			r.Header.Set("Authorization", "Bearer "+auth)
+			r.Header.Set("Idempotency-Key", key)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			var receipt struct{ OperationId string }
+			if w.Code != 202 || json.Unmarshal(w.Body.Bytes(), &receipt) != nil {
+				results <- ""
+				return
+			}
+			results <- receipt.OperationId
+		}()
+	}
+	first := <-results
+	for range 3 {
+		if other := <-results; other == "" || other != first {
+			t.Error("concurrent retry diverged")
+		}
+	}
 }
 
 func TestTicketControlFilter(t *testing.T) {

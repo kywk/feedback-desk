@@ -1,0 +1,116 @@
+package api
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"os"
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// Run with: sh internal/api/test.sh bench
+// 5,000 native tickets with two public messages each, listed by an engineer.
+func BenchmarkTicketsPostgres(b *testing.B) {
+	if os.Getenv("AIREDALE_TICKET_BENCH_DB") != "1" {
+		b.Skip("run sh internal/api/test.sh bench")
+	}
+	ctx := b.Context()
+	open := func(user string) *pgxpool.Pool {
+		p, err := pgxpool.New(ctx, "host=/var/run/postgresql dbname=airedale user="+user)
+		if err != nil {
+			b.Fatal(err)
+		}
+		b.Cleanup(p.Close)
+		return p
+	}
+	app, owner := open("airedale_app"), open("postgres")
+	admin := Account{Login: "admin", DisplayName: "Admin", Password: token()}
+	init, err := bootstrap(ctx, app, Setup{Organization: "Synthetic", Project: "Synthetic", Slug: "bench", KeyPrefix: "B", Admin: admin}, "fixture")
+	if err != nil {
+		b.Fatal(err)
+	}
+	h := handler(app)
+	var tag, auth string
+	call := func(want int, method, path string, body object) object {
+		b.Helper()
+		var buf bytes.Buffer
+		if body != nil {
+			json.NewEncoder(&buf).Encode(body)
+		}
+		r := httptest.NewRequest(method, "/api/v1"+path, &buf)
+		r.Header.Set("Idempotency-Key", id())
+		if auth != "" {
+			r.Header.Set("Authorization", "Bearer "+auth)
+		}
+		if tag != "" && method != "GET" {
+			r.Header.Set("If-Match", tag)
+		}
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != want {
+			b.Fatalf("%s %s got %d want %d", method, path, w.Code, want)
+		}
+		tag = w.Header().Get("ETag")
+		var out object
+		if json.Unmarshal(w.Body.Bytes(), &out) != nil {
+			b.Fatal("invalid response")
+		}
+		return out
+	}
+	exec := func(sql string, args ...any) {
+		b.Helper()
+		if _, err := owner.Exec(ctx, sql, args...); err != nil {
+			b.Fatal(err)
+		}
+	}
+	org, ws := init["organizationId"].(string), init["workspaceId"].(string)
+	exec(`INSERT INTO member_roles(id,organization_id,workspace_id,member_id,role)
+ SELECT $3,$1,$2,id,'developer' FROM workspace_members WHERE workspace_id=$2`, org, ws, id())
+	auth = call(200, "POST", "/auth/local", object{"login": admin.Login, "password": admin.Password})["accessToken"].(string)
+	call(200, "GET", "/auth/session", nil)
+	auth = call(200, "POST", "/auth/session/workspace", object{"workspaceId": ws})["accessToken"].(string)
+	call(200, "GET", "/workspaces/"+ws, nil)
+	call(200, "PUT", "/workspaces/"+ws, object{"name": "Synthetic", "state": "active", "defaultProductId": id()})
+	tag = ""
+	list := "/workspaces/" + ws + "/tickets"
+	// The first report provisions the native binding the seed reuses.
+	call(202, "POST", list, object{"summary": "seed", "description": "seed"})
+	exec(fmt.Sprintf(benchSeed, org, ws))
+	exec("VACUUM ANALYZE")
+	for _, c := range []struct{ name, query string }{
+		{"first", ""}, {"keyword", "&keyword=ticket%20499"}, {"unread", "&unread=true"},
+		{"progress", "&progress=waiting_input"}, {"awaiting", "&awaitingHuman=true"},
+	} {
+		b.Run(c.name, func(b *testing.B) {
+			for b.Loop() {
+				if len(call(200, "GET", list+"?limit=50"+c.query, nil)["items"].([]any)) == 0 {
+					b.Fatal("empty page")
+				}
+			}
+		})
+	}
+}
+
+const benchSeed = `CREATE TEMP TABLE seed AS
+ SELECT n, overlay(gen_random_uuid()::text placing '7' from 15)::uuid AS id,
+ overlay(gen_random_uuid()::text placing '7' from 15)::uuid AS receipt
+ FROM generate_series(1,5000) n;
+INSERT INTO operation_receipts(id,organization_id,workspace_id,actor_ref,operation_id,operation_key,action,target_ref,request_digest,state)
+ SELECT receipt,'%[1]s','%[2]s','bench',receipt,receipt::text,'createTicket',id::text,'bench','recorded' FROM seed;
+INSERT INTO reports(id,organization_id,workspace_id,display_key,reporter_ref,title,description,labels,status,shared,takeover,revision,latest_activity_at,created_at,product_id)
+ SELECT id,'%[1]s','%[2]s','S-'||n,'bench','ticket '||n,repeat('synthetic ',40),'{}','open',false,false,1,
+ now()-n*interval '1 minute',now()-n*interval '1 minute',(SELECT default_product_id FROM workspaces WHERE id='%[2]s') FROM seed;
+INSERT INTO source_refs(organization_id,workspace_id,id,binding_id,kind,external_id,report_id)
+ SELECT '%[1]s','%[2]s',s.id,b.id,'native',s.id::text,s.id FROM seed s, source_bindings b WHERE b.workspace_id='%[2]s' AND b.kind='native';
+INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision,progress,control)
+ SELECT '%[1]s','%[2]s',id,id,receipt,'S-'||n,'1','i1',CASE WHEN n%%10=0 THEN 'waiting_input' ELSE 'received' END,
+ CASE WHEN n%%20=0 THEN 'awaiting_human' ELSE 'active' END FROM seed;
+INSERT INTO report_events(id,organization_id,workspace_id,report_id,revision,kind,actor_ref,occurred_at,payload)
+ SELECT overlay(gen_random_uuid()::text placing '7' from 15)::uuid,'%[1]s','%[2]s',id,1,'ticket.created','bench',now()-n*interval '1 minute',
+ jsonb_build_object('summary','ticket '||n,'description',repeat('synthetic ',40)) FROM seed;
+INSERT INTO messages(id,organization_id,workspace_id,report_id,author_ref,revision,author_kind,visibility,body)
+ SELECT overlay(gen_random_uuid()::text placing '7' from 15)::uuid,'%[1]s','%[2]s',id,'bench',1,'reporter','public','synthetic'
+ FROM seed, generate_series(1,2);`

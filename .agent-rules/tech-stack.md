@@ -1,5 +1,7 @@
 # 技術環境
 
-- 使用 Vue 3、TypeScript、Vite、CSS、Node 內建測試器、Playwright、Go、PostgreSQL、Flyway、S3 相容儲存。建置使用 Node 26.15.x、pnpm 12.30.1、Go Workspace（toolchain go1.27.5）與 Makefile。根鎖檔由建置整合者維護。R10 依 [layout.json](../deploy/v1/layout.json) 鎖定 Linux arm64 發行產物與映像，記錄完整提交 SHA。
-- R0 文件驗證使用 Python 3 和 Node，契約驗證依[契約說明](../contracts/README.md)。舊根 npm 建置、Workers、Wrangler、D1 與 Collie 舊輪詢鏈已退役，不提供相容入口。
-- 全部驗庫、壓力及復原驗證只用隔離資源和合成資料。真實整合需受控帳號與獲准環境。不得記錄金鑰、可用 URL、客戶原文或私人附件。
+- Node 26.15.x、pnpm 12.30.1、Go 1.27.5（單一 go.work）、Python 3.11.4 以上、Make。操作前執行 `unset GOROOT`。
+- Web 使用 Vue 3（`defineComponent` 加 `h()`，僅用 setup，不用 SFC、Router 或 Pinia）、TypeScript、Vite 與純 CSS。測試使用 Node 內建測試器及 Playwright。
+- 後端使用 Go 標準函式庫 HTTP、pgx、PostgreSQL 16（RLS）、Flyway、S3 相容儲存、nginx。發行版本鎖定於 [layout.json](../deploy/v1/layout.json)，目標 Linux arm64。
+- 新增執行期依賴前先確認標準函式庫或既有套件不足。
+- 不記錄金鑰、可用 URL、客戶原文或私人附件。

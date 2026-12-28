@@ -1,5 +1,16 @@
 # 專案結構
 
-以[整併模組與資料責任](../docs/architecture/unified.md)為準。既有雙站與三庫清單僅供搬移盤點。apps 管 UI 與 CLI，services 管服務和各自的 V1、驗庫及測試，runtimes 管執行隔離，packages 管共用元件與用戶端。跨服務規格由根 contracts 維護。禁止前端讀取後端內部模組、直接查他庫或手改產生的用戶端。
+| 位置 | 責任 |
+| --- | --- |
+| `apps/airedale-web`、`apps/airedale-cli` | 單一 Web 與 CLI，只呼叫公開 API |
+| `services/airedale` | API、Worker、管理命令、主庫 V1 |
+| `services/webhook-receiver` | 選配 DMZ 收件與獨立專庫 V1 |
+| `services/dbcheck` | 驗庫 |
+| `runtimes/` | Agent runtime、Bridge、隔離修復執行器 |
+| `packages/` | 共用樣式與產生的用戶端 |
+| `contracts/unified` | OpenAPI 與正反例，唯一機器契約 |
+| `deploy/v1`、`scripts/release` | 部署清單與離線包 |
 
-跨系統需求、ADR 及派工集中於 docs。根 GLOSSARY 維護唯一領域詞彙。根目錄的 src、client、migrations 及舊 Collie 輪詢入口已退役。各庫的 V1 與指紋位於各服務的 db/。部署契約見 [deploy/v1](../deploy/v1/README.md)，發行包由 [scripts/release](../scripts/release/BUILD.md) 組裝。
+模組與資料責任見[整併架構](../docs/architecture/unified.md)。前端不得讀後端內部模組，各服務不得直查他庫。
+
+`apps/collie-*`、`services/collie`、`packages/collie-client` 已退出工作區、建置與發行，只供查考。勿匯入、修改或以其行為為準。

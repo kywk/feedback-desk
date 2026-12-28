@@ -2,7 +2,7 @@
 
 Airedale 將內建報案、外部工單、AI 初判與人工審查整合在同一工作區。報案人可隨時追蹤進度、補件或要求真人協助，工程師可追溯每次授權與驗證。
 
-**V1.0 進入 [U9 候選與復原](docs/tracking/tasks/U.md#u9-候選與復原)。** U8 本機 QA 已完成，單站候選與實站驗收仍待驗，尚未正式發行。進度與缺口見[目前交接](docs/tracking/handoff/current.md)。
+**V1.0 開發中，尚未正式發行。** 單站功能與本機整合已完成，離線包、備份復原及實站驗收仍待驗。進度與缺口見[目前交接](docs/tracking/handoff/current.md)。
 
 [產品故事](docs/requirements/product.md) · [重建規格](SPECS.md) · [介面](DESIGN.md) · [架構圖](docs/architecture/unified.md) · [文件索引](docs/README.md) · [開發規則](AGENTS.md)
 
@@ -17,7 +17,19 @@ make build
 make verify
 ```
 
-只改單一模組時，依[驗證規則](.agent-rules/verification.md)選擇目標。API 與用戶端以[整併契約](contracts/unified/README.md)為準。
+`make verify` 不含實庫與瀏覽器測試。只改單一模組或需要補跑時，依[驗證規則](.agent-rules/verification.md)選擇目標。API 與用戶端以[整併契約](contracts/unified/README.md)為準。
+
+## 組成
+
+| 元件 | 用途 |
+| --- | --- |
+| [Web](apps/airedale-web/SHELL.md) | 報案、工作台、審查、管理與報表 |
+| CLI | 同一組公開 API 的命令列入口 |
+| [API、Worker 與管理命令](services/airedale/internal/api/README.md) | 工單、授權、AI 派工與來源同步，使用 PostgreSQL |
+| [Receiver](services/webhook-receiver/README.md) | 選配的 DMZ Webhook 收件，使用獨立專庫 |
+| [修復執行器](runtimes/repair-runner/README.md)、Bridge | 隔離執行與外部 Agent 領件 |
+
+只想看畫面時，依[合成預覽](apps/airedale-web/PREVIEW.md)操作，不需後端。
 
 ## 單站離線包
 

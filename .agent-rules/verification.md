@@ -13,9 +13,11 @@
 | Web、CLI 與共用套件 | 按需選 `make build-airedale-web`、`make build-airedale-cli`、`make build-ui`、`make build-airedale-client`。 |
 | API、管理命令與 Worker | 分別用 `make build-airedale`、`make build-airedale-admin`、`make build-airedale-worker`。服務測試用 `make test-airedale`。 |
 | Receiver 與驗庫 | `make build-webhook-receiver build-dbcheck`、`make test-webhook-receiver test-dbcheck`。 |
-| 跨模組與整合 | 跨模組跑 `make check-boundaries check-generated`。整合先 `make build` 再 `make verify`，後者涵蓋邊界、型別、產生碼、SDK、契約、建置及各模組測試。 |
+| 跨模組與整合 | 跨模組跑 `make check-boundaries check-generated`。整合先 `make build` 再 `make verify`，兩者不可同時執行。 |
+| 主庫 API | 在 `services/airedale` 執行 `sh internal/api/test.sh`。每組測試各用一座空庫，略過視為失敗。可指定單一測試名，`bench` 量測工單清單。`make verify` 不含這項。 |
+| 瀏覽器 | 依[瀏覽器回歸](../tests/e2e/README.md)執行。`make verify` 不含這項，前端變更須另跑。 |
 
-新畫面依[介面回歸](../docs/requirements/acceptance.md#介面回歸)驗收。維護舊畫面另遵循[原有細則](../docs/history/pre-r0/ui-rules.md)，包括正式列與參考列一致、草稿隔離及共用附件互動。退役檢查涵蓋程式入口、設定、產物、CLI 和容器，歷史說明與拒絕測試分開列示。
+各 `make` 目標可平行執行，`build` 與 `verify` 除外。新畫面依[介面回歸](../docs/requirements/acceptance.md#介面回歸)驗收。
 
 ## U9 發行驗收
 

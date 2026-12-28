@@ -1,0 +1,36 @@
+# 2026-12-29 介面、效能與文件整理
+
+基準 `a3b598555`（main），工作樹分支 `refactor/polish-v1`。未改 OpenAPI、產生碼、V1、共用樣式或跨產品設計。**原候選 `f8bb84b` 不含本次變更，發行前須重新凍結候選並重驗。**
+
+環境為 macOS、Node 26.15.1、pnpm 12.30.1、Go 1.27.5、Playwright Core 1.65.2（Chromium、WebKit）、`postgres:16-alpine`（16.16，非發行鎖定的 16.11）、Flyway 13.13.0、`nginx:stable-alpine`。資料皆為合成。未驗實站、OIDC、離線包與備份復原。
+
+## 實測
+
+| 項目 | 之前 | 之後 | 條件 |
+| --- | ---: | ---: | --- |
+| 登入頁 JS（gzip） | 115 KB | 47 KB | Vite 建置輸出 |
+| 登入插畫 | 1,443 KB | 68 KB | PNG 改 WebP |
+| 同工作區換頁 | 約 280 ms | 約 78 ms | 攔截回應，每次延遲 60 ms |
+| 讀取 50 張外部單 | 6.09 s | 0.63 s | 本機 TLS 替身，每次延遲 20 ms |
+| 瀏覽器回歸 | 32／64 | 72／72 | 新增 8 項，先前失敗皆為撤權提示 |
+| 主庫 API 實測 | 預設略過 | 9／9 組 | 每組一座空庫 |
+
+內建工單清單在 5,000 張時約 50～160 ms（`sh internal/api/test.sh bench`）。未改查詢，避免影響權限與未讀判斷。
+
+## 變更
+
+- **缺陷**：撤權後工作台只清空而未說明原因，自 `ae7f05c` 起發生。密碼錯誤會遺失原本要開的網址。無效時間改為顯示「時間不明」。
+- **Web**：換頁保留側欄，三項驗權並行，登入與頁面分開載入，清單整列可點，時間格式與完整分頁讀取各合併為一處。
+- **API**：同一來源綁定只驗一次帳號與專案，再以最多 6 個並行請求讀單。篩選、報案人限制與單張失敗略過的規則不變。
+- **Gateway**：HTTP/2、靜態檔壓縮與長期快取，缺少的資產回 404。API 不壓縮，保留強 ETag。新增禁止內嵌與內容類型標頭。
+
+## 移除的測試與替代
+
+| 移除 | 原因 | 替代 |
+| --- | --- | --- |
+| `contract.test.mjs` 的報案、限單與附件案例 | 只測未掛載的舊模組 | `shell.test.mjs` E01、E04，`upload.test.mjs`、`upload-ui.test.mjs` |
+| 同檔的留言、草稿、標讀、驗收與交接案例 | 同上 | `thread.test.mjs`、`human.test.mjs`、`board.test.cjs`、`focus.test.cjs` |
+| 同檔的刪單確認 | 整併版 Web 沒有刪單入口 | 無。API 的 `deleteTicket` 未受影響 |
+| 同檔的分頁與相簿觀察案例 | 模組仍在使用 | 移至 `desk-state.test.mjs` |
+| `TestV07` 及其對話、流程輔助測試 | 路由已退役，執行即失敗 | `Test{Unified,Conversation,Report,Upload}Postgres`，並行重送移至 `TestReportPostgres` |
+| `tests/bench/ticket-list.mjs` | 只量舊模組 | `BenchmarkTicketsPostgres` |

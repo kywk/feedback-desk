@@ -1,6 +1,6 @@
 # Airedale V1.0 文件入口
 
-- 開工先讀[交接](tracking/handoff/current.md)、[重建規格](../SPECS.md)、[共同詞彙](../GLOSSARY.md)。
+- 開工先讀[開發規則](../AGENTS.md)、[交接](tracking/handoff/current.md)、[重建規格](../SPECS.md)、[共同詞彙](../GLOSSARY.md)。
 - 產品與設計見[47 則故事](requirements/product.md)、[Q1～Q35](requirements/unified-airedale.md)、[介面與原型](../DESIGN.md)。
 - 工程依[模組與資料](architecture/unified.md)、[流程與競態](workflows/unified.md)、[交付 ADR](adr/0023-unified-release.md)。
 - 執行依[分波計畫](tracking/roadmap.md)、[任務卡](tracking/tasks/U.md)、[驗收與指標](tracking/acceptance-u.md)、[U9 候選與復原](tracking/tasks/U.md#u9-候選與復原)。
@@ -13,7 +13,7 @@
 
 ## 舊版回歸與證據索引
 
-以下 R 系列規格保留沿用行為及舊版證據。與 U 系列衝突時以整併版為準。
+以下 R 系列規格保留沿用行為及舊版證據。與 U 系列衝突時以整併版為準。文中的 Collie 站台、三庫、`make e2e` 與雙站建置目標均已退役，不可照做。
 
 | 想了解 | 相關文件 |
 | --- | --- |

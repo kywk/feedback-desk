@@ -2,10 +2,12 @@
 
 **[U9 單站整合](../devlog/U9.md) 本機整合通過，暫緩發行。** 2026-12-27 從 main 的 U0 提交 `253adb7235c526bb265637c1b1a55c75a8fd5f5c` 開出 `feature/unified-v1`。前波見 [U8](../devlog/U8.md)、[U7](../devlog/U7.md)、[U6](../devlog/U6.md)、[U5](../devlog/U5.md)、[U4](../devlog/U4.md)、[U3](../devlog/U3.md)、[U2](../devlog/U2.md)、[U1](../devlog/U1.md)。受測程式固定於 `f8bb84b345a928423001e964f82c843edbe824c3`。本機 main 收錄受測程式與後續交接文件。
 
+**2026-12-29 介面與效能整理**見[紀錄](../devlog/polish.md)。程式已超出上述候選，發行前須以合併後的 SHA 重新凍結並重驗。
+
 ## 接續順序
 
 1. [單站來源候選](../release/U-candidate.md) 已固定，依[逐案對照](../release/U-matrix.md)核對未驗項目。下一步先核對[映像 ID](../release/U-inputs.md)，補齊 PostgreSQL、MinIO、Prometheus、Go 隔離映像後再做同版離線包、真隔離、新裝與備份復原。V25 漏洞稽核及受控實站仍待驗。
-2. 新程式採用 [單一契約](../../../contracts/unified/README.md) 與 `@airedale/airedale-client/unified`。舊 client 的 index.ts 凍結供尚未搬移的程式使用。新版 170 項操作已掛載，含 11 項保存與清理，另有本機外送 Webhook。已驗內建原單撤權，外部原單授權採本機迴環驗證，本機常駐 Worker 已驗合成復工，實站 Worker、外部 OIDC 與發行鎖定版 Docker 驗庫待驗。
+2. 新程式採用 [單一契約](../../../contracts/unified/README.md) 與 `@airedale/airedale-client/unified`。舊 client 的 index.ts 已無 Web 使用者，尚未移除。新版 170 項操作已掛載，含 11 項保存與清理，另有本機外送 Webhook。已驗內建原單撤權，外部原單授權採本機迴環驗證，本機常駐 Worker 已驗合成復工，實站 Worker、外部 OIDC 與發行鎖定版 Docker 驗庫待驗。
 3. 依 [驗證規則](../../../.agent-rules/verification.md) 在隔離工作樹驗證。每卡只重驗異動及相依範圍。完成後更新本頁及 devlog，分列模擬、本機與實站證據。
 
 ## 不可遺失的驗收責任

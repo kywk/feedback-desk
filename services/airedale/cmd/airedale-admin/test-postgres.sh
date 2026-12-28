@@ -1,12 +1,12 @@
 #!/bin/sh
-# From the repository root. Both services use the same operations contract.
+# From the repository root.
 set -eu
 set +x
 unset GOROOT
 bin=$(mktemp -d)
 GOOS=linux GOARCH=$(docker version --format '{{.Server.Arch}}') CGO_ENABLED=0 \
-  go build -o "$bin/" ./services/airedale/cmd/airedale-admin ./services/collie/cmd/collie-admin ./services/airedale/cmd/airedale
-for svc in airedale collie; do
+  go build -o "$bin/" ./services/airedale/cmd/airedale-admin ./services/airedale/cmd/airedale
+for svc in airedale; do
   export POSTGRES_PASSWORD=$(openssl rand -hex 24)
   export R2_APP_PASSWORD=$(openssl rand -hex 24)
   export R2_MIGRATOR_PASSWORD=$(openssl rand -hex 24)

@@ -7,10 +7,9 @@ if (service !== 'airedale' || process.argv.length > 4 || (mode !== undefined && 
   throw new Error('Usage: generate.mjs airedale [--check]')
 }
 
-// Both historical clients are read-only snapshots.
+// The historical client is a read-only snapshot.
 const frozen = {
   airedale: '7ab46ce52a7c75791287a8ff7c68ad2ac7612f6f5f946201b0dd8aa95042d4c1',
-  collie: 'd0f0486fac6d80f70912885b1addaff21b431457d5316b298b3f7b96b460052e',
 }
 for (const [name, digest] of Object.entries(frozen)) {
   const legacy = await readFile(new URL(`./${name}-client/src/index.ts`, import.meta.url))

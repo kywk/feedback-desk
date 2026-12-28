@@ -45,7 +45,7 @@ for n in range(12):
     for commands in re.findall(r"^```sh\n(.*?)^```", card, re.S | re.M):
         subprocess.run(["sh", "-n"], input=commands, text=True, check=True)
 
-roots = ["docs", "contracts", ".agent-rules", "services/collie"]
+roots = ["docs", "contracts", ".agent-rules"]
 files = [p for directory in roots for p in Path(directory).rglob("*.md")]
 files += [Path(name) for name in ("README.md", "GLOSSARY.md", "AGENTS.md", "SPECS.md", "DESIGN.md")]
 links = diagrams = 0

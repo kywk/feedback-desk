@@ -28,6 +28,6 @@
 
 隔離與重播在同路由交易鎖內追加到 deliveries。控制紀錄以 available_at 為 infinity、超過原生 256 字元上限的內部事件鍵區隔，僅存目標 ID、動作、原因、序號與摘要。查詢按最新序號判定隔離，計數與其他消費者須排除控制紀錄並遵守同一派送判斷。原件保留期限、提示和租約計數。ACK 由 V1 觸發器驗證資料庫時間。
 
-原生迴環驗證使用專用空叢集，依 `test-relay.sh` 的第一組建庫、撤權、Flyway migrate validate 與兩條合成路由執行。設定 receiver_app 的 PGPASSWORD、T13_PORT 及 T13_FRESH（64 字元的專用測試識別）後執行 `go test -count=1 -v ./internal/relay ./cmd/receiver`，確認 TestFreshRelay 有執行。測後停止並清除專用叢集。
+原生迴環驗證使用專用空叢集，依 `test-relay.sh` 的建庫、撤權、Flyway migrate validate 與兩條合成路由執行。設定 receiver_app 的 PGPASSWORD、T13_PORT 及 T13_FRESH（64 字元的專用測試識別）後執行 `go test -count=1 -v ./internal/relay ./cmd/receiver`，確認 TestFreshRelay 有執行。測後停止並清除專用叢集。
 
-歷史回歸 `sh test-relay.sh` 使用已快取的 PostgreSQL、Flyway 映像及本機 OpenSSL，建立兩個全新 tmpfs 測試庫。只對本機發送合成事件。成功停止本次容器，失敗保留現場。
+歷史回歸 `sh test-relay.sh` 使用已快取的 PostgreSQL、Flyway 映像及本機 OpenSSL，建立一個全新 tmpfs 測試庫。只對本機發送合成事件。成功停止本次容器，失敗保留現場。

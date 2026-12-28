@@ -1,7 +1,0 @@
-.retention { margin-top: 1rem }
-.retention summary { color: var(--accent); cursor: pointer; font-weight: 600; padding-block: .65rem }
-.retention .usage, .retention .records { display: grid; gap: .75rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)) }
-.retention .records { padding: 0; list-style: none; margin: 0 }
-.retention li { border-top: 1px solid var(--line); padding-block: .7rem }
-.retention dialog p { margin-block: 1rem }
-.retention { overflow-wrap: anywhere }

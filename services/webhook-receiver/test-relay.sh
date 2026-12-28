@@ -43,16 +43,4 @@ VALUES ('01940000-0000-7000-8000-000000000001','01940000-0000-7000-8000-00000000
        ('01940000-0000-7000-8000-000000000003','01940000-0000-7000-8000-000000000004','jira','jira-ref','jira-worker',true);
 SQL
 go test -count=1 -v ./internal/relay ./cmd/receiver
-receiver_pg="$pg"
-export T13_RECEIVER_PORT="$T13_PORT" T13_RECEIVER_PASSWORD="$PGPASSWORD"
-export T13_RECEIVER_ROOT="$PWD"
-cd ../collie
-export PGPASSWORD="$(openssl rand -hex 24)"
-export FLYWAY_PASSWORD="$(openssl rand -hex 24)"
-start -e POSTGRES_DB=collie -e R2_VAULT_PASSWORD="$(openssl rand -hex 24)" \
-  -e R2_APP_PASSWORD="$PGPASSWORD" -e R2_MIGRATOR_PASSWORD="$FLYWAY_PASSWORD" \
-  -e POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C" \
-  -v "$PWD/../../deploy/r2/init-roles.sh:/docker-entrypoint-initdb.d/roles.sh:ro"
-migrate collie
-go test -count=1 -v ./internal/source/receiver
-docker stop "$pg" "$receiver_pg"
+docker stop "$pg"

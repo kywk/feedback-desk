@@ -27,4 +27,4 @@ node --test --test-concurrency=4 *.test.cjs
 
 ## 歷史腳本
 
-`r3.sh`、`r3.mjs`、`ui-alignment.cjs` 及 `v1/` 下的 Collie 案例依賴已退役的雙站建置，保留供查考，無法在目前工作區執行。主庫 API 改由 [test.sh](../../services/airedale/internal/api/test.sh) 驗證。
+`r3.sh`、`r3.mjs`、`ui-alignment.cjs` 依賴已退役的雙站建置，保留供查考，無法在目前工作區執行。主庫 API 改由 [test.sh](../../services/airedale/internal/api/test.sh) 驗證。

@@ -14,18 +14,6 @@ PG = "postgres:16.11-alpine"
 FLY = "flyway/flyway:13.13.0"
 # Each entry gets an empty database. Only explicitly selected tests count.
 CASES = {
-    "identity": {"internal/identity": "TestPassword TestIdentity"},
-    "management": {
-        "internal/platform": "TestCheckSchema TestScopeRequired TestScopeIsolation",
-        "cmd/collie-management": "TestManagementStartup",
-        "internal/workspace": "TestInput TestConnectionProbe TestConnectionManagement TestManagement TestServiceTokenStatus",
-        "internal/template": "TestPolicyBoundary",
-    },
-    "vault": {"internal/secrets": "TestEnvelope TestVault"},
-    "ticket": {"internal/ticket": "TestFreshV09"},
-    "queue": {"internal/integration/airedale": "TestFreshWorker TestDelegatedRead TestCommentPrecondition"},
-    "native-crud": {"internal/ticket": "TestNativeCRUD"},
-    "native-sync": {"internal/intake": "TestFreshNativeSync TestNotification TestNativeProof"},
     "scope": {"internal/platform": "TestSynthetic TestMissingScope"},
     "accounts": {},
 }
@@ -55,34 +43,18 @@ def verify(output, names):
 
 def prepare(group, svc, dest, arch):
     env = dict(os.environ, GOOS="linux", GOARCH=arch, CGO_ENABLED="0",
-               GOPROXY="off", GOTOOLCHAIN="go1.27.4", GOENV="off",
+               GOPROXY="off", GOTOOLCHAIN="go1.27.5", GOENV="off",
                GOWORK=str(ROOT / "go.work"), GOFLAGS="-mod=readonly")
     env.pop("GOROOT", None)
     for pkg in CASES[group]:
         run("go", "test", "-c", "-o", dest / Path(pkg).name, f"./services/{svc}/{pkg}", env=env)
     builds = {
-        "identity": {"admin": "cmd/collie-admin"},
-        "vault": {"vault": "internal/secrets/cmd/vault"},
         "accounts": {"admin": f"cmd/{svc}-admin"},
     }.get(group, {})
     if group == "accounts" and svc == "airedale":
         builds["server"] = "cmd/airedale"
     for name, pkg in builds.items():
         run("go", "build", "-o", dest / name, f"./services/{svc}/{pkg}", env=env)
-    if group in ("identity", "vault"):
-        # The two tests invoke go build themselves. Deliver only the exact
-        # helper just built from the same checkout, never a host executable.
-        target, name = ("../../cmd/collie-admin", "admin") if group == "identity" else ("./cmd/vault", "vault")
-        shim = dest / "go"
-        shim.write_text(f'''#!/bin/sh
-set -eu
-test "$#" = 4
-test "$1" = build
-test "$2" = -o
-test "$4" = "{target}"
-exec cp /tmp/{name} "$3"
-''')
-        shim.chmod(0o755)
 
 
 def exercise(group, svc, dest, cid, env, report):
@@ -96,7 +68,7 @@ def exercise(group, svc, dest, cid, env, report):
                        "-d", svc, data=statement)
 
     db = ROOT / "services" / svc / "db"
-    for attempt in range(2 if group in ("scope", "management") else 1):
+    for attempt in range(2 if group in ("scope",) else 1):
         report["stage"] = "startup"
         if attempt:
             docker("restart", cid)
@@ -129,46 +101,12 @@ def exercise(group, svc, dest, cid, env, report):
         report["passed"].append("CHECK")
         return
 
-    for service in ("collie", "airedale"):
-        path = f"/tmp/services/{service}/db"
-        execute("mkdir", "-p", path)
-        docker("cp", f"services/{service}/db/manifest.json", cid + ":" + path + "/")
-    if group == "native-sync":
-        execute("mkdir", "-p", "/tmp/contracts/events")
-        docker("cp", "contracts/events/example.json", cid + ":/tmp/contracts/events/")
     app = env["R2_APP_PASSWORD"]
-    url = f"postgres://{svc}_app:{app}@127.0.0.1/{svc}?sslmode=disable"
-    vault = f"postgres://collie_vault:{env['R2_VAULT_PASSWORD']}@127.0.0.1/collie?sslmode=disable"
     variables = dict(PGUSER=svc+"_app", PGDATABASE=svc, PGHOST="127.0.0.1",
                      PGPASSWORD=app, PGSSLMODE="disable", DB_MANIFEST="/tmp/manifest.json",
-                     PATH="/tmp:/usr/local/bin:/usr/bin:/bin")
-    if svc == "collie":
-        variables["COLLIE_DATABASE_URL"] = url
-    variables.update({
-        "identity": dict(COLLIE_IDENTITY_FRESH=cid),
-        "management": dict(COLLIE_V1_FIXTURE="1", COLLIE_TEST_SCHEMA="pass",
-                           T04_TEST_DATABASE_URL=url, T05_TEST_DATABASE_URL=url),
-        "vault": dict(COLLIE_IDENTITY_FRESH=cid, COLLIE_VAULT_URL=vault),
-        "ticket": dict(T09_FRESH=cid, T09_URL=url),
-        "queue": dict(T10_FRESH=cid, T10_URL=url),
-        "native-crud": dict(T09_FRESH=cid, T09_URL=url, R5_VAULT_URL=vault),
-        "native-sync": dict(R5_FRESH=cid, R5_URL=url),
-        "scope": dict(AIREDALE_SYNTHETIC="1"),
-    }[group])
-    if group in ("identity", "vault"):
-        variables[svc.upper()+"_OPS_USER"] = "fixture_ops"
-        variables[svc.upper()+"_OPS_PASSWORD"] = env["OPS_PASSWORD"]
-        sql(f"""\\getenv pw OPS_PASSWORD
-CREATE ROLE {svc}_account_ops NOLOGIN;
-CREATE ROLE fixture_ops LOGIN PASSWORD :'pw' IN ROLE {svc}_account_ops;
-GRANT CONNECT ON DATABASE {svc} TO fixture_ops;
-""")
+                     PATH="/tmp:/usr/local/bin:/usr/bin:/bin", AIREDALE_SYNTHETIC="1")
     for pkg, names in CASES[group].items():
         report["stage"] = pkg
-        if group == "management" and pkg == "cmd/collie-management":
-            _, orgs, keys = heredocs("services/collie/internal/identity/test-postgres.sh", "SQL")
-            sql(orgs, "collie_app")
-            sql(keys, "collie_vault")
         cwd = f"/tmp/services/{svc}/{pkg}"
         execute("mkdir", "-p", cwd)
         output = execute("/tmp/" + Path(pkg).name, "-test.v", "-test.count=1",
@@ -221,12 +159,10 @@ def main(group, svc):
 
 if __name__ == "__main__":
     os.environ.pop("GOROOT", None)
-    os.environ.update(GOPROXY="off", GOTOOLCHAIN="go1.27.4")
+    os.environ.update(GOPROXY="off", GOTOOLCHAIN="go1.27.5")
     parser = argparse.ArgumentParser()
     parser.add_argument("groups", nargs="+", choices=CASES)
     for group in parser.parse_args().groups:
-        services = ("airedale", "collie") if group == "accounts" else (
-            "airedale" if group in ("scope", "api") else "collie",)
-        for svc in services:
+        for svc in ("airedale",):
             if not main(group, svc):
                 raise SystemExit(1)

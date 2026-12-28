@@ -27,13 +27,13 @@ test('整併只產生與檢查 airedale-client，拒絕舊版入口', () => {
     }
 });
 
-test('拒絕產生舊 client，兩份歷史快照均須保持凍結', t => {
+test('拒絕產生舊 client，歷史快照須保持凍結', t => {
     const cwd = mkdtempSync(join(tmpdir(), 'airedale-frozen-'));
     t.after(() => rmSync(cwd, { recursive: true, force: true }));
     copyFileSync('packages/generate.mjs', join(cwd, 'generate.mjs'));
     const run = name => spawnSync(process.execPath, ['generate.mjs', name], { cwd, encoding: 'utf8' });
     assert.match(run('collie').stderr, /Usage:/);
-    for (const name of ['airedale', 'collie']) {
+    for (const name of ['airedale']) {
         const file = `${name}-client/src/index.ts`;
         mkdirSync(join(cwd, dirname(file)), { recursive: true });
         writeFileSync(join(cwd, file), 'modified');

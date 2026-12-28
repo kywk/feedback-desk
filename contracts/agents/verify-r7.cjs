@@ -88,14 +88,6 @@ for (const total of [4,5,7,8]) {
   check('RD', rd, total === 8)
   if (total < 8) check('RD', {...rd, decision:'engineer_review'}, total >= 5)
 }
-const go = read('../../services/collie/internal/analysis/contract.go')
-for (const [name, schema] of Object.entries(schemas)) {
-  if (!schema.properties) continue
-  const body = go.split('type ' + name + ' struct {')[1].split('\n}')[0]
-  const tags = [...body.matchAll(/json:"([^"]+)"/g)].map(m => m[1])
-  const fields = Object.keys(schema.properties).map(k => schema.required.includes(k) ? k : k + ',omitempty')
-  assert.deepEqual(tags.sort(), fields.sort(), name)
-}
 candidate.rd.assessment.impact.evidence_refs = []
 check('Analysis', candidate, false)
 candidate.rd.assessment.impact = {...valid.Analysis.rd.assessment.impact, score:0}

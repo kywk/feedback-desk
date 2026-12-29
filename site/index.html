@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Airedale brings built-in issue intake, Jira/GitLab tickets, AI triage, and human-verified decisions into one workspace—so everyone always knows who is waiting and what comes next."
+      content="Airedale lists portal, Jira and GitLab tickets in one queue, each with its status and next step."
     />
     <meta name="theme-color" content="#147566" />
-    <title>Airedale — From Issue Report to Human-Verified Resolution</title>
+    <title>Airedale — Ticket ownership and next steps</title>
     <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
@@ -19,8 +19,7 @@
       <div class="header-inner">
         <a class="site-brand" href="#top" data-i18n-aria="nav.homeAria" aria-label="Airedale Home">
           <img src="./assets/mark.svg" alt="" width="34" height="34" />
-          <strong>Airedale</strong>
-          <span class="version-tag">V1.0</span>
+          <span>Airedale</span>
         </a>
 
         <button
@@ -107,687 +106,102 @@
       <!-- 1. Hero -->
       <section class="hero" id="top" aria-labelledby="hero-title">
         <div class="hero-copy stack">
-          <span class="tag" data-i18n="hero.eyebrow">◷ Single Workspace · AI Triage · Human-Verified Decisions</span>
-          <h1 id="hero-title" data-i18n="hero.title">From issue report to human-verified resolution</h1>
-          <p class="hero-lead" data-i18n="hero.lead">
-            Airedale brings built-in issue reporting, Jira and GitLab tickets, AI triage, and human review into one calm workspace. Reporters always see who is handling their request and what is needed next, engineers trace every source and verification receipt, and manual workflows stay 100% usable even when AI is turned off.
-          </p>
+          <h1 id="hero-title" data-i18n="hero.title">See who handles each ticket next</h1>
+          <p class="hero-lead" data-i18n="hero.lead">Airedale lists portal, Jira and GitLab tickets in one queue, each with its status and next step.</p>
           <div class="row hero-actions">
             <a class="btn primary lg" href="./preview/preview.html">
-              <span data-i18n="hero.ctaDemo">Launch 11-Screen Live Demo</span>
+              <span data-i18n="hero.ctaDemo">Live Demo</span>
               <span aria-hidden="true">↗</span>
             </a>
-            <a class="btn lg" href="#workbench" data-i18n="hero.ctaPreview">Explore UI Prototype</a>
             <a class="btn lg" href="#quickstart" data-i18n="hero.ctaQuickstart">Quick Start</a>
-          </div>
-          <dl class="hero-facts" aria-label="Key product highlights" data-i18n-aria="hero.factsAria">
-            <div>
-              <dt data-i18n="hero.fact1Label">Unified Intake</dt>
-              <dd data-i18n="hero.fact1Value">Built-in portal, Jira &amp; GitLab in one queue</dd>
-            </div>
-            <div>
-              <dt data-i18n="hero.fact2Label">Clear Provenance</dt>
-              <dd data-i18n="hero.fact2Value">Original report, AI draft &amp; human reply clearly separated</dd>
-            </div>
-            <div>
-              <dt data-i18n="hero.fact3Label">Human Control First</dt>
-              <dd data-i18n="hero.fact3Value">One-click human takeover; full manual fallback</dd>
-            </div>
-          </dl>
-          <div class="notice" role="note" data-i18n="hero.notice">
-            Online Live Demo runs strictly in your browser with synthetic data—no backend servers, no real credentials, and no file uploads.
           </div>
         </div>
 
-        <div class="hero-poster" aria-label="Airedale brand illustration and lifecycle preview" data-i18n-aria="hero.posterAria">
+        <div class="hero-poster">
           <img
             src="./assets/login-art.webp"
-            alt="Airedale terrier and issue resolution workflow illustration"
+            alt="Airedale terrier and ticket workflow"
             data-i18n-alt="hero.imgAlt"
             width="670"
             height="430"
           />
-          <div class="poster-strip" aria-label="Core issue lifecycle" data-i18n-aria="hero.stripAria">
-            <span class="status-chip" data-i18n="hero.chip1">◷ Submitted</span>
-            <span class="chip-arrow" aria-hidden="true">→</span>
-            <span class="status-chip" data-i18n="hero.chip2">▷ AI Analyzing</span>
-            <span class="chip-arrow" aria-hidden="true">→</span>
-            <span class="status-chip highlight" data-i18n="hero.chip3">◎ Waiting for Human</span>
-            <span class="chip-arrow" aria-hidden="true">→</span>
-            <span class="status-chip done" data-i18n="hero.chip4">✓ Closed</span>
-          </div>
         </div>
       </section>
 
-      <!-- 2. Core Value (Pain Points First -> Airedale Solution) -->
       <section class="section" id="core-value" aria-labelledby="core-value-title">
-        <div class="section-head">
+        <h2 id="core-value-title" data-i18n="core.title">AD-1042 · Promo code applied, total unchanged</h2>
+        <dl class="panel example">
           <div>
-            <span class="tag" data-i18n="core.eyebrow">Core Value</span>
-            <h2 id="core-value-title" data-i18n="core.title">Why teams outgrow scattered tickets—and how Airedale fixes it</h2>
-            <p class="muted" data-i18n="core.desc">
-              When bug reports arrive across chat, email, Jira, and GitLab, both reporters and engineers lose track of who owns the next step. Airedale replaces guesswork with transparent handoffs and verifiable evidence.
-            </p>
+            <dt data-i18n="core.label1">Reported issue</dt>
+            <dd data-i18n="core.step1">The discount only appears after a page reload.</dd>
           </div>
-        </div>
-
-        <div class="pain-solution-grid">
-          <article class="panel stack pain-card">
-            <div class="row">
-              <span class="tag subtle-warn" data-i18n="core.painBadge">Today's Pain Points</span>
-            </div>
-            <h3 data-i18n="core.painTitle">Lost context, opaque waiting, and risky AI shortcuts</h3>
-            <ul class="story-list">
-              <li>
-                <strong data-i18n="core.pain1Title">Reporters are left in the dark</strong>
-                <span data-i18n="core.pain1Desc">After submitting a bug, users cannot tell whether anyone saw it, what information is missing, or how to reach a real engineer when automation stalls.</span>
-              </li>
-              <li>
-                <strong data-i18n="core.pain2Title">Engineers juggle disconnected queues</strong>
-                <span data-i18n="core.pain2Desc">Internal reports, Jira issues, and GitLab tickets live in separate silos—forcing teams to copy-paste screenshots and rebuild reproduction context on every handoff.</span>
-              </li>
-              <li>
-                <strong data-i18n="core.pain3Title">Unverified AI overwrites trust</strong>
-                <span data-i18n="core.pain3Desc">Generic bots alter original bug descriptions, silently ship stale drafts after a user updates a ticket, or claim a fix succeeded without receipts.</span>
-              </li>
-            </ul>
-          </article>
-
-          <article class="panel stack solution-card">
-            <div class="row">
-              <span class="tag" data-i18n="core.solBadge">The Airedale Solution</span>
-            </div>
-            <h3 data-i18n="core.solTitle">One verified workspace where humans stay in command</h3>
-            <ul class="story-list">
-              <li>
-                <strong data-i18n="core.sol1Title">Clear ownership at every moment</strong>
-                <span data-i18n="core.sol1Desc">Every ticket explicitly shows who it is waiting on—Reporter, Engineer, Reviewer, or AI Worker—and lets reporters request human takeover in one click.</span>
-              </li>
-              <li>
-                <strong data-i18n="core.sol2Title">Built-in intake alongside Jira &amp; GitLab</strong>
-                <span data-i18n="core.sol2Desc">External trackers keep their source records while teams triage everything in one unified List or Kanban workbench without duplicating tickets.</span>
-              </li>
-              <li>
-                <strong data-i18n="core.sol3Title">Evidence-backed AI with safe human gates</strong>
-                <span data-i18n="core.sol3Desc">Original reports are immutable, AI drafts are labeled separately from human replies, high-risk fixes require review reasons, and manual ops work even if AI is disabled.</span>
-              </li>
-            </ul>
-          </article>
-        </div>
+          <div>
+            <dt data-i18n="core.label2">AI analysis</dt>
+            <dd data-i18n="core.step2">The checkout page may have skipped recalculating the total.</dd>
+          </div>
+          <div>
+            <dt data-i18n="core.label3">Next step</dt>
+            <dd data-i18n="core.step3">An engineer needs to check how multiple discounts combine.</dd>
+          </div>
+        </dl>
       </section>
 
-      <!-- 3. UI / UX Preview -->
       <section class="section" id="workbench" aria-labelledby="workbench-title">
         <div class="section-head">
-          <div>
-            <span class="tag" data-i18n="wb.eyebrow">UI / UX Preview · DESIGN 2.2.0</span>
-            <h2 id="workbench-title" data-i18n="wb.title">Experience the real shell, role views, and workflows</h2>
-            <p class="muted" data-i18n="wb.desc">
-              Built with Airedale's production tokens, dark teal-navy sidebar (248px / 68px collapsed), 64px top bar, and split detail layout. Switch roles below to see permissions adapt, or explore the five core views.
-            </p>
-          </div>
-          <div class="role-switcher" role="group" aria-label="Switch preview role" data-i18n-aria="wb.roleAria">
-            <span class="small-label" data-i18n="wb.roleLabel">Preview role:</span>
-            <div class="segments">
-              <button type="button" data-role="reporter" aria-pressed="false" data-i18n="wb.roleReporter">Reporter</button>
-              <button type="button" data-role="developer" aria-pressed="true" data-i18n="wb.roleDeveloper">Engineer</button>
-              <button type="button" data-role="admin" aria-pressed="false" data-i18n="wb.roleAdmin">Admin</button>
-            </div>
-          </div>
+          <h2 id="workbench-title" data-i18n="wb.title">Workbench preview</h2>
+          <a class="btn" href="./preview/preview.html" data-i18n="wb.openFullDemo">Full Demo ↗</a>
         </div>
-
-        <div class="app-frame" id="app-frame">
-          <aside class="rail" id="demo-rail" aria-label="Airedale sample sidebar navigation" data-i18n-aria="wb.railAria">
-            <div class="rail-brand">
-              <img src="./assets/mark.svg" alt="" width="28" height="28" />
-              <span class="rail-label">Airedale</span>
-            </div>
-            <div class="rail-context">
-              <span class="rail-ctx-label" data-i18n="wb.orgName">Aurora Lab</span>
-              <span class="rail-ctx-space" data-i18n="wb.spaceName">Workspace: Starport</span>
-            </div>
-            <div class="rail-groups" id="demo-rail-groups"></div>
-          </aside>
-
-          <div class="app-body">
-            <div class="bar app-bar">
-              <button
-                type="button"
-                class="icon-btn"
-                id="toggle-rail-btn"
-                aria-label="Collapse or expand sidebar"
-                data-i18n-aria="wb.toggleRailAria"
-                aria-expanded="true"
-                aria-controls="demo-rail"
-              >
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                  <path d="M4 6h16M4 12h16M4 18h16" />
-                </svg>
-              </button>
-              <span class="bar-crumb" data-i18n="wb.crumbSpace">Starport</span>
-              <span class="bar-sep" aria-hidden="true">/</span>
-              <strong id="demo-page-title">All Tickets</strong>
-              <span class="tag role-badge" id="demo-role-badge">Engineer View</span>
-              <a class="btn bar-preview-link" href="./preview/preview.html" data-i18n="wb.openFullDemo">Open Full Live Demo ↗</a>
-            </div>
-
-            <div class="demo-tabs-wrap">
-              <div class="demo-tablist" role="tablist" aria-label="Airedale core views" data-i18n-aria="wb.tabsAria">
-                <button type="button" role="tab" id="tab-desk" aria-selected="true" data-panel="panel-desk" data-i18n="wb.tabDesk">
-                  Workbench
-                </button>
-                <button type="button" role="tab" id="tab-detail" aria-selected="false" data-panel="panel-detail" data-i18n="wb.tabDetail">
-                  Detail &amp; Thread
-                </button>
-                <button type="button" role="tab" id="tab-review" aria-selected="false" data-panel="panel-review" data-i18n="wb.tabReview">
-                  AI Triage &amp; Review
-                </button>
-                <button type="button" role="tab" id="tab-monitor" aria-selected="false" data-panel="panel-monitor" data-i18n="wb.tabMonitor">
-                  Task Monitor
-                </button>
-                <button type="button" role="tab" id="tab-intake" aria-selected="false" data-panel="panel-intake" data-i18n="wb.tabIntake">
-                  Direct Intake
-                </button>
-              </div>
-            </div>
-
-            <div class="demo-panels">
-              <!-- Panel 1: Workbench -->
-              <div class="demo-panel" role="tabpanel" id="panel-desk" aria-labelledby="tab-desk" tabindex="0">
-                <div class="demo-panel-inner stack">
-                  <div class="row filters">
-                    <div class="filter-pills">
-                      <span class="tag" data-i18n="wb.filterSource">Source: All (Built-in / Jira / GitLab)</span>
-                      <span class="small-muted" data-i18n="wb.filterHint">50 items/page · Filters preserved across List &amp; Board</span>
-                    </div>
-                    <div class="segments" role="group" aria-label="Switch view mode" data-i18n-aria="wb.viewModeAria">
-                      <button type="button" id="view-list-btn" aria-pressed="true" data-i18n="wb.viewList">List</button>
-                      <button type="button" id="view-board-btn" aria-pressed="false" data-i18n="wb.viewBoard">Board</button>
-                    </div>
-                  </div>
-
-                  <div class="stack" id="desk-list-view">
-                    <button type="button" class="ticket" data-open-detail="T-1042">
-                      <span class="ticket-id">
-                        <span class="unread-dot" role="img" aria-label="Unread" title="Unread" data-i18n-aria="wb.unread" data-i18n-title="wb.unread"></span>
-                        <strong>AD-1042</strong>
-                      </span>
-                      <span class="ticket-title">
-                        <strong data-i18n="wb.t1042Title">Checkout total does not recalculate after promo code</strong>
-                        <small data-i18n="wb.t1042Sub">Waiting on: Engineer (high-risk fix awaiting review)</small>
-                      </span>
-                      <span class="tag" data-i18n="wb.t1042Status">◎ Waiting for Human</span>
-                      <span class="ticket-meta" data-i18n-html="wb.t1042Meta">Built-in<br /><small>2026/12/29 02:18</small></span>
-                    </button>
-
-                    <button type="button" class="ticket" data-open-detail="T-1041">
-                      <span class="ticket-id"><strong>AD-1041</strong></span>
-                      <span class="ticket-title">
-                        <strong data-i18n="wb.t1041Title">CSV export shifts columns on full-width parentheses</strong>
-                        <small data-i18n="wb.t1041Sub">Waiting on: AI triage &amp; repository verification</small>
-                      </span>
-                      <span class="tag" data-i18n="wb.t1041Status">▷ Analyzing</span>
-                      <span class="ticket-meta" data-i18n-html="wb.t1041Meta">GitLab #814<br /><small>2026/12/29 01:45</small></span>
-                    </button>
-
-                    <button type="button" class="ticket" data-open-detail="T-1039">
-                      <span class="ticket-id">
-                        <span class="unread-dot" role="img" aria-label="Unread" title="Unread" data-i18n-aria="wb.unread" data-i18n-title="wb.unread"></span>
-                        <strong>AD-1039</strong>
-                      </span>
-                      <span class="ticket-title">
-                        <strong data-i18n="wb.t1039Title">Switching org after SSO login keeps stale workspace roles</strong>
-                        <small data-i18n="wb.t1039Sub">Waiting on: Reporter info (timestamp &amp; browser version)</small>
-                      </span>
-                      <span class="tag" data-i18n="wb.t1039Status">✎ Needs Info</span>
-                      <span class="ticket-meta" data-i18n-html="wb.t1039Meta">Jira CORE-219<br /><small>2026/12/28 23:10</small></span>
-                    </button>
-
-                    <button type="button" class="ticket" data-open-detail="T-1035">
-                      <span class="ticket-id"><strong>AD-1035</strong></span>
-                      <span class="ticket-title">
-                        <strong data-i18n="wb.t1035Title">Warn before upload when batch attachment exceeds 32 MiB</strong>
-                        <small data-i18n="wb.t1035Sub">Waiting on: Reporter confirmation (deployed in v1.4.2)</small>
-                      </span>
-                      <span class="tag" data-i18n="wb.t1035Status">◎ Pending Acceptance</span>
-                      <span class="ticket-meta" data-i18n-html="wb.t1035Meta">Built-in<br /><small>2026/12/28 18:04</small></span>
-                    </button>
-                  </div>
-
-                  <div class="board" id="desk-board-view" hidden>
-                    <div class="board-col stack">
-                      <div class="row board-col-head">
-                        <strong data-i18n="wb.colTodo">To Do</strong>
-                        <span class="tag">1</span>
-                      </div>
-                      <button type="button" class="ticket" data-open-detail="T-1042">
-                        <strong data-i18n="wb.b1042">AD-1042 Promo total not updated</strong>
-                        <span class="tag subtle-warn" data-i18n="wb.b1042Tag">High Risk · v4</span>
-                        <small data-i18n="wb.b1042Meta">Built-in · 2026/12/29 02:18</small>
-                      </button>
-                    </div>
-                    <div class="board-col stack">
-                      <div class="row board-col-head">
-                        <strong data-i18n="wb.colProgress">In Progress</strong>
-                        <span class="tag">1</span>
-                      </div>
-                      <button type="button" class="ticket" data-open-detail="T-1041">
-                        <strong data-i18n="wb.b1041">AD-1041 CSV column shift</strong>
-                        <span class="tag" data-i18n="wb.t1041Status">▷ Analyzing</span>
-                        <small data-i18n="wb.b1041Meta">GitLab #814 · 2026/12/29 01:45</small>
-                      </button>
-                    </div>
-                    <div class="board-col stack">
-                      <div class="row board-col-head">
-                        <strong data-i18n="wb.colWait">Waiting Reply</strong>
-                        <span class="tag">1</span>
-                      </div>
-                      <button type="button" class="ticket" data-open-detail="T-1039">
-                        <strong data-i18n="wb.b1039">AD-1039 SSO org role switch</strong>
-                        <span class="tag" data-i18n="wb.t1039Status">✎ Needs Info</span>
-                        <small data-i18n="wb.b1039Meta">Jira CORE-219 · 2026/12/28 23:10</small>
-                      </button>
-                    </div>
-                    <div class="board-col stack">
-                      <div class="row board-col-head">
-                        <strong data-i18n="wb.colDone">Done / Acceptance</strong>
-                        <span class="tag">1</span>
-                      </div>
-                      <button type="button" class="ticket" data-open-detail="T-1035">
-                        <strong data-i18n="wb.b1035">AD-1035 32 MiB size warning</strong>
-                        <span class="tag" data-i18n="wb.t1035Status">◎ Pending Acceptance</span>
-                        <small data-i18n="wb.b1035Meta">Built-in · 2026/12/28 18:04</small>
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Panel 2: Detail & Conversation -->
-              <div class="demo-panel" role="tabpanel" id="panel-detail" aria-labelledby="tab-detail" hidden="until-found">
-                <div class="demo-panel-inner split">
-                  <div class="stack">
-                    <div class="row detail-title-row">
-                      <strong data-i18n="wb.detailTitle">AD-1042 Checkout total does not recalculate after promo code</strong>
-                      <span class="tag" data-i18n="wb.t1042Status">◎ Waiting for Human</span>
-                      <span class="tag subtle-warn" data-i18n="wb.aiStopping">◫ AI Stopping</span>
-                    </div>
-
-                    <div class="waiting-banner">
-                      <strong data-i18n="wb.waitBannerTitle">Currently waiting on: Engineer takeover confirmation</strong>
-                      <p data-i18n="wb.waitBannerDesc">The reporter clicked "Request Human Help". Airedale blocks AI writes immediately and waits for a stop receipt before any automation can resume.</p>
-                    </div>
-
-                    <article class="msg-card">
-                      <div class="row msg-head">
-                        <strong data-i18n="wb.origLabel">Original Report (Immutable)</strong>
-                        <span class="tag" data-i18n="wb.roleReporter">Reporter</span>
-                        <small>2026/12/29 01:52</small>
-                      </div>
-                      <p data-i18n="wb.origBody">After entering promo code VIP2026, the banner says "Applied", but the payable total stays at full price until I reload the page.</p>
-                    </article>
-
-                    <article class="msg-card">
-                      <div class="row msg-head">
-                        <strong data-i18n="wb.aiDraftLabel">Initial Verification &amp; Reply Draft</strong>
-                        <span class="tag" data-i18n="wb.aiConfirmedTag">AI Draft · Human Verified</span>
-                        <small>2026/12/29 02:01</small>
-                      </div>
-                      <p data-i18n-html="wb.aiDraftBody">Checked <code>pricing-store.ts</code> in checkout-web: the async promo callback skips recalculating the summary. Reproduction test and patch suggestion are attached for engineer review.</p>
-                    </article>
-
-                    <aside class="draft-card" aria-label="Internal team note" data-i18n-aria="wb.teamNoteAria">
-                      <div class="row msg-head">
-                        <strong data-i18n="wb.teamNoteTitle">Internal Team Draft (Hidden from Reporter)</strong>
-                        <span class="tag" data-i18n="wb.humanReplyTag">Human Reply</span>
-                      </div>
-                      <p data-i18n="wb.teamNoteBody">This touches stacked promotion rules. Have a senior engineer verify billing edge cases before publishing the response.</p>
-                    </aside>
-                  </div>
-
-                  <div class="panel stack detail-aside">
-                    <strong data-i18n="wb.asideTitle">Progress &amp; Ownership</strong>
-                    <dl class="meta-dl">
-                      <dt data-i18n="wb.asideCtrlLabel">Human Control</dt>
-                      <dd data-i18n="wb.asideCtrlVal">◎ Waiting for Human (v4)</dd>
-                      <dt data-i18n="wb.asideAiLabel">AI Task</dt>
-                      <dd data-i18n="wb.asideAiVal">◫ AI Stopping (awaiting receipt)</dd>
-                      <dt data-i18n="wb.asideSrcLabel">Source System</dt>
-                      <dd data-i18n="wb.asideSrcVal">Built-in Intake (Single Origin)</dd>
-                      <dt data-i18n="wb.asideEtagLabel">Strong ETag</dt>
-                      <dd><code>"w/ad-1042-r4"</code></dd>
-                    </dl>
-                    <div class="notice" data-i18n="wb.asideNotice">
-                      On version mismatch (412), stale writes are blocked and the UI requires a fresh reload before any approval can apply.
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Panel 3: AI Analysis & Human Review -->
-              <div class="demo-panel" role="tabpanel" id="panel-review" aria-labelledby="tab-review" hidden="until-found">
-                <div class="demo-panel-inner split">
-                  <div class="stack">
-                    <div class="row detail-title-row">
-                      <strong data-i18n="wb.revTitle">Proposal Review: checkout-web summary recalculation fix</strong>
-                      <span class="tag" data-i18n="wb.revStatus">◇ Pending Review</span>
-                      <span class="tag subtle-warn" data-i18n="wb.revHighRisk">High Risk: Quick-Approve Disabled</span>
-                    </div>
-
-                    <div class="score-grid" aria-label="Five-axis analysis summary" data-i18n-aria="wb.scoreAria">
-                      <div class="score-item">
-                        <small data-i18n="wb.sc1">Root Cause</small>
-                        <strong>4.6 / 5</strong>
-                      </div>
-                      <div class="score-item">
-                        <small data-i18n="wb.sc2">Evidence</small>
-                        <strong>4.2 / 5</strong>
-                      </div>
-                      <div class="score-item">
-                        <small data-i18n="wb.sc3">Test Coverage</small>
-                        <strong>4.5 / 5</strong>
-                      </div>
-                      <div class="score-item">
-                        <small data-i18n="wb.sc4">Risk Scope</small>
-                        <strong data-i18n="wb.sc4Val">High (Billing)</strong>
-                      </div>
-                      <div class="score-item">
-                        <small data-i18n="wb.sc5">Citations</small>
-                        <strong data-i18n="wb.sc5Val">2 Verified Cases</strong>
-                      </div>
-                    </div>
-
-                    <article class="msg-card stack">
-                      <strong data-i18n="wb.repoBaseTitle">Repository &amp; Base Commit</strong>
-                      <p data-i18n-html="wb.repoBaseBody"><code>checkout-web @ main (9dc2c1c)</code> · Isolated runner may open an MR only; humans keep merge and deploy authority.</p>
-                      <small data-i18n="wb.repoBaseGap">Missing evidence check: confirm multi-currency rounding tests are included.</small>
-                    </article>
-                  </div>
-
-                  <div class="panel stack detail-aside">
-                    <strong data-i18n="wb.gateTitle">Review Gate</strong>
-                    <p class="small-muted" data-i18n="wb.gateDesc">High-risk proposals require inspecting evidence, confirming input revision, and entering a review rationale.</p>
-                    <div class="stack">
-                      <span class="tag" data-i18n="wb.gateCheck1">✓ Latest input revision verified</span>
-                      <span class="tag" data-i18n="wb.gateCheck2">✓ Records decision only; no auto-deploy</span>
-                    </div>
-                    <div class="row">
-                      <button type="button" class="btn primary" disabled title="Requires evidence inspection and rationale in full app" data-i18n="wb.approveBtn" data-i18n-title="wb.approveTitle">Approve Proposal</button>
-                      <button type="button" class="btn" id="demo-reject-btn" data-i18n="wb.rejectBtn">Simulate Send Back</button>
-                    </div>
-                    <p class="small-muted" id="demo-review-feedback" role="status" aria-live="polite"></p>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Panel 4: Task Monitor & Reconciliation -->
-              <div class="demo-panel" role="tabpanel" id="panel-monitor" aria-labelledby="tab-monitor" hidden="until-found">
-                <div class="demo-panel-inner stack">
-                  <div class="row detail-title-row">
-                    <strong data-i18n="wb.monTitle">Parallel AI Tasks &amp; Reconciliation</strong>
-                    <small data-i18n="wb.monDesc">Without dispatch, execution confirmation, or a stop receipt, Airedale shows Pending or Reconciling—never guessed completion.</small>
-                  </div>
-
-                  <div class="monitor-list stack">
-                    <div class="monitor-row">
-                      <div>
-                        <strong data-i18n="wb.mon1Title">AD-1041 · RD Repository Verification</strong>
-                        <small data-i18n="wb.mon1Sub">Lease active · Runner: Internal Agent · Model cost: $0.14</small>
-                      </div>
-                      <span class="tag" data-i18n="wb.mon1Status">▷ AI Analyzing</span>
-                      <button type="button" class="btn" disabled data-i18n="wb.mon1Btn">Running</button>
-                    </div>
-
-                    <div class="monitor-row">
-                      <div>
-                        <strong data-i18n="wb.mon2Title">AD-1042 · PM Reply Draft</strong>
-                        <small data-i18n="wb.mon2Sub">Stop signal sent; awaiting stop receipt from worker</small>
-                      </div>
-                      <span class="tag subtle-warn" data-i18n="wb.mon2Status">◇ Reconciling</span>
-                      <button type="button" class="btn" disabled title="Retry blocked while reconciling" data-i18n="wb.mon2Btn" data-i18n-title="wb.mon2BtnTitle">Retry Blocked</button>
-                    </div>
-
-                    <div class="monitor-row">
-                      <div>
-                        <strong data-i18n="wb.mon3Title">AD-1038 · QA Evidence Check</strong>
-                        <small data-i18n="wb.mon3Sub">External runner did not report billing · Marked Cost Unknown (no fabricated estimate)</small>
-                      </div>
-                      <span class="tag" data-i18n="wb.mon3Status">✓ AI Complete</span>
-                      <span class="small-muted" data-i18n="wb.mon3Cost">Cost Unknown</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Panel 5: Direct Intake -->
-              <div class="demo-panel" role="tabpanel" id="panel-intake" aria-labelledby="tab-intake" hidden="until-found">
-                <div class="demo-panel-inner split">
-                  <div class="panel stack">
-                    <strong data-i18n="wb.inTitle">Submit Issue (Title &amp; Description Only)</strong>
-                    <label>
-                      <span data-i18n="wb.inFieldSummary">Summary</span>
-                      <input type="text" value="Checkout total does not recalculate after promo code" data-i18n-value="wb.inValSummary" readonly />
-                    </label>
-                    <label>
-                      <span data-i18n="wb.inFieldDesc">Description</span>
-                      <textarea rows="3" data-i18n-value="wb.inValDesc" readonly>After applying VIP2026, the UI says Applied, yet the payable total stays unchanged until page reload.</textarea>
-                    </label>
-                    <div class="drop">
-                      <strong data-i18n="wb.inDropTitle">Attachments (Paste, Drag &amp; Drop, or Pick · Max 32 MiB/file)</strong>
-                      <small data-i18n="wb.inDropFile">Attached: checkout-discount-bug.png (lazy thumbnails, Left/Right key preview)</small>
-                    </div>
-                  </div>
-
-                  <div class="panel stack detail-aside">
-                    <strong data-i18n="wb.inSafeTitle">Safety &amp; Idempotency Guarantees</strong>
-                    <ul class="check-list">
-                      <li data-i18n="wb.inSafe1">Resubmitting the same form reuses the idempotency key and returns the existing ticket ID.</li>
-                      <li data-i18n="wb.inSafe2">Public intake shows the single-ticket lookup token once on receipt—never in URLs or logs.</li>
-                      <li data-i18n="wb.inSafe3">"Report Another" resets fields, attachments, and generates a fresh key automatically.</li>
-                      <li data-i18n="wb.inSafe4">Public portal exposes zero internal navigation or other teams' tickets.</li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            </div>
+        <div>
+          <small data-i18n="wb.note">Interactive demo in Traditional Chinese. Switching tabs resets the sample data.</small>
+          <div class="feature-tabs" role="tablist" aria-labelledby="workbench-title">
+            <button type="button" role="tab" id="tab-desk" aria-controls="demo-panel" aria-selected="true" tabindex="0" data-i18n="wb.desk">Tickets</button>
+            <button type="button" role="tab" id="tab-detail" aria-controls="demo-panel" aria-selected="false" tabindex="-1" data-i18n="wb.detail">Conversation</button>
+            <button type="button" role="tab" id="tab-review" aria-controls="demo-panel" aria-selected="false" tabindex="-1" data-i18n="wb.review">Human review</button>
+            <button type="button" role="tab" id="tab-monitor" aria-controls="demo-panel" aria-selected="false" tabindex="-1" data-i18n="wb.monitor">Task monitor</button>
+            <button type="button" role="tab" id="tab-intake" aria-controls="demo-panel" aria-selected="false" tabindex="-1" data-i18n="wb.intake">New report</button>
+          </div>
+          <div id="demo-panel" role="tabpanel" aria-labelledby="tab-desk">
+            <iframe src="./embed/index.html" loading="lazy" title="Workbench preview" data-i18n-title="wb.title"></iframe>
           </div>
         </div>
       </section>
 
-      <!-- 4a. Project-Specific: Design Principles -->
-      <section class="section" id="principles" aria-labelledby="principles-title">
-        <div class="section-head">
-          <div>
-            <span class="tag" data-i18n="prin.eyebrow">Core UX Contract</span>
-            <h2 id="principles-title" data-i18n="prin.title">Four non-negotiable user guarantees</h2>
-            <p class="muted" data-i18n="prin.desc">Every Airedale screen prioritizes clarity of ownership, honest state reporting, and safe human control over decorative animations.</p>
-          </div>
-        </div>
+      <div class="panel technical">
+        <details id="principles">
+          <summary id="principles-title" data-i18n="prin.title">Human review and AI drafts</summary>
+          <p data-i18n="prin.desc">The original report stays separate from AI drafts and team notes. Engineers can take over and work with AI turned off.</p>
+        </details>
+        <details id="status-system">
+          <summary id="status-title" data-i18n="stat.title">Ticket and AI status</summary>
+          <p data-i18n="stat.desc">A ticket can show “Waiting for Human” while the AI task still says “Stopping”. New AI writes are blocked while Airedale waits for confirmation.</p>
+        </details>
+        <details id="architecture">
+          <summary id="arch-title" data-i18n="arch.title">Architecture and source permissions</summary>
+          <p data-i18n="arch.desc">The web app and CLI share one API. Airedale checks workspace and source permissions for each action. Jira and GitLab retain control over closing their tickets.</p>
+        </details>
+      </div>
 
-        <div class="card-grid four-col">
-          <article class="panel stack principle-card">
-            <span class="principle-num">01</span>
-            <h3 data-i18n="prin.p1Title">Always see who is next</h3>
-            <p data-i18n="prin.p1Desc">Every view clearly states who the ticket is waiting on and what actions you can take right now—no guessing if AI is stuck.</p>
-          </article>
-
-          <article class="panel stack principle-card">
-            <span class="principle-num">02</span>
-            <h3 data-i18n="prin.p2Title">Provenance at a glance</h3>
-            <p data-i18n="prin.p2Desc">Original reports, AI-generated notes, human-verified AI drafts, internal team notes, and official replies are visually distinct and never mixed.</p>
-          </article>
-
-          <article class="panel stack principle-card">
-            <span class="principle-num">03</span>
-            <h3 data-i18n="prin.p3Title">Clear on revoke, block stale writes</h3>
-            <p data-i18n="prin.p3Desc">403/404 clears sensitive view state immediately; 412 blocks stale approvals and requests a reload; uncertain states reconcile before retry.</p>
-          </article>
-
-          <article class="panel stack principle-card">
-            <span class="principle-num">04</span>
-            <h3 data-i18n="prin.p4Title">Icons plus text, never color alone</h3>
-            <p data-i18n="prin.p4Desc">Every status uses a consistent icon and explicit text—no fake progress percentages—built for WCAG 2.2 AA and forced-colors mode.</p>
-          </article>
-        </div>
-      </section>
-
-      <!-- 4b. Project-Specific: Status Vocabulary & Performance Budget -->
-      <section class="section" id="status-system" aria-labelledby="status-title">
-        <div class="section-head">
-          <div>
-            <span class="tag" data-i18n="stat.eyebrow">Status Language &amp; Quality Budget</span>
-            <h2 id="status-title" data-i18n="stat.title">Unified status vocabulary and frontend discipline</h2>
-            <p class="muted" data-i18n="stat.desc">Web, CLI, and synthetic previews share identical status symbols and semantics, verified against strict bundle budgets and multi-engine responsive tests.</p>
-          </div>
-        </div>
-
-        <div class="card-grid two-col">
-          <div class="panel stack">
-            <h3 data-i18n="stat.vocabTitle">Standard Statuses &amp; Human-Control Priority</h3>
-            <div class="vocab-group">
-              <small data-i18n="stat.grpHuman">Human Control (Displayed First)</small>
-              <div class="row">
-                <span class="tag" data-i18n="stat.h1">■ Blocked</span>
-                <span class="tag" data-i18n="stat.h2">◎ Waiting for Human</span>
-                <span class="tag" data-i18n="stat.h3">● Human Handling</span>
-                <span class="tag" data-i18n="stat.h4">Ⅱ Awaiting Claim</span>
-              </div>
-            </div>
-            <div class="vocab-group">
-              <small data-i18n="stat.grpProgress">Ticket Progress</small>
-              <div class="row">
-                <span class="tag" data-i18n="stat.p1">◷ Submitted</span>
-                <span class="tag" data-i18n="stat.p2">▷ Analyzing</span>
-                <span class="tag" data-i18n="stat.p3">✎ Needs Info</span>
-                <span class="tag" data-i18n="stat.p4">◇ Pending Review</span>
-                <span class="tag" data-i18n="stat.p5">⚙ Fixing</span>
-                <span class="tag" data-i18n="stat.p6">◇ Verifying</span>
-                <span class="tag" data-i18n="stat.p7">◎ Pending Acceptance</span>
-                <span class="tag" data-i18n="stat.p8">✓ Closed</span>
-              </div>
-            </div>
-            <div class="vocab-group">
-              <small data-i18n="stat.grpAi">AI Tasks &amp; Content Provenance</small>
-              <div class="row">
-                <span class="tag" data-i18n="stat.a1">◷ AI Queued</span>
-                <span class="tag" data-i18n="stat.a2">◫ AI Stopping</span>
-                <span class="tag" data-i18n="stat.a3">◇ Reconciling</span>
-                <span class="tag" data-i18n="stat.a4">⚠ AI Incomplete</span>
-                <span class="tag" data-i18n="stat.a5">AI Generated</span>
-                <span class="tag" data-i18n="stat.a6">AI Draft · Human Verified</span>
-                <span class="tag" data-i18n="stat.a7">AI Assisted Edit</span>
-                <span class="tag" data-i18n="stat.a8">Human Reply</span>
-              </div>
-            </div>
-          </div>
-
-          <div class="panel stack">
-            <h3 data-i18n="stat.budgetTitle">Accessibility, Breakpoints &amp; Measured Budget</h3>
-            <dl class="budget-list">
-              <div>
-                <dt data-i18n="stat.b1Label">Pre-login JS (gzip)</dt>
-                <dd><strong>47 KB</strong> <small data-i18n="stat.b1Budget">/ budget 60 KB</small></dd>
-              </div>
-              <div>
-                <dt data-i18n="stat.b2Label">Stylesheet CSS (gzip)</dt>
-                <dd><strong>2.6 KB</strong> <small data-i18n="stat.b2Budget">/ budget 5 KB</small></dd>
-              </div>
-              <div>
-                <dt data-i18n="stat.b3Label">Brand Artwork Assets</dt>
-                <dd><strong>68 KB</strong> <small data-i18n="stat.b3Budget">/ budget 100 KB</small></dd>
-              </div>
-              <div>
-                <dt data-i18n="stat.b4Label">Accessibility Target</dt>
-                <dd><strong>WCAG 2.2 AA</strong> <small data-i18n="stat.b4Detail">Focus moves to h1 on navigation; reduced-motion &amp; high-contrast ready</small></dd>
-              </div>
-              <div>
-                <dt data-i18n="stat.b5Label">Responsive Matrix</dt>
-                <dd><strong>Chromium + WebKit</strong> <small>375 / 768 / 960 / 961 / 1279 / 1280px</small></dd>
-              </div>
-            </dl>
-          </div>
-        </div>
-      </section>
-
-      <!-- 4c. Project-Specific: System Architecture & Trust Boundaries -->
-      <section class="section" id="architecture" aria-labelledby="arch-title">
-        <div class="section-head">
-          <div>
-            <span class="tag" data-i18n="arch.eyebrow">Single-Site Architecture</span>
-            <h2 id="arch-title" data-i18n="arch.title">Clear trust boundaries and module ownership</h2>
-            <p class="muted" data-i18n="arch.desc">
-              One Web app, CLI, versioned API, and primary database keep operations simple—while notifications, AI tools, and code runners stay isolated with least-privilege access.
-            </p>
-          </div>
-        </div>
-
-        <div class="arch-flow" aria-label="Airedale four-tier architecture" data-i18n-aria="arch.flowAria">
-          <div class="panel stack arch-tier">
-            <span class="tag" data-i18n="arch.t1Tag">1. Unified Entry</span>
-            <h3 data-i18n="arch.t1Title">Web · CLI · Intake MCP</h3>
-            <p data-i18n="arch.t1Desc">Shared OpenAPI 3.1 contract and authorization rules across password login, OIDC, guest single-ticket lookup, and app integrations.</p>
-          </div>
-
-          <div class="panel stack arch-tier">
-            <span class="tag" data-i18n="arch.t2Tag">2. Standard Sources</span>
-            <h3 data-i18n="arch.t2Title">Built-in · Jira · GitLab</h3>
-            <p data-i18n="arch.t2Desc">External trackers retain source truth and closure authority. Optional DMZ webhook receiver persists first before internal pull.</p>
-          </div>
-
-          <div class="panel stack arch-tier">
-            <span class="tag" data-i18n="arch.t3Tag">3. Core &amp; Data</span>
-            <h3 data-i18n="arch.t3Title">Airedale API · PostgreSQL</h3>
-            <p data-i18n="arch.t3Desc">Single Flyway V1 schema, composite org/workspace foreign keys with RLS, strong ETag optimistic locking, and idempotent receipts.</p>
-          </div>
-
-          <div class="panel stack arch-tier">
-            <span class="tag" data-i18n="arch.t4Tag">4. Isolated Runners</span>
-            <h3 data-i18n="arch.t4Title">Worker · Bridge · Runner</h3>
-            <p data-i18n="arch.t4Desc">PM, RD, Reviewer, and QA roles run within strict tool and budget limits—without main DB credentials or Docker socket mounts.</p>
-          </div>
-        </div>
-      </section>
-
-      <!-- 5. Simple Quick Start -->
       <section class="section" id="quickstart" aria-labelledby="quickstart-title">
-        <div class="section-head">
-          <div>
-            <span class="tag" data-i18n="qs.eyebrow">Quick Start</span>
-            <h2 id="quickstart-title" data-i18n="qs.title">Try Airedale in minutes</h2>
-            <p class="muted" data-i18n="qs.desc">
-              Explore the 11-screen synthetic demo right in your browser with role switching (Reporter, Engineer, Admin), or build the workspace locally from the repository.
-            </p>
-          </div>
-        </div>
-
+        <h2 id="quickstart-title" data-i18n="qs.title">Quick Start</h2>
         <div class="card-grid two-col">
           <div class="panel stack">
-            <div class="row code-head">
-              <strong data-i18n="qs.demoCardTitle">Option 1 · Browser Live Demo (No Backend Required)</strong>
-              <button type="button" class="btn copy-btn" data-copy="pnpm --filter @airedale/airedale-web build:preview" data-i18n="qs.copyBtn">Copy</button>
-            </div>
-            <p class="small-muted" data-i18n="qs.demoCardDesc">
-              Pick a synthetic identity directly on the login screen (報案人 / 工程師 / 管理者) to test intake, triage, AI review, and human takeover.
-            </p>
-            <pre><code>pnpm --filter @airedale/airedale-web build:preview</code></pre>
+            <h3 data-i18n="qs.demoCardTitle">Try it in your browser</h3>
+            <p data-i18n="qs.demoCardDesc">Choose a role on the Traditional Chinese login screen. The demo uses synthetic data and needs no account.</p>
             <div>
-              <a class="btn primary" href="./preview/preview.html" data-i18n="qs.demoCardBtn">Open Interactive Live Demo ↗</a>
+              <a class="btn primary" href="./preview/preview.html" data-i18n="qs.demoCardBtn">Live Demo ↗</a>
             </div>
           </div>
 
           <div class="panel stack">
             <div class="row code-head">
-              <strong data-i18n="qs.localCardTitle">Option 2 · Local Workspace Build &amp; Docs</strong>
+              <h3 data-i18n="qs.localCardTitle">Build locally</h3>
               <button type="button" class="btn copy-btn" data-copy="git clone https://github.com/kywk/feedback-desk.git&#10;cd feedback-desk&#10;make bootstrap &amp;&amp; make build &amp;&amp; make verify" data-i18n="qs.copyBtn">Copy</button>
             </div>
             <pre><code>git clone https://github.com/kywk/feedback-desk.git
 cd feedback-desk
 make bootstrap &amp;&amp; make build &amp;&amp; make verify</code></pre>
-            <small data-i18n-html="qs.localCardLinks">
-              Full prerequisites and deployment guides live in the repository:
-              <a href="https://github.com/kywk/feedback-desk/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a> ·
-              <a href="https://github.com/kywk/feedback-desk/blob/main/DESIGN.md" target="_blank" rel="noopener noreferrer">DESIGN.md</a> ·
-              <a href="https://github.com/kywk/feedback-desk/blob/main/docs/architecture/unified.md" target="_blank" rel="noopener noreferrer">Architecture Guide</a>
+            <small>
+              <a href="https://github.com/kywk/feedback-desk/blob/main/README.md" target="_blank" rel="noopener noreferrer" data-i18n="qs.docs">Prerequisites (README)</a>
             </small>
           </div>
         </div>

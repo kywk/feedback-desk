@@ -40,26 +40,18 @@ for (const asset of ['mark.svg', 'favicon.svg', 'login-art.webp']) {
 // 3. Build the real Vue 3 synthetic preview into <outDir>/preview with relative base
 const webDir = resolve(root, 'apps/airedale-web');
 const viteBin = resolve(webDir, 'node_modules/.bin/vite');
-const viteArgs = [
-  'build',
-  '--config',
-  'vite.preview.config.ts',
-  '--base',
-  './',
-  '--outDir',
-  previewDir,
-  '--emptyOutDir',
-];
-
-if (existsSync(viteBin)) {
-  execFileSync(viteBin, viteArgs, { cwd: webDir, stdio: 'inherit' });
-} else {
-  execFileSync(
-    'pnpm',
-    ['--filter', '@airedale/airedale-web', 'exec', 'vite', ...viteArgs],
-    { cwd: root, stdio: 'inherit' },
-  );
+function buildPreview(config, destination) {
+  const args = ['build', '--config', config, '--base', './', '--outDir', destination, '--emptyOutDir'];
+  if (existsSync(viteBin)) {
+    execFileSync(viteBin, args, { cwd: webDir, stdio: 'inherit' });
+  } else {
+    execFileSync('pnpm', ['--filter', '@airedale/airedale-web', 'exec', 'vite', ...args],
+      { cwd: root, stdio: 'inherit' });
+  }
 }
+
+buildPreview('vite.preview.config.ts', previewDir);
+buildPreview('../../scripts/site/vite.embed.mjs', resolve(outDir, 'embed'));
 
 // 4. Add preview/index.html redirect so /preview/ opens preview.html directly
 writeFileSync(

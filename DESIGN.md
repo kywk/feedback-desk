@@ -1,11 +1,11 @@
 ---
-design-version: 2.2.0
+design-version: 2.3.0
 navigation-pattern: sidebar
 ---
 
 # Airedale 介面規範
 
-本頁描述已實作的介面，足以重建同一套畫面。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。2.2.0 新增官網設計規範（中英雙語）並對齊七產品線（Airedale 含 Collie、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet）官網導覽、區塊順序與視覺語言；產品內頁設計仍延續 2.1.0。字體、間距、登入框架、共用元件、導覽版型與官網共用規範屬產品線共用，重大設計變更須同步更新所有七個關聯專案。
+本頁描述已實作的介面，足以重建同一套畫面。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。2.3.0 統一雙語官網排版與互動預覽，沿用七產品線（Airedale 含 Collie、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet）官網導覽、區塊順序與視覺語言；產品內頁設計仍延續 2.1.0。字體、間距、登入框架、共用元件、導覽版型與官網共用規範屬產品線共用，重大設計變更須同步更新所有七個關聯專案。
 
 ## 原則
 
@@ -126,36 +126,54 @@ navigation-pattern: sidebar
 
 ## 官網設計規範 / Website Design Specification
 
-### 定位與建置入口 / Scope & Build Entrypoint
+### 官網排版與預覽 / Website typography and preview
 
-- **原始碼與建置 / Source & Build**：官網原始碼位於 `site/`（`index.html`、`styles.css`、`app.js`），由 `scripts/site/build.mjs` 組裝輸出至 `_site/`，同步複製 `apps/airedale-web/src/brand/` 單一來源品牌資產（`mark.svg`、`favicon.svg`、`login-art.webp`）並將 Vue 3 合成預覽建置至 `_site/preview/preview.html`。
-- **零外部連線 / Zero External CDN**：所有字型、圖示與互動腳本皆由同源靜態檔案或系統字型堆疊（`"Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif`）提供，禁止載入外部字型或第三方 CDN 腳本。
-- **語系範圍 / Localization Scope**：官網預設以英文（`<html lang="en">`）載入，可透過頂列語言切換器（`EN` / `繁中`）即時在頁面內切換完整繁體中文（`zh-TW`）內容。雙語對齊範圍僅限專案官網與本 `DESIGN.md` 文件；核心產品介面維持原定繁體中文規範。
+官網共用規格（產品工作台及其預覽內容沿用產品規格）。Shared website rules. Product screens retain their own typography.
 
-### 頂部導覽列規範 / Top Navigation Bar (Bloodhound Model + Pointer Locale Switcher)
+- 頂列 / Header: 64px. Mark 34×34px, radius 10px, shadow `0 0 0 1.5px rgb(255 255 255 / 0.75)`, no padding, background or version badge. Brand 20px/750, gap 0.65rem.
+- 內文 / Main content: centered, max-width 1280px, 24px minimum gutter per side.
+- 字型 / Fonts: `"Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif`. Code: `ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace`. Local fonts only. Root 100% (16px default).
+- 正文 / Body: 14px/1.6, weight 400. H1: `clamp(1.75rem, 1.2rem + 2vw, 2.65rem)`/1.24, 700, tracking -0.025em. Lead: 0.98rem/1.75, 400. H2: `clamp(1.3rem, 1.05rem + 0.9vw, 1.7rem)`/1.32, 700, tracking -0.02em. H3: 16px/1.4, 700.
+- 導覽與按鈕 / Nav and actions: 14px/600. Language switch: 12px/600. Caption 12px/400. Code 13px/1.6.
+- 功能分頁 / Feature tabs: horizontal scrolling, 0.35rem gap, 44px minimum height, 0.55rem 0.95rem padding, 0.9rem/600, 3px brand underline on selection. Arrow keys, Home/End and visible focus. Synthetic data only.
 
-- **主色底與對比 / Primary Header & Contrast**：固定於頂部（`position: sticky`，高度 `64px` / `--header-height`），底色採用產品主色 `--color-brand-primary`（`#147566`）、前景文字 `#ffffff`，具細微陰影 `0 2px 12px rgb(0 0 0 / 0.14)`，焦點環為 `#ffffff`（對比度符合 WCAG 2.2 AA）。
-- **品牌識別框 / Brand Mark Separation**：因 `mark.svg` 內含同色主底，於主色導覽列左側加上白底圓角邊框（`background: #ffffff; padding: 2px; border-radius: var(--radius-md);`）確保識別清晰，後方接產品名稱與版本徽章。
-- **導覽圖示 / Leading Nav Icons**：每個主要章節連結文字前皆放置 18–20px inline SVG 線條圖示（`stroke="currentColor"`），桌面版保持單行不換行（`white-space: nowrap`）。
-- **右側控制項 / Right-Aligned Controls**：依序配置分段式語言切換器（`role="group"`、`EN` `data-locale="en"` 與 `繁中` `data-locale="zh-TW"`，含 `aria-pressed` 狀態）、`Live Demo`（導向 `./preview/preview.html`，標記 `data-nav-demo="true"`）與 `GitHub`（導向 `https://github.com/kywk/feedback-desk`）。
-- **響應式抽屜 / Responsive Drawer (`<= 960px`)**：窄螢幕顯示漢堡鈕（`#nav-toggle`，`aria-expanded` / `aria-controls`），展開高對比深色抽屜（`--color-navigation`）收納全部導覽連結、語言切換、`Live Demo` 與 `GitHub`。支援點擊連結、外部點擊與 `Escape` 關閉並將焦點還原至 `#nav-toggle`，在 `1440×900` 與 `390×844` 皆無水平溢位。
+主標、章節標題與分頁列對齊內容左緣，只有插圖有外框。範例的 `dt` 沿用 H3，`dd` 沿用正文。
 
-### 五段式區塊順序與敘事口吻 / Five-Section Order & User-Oriented Copy
+Align the headline, section titles and tabs to the content edge. Frame only the illustration. Use H3 typography for example terms and body typography for descriptions.
 
-`<main>` 內嚴格依下列五段順序編排，並以使用者情境與故事口吻撰寫，減少過深技術細節（進階設定導引至儲存庫文件）：
+### 官網範圍 / Scope
 
-1. **Hero (`#top`)**：雙欄呈現產品核心價值、使用者導向行動按鈕（`Live Demo`、`Explore UI Prototype`、`Quick Start`）、三項重點摘要（`<dl>`），以及右側品牌插畫（`login-art.webp`）與狀態生命週期條。
-2. **Core Value (`#core-value`)**：**先說明目前實務痛點，再提出 Airedale 解方**——對比分散管道與黑箱 AI 造成的等待不透明，說明單一工作區、清楚內容出處與人工可控閘門如何幫助報案人與工程師。
-3. **UI / UX Preview (`#workbench`)**：採用 Airedale 正式設計系統（深色 `--color-navigation` 側欄、64px 頂列、角色切換 `Reporter` / `Engineer` / `Admin`、清單／看板切換與五個核心分頁）提供可互動介面原型，並附直接開啟完整 `Live Demo` 的按鈕。
-4. **Project-Specific Sections (`#principles`, `#status-system`, `#architecture`)**：依序說明四大設計原則、統一狀態用語與前端效能預算，以及四層單站信任邊界架構。
-5. **Simple Quick Start (`#quickstart`)**：精簡入門指引，分為「免後端瀏覽器線上展示（`./preview/preview.html`）」與「本機建置與文件導覽」，不堆疊繁瑣維運指令。
+- `node scripts/site/build.mjs` 將 `site/` 的 HTML、CSS、JS 與 `apps/airedale-web/src/brand/` 的品牌資產組裝至 `_site/`。使用系統字型、同源圖示與腳本。
 
-### 合成資料展示與多角色登入 / Synthetic Live Demo & Role-Selector Login
+  The build combines the static site and shared brand assets in `_site/`. Use system fonts and same-origin assets without external CDNs.
+- 預設英文。初始 HTML 與英文詞典的文案、頁名、摘要、替代文字與控制項名稱須一致。`EN`／`繁中` 即時切換並記住偏好。產品與完整展示維持繁中。
 
-- **直接開啟合成展示**：所有 `Live Demo` 連結皆指向本機／Pages 建置的 `./preview/preview.html`（純前端 Vue 3 合成預覽，設定 `connect-src 'none'` 不連線外部後端）。
-- **登入頁直選角色**：預覽預設進入登入畫面（`#/login` 語意對應之預覽狀態），使用者可直接在登入卡片的「合成身分」下拉選單切換 `報案人`、`工程師`、`管理者` 並登入體驗對應權限與 11 種模擬情境，無須修改正式核心產品頁面（`apps/airedale-web/src/unified/*`）。
+  English is the default. Match the initial HTML to the English dictionary, including metadata and accessible names. Remember the locale choice. The product and full demo remain in Traditional Chinese.
 
-### 跨專案同步規範 / Cross-Project Synchronization Governance
+### 品牌頂列 / Brand navigation
 
-- 本規範屬於七個關聯產品線（**Airedale（含 Collie）、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet**）共用網站設計契約的一部分。
-- 凡涉及字體、間距、共用色彩語意、頂部導覽列結構、語言切換器、五段式區塊順序、登入框體或共用元件的重大設計變更，**必須在同一任務或對應計畫內同步檢視並更新上述七個專案的實作、各自 `DESIGN.md` 與跨解析度回歸驗證**。
+- 保留 64px 黏附頂列、主色 `#147566`、白字與白色焦點環。直接顯示 `mark.svg` 與 Airedale，不顯示版號。章節連結以 18–20px 行內 SVG 起頭。
+
+  Keep the 64px sticky teal header, white text and focus rings, unframed mark and product name without a version. Lead each single-line section link with an inline SVG.
+- 右側依序為語系按鈕組（`aria-pressed`）、Live Demo（`data-nav-demo="true"`）與 [GitHub](https://github.com/kywk/feedback-desk)。960px 以下由 `#nav-toggle` 控制深色抽屜，連結、外部點擊或 Escape 可關閉，Escape 還原焦點。
+
+  Place the locale group, Live Demo and GitHub on the right. At 960px and below, move navigation and controls into a dark drawer. Close on link activation, outside click or Escape. Escape returns focus to the toggle.
+
+### 首頁五段 / Homepage order
+
+| 錨點 / Anchor | 繁中 | English |
+| --- | --- | --- |
+| `#top` | 短標題點出誰接手，一句說明如何整合工單。主動作為線上展示，次動作為快速開始。保留右側品牌插畫。 | Name the next owner in the headline and explain the shared queue in one sentence. Pair Live Demo and Quick Start with the brand illustration. |
+| `#core-value` | 用 AD-1042 一例呈現報案內容、AI 初判與下一步，最多三點。 | Use one ticket to show the reported issue, AI analysis and next action in three short entries. |
+| `#workbench` | 五個功能分頁直接切換繁中 Vue 合成情境。切換會重置預覽，保留角色切換、清單／看板與獨立的完整展示入口。 | Five feature tabs reset the embedded Traditional Chinese Vue demo to the selected scenario. Keep role selection, list and board views and a separate full demo link. |
+| `#principles`、`#status-system`、`#architecture` | 人工審查、狀態與來源權限以原生 `details` 預設收合，直達錨點時展開對應內容。 | Use closed native disclosures for review, status and source permissions. Open the targeted disclosure on direct navigation. |
+| `#quickstart` | 分列瀏覽器體驗與本機建置，保留複製指令與文件入口。 | Separate the browser demo from local setup. Keep the copy button and documentation links. |
+
+### 合成展示與驗收 / Demo and verification
+
+- 完整展示連結統一指向 `./preview/preview.html`。Vue 3 合成預覽以 `connect-src 'none'` 限制連線，可在登入頁直選報案人、工程師或管理者。
+
+  All full demo links open the same browser-only Vue 3 preview. Choose a synthetic reporter, engineer or administrator at login.
+- 驗收雙語切換、鍵盤操作、錨點與互動預覽。1440×900、390×844 皆須無水平溢位。七產品共用樣式或導覽若有重大異動，須同步檢視各站實作、設計文件與跨解析度回歸。
+
+  Check both locales, keyboard navigation, anchors and preview controls. Prevent horizontal overflow at both sizes. Coordinate major shared style or navigation changes across all seven sites, their design guides and responsive tests.

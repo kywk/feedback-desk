@@ -1,11 +1,11 @@
 ---
-design-version: 2.3.1
+design-version: 2.3.2
 navigation-pattern: sidebar
 ---
 
 # Airedale 介面規範
 
-本頁描述已實作的介面，足以重建同一套畫面。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。2.3.1 統一雙語官網排版與互動預覽，沿用七產品線（Airedale 含 Collie、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet）官網導覽、區塊順序與視覺語言；產品內頁設計仍延續 2.1.0。字體、間距、登入框架、共用元件、導覽版型與官網共用規範屬產品線共用，重大設計變更須同步更新所有七個關聯專案。
+本頁描述已實作的介面，足以重建同一套畫面。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。2.3.2 統一雙語官網排版與互動預覽，沿用七產品線（Airedale 含 Collie、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet）官網導覽、區塊順序與視覺語言；產品內頁設計仍延續 2.1.0。字體、間距、登入框架、共用元件、導覽版型與官網共用規範屬產品線共用，重大設計變更須同步更新所有七個關聯專案。
 
 ## 原則
 
@@ -183,3 +183,8 @@ Align the headline, section titles and tabs to the content edge. Frame only the 
 - 七站共用同一份 `frame.css`，最後載入。頂列、首屏、各節（含預覽）及頁尾各使用一層 `.site-frame`，背景可滿版。以可用頁寬減 48px，上限 1280px，水平置中，不再加左右內距。1440px 時左右界為 80 / 1360，1280px 時為 24 / 1256。
 - 頂列高 64px，34px 品牌圖靠左，導覽與品牌間隔 24px，操作列靠右。低於 1280px 改為右側選單。首屏欄寬 11:9，間隔 48px，900px 以下含 900px 改單欄。產品預覽內部保留原生版型。
 - Load the identical frame.css last across all seven sites. Use one centered frame per header, hero, section, preview and footer. Cap content at 1280px with 24px minimum gutters. Align the brand left and controls right in a 64px bar. Collapse navigation below 1280px and stack the 11:9 hero at 900px or narrower. Keep product layouts inside previews.
+
+### 官網文字渲染 / Website text rendering
+
+七站沿用 Husky 的原生文字渲染。共用 frame.css 管理字型、合成字重、平滑方式、字距與行高。品牌 20px/700、字距 -0.025em，導覽和操作連結 14px/600，語系 12px/600，行高均為 1.6。導覽圖示 18px，操作列高 36px，語系按鈕高 30px。不得在個站另設字型平滑或合成策略。驗收須比對最終渲染和相同文字的筆畫。
+Use native rasterization and the shared frame.css typography across all seven sites. Check rendered glyphs and computed styles in both languages, including navigation and controls.

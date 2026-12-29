@@ -13,6 +13,9 @@ test('website typography and interactive preview', async (t) => {
   const root = resolve(process.env.SITE_DIR || '_site');
   const read = (file) => require('node:fs').readFileSync(resolve(root, file));
   const html = read('index.html').toString();
+  // Even a currently overridden html or control rule can change fallback glyphs.
+  assert.doesNotMatch(read('styles.css').toString(),
+    /(?:font-smoothing|font-synthesis(?:-[\w-]+)?|text-rendering)\s*:/i);
   const assets = ['styles.css', 'frame.css', 'app.js'].map((file) => {
     const hash = require('node:crypto').createHash('sha256').update(read(file)).digest('hex').slice(0, 12);
     return `./${file}?v=${hash}`;
@@ -50,6 +53,41 @@ test('website typography and interactive preview', async (t) => {
           assert.ok(await page.locator('#nav-toggle').evaluate(el => el.matches(':focus[aria-expanded=false]')));
           assert.ok(await page.locator('.frame-actions').isHidden());
         }
+      }
+      if (width === 1440) {
+        const rendering = await page.evaluate(() => {
+          const all = selector => [...document.querySelectorAll(selector)];
+          const github = document.querySelector('.nav-github-btn');
+          const native = getComputedStyle(document.documentElement);
+          const properties = ['text-rendering', '-webkit-font-smoothing', '-moz-osx-font-smoothing',
+            'font-synthesis-weight', 'font-synthesis-style', 'font-synthesis-small-caps'];
+          return {
+            overrides: all('body, .frame-bar a, .frame-bar span, button, input, select, textarea')
+              .filter(el => properties.some(key => getComputedStyle(el).getPropertyValue(key) !== native.getPropertyValue(key))
+                || getComputedStyle(el).fontFamily !== getComputedStyle(document.body).fontFamily)
+              .map(el => el.outerHTML),
+            github: [...github.children].map(el => el.localName),
+            after: getComputedStyle(github, '::after').content,
+            icons: all('.frame-bar a svg').map(el => {
+              const css = getComputedStyle(el);
+              return [css.width, css.height, css.margin];
+            }),
+            header: all('.frame-brand, .frame-links a, .frame-actions a, .locale-btn').map(el => {
+              const css = getComputedStyle(el);
+              return [css.fontSize, css.fontWeight, +parseFloat(css.lineHeight).toFixed(2), css.letterSpacing, el.offsetHeight];
+            }),
+          };
+        });
+        assert.deepEqual(rendering.overrides, [], locale);
+        assert.deepEqual(rendering.github, ['svg', 'span']);
+        assert.equal(rendering.after, 'none');
+        assert.deepEqual(rendering.icons, Array(7).fill(['18px', '18px', '0px']));
+        assert.deepEqual(rendering.header, [
+          ['20px', '700', 32, '-0.5px', 34],
+          ...Array(5).fill(['14px', '600', 22.4, 'normal', 40]),
+          ...Array(2).fill(['12px', '600', 19.2, 'normal', 30]),
+          ...Array(2).fill(['14px', '600', 22.4, 'normal', 36]),
+        ]);
       }
       const metrics = await page.evaluate(() => {
         const el = (s) => document.querySelector(s);

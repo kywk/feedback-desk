@@ -1,5 +1,5 @@
 /* Airedale Official Website Stylesheet
- * Grounded in DESIGN.md 2.3.1, packages/ui/src/style.css, and apps/airedale-web/src/unified/style.css.
+ * Grounded in DESIGN.md 2.3.2, packages/ui/src/style.css, and apps/airedale-web/src/unified/style.css.
  */
 
 :root {
@@ -19,7 +19,6 @@
   --radius-md: 12px;
   --radius-lg: 16px;
   --font-size-body: 14px;
-  --font-sans: "Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
   --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
 }
 
@@ -44,10 +43,9 @@ body {
   margin: 0;
   background: var(--color-background);
   color: var(--color-text-primary);
-  font: var(--font-size-body)/1.6 var(--font-sans);
-  font-variant-numeric: tabular-nums;
+  font-size: var(--font-size-body);
+  line-height: 1.6;
   overflow-wrap: anywhere;
-  -webkit-font-smoothing: antialiased;
 }
 
 h1,
@@ -246,7 +244,6 @@ button:disabled {
   justify-self: start;
   text-decoration: none;
   color: #ffffff;
-  letter-spacing: -0.02em;
   flex-shrink: 0;
   white-space: nowrap;
 }
@@ -279,30 +276,9 @@ button:disabled {
   background: rgb(255 255 255 / 0.18);
 }
 
-.frame-links a svg {
-  flex: none;
-}
-
-.locale-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border-radius: var(--radius-sm);
-  background: rgb(9 22 41 / 0.28);
-  border: 1px solid rgb(255 255 255 / 0.26);
-}
-
 .locale-btn {
-  min-height: 28px;
-  padding: 4px 10px;
-  border: 0;
-  border-radius: 6px;
   background: transparent;
   color: #ffffff;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
   cursor: pointer;
 }
 
@@ -322,16 +298,8 @@ button:disabled {
 }
 
 .nav-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 6px 12px;
   border-radius: var(--radius-sm);
-  font-size: 14px;
-  font-weight: 600;
   text-decoration: none;
-  white-space: nowrap;
   transition: background-color 140ms ease, border-color 140ms ease;
 }
 

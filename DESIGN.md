@@ -1,11 +1,11 @@
 ---
-design-version: 2.1.0
+design-version: 2.2.0
 navigation-pattern: sidebar
 ---
 
 # Airedale 介面規範
 
-本頁描述已實作的介面，足以重建同一套畫面。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。2.1.0 只改 Airedale 的換頁、登入、撤權及清單操作，未變更跨產品共用設計。字體、間距、登入框架、共用元件與導覽屬產品線共用，改動須連動所有產品。
+本頁描述已實作的介面，足以重建同一套畫面。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。2.2.0 新增官網設計規範（中英雙語）並對齊七產品線（Airedale 含 Collie、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet）官網導覽、區塊順序與視覺語言；產品內頁設計仍延續 2.1.0。字體、間距、登入框架、共用元件、導覽版型與官網共用規範屬產品線共用，重大設計變更須同步更新所有七個關聯專案。
 
 ## 原則
 
@@ -123,3 +123,39 @@ navigation-pattern: sidebar
 ## 驗收
 
 依[瀏覽器回歸](tests/e2e/README.md)以 Chromium、WebKit 驗 375、768、1280px。版型變更另驗 960、961、1279px、低高度、200% 放大、鍵盤與橫向溢位。合成畫面、實際 API 與實站結果分列。
+
+## 官網設計規範 / Website Design Specification
+
+### 定位與建置入口 / Scope & Build Entrypoint
+
+- **原始碼與建置 / Source & Build**：官網原始碼位於 `site/`（`index.html`、`styles.css`、`app.js`），由 `scripts/site/build.mjs` 組裝輸出至 `_site/`，同步複製 `apps/airedale-web/src/brand/` 單一來源品牌資產（`mark.svg`、`favicon.svg`、`login-art.webp`）並將 Vue 3 合成預覽建置至 `_site/preview/preview.html`。
+- **零外部連線 / Zero External CDN**：所有字型、圖示與互動腳本皆由同源靜態檔案或系統字型堆疊（`"Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif`）提供，禁止載入外部字型或第三方 CDN 腳本。
+- **語系範圍 / Localization Scope**：官網預設以英文（`<html lang="en">`）載入，可透過頂列語言切換器（`EN` / `繁中`）即時在頁面內切換完整繁體中文（`zh-TW`）內容。雙語對齊範圍僅限專案官網與本 `DESIGN.md` 文件；核心產品介面維持原定繁體中文規範。
+
+### 頂部導覽列規範 / Top Navigation Bar (Bloodhound Model + Pointer Locale Switcher)
+
+- **主色底與對比 / Primary Header & Contrast**：固定於頂部（`position: sticky`，高度 `64px` / `--header-height`），底色採用產品主色 `--color-brand-primary`（`#147566`）、前景文字 `#ffffff`，具細微陰影 `0 2px 12px rgb(0 0 0 / 0.14)`，焦點環為 `#ffffff`（對比度符合 WCAG 2.2 AA）。
+- **品牌識別框 / Brand Mark Separation**：因 `mark.svg` 內含同色主底，於主色導覽列左側加上白底圓角邊框（`background: #ffffff; padding: 2px; border-radius: var(--radius-md);`）確保識別清晰，後方接產品名稱與版本徽章。
+- **導覽圖示 / Leading Nav Icons**：每個主要章節連結文字前皆放置 18–20px inline SVG 線條圖示（`stroke="currentColor"`），桌面版保持單行不換行（`white-space: nowrap`）。
+- **右側控制項 / Right-Aligned Controls**：依序配置分段式語言切換器（`role="group"`、`EN` `data-locale="en"` 與 `繁中` `data-locale="zh-TW"`，含 `aria-pressed` 狀態）、`Live Demo`（導向 `./preview/preview.html`，標記 `data-nav-demo="true"`）與 `GitHub`（導向 `https://github.com/kywk/feedback-desk`）。
+- **響應式抽屜 / Responsive Drawer (`<= 960px`)**：窄螢幕顯示漢堡鈕（`#nav-toggle`，`aria-expanded` / `aria-controls`），展開高對比深色抽屜（`--color-navigation`）收納全部導覽連結、語言切換、`Live Demo` 與 `GitHub`。支援點擊連結、外部點擊與 `Escape` 關閉並將焦點還原至 `#nav-toggle`，在 `1440×900` 與 `390×844` 皆無水平溢位。
+
+### 五段式區塊順序與敘事口吻 / Five-Section Order & User-Oriented Copy
+
+`<main>` 內嚴格依下列五段順序編排，並以使用者情境與故事口吻撰寫，減少過深技術細節（進階設定導引至儲存庫文件）：
+
+1. **Hero (`#top`)**：雙欄呈現產品核心價值、使用者導向行動按鈕（`Live Demo`、`Explore UI Prototype`、`Quick Start`）、三項重點摘要（`<dl>`），以及右側品牌插畫（`login-art.webp`）與狀態生命週期條。
+2. **Core Value (`#core-value`)**：**先說明目前實務痛點，再提出 Airedale 解方**——對比分散管道與黑箱 AI 造成的等待不透明，說明單一工作區、清楚內容出處與人工可控閘門如何幫助報案人與工程師。
+3. **UI / UX Preview (`#workbench`)**：採用 Airedale 正式設計系統（深色 `--color-navigation` 側欄、64px 頂列、角色切換 `Reporter` / `Engineer` / `Admin`、清單／看板切換與五個核心分頁）提供可互動介面原型，並附直接開啟完整 `Live Demo` 的按鈕。
+4. **Project-Specific Sections (`#principles`, `#status-system`, `#architecture`)**：依序說明四大設計原則、統一狀態用語與前端效能預算，以及四層單站信任邊界架構。
+5. **Simple Quick Start (`#quickstart`)**：精簡入門指引，分為「免後端瀏覽器線上展示（`./preview/preview.html`）」與「本機建置與文件導覽」，不堆疊繁瑣維運指令。
+
+### 合成資料展示與多角色登入 / Synthetic Live Demo & Role-Selector Login
+
+- **直接開啟合成展示**：所有 `Live Demo` 連結皆指向本機／Pages 建置的 `./preview/preview.html`（純前端 Vue 3 合成預覽，設定 `connect-src 'none'` 不連線外部後端）。
+- **登入頁直選角色**：預覽預設進入登入畫面（`#/login` 語意對應之預覽狀態），使用者可直接在登入卡片的「合成身分」下拉選單切換 `報案人`、`工程師`、`管理者` 並登入體驗對應權限與 11 種模擬情境，無須修改正式核心產品頁面（`apps/airedale-web/src/unified/*`）。
+
+### 跨專案同步規範 / Cross-Project Synchronization Governance
+
+- 本規範屬於七個關聯產品線（**Airedale（含 Collie）、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet**）共用網站設計契約的一部分。
+- 凡涉及字體、間距、共用色彩語意、頂部導覽列結構、語言切換器、五段式區塊順序、登入框體或共用元件的重大設計變更，**必須在同一任務或對應計畫內同步檢視並更新上述七個專案的實作、各自 `DESIGN.md` 與跨解析度回歸驗證**。

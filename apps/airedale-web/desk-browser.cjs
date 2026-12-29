@@ -66,4 +66,21 @@ function suite(name, run) {
     })
   })
 }
-module.exports = { suite }
+async function checkPanel(page, expanded) {
+  const name = expanded ? '收合側欄' : '展開側欄'
+  const toggle = page.getByRole('button', { name, exact: true })
+  assert.equal(await toggle.getAttribute('aria-expanded'), String(expanded))
+  const x = (expanded ? 248 : 68) + 20
+  assert.deepEqual(await toggle.boundingBox(), { x, y: 14, width: 36, height: 36 })
+  const icon = toggle.locator('svg')
+  assert.deepEqual(await icon.boundingBox(), { x: x + 7, y: 21, width: 22, height: 22 })
+  for (const [key, value] of Object.entries({
+    viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.8',
+    'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true',
+  })) assert.equal(await icon.getAttribute(key), value)
+  const arrow = expanded ? 'm6-12-3 3 3 3' : 'm4-12 3 3-3 3'
+  assert.equal(await icon.locator('path').getAttribute('d'),
+    'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 3v18' + arrow)
+}
+
+module.exports = { suite, checkPanel }

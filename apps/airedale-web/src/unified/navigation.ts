@@ -1,7 +1,11 @@
-import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, type PropType } from 'vue'
+import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, type PropType } from 'vue'
 import { button, select, type Option } from './controls.ts'
 import mark from '../brand/mark.svg'
 
+const panelPaths = {
+  'panel-close': 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 3v18m6-12-3 3 3 3',
+  'panel-open': 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 3v18m4-12 3 3-3 3',
+}
 const icons = {
   首頁: 'M3 10l9-7 9 7v11h-6v-7H9v7H3z',
   我要報案: 'M12 4v16M4 12h16',
@@ -57,6 +61,7 @@ export const Sidebar = defineComponent({
     const compact = ref(preference() ? preference() === 'compact' : !wide.matches)
     const picker = ref<HTMLDialogElement>()
     const drawerOpen = ref(false)
+    const expanded = computed(() => narrow.value ? drawerOpen.value : !compact.value)
     const settings = ref<HTMLElement>()
     const settingsOpen = ref(false)
     function dismiss(event: Event) {
@@ -217,15 +222,14 @@ export const Sidebar = defineComponent({
                 ref: toggle,
                 class: 'rail-toggle',
                 'aria-label': narrow.value ? (drawerOpen.value ? '關閉側欄' : '開啟側欄') : compact.value ? '展開側欄' : '收合側欄',
-                'aria-expanded': narrow.value ? drawerOpen.value : !compact.value,
+                'aria-expanded': expanded.value,
                 onClick: switchNav,
               },
               h('svg', {
-                width: 20, height: 20, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor',
-                'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true,
+                width: 22, height: 22, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+                'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true,
               }, [
-                h('rect', { x: 3, y: 4, width: 14, height: 12, rx: 2 }),
-                h('path', { d: 'M7.5 4v12' }),
+                h('path', { d: panelPaths[expanded.value ? 'panel-close' : 'panel-open'] }),
               ]),
             ),
             h('strong', p.spaceName ?? p.space),

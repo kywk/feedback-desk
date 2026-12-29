@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict')
 const path = require('node:path')
-const { suite } = require('./desk-browser.cjs')
+const { suite, checkPanel } = require('./desk-browser.cjs')
 
 suite('共用側欄尺寸、設定權限與鍵盤', async ({ page, width }) => {
   const preview = path.resolve(__dirname, '../../local/u104-preview')
@@ -23,16 +23,8 @@ suite('共用側欄尺寸、設定權限與鍵盤', async ({ page, width }) => {
     const image = await rail.locator('.brand img').boundingBox()
     assert.deepEqual([image.width, image.height], [38, 38])
     if (!mobile) {
-      assert.equal(await toggle.getAttribute('aria-label'), compact ? '展開側欄' : '收合側欄')
-      assert.equal(await toggle.getAttribute('aria-expanded'), String(!compact))
-      assert.deepEqual(await toggle.boundingBox(), { x: size + 20, y: 14, width: 36, height: 36 })
+      await checkPanel(page, !compact)
       assert.equal((await page.locator('.bar').boundingBox()).height, 64)
-      const icon = toggle.locator('svg')
-      assert.deepEqual(await icon.boundingBox(), { x: size + 28, y: 22, width: 20, height: 20 })
-      assert.equal(await icon.getAttribute('viewBox'), '0 0 20 20')
-      assert.equal(await icon.getAttribute('stroke-width'), '1.6')
-      assert.equal(await icon.locator('rect').getAttribute('width'), '14')
-      assert.equal(await icon.locator('path').getAttribute('d'), 'M7.5 4v12')
     }
     assert.equal(await rail.locator('[aria-current=page]').getAttribute('aria-label'), '全部工單')
     await trigger.press('Enter')

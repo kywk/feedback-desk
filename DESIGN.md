@@ -1,11 +1,11 @@
 ---
-design-version: 2.3.3
+design-version: 2.3.4
 navigation-pattern: sidebar
 ---
 
 # Airedale 介面規範
 
-本頁描述已實作的介面，足以重建同一套畫面。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。2.3.2 統一雙語官網排版與互動預覽，沿用七產品線（Airedale 含 Collie、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet）官網導覽、區塊順序與視覺語言；2.3.3 更新產品側欄與設定選單。字體、間距、登入框架、共用元件、導覽版型與官網共用規範屬產品線共用，重大設計變更須同步更新所有七個關聯專案。
+本頁描述已實作的介面，足以重建同一套畫面。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。2.3.2 統一雙語官網排版與互動預覽，沿用七產品線（Airedale 含 Collie、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet）官網導覽、區塊順序與視覺語言；2.3.3 更新產品側欄與設定選單。2.3.4 恢復 Pointer 原版側欄雙態箭頭。字體、間距、登入框架、共用元件、導覽版型與官網共用規範屬產品線共用，重大設計變更須同步更新所有七個關聯專案。
 
 ## 原則
 
@@ -51,7 +51,7 @@ navigation-pattern: sidebar
 
 ### 產品側欄共用規則 / Product sidebar
 
-- 桌面頂列高 64px。收合鈕位於主內容頂列首位，距側欄右緣 20px，垂直置中。36×36px 按鈕，1px 分隔色框、8px 圓角、表面底色。沿用 Whippet 雙態同圖示，20×20px、viewBox 0 0 20 20、無填色、currentColor 1.6 圓端圓角，rect x3 y4 width14 height12 rx2，path M7.5 4v12。切換時更新可讀名稱與 aria-expanded。
+- 桌面頂列高 64px。收合鈕位於主內容頂列首位，距側欄右緣 20px，垂直置中。36×36px 按鈕，1px 分隔色框、8px 圓角、表面底色。產品與 Demo 共用 Pointer 原版雙態圖示。展開時用 `panel-close` 左箭頭，按鈕名稱「收合側欄」。收合時用 `panel-open` 右箭頭，按鈕名稱「展開側欄」。SVG 22×22px、`viewBox="0 0 24 24"`、無填色、currentColor 描邊 1.8、圓端圓角。圖示與 `aria-expanded` 同步，手機依抽屜開關狀態切換。
 - 展開寬 248px，收合寬 68px。保留品牌、主要導覽與底部功能的圖示、目前位置、鍵盤操作及可讀名稱，滑鼠或鍵盤聚焦時顯示提示。手機保留抽屜。
 - 產品品牌圖用品牌底色與側欄區隔，無常駐邊框、白底外框或外圈陰影。保留鍵盤焦點環。
 - 展開時底部功能選單彈層左右各內縮 14px（248px 側欄內為 220px），對齊觸發鈕，長內容可捲動。收合時在圖示旁開啟可讀寬度選單，限制在視窗內。支援 Escape 與外部點擊關閉。

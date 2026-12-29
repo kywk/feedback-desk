@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict')
-const { suite } = require('./desk-browser.cjs')
+const { suite, checkPanel } = require('./desk-browser.cjs')
 
 suite('登入失敗保留帳號並清除密碼，換頁保留側欄', async ({ login, tickets, page, button, width, workspace, responses, session }) => {
   let attempts = 0
@@ -14,7 +14,9 @@ suite('登入失敗保留帳號並清除密碼，換頁保留側欄', async ({ l
   assert.equal(await first, undefined)
 
   if (width > 960) {
+    await checkPanel(page, true)
     await button('收合側欄').press('Enter')
+    await checkPanel(page, false)
     await button('設定').press('Enter')
     assert.deepEqual(await page.locator('.rail-menu button').allTextContents(), ['個人設定'])
     await page.keyboard.press('Escape')

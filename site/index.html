@@ -1,145 +1,262 @@
 <!doctype html>
-<html lang="zh-Hant-TW">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta
       name="description"
-      content="Airedale 將內建報案、外部工單、AI 初判與人工審查整合在同一工作區。隨時看清現在等誰、能做什麼，並保留完整可驗證的人工流程。"
+      content="Airedale brings built-in issue intake, Jira/GitLab tickets, AI triage, and human-verified decisions into one workspace—so everyone always knows who is waiting and what comes next."
     />
     <meta name="theme-color" content="#147566" />
-    <title>Airedale｜從報案到可驗證的處理結果</title>
+    <title>Airedale — From Issue Report to Human-Verified Resolution</title>
     <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <a class="skip-link" href="#main-content">跳至主要內容</a>
+    <a class="skip-link" href="#main-content" data-i18n="a11y.skip">Skip to main content</a>
 
     <header class="site-header" id="site-header">
       <div class="header-inner">
-        <a class="site-brand" href="#top" aria-label="Airedale 首頁">
-          <img src="./assets/mark.svg" alt="" width="32" height="32" />
+        <a class="site-brand" href="#top" data-i18n-aria="nav.homeAria" aria-label="Airedale Home">
+          <img src="./assets/mark.svg" alt="" width="34" height="34" />
           <strong>Airedale</strong>
-          <span class="tag version-tag">V1.0</span>
+          <span class="version-tag">V1.0</span>
         </a>
 
-        <nav class="site-nav" aria-label="主導覽">
-          <button
-            class="menu-button"
-            type="button"
-            popovertarget="site-menu"
-            popovertargetaction="toggle"
-            aria-controls="site-menu"
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-              <path d="M4 7h16M4 12h16M4 17h16" />
-            </svg>
-            <span>選單</span>
-          </button>
+        <button
+          id="nav-toggle"
+          class="menu-button"
+          type="button"
+          aria-label="Open navigation menu"
+          data-i18n-aria="nav.menuAria"
+          aria-expanded="false"
+          aria-controls="site-nav-panel"
+        >
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <path d="M4 7h16M4 12h16M4 17h16" />
+          </svg>
+          <span data-i18n="nav.menu">Menu</span>
+        </button>
 
-          <ul id="site-menu" class="site-menu" popover="auto">
-            <li><a href="#workbench">互動介面</a></li>
-            <li><a href="#principles">設計原則</a></li>
-            <li><a href="#status-system">狀態用語</a></li>
-            <li><a href="#architecture">系統架構</a></li>
-            <li><a href="#quickstart">快速開始</a></li>
-            <li class="nav-divider" aria-hidden="true"></li>
-            <li>
-              <a class="btn primary" href="./preview/preview.html">啟動合成預覽</a>
-            </li>
-            <li>
-              <a class="btn" href="https://github.com/kywk/feedback-desk" target="_blank" rel="noopener noreferrer">GitHub</a>
-            </li>
-          </ul>
-        </nav>
+        <div class="nav-collapse" id="site-nav-panel">
+          <nav id="site-nav" class="site-nav" aria-label="Primary navigation" data-i18n-aria="nav.primaryAria">
+            <a href="#core-value">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 2 3 6v6c0 5 3.8 9.4 9 10 5.2-.6 9-5 9-10V6l-9-4Z" />
+                <path d="m9 12 2 2 4-4" />
+              </svg>
+              <span data-i18n="nav.coreValue">Core Value</span>
+            </a>
+            <a href="#workbench">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="4" width="18" height="14" rx="2" />
+                <path d="M8 21h8M12 18v3" />
+              </svg>
+              <span data-i18n="nav.workbench">Live UI</span>
+            </a>
+            <a href="#principles">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M9 11l3 3L22 4" />
+                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+              </svg>
+              <span data-i18n="nav.principles">Principles</span>
+            </a>
+            <a href="#architecture">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="3" y="3" width="7" height="7" rx="1.5" />
+                <rect x="14" y="3" width="7" height="7" rx="1.5" />
+                <rect x="8.5" y="14" width="7" height="7" rx="1.5" />
+                <path d="M6.5 10v2h11v-2M12 12v2" />
+              </svg>
+              <span data-i18n="nav.architecture">Architecture</span>
+            </a>
+            <a href="#quickstart">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="m7 8-4 4 4 4M17 8l4 4-4 4M14 4l-4 16" />
+              </svg>
+              <span data-i18n="nav.quickstart">Quick Start</span>
+            </a>
+          </nav>
+
+          <div class="header-actions">
+            <div class="locale-switch" role="group" aria-label="Language switcher" data-i18n-aria="nav.localeAria">
+              <button type="button" class="locale-btn" data-locale="en" aria-pressed="true">EN</button>
+              <button type="button" class="locale-btn" data-locale="zh-TW" aria-pressed="false">繁中</button>
+            </div>
+
+            <a class="nav-pill nav-demo-btn" href="./preview/preview.html" data-nav-demo="true">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="6 4 20 12 6 20 6 4" />
+              </svg>
+              <span data-i18n="nav.demo">Live Demo</span>
+            </a>
+
+            <a class="nav-pill nav-github-btn" href="https://github.com/kywk/feedback-desk" target="_blank" rel="noopener noreferrer">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+                <path d="M9 18c-4.51 2-5-2-7-2" />
+              </svg>
+              <span>GitHub</span>
+            </a>
+          </div>
+        </div>
       </div>
     </header>
 
-    <main id="main-content">
-      <!-- Hero: echoes Airedale .login-shell 55/45 split -->
+    <main id="main-content" tabindex="-1">
+      <!-- 1. Hero -->
       <section class="hero" id="top" aria-labelledby="hero-title">
         <div class="hero-copy stack">
-          <span class="tag">◷ 單一工作區・AI 初判・人工可驗證決策</span>
-          <h1 id="hero-title">從報案到可驗證的處理結果</h1>
-          <p class="hero-lead">
-            Airedale 將內建報案、Jira／GitLab 外部工單、AI 初判與人工審查整合在同一工作區。報案人隨時看清進度、補件或要求真人協助，工程師能追溯每次授權、證據與驗證收據；停用 AI 時，人工流程仍完整可用。
+          <span class="tag" data-i18n="hero.eyebrow">◷ Single Workspace · AI Triage · Human-Verified Decisions</span>
+          <h1 id="hero-title" data-i18n="hero.title">From issue report to human-verified resolution</h1>
+          <p class="hero-lead" data-i18n="hero.lead">
+            Airedale brings built-in issue reporting, Jira and GitLab tickets, AI triage, and human review into one calm workspace. Reporters always see who is handling their request and what is needed next, engineers trace every source and verification receipt, and manual workflows stay 100% usable even when AI is turned off.
           </p>
           <div class="row hero-actions">
             <a class="btn primary lg" href="./preview/preview.html">
-              啟動 11 畫面互動合成預覽
+              <span data-i18n="hero.ctaDemo">Launch 11-Screen Live Demo</span>
               <span aria-hidden="true">↗</span>
             </a>
-            <a class="btn lg" href="#workbench">在頁面體驗介面原型</a>
-            <a class="btn lg" href="#quickstart">本機建置指令</a>
+            <a class="btn lg" href="#workbench" data-i18n="hero.ctaPreview">Explore UI Prototype</a>
+            <a class="btn lg" href="#quickstart" data-i18n="hero.ctaQuickstart">Quick Start</a>
           </div>
-          <div class="notice" role="note">
-            <strong>V1.0 開發中：</strong>單站功能與本機整合已完成，離線包、備份復原及實站驗收持續進行中。線上合成預覽為純前端模擬，不連線外部服務，也不上傳任何檔案。
+          <dl class="hero-facts" aria-label="Key product highlights" data-i18n-aria="hero.factsAria">
+            <div>
+              <dt data-i18n="hero.fact1Label">Unified Intake</dt>
+              <dd data-i18n="hero.fact1Value">Built-in portal, Jira &amp; GitLab in one queue</dd>
+            </div>
+            <div>
+              <dt data-i18n="hero.fact2Label">Clear Provenance</dt>
+              <dd data-i18n="hero.fact2Value">Original report, AI draft &amp; human reply clearly separated</dd>
+            </div>
+            <div>
+              <dt data-i18n="hero.fact3Label">Human Control First</dt>
+              <dd data-i18n="hero.fact3Value">One-click human takeover; full manual fallback</dd>
+            </div>
+          </dl>
+          <div class="notice" role="note" data-i18n="hero.notice">
+            Online Live Demo runs strictly in your browser with synthetic data—no backend servers, no real credentials, and no file uploads.
           </div>
         </div>
 
-        <div class="hero-poster" aria-label="Airedale 品牌視覺與流程狀態預覽">
+        <div class="hero-poster" aria-label="Airedale brand illustration and lifecycle preview" data-i18n-aria="hero.posterAria">
           <img
             src="./assets/login-art.webp"
-            alt="Airedale 梗犬與工單處理流程插畫"
+            alt="Airedale terrier and issue resolution workflow illustration"
+            data-i18n-alt="hero.imgAlt"
             width="670"
             height="430"
           />
-          <div class="poster-strip" aria-label="核心處理生命週期">
-            <span class="status-chip">◷ 已受理</span>
+          <div class="poster-strip" aria-label="Core issue lifecycle" data-i18n-aria="hero.stripAria">
+            <span class="status-chip" data-i18n="hero.chip1">◷ Submitted</span>
             <span class="chip-arrow" aria-hidden="true">→</span>
-            <span class="status-chip">▷ AI 分析中</span>
+            <span class="status-chip" data-i18n="hero.chip2">▷ AI Analyzing</span>
             <span class="chip-arrow" aria-hidden="true">→</span>
-            <span class="status-chip highlight">◎ 等待人工接手</span>
+            <span class="status-chip highlight" data-i18n="hero.chip3">◎ Waiting for Human</span>
             <span class="chip-arrow" aria-hidden="true">→</span>
-            <span class="status-chip done">✓ 已結案</span>
+            <span class="status-chip done" data-i18n="hero.chip4">✓ Closed</span>
           </div>
         </div>
       </section>
 
-      <!-- Interactive Real UI/UX Showcase -->
+      <!-- 2. Core Value (Pain Points First -> Airedale Solution) -->
+      <section class="section" id="core-value" aria-labelledby="core-value-title">
+        <div class="section-head">
+          <div>
+            <span class="tag" data-i18n="core.eyebrow">Core Value</span>
+            <h2 id="core-value-title" data-i18n="core.title">Why teams outgrow scattered tickets—and how Airedale fixes it</h2>
+            <p class="muted" data-i18n="core.desc">
+              When bug reports arrive across chat, email, Jira, and GitLab, both reporters and engineers lose track of who owns the next step. Airedale replaces guesswork with transparent handoffs and verifiable evidence.
+            </p>
+          </div>
+        </div>
+
+        <div class="pain-solution-grid">
+          <article class="panel stack pain-card">
+            <div class="row">
+              <span class="tag subtle-warn" data-i18n="core.painBadge">Today's Pain Points</span>
+            </div>
+            <h3 data-i18n="core.painTitle">Lost context, opaque waiting, and risky AI shortcuts</h3>
+            <ul class="story-list">
+              <li>
+                <strong data-i18n="core.pain1Title">Reporters are left in the dark</strong>
+                <span data-i18n="core.pain1Desc">After submitting a bug, users cannot tell whether anyone saw it, what information is missing, or how to reach a real engineer when automation stalls.</span>
+              </li>
+              <li>
+                <strong data-i18n="core.pain2Title">Engineers juggle disconnected queues</strong>
+                <span data-i18n="core.pain2Desc">Internal reports, Jira issues, and GitLab tickets live in separate silos—forcing teams to copy-paste screenshots and rebuild reproduction context on every handoff.</span>
+              </li>
+              <li>
+                <strong data-i18n="core.pain3Title">Unverified AI overwrites trust</strong>
+                <span data-i18n="core.pain3Desc">Generic bots alter original bug descriptions, silently ship stale drafts after a user updates a ticket, or claim a fix succeeded without receipts.</span>
+              </li>
+            </ul>
+          </article>
+
+          <article class="panel stack solution-card">
+            <div class="row">
+              <span class="tag" data-i18n="core.solBadge">The Airedale Solution</span>
+            </div>
+            <h3 data-i18n="core.solTitle">One verified workspace where humans stay in command</h3>
+            <ul class="story-list">
+              <li>
+                <strong data-i18n="core.sol1Title">Clear ownership at every moment</strong>
+                <span data-i18n="core.sol1Desc">Every ticket explicitly shows who it is waiting on—Reporter, Engineer, Reviewer, or AI Worker—and lets reporters request human takeover in one click.</span>
+              </li>
+              <li>
+                <strong data-i18n="core.sol2Title">Built-in intake alongside Jira &amp; GitLab</strong>
+                <span data-i18n="core.sol2Desc">External trackers keep their source records while teams triage everything in one unified List or Kanban workbench without duplicating tickets.</span>
+              </li>
+              <li>
+                <strong data-i18n="core.sol3Title">Evidence-backed AI with safe human gates</strong>
+                <span data-i18n="core.sol3Desc">Original reports are immutable, AI drafts are labeled separately from human replies, high-risk fixes require review reasons, and manual ops work even if AI is disabled.</span>
+              </li>
+            </ul>
+          </article>
+        </div>
+      </section>
+
+      <!-- 3. UI / UX Preview -->
       <section class="section" id="workbench" aria-labelledby="workbench-title">
         <div class="section-head">
           <div>
-            <span class="tag">DESIGN 2.1.0 實作介面</span>
-            <h2 id="workbench-title">同一套外殼、角色權限與互動節奏</h2>
-            <p class="muted">
-              以下直接採用 Airedale 正式前端的視覺變數、深色側欄（248px／68px 收合）、64px 頂列與雙欄詳情規範。試著切換角色觀察側欄權限變化，或點擊下方分頁與清單／看板視圖。
+            <span class="tag" data-i18n="wb.eyebrow">UI / UX Preview · DESIGN 2.2.0</span>
+            <h2 id="workbench-title" data-i18n="wb.title">Experience the real shell, role views, and workflows</h2>
+            <p class="muted" data-i18n="wb.desc">
+              Built with Airedale's production tokens, dark teal-navy sidebar (248px / 68px collapsed), 64px top bar, and split detail layout. Switch roles below to see permissions adapt, or explore the five core views.
             </p>
           </div>
-          <div class="role-switcher" role="group" aria-label="切換預覽角色">
-            <span class="small-label">預覽身分：</span>
+          <div class="role-switcher" role="group" aria-label="Switch preview role" data-i18n-aria="wb.roleAria">
+            <span class="small-label" data-i18n="wb.roleLabel">Preview role:</span>
             <div class="segments">
-              <button type="button" data-role="reporter" aria-pressed="false">報案人</button>
-              <button type="button" data-role="developer" aria-pressed="true">工程師</button>
-              <button type="button" data-role="admin" aria-pressed="false">管理者</button>
+              <button type="button" data-role="reporter" aria-pressed="false" data-i18n="wb.roleReporter">Reporter</button>
+              <button type="button" data-role="developer" aria-pressed="true" data-i18n="wb.roleDeveloper">Engineer</button>
+              <button type="button" data-role="admin" aria-pressed="false" data-i18n="wb.roleAdmin">Admin</button>
             </div>
           </div>
         </div>
 
         <div class="app-frame" id="app-frame">
-          <!-- Authentic Deep Teal-Navy Sidebar (.rail) -->
-          <aside class="rail" id="demo-rail" aria-label="Airedale 範例側欄導覽">
+          <aside class="rail" id="demo-rail" aria-label="Airedale sample sidebar navigation" data-i18n-aria="wb.railAria">
             <div class="rail-brand">
               <img src="./assets/mark.svg" alt="" width="28" height="28" />
               <span class="rail-label">Airedale</span>
             </div>
             <div class="rail-context">
-              <span class="rail-ctx-label">晨光實驗室</span>
-              <span class="rail-ctx-space">工作區：星港</span>
+              <span class="rail-ctx-label" data-i18n="wb.orgName">Aurora Lab</span>
+              <span class="rail-ctx-space" data-i18n="wb.spaceName">Workspace: Starport</span>
             </div>
-            <div class="rail-groups" id="demo-rail-groups">
-              <!-- Populated and updated by app.js based on active role & screen -->
-            </div>
+            <div class="rail-groups" id="demo-rail-groups"></div>
           </aside>
 
-          <!-- Right side: 64px top bar + interactive tab panels -->
           <div class="app-body">
             <div class="bar app-bar">
               <button
                 type="button"
                 class="icon-btn"
                 id="toggle-rail-btn"
-                aria-label="收合或展開側欄"
+                aria-label="Collapse or expand sidebar"
+                data-i18n-aria="wb.toggleRailAria"
                 aria-expanded="true"
                 aria-controls="demo-rail"
               >
@@ -147,203 +264,201 @@
                   <path d="M4 6h16M4 12h16M4 18h16" />
                 </svg>
               </button>
-              <span class="bar-crumb">星港</span>
+              <span class="bar-crumb" data-i18n="wb.crumbSpace">Starport</span>
               <span class="bar-sep" aria-hidden="true">/</span>
-              <strong id="demo-page-title">全部工單</strong>
-              <span class="tag role-badge" id="demo-role-badge">工程師檢視</span>
-              <a class="btn bar-preview-link" href="./preview/preview.html">開啟完整預覽 ↗</a>
+              <strong id="demo-page-title">All Tickets</strong>
+              <span class="tag role-badge" id="demo-role-badge">Engineer View</span>
+              <a class="btn bar-preview-link" href="./preview/preview.html" data-i18n="wb.openFullDemo">Open Full Live Demo ↗</a>
             </div>
 
             <div class="demo-tabs-wrap">
-              <div class="demo-tablist" role="tablist" aria-label="Airedale 核心畫面切換">
-                <button type="button" role="tab" id="tab-desk" aria-selected="true" data-panel="panel-desk">
-                  處理工作台
+              <div class="demo-tablist" role="tablist" aria-label="Airedale core views" data-i18n-aria="wb.tabsAria">
+                <button type="button" role="tab" id="tab-desk" aria-selected="true" data-panel="panel-desk" data-i18n="wb.tabDesk">
+                  Workbench
                 </button>
-                <button type="button" role="tab" id="tab-detail" aria-selected="false" data-panel="panel-detail">
-                  詳情與對話
+                <button type="button" role="tab" id="tab-detail" aria-selected="false" data-panel="panel-detail" data-i18n="wb.tabDetail">
+                  Detail &amp; Thread
                 </button>
-                <button type="button" role="tab" id="tab-review" aria-selected="false" data-panel="panel-review">
-                  AI 分析與審查
+                <button type="button" role="tab" id="tab-review" aria-selected="false" data-panel="panel-review" data-i18n="wb.tabReview">
+                  AI Triage &amp; Review
                 </button>
-                <button type="button" role="tab" id="tab-monitor" aria-selected="false" data-panel="panel-monitor">
-                  任務監控與對帳
+                <button type="button" role="tab" id="tab-monitor" aria-selected="false" data-panel="panel-monitor" data-i18n="wb.tabMonitor">
+                  Task Monitor
                 </button>
-                <button type="button" role="tab" id="tab-intake" aria-selected="false" data-panel="panel-intake">
-                  零門檻報案
+                <button type="button" role="tab" id="tab-intake" aria-selected="false" data-panel="panel-intake" data-i18n="wb.tabIntake">
+                  Direct Intake
                 </button>
               </div>
             </div>
 
             <div class="demo-panels">
-              <!-- Panel 1: Workbench (List / Kanban toggle) -->
+              <!-- Panel 1: Workbench -->
               <div class="demo-panel" role="tabpanel" id="panel-desk" aria-labelledby="tab-desk" tabindex="0">
                 <div class="demo-panel-inner stack">
                   <div class="row filters">
                     <div class="filter-pills">
-                      <span class="tag">來源：全部（內建／Jira／GitLab）</span>
-                      <span class="small-muted">每頁 50 筆・篩選在清單與看板間保留</span>
+                      <span class="tag" data-i18n="wb.filterSource">Source: All (Built-in / Jira / GitLab)</span>
+                      <span class="small-muted" data-i18n="wb.filterHint">50 items/page · Filters preserved across List &amp; Board</span>
                     </div>
-                    <div class="segments" role="group" aria-label="切換檢視模式">
-                      <button type="button" id="view-list-btn" aria-pressed="true">清單</button>
-                      <button type="button" id="view-board-btn" aria-pressed="false">看板</button>
+                    <div class="segments" role="group" aria-label="Switch view mode" data-i18n-aria="wb.viewModeAria">
+                      <button type="button" id="view-list-btn" aria-pressed="true" data-i18n="wb.viewList">List</button>
+                      <button type="button" id="view-board-btn" aria-pressed="false" data-i18n="wb.viewBoard">Board</button>
                     </div>
                   </div>
 
-                  <!-- List view -->
                   <div class="stack" id="desk-list-view">
                     <button type="button" class="ticket" data-open-detail="T-1042">
                       <span class="ticket-id">
-                        <span class="unread-dot" role="img" aria-label="未讀" title="未讀"></span>
+                        <span class="unread-dot" role="img" aria-label="Unread" title="Unread" data-i18n-aria="wb.unread" data-i18n-title="wb.unread"></span>
                         <strong>AD-1042</strong>
                       </span>
                       <span class="ticket-title">
-                        <strong>結帳頁套用折扣碼後金額未即時重算</strong>
-                        <small>等待對象：工程師（高風險方案待審查）</small>
+                        <strong data-i18n="wb.t1042Title">Checkout total does not recalculate after promo code</strong>
+                        <small data-i18n="wb.t1042Sub">Waiting on: Engineer (high-risk fix awaiting review)</small>
                       </span>
-                      <span class="tag">◎ 等待人工接手</span>
-                      <span class="ticket-meta">內建報案<br /><small>2026/12/29 02:18</small></span>
+                      <span class="tag" data-i18n="wb.t1042Status">◎ Waiting for Human</span>
+                      <span class="ticket-meta" data-i18n-html="wb.t1042Meta">Built-in<br /><small>2026/12/29 02:18</small></span>
                     </button>
 
                     <button type="button" class="ticket" data-open-detail="T-1041">
                       <span class="ticket-id"><strong>AD-1041</strong></span>
                       <span class="ticket-title">
-                        <strong>匯出報表含全形括號時 CSV 欄位錯位</strong>
-                        <small>等待對象：AI 初判與程式庫查證</small>
+                        <strong data-i18n="wb.t1041Title">CSV export shifts columns on full-width parentheses</strong>
+                        <small data-i18n="wb.t1041Sub">Waiting on: AI triage &amp; repository verification</small>
                       </span>
-                      <span class="tag">▷ 分析中</span>
-                      <span class="ticket-meta">GitLab #814<br /><small>2026/12/29 01:45</small></span>
+                      <span class="tag" data-i18n="wb.t1041Status">▷ Analyzing</span>
+                      <span class="ticket-meta" data-i18n-html="wb.t1041Meta">GitLab #814<br /><small>2026/12/29 01:45</small></span>
                     </button>
 
                     <button type="button" class="ticket" data-open-detail="T-1039">
                       <span class="ticket-id">
-                        <span class="unread-dot" role="img" aria-label="未讀" title="未讀"></span>
+                        <span class="unread-dot" role="img" aria-label="Unread" title="Unread" data-i18n-aria="wb.unread" data-i18n-title="wb.unread"></span>
                         <strong>AD-1039</strong>
                       </span>
                       <span class="ticket-title">
-                        <strong>SSO 登入後切換組織未更新工作區權限</strong>
-                        <small>等待對象：報案人補件（重現時間與瀏覽器版本）</small>
+                        <strong data-i18n="wb.t1039Title">Switching org after SSO login keeps stale workspace roles</strong>
+                        <small data-i18n="wb.t1039Sub">Waiting on: Reporter info (timestamp &amp; browser version)</small>
                       </span>
-                      <span class="tag">✎ 待補件</span>
-                      <span class="ticket-meta">Jira CORE-219<br /><small>2026/12/28 23:10</small></span>
+                      <span class="tag" data-i18n="wb.t1039Status">✎ Needs Info</span>
+                      <span class="ticket-meta" data-i18n-html="wb.t1039Meta">Jira CORE-219<br /><small>2026/12/28 23:10</small></span>
                     </button>
 
                     <button type="button" class="ticket" data-open-detail="T-1035">
                       <span class="ticket-id"><strong>AD-1035</strong></span>
                       <span class="ticket-title">
-                        <strong>批次匯入附件超過 32 MiB 應於送出前提示</strong>
-                        <small>等待對象：報案人確認解決（已部署 v1.4.2）</small>
+                        <strong data-i18n="wb.t1035Title">Warn before upload when batch attachment exceeds 32 MiB</strong>
+                        <small data-i18n="wb.t1035Sub">Waiting on: Reporter confirmation (deployed in v1.4.2)</small>
                       </span>
-                      <span class="tag">◎ 待驗收</span>
-                      <span class="ticket-meta">內建報案<br /><small>2026/12/28 18:04</small></span>
+                      <span class="tag" data-i18n="wb.t1035Status">◎ Pending Acceptance</span>
+                      <span class="ticket-meta" data-i18n-html="wb.t1035Meta">Built-in<br /><small>2026/12/28 18:04</small></span>
                     </button>
                   </div>
 
-                  <!-- Kanban view -->
                   <div class="board" id="desk-board-view" hidden>
                     <div class="board-col stack">
                       <div class="row board-col-head">
-                        <strong>待處理</strong>
+                        <strong data-i18n="wb.colTodo">To Do</strong>
                         <span class="tag">1</span>
                       </div>
                       <button type="button" class="ticket" data-open-detail="T-1042">
-                        <strong>AD-1042 結帳折扣碼未重算</strong>
-                        <span class="tag">◎ 等待人工接手</span>
-                        <small>內建報案・2026/12/29 02:18</small>
+                        <strong data-i18n="wb.b1042">AD-1042 Promo total not updated</strong>
+                        <span class="tag subtle-warn" data-i18n="wb.b1042Tag">High Risk · v4</span>
+                        <small data-i18n="wb.b1042Meta">Built-in · 2026/12/29 02:18</small>
                       </button>
                     </div>
                     <div class="board-col stack">
                       <div class="row board-col-head">
-                        <strong>處理中</strong>
+                        <strong data-i18n="wb.colProgress">In Progress</strong>
                         <span class="tag">1</span>
                       </div>
                       <button type="button" class="ticket" data-open-detail="T-1041">
-                        <strong>AD-1041 CSV 欄位錯位</strong>
-                        <span class="tag">▷ 分析中</span>
-                        <small>GitLab #814・2026/12/29 01:45</small>
+                        <strong data-i18n="wb.b1041">AD-1041 CSV column shift</strong>
+                        <span class="tag" data-i18n="wb.t1041Status">▷ Analyzing</span>
+                        <small data-i18n="wb.b1041Meta">GitLab #814 · 2026/12/29 01:45</small>
                       </button>
                     </div>
                     <div class="board-col stack">
                       <div class="row board-col-head">
-                        <strong>等待回覆</strong>
+                        <strong data-i18n="wb.colWait">Waiting Reply</strong>
                         <span class="tag">1</span>
                       </div>
                       <button type="button" class="ticket" data-open-detail="T-1039">
-                        <strong>AD-1039 SSO 切換組織權限</strong>
-                        <span class="tag">✎ 待補件</span>
-                        <small>Jira CORE-219・2026/12/28 23:10</small>
+                        <strong data-i18n="wb.b1039">AD-1039 SSO org role switch</strong>
+                        <span class="tag" data-i18n="wb.t1039Status">✎ Needs Info</span>
+                        <small data-i18n="wb.b1039Meta">Jira CORE-219 · 2026/12/28 23:10</small>
                       </button>
                     </div>
                     <div class="board-col stack">
                       <div class="row board-col-head">
-                        <strong>已完成／待驗收</strong>
+                        <strong data-i18n="wb.colDone">Done / Acceptance</strong>
                         <span class="tag">1</span>
                       </div>
                       <button type="button" class="ticket" data-open-detail="T-1035">
-                        <strong>AD-1035 附件上限提示</strong>
-                        <span class="tag">◎ 待驗收</span>
-                        <small>內建報案・2026/12/28 18:04</small>
+                        <strong data-i18n="wb.b1035">AD-1035 32 MiB size warning</strong>
+                        <span class="tag" data-i18n="wb.t1035Status">◎ Pending Acceptance</span>
+                        <small data-i18n="wb.b1035Meta">Built-in · 2026/12/28 18:04</small>
                       </button>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- Panel 2: Detail & Conversation (.split) -->
+              <!-- Panel 2: Detail & Conversation -->
               <div class="demo-panel" role="tabpanel" id="panel-detail" aria-labelledby="tab-detail" hidden="until-found">
                 <div class="demo-panel-inner split">
                   <div class="stack">
                     <div class="row detail-title-row">
-                      <strong>AD-1042 結帳頁套用折扣碼後金額未即時重算</strong>
-                      <span class="tag">◎ 等待人工接手</span>
-                      <span class="tag subtle-warn">◫ AI 停止中</span>
+                      <strong data-i18n="wb.detailTitle">AD-1042 Checkout total does not recalculate after promo code</strong>
+                      <span class="tag" data-i18n="wb.t1042Status">◎ Waiting for Human</span>
+                      <span class="tag subtle-warn" data-i18n="wb.aiStopping">◫ AI Stopping</span>
                     </div>
 
                     <div class="waiting-banner">
-                      <strong>現在等待：工程師接手確認</strong>
-                      <p>報案人已點擊「要求真人協助」，系統先阻擋 AI 寫入並等待停止收據，確認後才可交回自動化。</p>
+                      <strong data-i18n="wb.waitBannerTitle">Currently waiting on: Engineer takeover confirmation</strong>
+                      <p data-i18n="wb.waitBannerDesc">The reporter clicked "Request Human Help". Airedale blocks AI writes immediately and waits for a stop receipt before any automation can resume.</p>
                     </div>
 
                     <article class="msg-card">
                       <div class="row msg-head">
-                        <strong>報案原文（不可覆寫）</strong>
-                        <span class="tag">報案人</span>
+                        <strong data-i18n="wb.origLabel">Original Report (Immutable)</strong>
+                        <span class="tag" data-i18n="wb.roleReporter">Reporter</span>
                         <small>2026/12/29 01:52</small>
                       </div>
-                      <p>輸入周年慶折扣碼 VIP2026 後，頁面顯示「套用成功」，但右下角應付總額仍維持原價，重新整理才更新。</p>
+                      <p data-i18n="wb.origBody">After entering promo code VIP2026, the banner says "Applied", but the payable total stays at full price until I reload the page.</p>
                     </article>
 
                     <article class="msg-card">
                       <div class="row msg-head">
-                        <strong>初步查證與回覆草稿</strong>
-                        <span class="tag">AI 草擬・人工確認</span>
+                        <strong data-i18n="wb.aiDraftLabel">Initial Verification &amp; Reply Draft</strong>
+                        <span class="tag" data-i18n="wb.aiConfirmedTag">AI Draft · Human Verified</span>
                         <small>2026/12/29 02:01</small>
                       </div>
-                      <p>已比對 checkout-web 專案 <code>pricing-store.ts</code>，折扣計算未在非同步驗證回傳後觸發摘要重繪。已附上重現測試與建議補丁，請工程師審查後發布。</p>
+                      <p data-i18n-html="wb.aiDraftBody">Checked <code>pricing-store.ts</code> in checkout-web: the async promo callback skips recalculating the summary. Reproduction test and patch suggestion are attached for engineer review.</p>
                     </article>
 
-                    <aside class="draft-card" aria-label="團隊內部草稿">
+                    <aside class="draft-card" aria-label="Internal team note" data-i18n-aria="wb.teamNoteAria">
                       <div class="row msg-head">
-                        <strong>團隊內部草稿（報案人不可見）</strong>
-                        <span class="tag">人工回覆</span>
+                        <strong data-i18n="wb.teamNoteTitle">Internal Team Draft (Hidden from Reporter)</strong>
+                        <span class="tag" data-i18n="wb.humanReplyTag">Human Reply</span>
                       </div>
-                      <p>此折扣邏輯涉及促銷疊加規則，先由資深工程師核對計費邊界，確認無副作用再發布公開回覆。</p>
+                      <p data-i18n="wb.teamNoteBody">This touches stacked promotion rules. Have a senior engineer verify billing edge cases before publishing the response.</p>
                     </aside>
                   </div>
 
                   <div class="panel stack detail-aside">
-                    <strong>進度與責任</strong>
+                    <strong data-i18n="wb.asideTitle">Progress &amp; Ownership</strong>
                     <dl class="meta-dl">
-                      <dt>人工控制</dt>
-                      <dd>◎ 等待人工接手（v4）</dd>
-                      <dt>AI 任務</dt>
-                      <dd>◫ AI 停止中（待收據）</dd>
-                      <dt>來源系統</dt>
-                      <dd>內建報案（唯一原單）</dd>
-                      <dt>強 ETag</dt>
+                      <dt data-i18n="wb.asideCtrlLabel">Human Control</dt>
+                      <dd data-i18n="wb.asideCtrlVal">◎ Waiting for Human (v4)</dd>
+                      <dt data-i18n="wb.asideAiLabel">AI Task</dt>
+                      <dd data-i18n="wb.asideAiVal">◫ AI Stopping (awaiting receipt)</dd>
+                      <dt data-i18n="wb.asideSrcLabel">Source System</dt>
+                      <dd data-i18n="wb.asideSrcVal">Built-in Intake (Single Origin)</dd>
+                      <dt data-i18n="wb.asideEtagLabel">Strong ETag</dt>
                       <dd><code>"w/ad-1042-r4"</code></dd>
                     </dl>
-                    <div class="notice">
-                      版本衝突（412）時會自動封鎖舊寫入並要求重讀，避免以過期核准覆寫新補件。
+                    <div class="notice" data-i18n="wb.asideNotice">
+                      On version mismatch (412), stale writes are blocked and the UI requires a fresh reload before any approval can apply.
                     </div>
                   </div>
                 </div>
@@ -354,51 +469,51 @@
                 <div class="demo-panel-inner split">
                   <div class="stack">
                     <div class="row detail-title-row">
-                      <strong>方案審查：checkout-web 折扣摘要重算修正</strong>
-                      <span class="tag">◇ 待審查</span>
-                      <span class="tag subtle-warn">高風險：禁止快速核准</span>
+                      <strong data-i18n="wb.revTitle">Proposal Review: checkout-web summary recalculation fix</strong>
+                      <span class="tag" data-i18n="wb.revStatus">◇ Pending Review</span>
+                      <span class="tag subtle-warn" data-i18n="wb.revHighRisk">High Risk: Quick-Approve Disabled</span>
                     </div>
 
-                    <div class="score-grid" aria-label="五項分析評分">
+                    <div class="score-grid" aria-label="Five-axis analysis summary" data-i18n-aria="wb.scoreAria">
                       <div class="score-item">
-                        <small>問題定位</small>
+                        <small data-i18n="wb.sc1">Root Cause</small>
                         <strong>4.6 / 5</strong>
                       </div>
                       <div class="score-item">
-                        <small>證據完整度</small>
+                        <small data-i18n="wb.sc2">Evidence</small>
                         <strong>4.2 / 5</strong>
                       </div>
                       <div class="score-item">
-                        <small>測試覆蓋</small>
+                        <small data-i18n="wb.sc3">Test Coverage</small>
                         <strong>4.5 / 5</strong>
                       </div>
                       <div class="score-item">
-                        <small>風險邊界</small>
-                        <strong>高（計費模組）</strong>
+                        <small data-i18n="wb.sc4">Risk Scope</small>
+                        <strong data-i18n="wb.sc4Val">High (Billing)</strong>
                       </div>
                       <div class="score-item">
-                        <small>知識引用</small>
-                        <strong>2 筆已確認案例</strong>
+                        <small data-i18n="wb.sc5">Citations</small>
+                        <strong data-i18n="wb.sc5Val">2 Verified Cases</strong>
                       </div>
                     </div>
 
                     <article class="msg-card stack">
-                      <strong>程式庫與基底版本基準</strong>
-                      <p><code>checkout-web @ main (9dc2c1c)</code>・僅允許於隔離執行器建立 MR，人工保有合併與部署權。</p>
-                      <small>缺證檢查：需確認多幣別四捨五入測試是否包含在本次變更。</small>
+                      <strong data-i18n="wb.repoBaseTitle">Repository &amp; Base Commit</strong>
+                      <p data-i18n-html="wb.repoBaseBody"><code>checkout-web @ main (9dc2c1c)</code> · Isolated runner may open an MR only; humans keep merge and deploy authority.</p>
+                      <small data-i18n="wb.repoBaseGap">Missing evidence check: confirm multi-currency rounding tests are included.</small>
                     </article>
                   </div>
 
                   <div class="panel stack detail-aside">
-                    <strong>審查閘門</strong>
-                    <p class="small-muted">高風險方案須展開證據、核對輸入版本與政策，並填寫審查理由，不可一鍵略過。</p>
+                    <strong data-i18n="wb.gateTitle">Review Gate</strong>
+                    <p class="small-muted" data-i18n="wb.gateDesc">High-risk proposals require inspecting evidence, confirming input revision, and entering a review rationale.</p>
                     <div class="stack">
-                      <span class="tag">✓ 已核對最新輸入版本</span>
-                      <span class="tag">✓ 僅記錄決策，不自動部署</span>
+                      <span class="tag" data-i18n="wb.gateCheck1">✓ Latest input revision verified</span>
+                      <span class="tag" data-i18n="wb.gateCheck2">✓ Records decision only; no auto-deploy</span>
                     </div>
                     <div class="row">
-                      <button type="button" class="btn primary" disabled title="須先於正式工作台展開證據並填寫理由">核准方案</button>
-                      <button type="button" class="btn" id="demo-reject-btn">模擬退回補證</button>
+                      <button type="button" class="btn primary" disabled title="Requires evidence inspection and rationale in full app" data-i18n="wb.approveBtn" data-i18n-title="wb.approveTitle">Approve Proposal</button>
+                      <button type="button" class="btn" id="demo-reject-btn" data-i18n="wb.rejectBtn">Simulate Send Back</button>
                     </div>
                     <p class="small-muted" id="demo-review-feedback" role="status" aria-live="polite"></p>
                   </div>
@@ -409,67 +524,67 @@
               <div class="demo-panel" role="tabpanel" id="panel-monitor" aria-labelledby="tab-monitor" hidden="until-found">
                 <div class="demo-panel-inner stack">
                   <div class="row detail-title-row">
-                    <strong>平行 AI 任務與對帳狀態</strong>
-                    <small>沒有派工、執行確認或停止收據時，一律顯示待確認或待對帳，不推定完成。</small>
+                    <strong data-i18n="wb.monTitle">Parallel AI Tasks &amp; Reconciliation</strong>
+                    <small data-i18n="wb.monDesc">Without dispatch, execution confirmation, or a stop receipt, Airedale shows Pending or Reconciling—never guessed completion.</small>
                   </div>
 
                   <div class="monitor-list stack">
                     <div class="monitor-row">
                       <div>
-                        <strong>AD-1041・RD 程式庫查證</strong>
-                        <small>租約有效・來源：Rudy 內網代理・模型成本：$0.14</small>
+                        <strong data-i18n="wb.mon1Title">AD-1041 · RD Repository Verification</strong>
+                        <small data-i18n="wb.mon1Sub">Lease active · Runner: Internal Agent · Model cost: $0.14</small>
                       </div>
-                      <span class="tag">▷ AI 分析中</span>
-                      <button type="button" class="btn" disabled>執行中</button>
+                      <span class="tag" data-i18n="wb.mon1Status">▷ AI Analyzing</span>
+                      <button type="button" class="btn" disabled data-i18n="wb.mon1Btn">Running</button>
                     </div>
 
                     <div class="monitor-row">
                       <div>
-                        <strong>AD-1042・PM 回覆草擬</strong>
-                        <small>已發送停止訊號，等待執行端回傳停止收據</small>
+                        <strong data-i18n="wb.mon2Title">AD-1042 · PM Reply Draft</strong>
+                        <small data-i18n="wb.mon2Sub">Stop signal sent; awaiting stop receipt from worker</small>
                       </div>
-                      <span class="tag subtle-warn">◇ 待對帳</span>
-                      <button type="button" class="btn" disabled title="待對帳狀態禁止盲目重送">禁止重試</button>
+                      <span class="tag subtle-warn" data-i18n="wb.mon2Status">◇ Reconciling</span>
+                      <button type="button" class="btn" disabled title="Retry blocked while reconciling" data-i18n="wb.mon2Btn" data-i18n-title="wb.mon2BtnTitle">Retry Blocked</button>
                     </div>
 
                     <div class="monitor-row">
                       <div>
-                        <strong>AD-1038・QA 驗證證據核對</strong>
-                        <small>外部實例未回報計費・標示成本未知（不估算虛構數字）</small>
+                        <strong data-i18n="wb.mon3Title">AD-1038 · QA Evidence Check</strong>
+                        <small data-i18n="wb.mon3Sub">External runner did not report billing · Marked Cost Unknown (no fabricated estimate)</small>
                       </div>
-                      <span class="tag">✓ AI 分析完成</span>
-                      <span class="small-muted">成本未知</span>
+                      <span class="tag" data-i18n="wb.mon3Status">✓ AI Complete</span>
+                      <span class="small-muted" data-i18n="wb.mon3Cost">Cost Unknown</span>
                     </div>
                   </div>
                 </div>
               </div>
 
-              <!-- Panel 5: Public / Direct Intake -->
+              <!-- Panel 5: Direct Intake -->
               <div class="demo-panel" role="tabpanel" id="panel-intake" aria-labelledby="tab-intake" hidden="until-found">
                 <div class="demo-panel-inner split">
                   <div class="panel stack">
-                    <strong>我要報案（只需標題與問題描述）</strong>
+                    <strong data-i18n="wb.inTitle">Submit Issue (Title &amp; Description Only)</strong>
                     <label>
-                      標題
-                      <input type="text" value="結帳頁套用折扣碼後金額未即時重算" readonly />
+                      <span data-i18n="wb.inFieldSummary">Summary</span>
+                      <input type="text" value="Checkout total does not recalculate after promo code" data-i18n-value="wb.inValSummary" readonly />
                     </label>
                     <label>
-                      問題描述
-                      <textarea rows="3" readonly>輸入周年慶折扣碼 VIP2026 後顯示套用成功，但應付總額未即時更新，重新整理後才顯示正確金額。</textarea>
+                      <span data-i18n="wb.inFieldDesc">Description</span>
+                      <textarea rows="3" data-i18n-value="wb.inValDesc" readonly>After applying VIP2026, the UI says Applied, yet the payable total stays unchanged until page reload.</textarea>
                     </label>
                     <div class="drop">
-                      <strong>附件區（支援貼圖、拖放、選檔，單檔 32 MiB）</strong>
-                      <small>已附檔：checkout-discount-bug.png（縮圖延遲載入，鍵盤左右鍵切換預覽）</small>
+                      <strong data-i18n="wb.inDropTitle">Attachments (Paste, Drag &amp; Drop, or Pick · Max 32 MiB/file)</strong>
+                      <small data-i18n="wb.inDropFile">Attached: checkout-discount-bug.png (lazy thumbnails, Left/Right key preview)</small>
                     </div>
                   </div>
 
                   <div class="panel stack detail-aside">
-                    <strong>安全與冪等保障</strong>
+                    <strong data-i18n="wb.inSafeTitle">Safety &amp; Idempotency Guarantees</strong>
                     <ul class="check-list">
-                      <li>同一表單重送沿用冪等鍵，只取回原單號與原收據。</li>
-                      <li>公開報案僅於首次收據顯示限單憑證，絕不放進網址或日誌。</li>
-                      <li>「再報一單」自動清空欄位與附件並換發新金鑰。</li>
-                      <li>公開入口不含任何內部導覽或他案資訊。</li>
+                      <li data-i18n="wb.inSafe1">Resubmitting the same form reuses the idempotency key and returns the existing ticket ID.</li>
+                      <li data-i18n="wb.inSafe2">Public intake shows the single-ticket lookup token once on receipt—never in URLs or logs.</li>
+                      <li data-i18n="wb.inSafe3">"Report Another" resets fields, attachments, and generates a fresh key automatically.</li>
+                      <li data-i18n="wb.inSafe4">Public portal exposes zero internal navigation or other teams' tickets.</li>
                     </ul>
                   </div>
                 </div>
@@ -479,114 +594,114 @@
         </div>
       </section>
 
-      <!-- Four Core UX Principles -->
+      <!-- 4a. Project-Specific: Design Principles -->
       <section class="section" id="principles" aria-labelledby="principles-title">
         <div class="section-head">
           <div>
-            <span class="tag">核心互動契約</span>
-            <h2 id="principles-title">四大不可妥協的設計原則</h2>
-            <p class="muted">Airedale 的每個畫面都以「權限安全、狀態誠實、人工可控」為第一優先，而非炫技動畫。</p>
+            <span class="tag" data-i18n="prin.eyebrow">Core UX Contract</span>
+            <h2 id="principles-title" data-i18n="prin.title">Four non-negotiable user guarantees</h2>
+            <p class="muted" data-i18n="prin.desc">Every Airedale screen prioritizes clarity of ownership, honest state reporting, and safe human control over decorative animations.</p>
           </div>
         </div>
 
         <div class="card-grid four-col">
           <article class="panel stack principle-card">
             <span class="principle-num">01</span>
-            <h3>隨時看清等誰與下一步</h3>
-            <p>任何時候都明確呈現「現在等誰、我能做什麼」，不讓報案人或工程師猜測 AI 是否卡住。</p>
+            <h3 data-i18n="prin.p1Title">Always see who is next</h3>
+            <p data-i18n="prin.p1Desc">Every view clearly states who the ticket is waiting on and what actions you can take right now—no guessing if AI is stuck.</p>
           </article>
 
           <article class="panel stack principle-card">
             <span class="principle-num">02</span>
-            <h3>內容出處一眼可分</h3>
-            <p>報案原文、AI 產生、AI 草擬・人工確認、團隊內部草稿與正式人工回覆清楚區隔，原文絕不被覆蓋。</p>
+            <h3 data-i18n="prin.p2Title">Provenance at a glance</h3>
+            <p data-i18n="prin.p2Desc">Original reports, AI-generated notes, human-verified AI drafts, internal team notes, and official replies are visually distinct and never mixed.</p>
           </article>
 
           <article class="panel stack principle-card">
             <span class="principle-num">03</span>
-            <h3>失權即清空、過期即封鎖</h3>
-            <p>403／404 立刻清空案件並聚焦說明；412 封鎖舊寫入要求重讀；結果不明先對帳，禁止盲目重送。</p>
+            <h3 data-i18n="prin.p3Title">Clear on revoke, block stale writes</h3>
+            <p data-i18n="prin.p3Desc">403/404 clears sensitive view state immediately; 412 blocks stale approvals and requests a reload; uncertain states reconcile before retry.</p>
           </article>
 
           <article class="panel stack principle-card">
             <span class="principle-num">04</span>
-            <h3>圖示加文字，不靠顏色</h3>
-            <p>狀態一律使用固定符號加明確中文詞彙，不使用虛構進度百分比，完整支援 WCAG 2.2 AA 與強制色彩模式。</p>
+            <h3 data-i18n="prin.p4Title">Icons plus text, never color alone</h3>
+            <p data-i18n="prin.p4Desc">Every status uses a consistent icon and explicit text—no fake progress percentages—built for WCAG 2.2 AA and forced-colors mode.</p>
           </article>
         </div>
       </section>
 
-      <!-- Status Vocabulary & Performance Budget -->
+      <!-- 4b. Project-Specific: Status Vocabulary & Performance Budget -->
       <section class="section" id="status-system" aria-labelledby="status-title">
         <div class="section-head">
           <div>
-            <span class="tag">介面語言與品質預算</span>
-            <h2 id="status-title">統一狀態用語與前端效能紀律</h2>
-            <p class="muted">全站 Web、CLI 與預覽共用一致的符號與語意，並以嚴格的壓縮體積與跨引擎響應式測試把關。</p>
+            <span class="tag" data-i18n="stat.eyebrow">Status Language &amp; Quality Budget</span>
+            <h2 id="status-title" data-i18n="stat.title">Unified status vocabulary and frontend discipline</h2>
+            <p class="muted" data-i18n="stat.desc">Web, CLI, and synthetic previews share identical status symbols and semantics, verified against strict bundle budgets and multi-engine responsive tests.</p>
           </div>
         </div>
 
         <div class="card-grid two-col">
           <div class="panel stack">
-            <h3>標準狀態與人工控制優先序</h3>
+            <h3 data-i18n="stat.vocabTitle">Standard Statuses &amp; Human-Control Priority</h3>
             <div class="vocab-group">
-              <small>人工控制（優先顯示）</small>
+              <small data-i18n="stat.grpHuman">Human Control (Displayed First)</small>
               <div class="row">
-                <span class="tag">■ 已封鎖</span>
-                <span class="tag">◎ 等待人工接手</span>
-                <span class="tag">● 人工處理中</span>
-                <span class="tag">Ⅱ 等待人工接單</span>
+                <span class="tag" data-i18n="stat.h1">■ Blocked</span>
+                <span class="tag" data-i18n="stat.h2">◎ Waiting for Human</span>
+                <span class="tag" data-i18n="stat.h3">● Human Handling</span>
+                <span class="tag" data-i18n="stat.h4">Ⅱ Awaiting Claim</span>
               </div>
             </div>
             <div class="vocab-group">
-              <small>案件進度</small>
+              <small data-i18n="stat.grpProgress">Ticket Progress</small>
               <div class="row">
-                <span class="tag">◷ 已受理</span>
-                <span class="tag">▷ 分析中</span>
-                <span class="tag">✎ 待補件</span>
-                <span class="tag">◇ 待審查</span>
-                <span class="tag">⚙ 修復中</span>
-                <span class="tag">◇ 驗證中</span>
-                <span class="tag">◎ 待驗收</span>
-                <span class="tag">✓ 已結案</span>
+                <span class="tag" data-i18n="stat.p1">◷ Submitted</span>
+                <span class="tag" data-i18n="stat.p2">▷ Analyzing</span>
+                <span class="tag" data-i18n="stat.p3">✎ Needs Info</span>
+                <span class="tag" data-i18n="stat.p4">◇ Pending Review</span>
+                <span class="tag" data-i18n="stat.p5">⚙ Fixing</span>
+                <span class="tag" data-i18n="stat.p6">◇ Verifying</span>
+                <span class="tag" data-i18n="stat.p7">◎ Pending Acceptance</span>
+                <span class="tag" data-i18n="stat.p8">✓ Closed</span>
               </div>
             </div>
             <div class="vocab-group">
-              <small>AI 任務與內容出處</small>
+              <small data-i18n="stat.grpAi">AI Tasks &amp; Content Provenance</small>
               <div class="row">
-                <span class="tag">◷ AI 排隊中</span>
-                <span class="tag">◫ AI 停止中</span>
-                <span class="tag">◇ 待對帳</span>
-                <span class="tag">⚠ AI 分析未完成</span>
-                <span class="tag">AI 產生</span>
-                <span class="tag">AI 草擬・人工確認</span>
-                <span class="tag">AI 輔助編輯</span>
-                <span class="tag">人工回覆</span>
+                <span class="tag" data-i18n="stat.a1">◷ AI Queued</span>
+                <span class="tag" data-i18n="stat.a2">◫ AI Stopping</span>
+                <span class="tag" data-i18n="stat.a3">◇ Reconciling</span>
+                <span class="tag" data-i18n="stat.a4">⚠ AI Incomplete</span>
+                <span class="tag" data-i18n="stat.a5">AI Generated</span>
+                <span class="tag" data-i18n="stat.a6">AI Draft · Human Verified</span>
+                <span class="tag" data-i18n="stat.a7">AI Assisted Edit</span>
+                <span class="tag" data-i18n="stat.a8">Human Reply</span>
               </div>
             </div>
           </div>
 
           <div class="panel stack">
-            <h3>無障礙、斷點與資源預算（實測）</h3>
+            <h3 data-i18n="stat.budgetTitle">Accessibility, Breakpoints &amp; Measured Budget</h3>
             <dl class="budget-list">
               <div>
-                <dt>登入前 JS（gzip）</dt>
-                <dd><strong>47 KB</strong> <small>/ 預算 60 KB</small></dd>
+                <dt data-i18n="stat.b1Label">Pre-login JS (gzip)</dt>
+                <dd><strong>47 KB</strong> <small data-i18n="stat.b1Budget">/ budget 60 KB</small></dd>
               </div>
               <div>
-                <dt>樣式 CSS（gzip）</dt>
-                <dd><strong>2.6 KB</strong> <small>/ 預算 5 KB</small></dd>
+                <dt data-i18n="stat.b2Label">Stylesheet CSS (gzip)</dt>
+                <dd><strong>2.6 KB</strong> <small data-i18n="stat.b2Budget">/ budget 5 KB</small></dd>
               </div>
               <div>
-                <dt>品牌圖片資源</dt>
-                <dd><strong>68 KB</strong> <small>/ 預算 100 KB</small></dd>
+                <dt data-i18n="stat.b3Label">Brand Artwork Assets</dt>
+                <dd><strong>68 KB</strong> <small data-i18n="stat.b3Budget">/ budget 100 KB</small></dd>
               </div>
               <div>
-                <dt>無障礙目標</dt>
-                <dd><strong>WCAG 2.2 AA</strong> <small>換頁焦點移至 h1、支援減少動態與高對比</small></dd>
+                <dt data-i18n="stat.b4Label">Accessibility Target</dt>
+                <dd><strong>WCAG 2.2 AA</strong> <small data-i18n="stat.b4Detail">Focus moves to h1 on navigation; reduced-motion &amp; high-contrast ready</small></dd>
               </div>
               <div>
-                <dt>響應式回歸驗證</dt>
+                <dt data-i18n="stat.b5Label">Responsive Matrix</dt>
                 <dd><strong>Chromium + WebKit</strong> <small>375 / 768 / 960 / 961 / 1279 / 1280px</small></dd>
               </div>
             </dl>
@@ -594,78 +709,86 @@
         </div>
       </section>
 
-      <!-- System Architecture & Trust Boundaries -->
+      <!-- 4c. Project-Specific: System Architecture & Trust Boundaries -->
       <section class="section" id="architecture" aria-labelledby="arch-title">
         <div class="section-head">
           <div>
-            <span class="tag">單站整併架構</span>
-            <h2 id="arch-title">明確的信任邊界與模組所有權</h2>
-            <p class="muted">
-              以單一 Web、CLI、版本化 API 與主要業務庫收斂營運複雜度；外部通知、模型工具與程式庫修復各自隔離，互不越權。
+            <span class="tag" data-i18n="arch.eyebrow">Single-Site Architecture</span>
+            <h2 id="arch-title" data-i18n="arch.title">Clear trust boundaries and module ownership</h2>
+            <p class="muted" data-i18n="arch.desc">
+              One Web app, CLI, versioned API, and primary database keep operations simple—while notifications, AI tools, and code runners stay isolated with least-privilege access.
             </p>
           </div>
         </div>
 
-        <div class="arch-flow" aria-label="Airedale 系統四層架構">
+        <div class="arch-flow" aria-label="Airedale four-tier architecture" data-i18n-aria="arch.flowAria">
           <div class="panel stack arch-tier">
-            <span class="tag">1. 統一入口層</span>
-            <h3>Web・CLI・報案 MCP</h3>
-            <p>同一組 OpenAPI 3.1 契約與權限規則。支援本機帳密、OIDC、公開限單查詢與其他應用直報。</p>
+            <span class="tag" data-i18n="arch.t1Tag">1. Unified Entry</span>
+            <h3 data-i18n="arch.t1Title">Web · CLI · Intake MCP</h3>
+            <p data-i18n="arch.t1Desc">Shared OpenAPI 3.1 contract and authorization rules across password login, OIDC, guest single-ticket lookup, and app integrations.</p>
           </div>
 
           <div class="panel stack arch-tier">
-            <span class="tag">2. 標準來源介面</span>
-            <h3>內建報案・Jira・GitLab</h3>
-            <p>外部系統保留原單與結案權。選配 DMZ Webhook Receiver 使用獨立專庫，由內網主動拉取並先落盤再 ACK。</p>
+            <span class="tag" data-i18n="arch.t2Tag">2. Standard Sources</span>
+            <h3 data-i18n="arch.t2Title">Built-in · Jira · GitLab</h3>
+            <p data-i18n="arch.t2Desc">External trackers retain source truth and closure authority. Optional DMZ webhook receiver persists first before internal pull.</p>
           </div>
 
           <div class="panel stack arch-tier">
-            <span class="tag">3. 核心與資料邊界</span>
-            <h3>Airedale API・PostgreSQL</h3>
-            <p>單一 Flyway V1、組織與工作區複合外鍵及 RLS、強 ETag 樂觀鎖、冪等收據與私有物件儲存。</p>
+            <span class="tag" data-i18n="arch.t3Tag">3. Core &amp; Data</span>
+            <h3 data-i18n="arch.t3Title">Airedale API · PostgreSQL</h3>
+            <p data-i18n="arch.t3Desc">Single Flyway V1 schema, composite org/workspace foreign keys with RLS, strong ETag optimistic locking, and idempotent receipts.</p>
           </div>
 
           <div class="panel stack arch-tier">
-            <span class="tag">4. 隔離自動化執行</span>
-            <h3>Worker・Bridge・Runner</h3>
-            <p>PM／RD／Reviewer／QA 分別受工具與預算限制。隔離修復執行器不掛載主庫、站台密鑰或 Docker socket。</p>
+            <span class="tag" data-i18n="arch.t4Tag">4. Isolated Runners</span>
+            <h3 data-i18n="arch.t4Title">Worker · Bridge · Runner</h3>
+            <p data-i18n="arch.t4Desc">PM, RD, Reviewer, and QA roles run within strict tool and budget limits—without main DB credentials or Docker socket mounts.</p>
           </div>
         </div>
       </section>
 
-      <!-- Quick Start -->
+      <!-- 5. Simple Quick Start -->
       <section class="section" id="quickstart" aria-labelledby="quickstart-title">
         <div class="section-head">
           <div>
-            <span class="tag">開發與體驗</span>
-            <h2 id="quickstart-title">快速開始與合成預覽</h2>
-            <p class="muted">需要 Node 26.15.x、pnpm 12.30.1、Go 1.27.5、Make 與 Python 3.11.4+。只想體驗畫面時，直接開啟線上合成預覽即可。</p>
+            <span class="tag" data-i18n="qs.eyebrow">Quick Start</span>
+            <h2 id="quickstart-title" data-i18n="qs.title">Try Airedale in minutes</h2>
+            <p class="muted" data-i18n="qs.desc">
+              Explore the 11-screen synthetic demo right in your browser with role switching (Reporter, Engineer, Admin), or build the workspace locally from the repository.
+            </p>
           </div>
         </div>
 
         <div class="card-grid two-col">
           <div class="panel stack">
             <div class="row code-head">
-              <strong>本機建置與驗證</strong>
-              <button type="button" class="btn copy-btn" data-copy="unset GOROOT&#10;make bootstrap&#10;make build&#10;make verify">複製指令</button>
+              <strong data-i18n="qs.demoCardTitle">Option 1 · Browser Live Demo (No Backend Required)</strong>
+              <button type="button" class="btn copy-btn" data-copy="pnpm --filter @airedale/airedale-web build:preview" data-i18n="qs.copyBtn">Copy</button>
             </div>
-            <pre><code>unset GOROOT
-make bootstrap
-make build
-make verify</code></pre>
-            <small>完整單站離線包（Linux arm64）與隔離啟停請見 <code>scripts/release/BUILD.md</code> 與 <code>docs/architecture/unified.md</code>。</small>
+            <p class="small-muted" data-i18n="qs.demoCardDesc">
+              Pick a synthetic identity directly on the login screen (報案人 / 工程師 / 管理者) to test intake, triage, AI review, and human takeover.
+            </p>
+            <pre><code>pnpm --filter @airedale/airedale-web build:preview</code></pre>
+            <div>
+              <a class="btn primary" href="./preview/preview.html" data-i18n="qs.demoCardBtn">Open Interactive Live Demo ↗</a>
+            </div>
           </div>
 
           <div class="panel stack">
             <div class="row code-head">
-              <strong>啟動前端合成預覽（免後端）</strong>
-              <button type="button" class="btn copy-btn" data-copy="pnpm --filter @airedale/airedale-web build:preview">複製指令</button>
+              <strong data-i18n="qs.localCardTitle">Option 2 · Local Workspace Build &amp; Docs</strong>
+              <button type="button" class="btn copy-btn" data-copy="git clone https://github.com/kywk/feedback-desk.git&#10;cd feedback-desk&#10;make bootstrap &amp;&amp; make build &amp;&amp; make verify" data-i18n="qs.copyBtn">Copy</button>
             </div>
-            <pre><code>pnpm --filter @airedale/airedale-web build:preview</code></pre>
-            <p class="small-muted">或直接在瀏覽器中體驗本網站由 GitHub Actions 自動建置的最新互動預覽版本：</p>
-            <div>
-              <a class="btn primary" href="./preview/preview.html">立即開啟互動合成預覽 ↗</a>
-            </div>
+            <pre><code>git clone https://github.com/kywk/feedback-desk.git
+cd feedback-desk
+make bootstrap &amp;&amp; make build &amp;&amp; make verify</code></pre>
+            <small data-i18n-html="qs.localCardLinks">
+              Full prerequisites and deployment guides live in the repository:
+              <a href="https://github.com/kywk/feedback-desk/blob/main/README.md" target="_blank" rel="noopener noreferrer">README</a> ·
+              <a href="https://github.com/kywk/feedback-desk/blob/main/DESIGN.md" target="_blank" rel="noopener noreferrer">DESIGN.md</a> ·
+              <a href="https://github.com/kywk/feedback-desk/blob/main/docs/architecture/unified.md" target="_blank" rel="noopener noreferrer">Architecture Guide</a>
+            </small>
           </div>
         </div>
       </section>
@@ -679,11 +802,11 @@ make verify</code></pre>
           <small>MIT © 2026 Alex Wang</small>
         </div>
         <div class="row footer-links">
-          <a href="./preview/preview.html">互動合成預覽</a>
-          <a href="https://github.com/kywk/feedback-desk" target="_blank" rel="noopener noreferrer">GitHub 儲存庫</a>
-          <a href="https://github.com/kywk/feedback-desk/blob/main/DESIGN.md" target="_blank" rel="noopener noreferrer">介面規範</a>
-          <a href="https://github.com/kywk/feedback-desk/blob/main/SPECS.md" target="_blank" rel="noopener noreferrer">重建規格</a>
-          <a href="https://github.com/kywk/feedback-desk/blob/main/docs/architecture/unified.md" target="_blank" rel="noopener noreferrer">架構文件</a>
+          <a href="./preview/preview.html" data-i18n="footer.demo">Live Demo</a>
+          <a href="https://github.com/kywk/feedback-desk" target="_blank" rel="noopener noreferrer" data-i18n="footer.repo">GitHub Repository</a>
+          <a href="https://github.com/kywk/feedback-desk/blob/main/DESIGN.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.design">Design Spec</a>
+          <a href="https://github.com/kywk/feedback-desk/blob/main/SPECS.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.specs">Product Specs</a>
+          <a href="https://github.com/kywk/feedback-desk/blob/main/docs/architecture/unified.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.arch">Architecture Docs</a>
         </div>
       </div>
     </footer>

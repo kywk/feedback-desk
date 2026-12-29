@@ -11,100 +11,96 @@
     <title>Airedale — Ticket ownership and next steps</title>
     <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg" />
     <link rel="stylesheet" href="./styles.css" />
+    <link rel="stylesheet" href="./frame.css" />
   </head>
   <body>
     <a class="skip-link" href="#main-content" data-i18n="a11y.skip">Skip to main content</a>
 
     <header class="site-header" id="site-header">
-      <div class="header-inner">
-        <a class="site-brand" href="#top" data-i18n-aria="nav.homeAria" aria-label="Airedale Home">
+      <div class="site-frame frame-bar">
+        <a class="frame-brand" href="#top" data-i18n-aria="nav.homeAria" aria-label="Airedale Home">
           <img src="./assets/mark.svg" alt="" width="34" height="34" />
           <span>Airedale</span>
         </a>
 
+        <nav id="site-nav" class="frame-links" aria-label="Primary navigation" data-i18n-aria="nav.primaryAria">
+          <a href="#core-value">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 2 3 6v6c0 5 3.8 9.4 9 10 5.2-.6 9-5 9-10V6l-9-4Z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+            <span data-i18n="nav.coreValue">Core Value</span>
+          </a>
+          <a href="#workbench">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="14" rx="2" />
+              <path d="M8 21h8M12 18v3" />
+            </svg>
+            <span data-i18n="nav.workbench">Live UI</span>
+          </a>
+          <a href="#principles">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M9 11l3 3L22 4" />
+              <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+            </svg>
+            <span data-i18n="nav.principles">Principles</span>
+          </a>
+          <a href="#architecture">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="7" height="7" rx="1.5" />
+              <rect x="14" y="3" width="7" height="7" rx="1.5" />
+              <rect x="8.5" y="14" width="7" height="7" rx="1.5" />
+              <path d="M6.5 10v2h11v-2M12 12v2" />
+            </svg>
+            <span data-i18n="nav.architecture">Architecture</span>
+          </a>
+          <a href="#quickstart">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m7 8-4 4 4 4M17 8l4 4-4 4M14 4l-4 16" />
+            </svg>
+            <span data-i18n="nav.quickstart">Quick Start</span>
+          </a>
+        </nav>
+        <div class="frame-actions" id="site-actions">
+          <div class="locale-switch" role="group" aria-label="Language switcher" data-i18n-aria="nav.localeAria">
+            <button type="button" class="locale-btn" data-locale="en" aria-pressed="true">EN</button>
+            <button type="button" class="locale-btn" data-locale="zh-TW" aria-pressed="false">繁中</button>
+          </div>
+          <a class="nav-pill nav-demo-btn" href="./preview/preview.html" data-nav-demo="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polygon points="6 4 20 12 6 20 6 4" />
+            </svg>
+            <span data-i18n="nav.demo">Live Demo</span>
+          </a>
+          <a class="nav-pill nav-github-btn" href="https://github.com/kywk/feedback-desk" target="_blank" rel="noopener noreferrer">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+              <path d="M9 18c-4.51 2-5-2-7-2" />
+            </svg>
+            <span>GitHub</span>
+          </a>
+        </div>
+
         <button
           id="nav-toggle"
-          class="menu-button"
+          class="frame-toggle"
           type="button"
           aria-label="Open navigation menu"
           data-i18n-aria="nav.menuAria"
           aria-expanded="false"
-          aria-controls="site-nav-panel"
+          aria-controls="site-nav site-actions"
         >
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
             <path d="M4 7h16M4 12h16M4 17h16" />
           </svg>
           <span data-i18n="nav.menu">Menu</span>
         </button>
-
-        <div class="nav-collapse" id="site-nav-panel">
-          <nav id="site-nav" class="site-nav" aria-label="Primary navigation" data-i18n-aria="nav.primaryAria">
-            <a href="#core-value">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 2 3 6v6c0 5 3.8 9.4 9 10 5.2-.6 9-5 9-10V6l-9-4Z" />
-                <path d="m9 12 2 2 4-4" />
-              </svg>
-              <span data-i18n="nav.coreValue">Core Value</span>
-            </a>
-            <a href="#workbench">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="4" width="18" height="14" rx="2" />
-                <path d="M8 21h8M12 18v3" />
-              </svg>
-              <span data-i18n="nav.workbench">Live UI</span>
-            </a>
-            <a href="#principles">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M9 11l3 3L22 4" />
-                <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-              </svg>
-              <span data-i18n="nav.principles">Principles</span>
-            </a>
-            <a href="#architecture">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="3" y="3" width="7" height="7" rx="1.5" />
-                <rect x="14" y="3" width="7" height="7" rx="1.5" />
-                <rect x="8.5" y="14" width="7" height="7" rx="1.5" />
-                <path d="M6.5 10v2h11v-2M12 12v2" />
-              </svg>
-              <span data-i18n="nav.architecture">Architecture</span>
-            </a>
-            <a href="#quickstart">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="m7 8-4 4 4 4M17 8l4 4-4 4M14 4l-4 16" />
-              </svg>
-              <span data-i18n="nav.quickstart">Quick Start</span>
-            </a>
-          </nav>
-
-          <div class="header-actions">
-            <div class="locale-switch" role="group" aria-label="Language switcher" data-i18n-aria="nav.localeAria">
-              <button type="button" class="locale-btn" data-locale="en" aria-pressed="true">EN</button>
-              <button type="button" class="locale-btn" data-locale="zh-TW" aria-pressed="false">繁中</button>
-            </div>
-
-            <a class="nav-pill nav-demo-btn" href="./preview/preview.html" data-nav-demo="true">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="6 4 20 12 6 20 6 4" />
-              </svg>
-              <span data-i18n="nav.demo">Live Demo</span>
-            </a>
-
-            <a class="nav-pill nav-github-btn" href="https://github.com/kywk/feedback-desk" target="_blank" rel="noopener noreferrer">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
-                <path d="M9 18c-4.51 2-5-2-7-2" />
-              </svg>
-              <span>GitHub</span>
-            </a>
-          </div>
-        </div>
       </div>
     </header>
 
     <main id="main-content" tabindex="-1">
       <!-- 1. Hero -->
-      <section class="hero" id="top" aria-labelledby="hero-title">
+      <section class="site-frame frame-hero" id="top" aria-labelledby="hero-title">
         <div class="hero-copy stack">
           <h1 id="hero-title" data-i18n="hero.title">See who handles each ticket next</h1>
           <p class="hero-lead" data-i18n="hero.lead">When reports arrive through the portal, Jira and GitLab, support teams can miss open tickets during shift changes. Airedale shows each ticket’s status in one queue so agents can decide whether to ask for details or bring in an engineer.</p>
@@ -128,7 +124,7 @@
         </div>
       </section>
 
-      <section class="section" id="core-value" aria-labelledby="core-value-title">
+      <section class="site-frame section" id="core-value" aria-labelledby="core-value-title">
         <h2 id="core-value-title" data-i18n="core.title">AD-106 · Members can’t open a shared folder</h2>
         <dl class="panel example">
           <div>
@@ -146,7 +142,7 @@
         </dl>
       </section>
 
-      <section class="section" id="workbench" aria-labelledby="workbench-title">
+      <section class="site-frame section" id="workbench" aria-labelledby="workbench-title">
         <div class="section-head">
           <h2 id="workbench-title" data-i18n="wb.title">Workbench preview</h2>
           <a class="btn" href="./preview/preview.html" data-i18n="wb.openFullDemo">Full Demo ↗</a>
@@ -166,7 +162,7 @@
         </div>
       </section>
 
-      <div class="panel technical">
+      <div class="site-frame technical">
         <details id="principles">
           <summary id="principles-title" data-i18n="prin.title">Human review and AI drafts</summary>
           <p data-i18n="prin.desc">The original report stays separate from AI drafts and team notes. Engineers can take over and work with AI turned off.</p>
@@ -181,7 +177,7 @@
         </details>
       </div>
 
-      <section class="section" id="quickstart" aria-labelledby="quickstart-title">
+      <section class="site-frame section" id="quickstart" aria-labelledby="quickstart-title">
         <h2 id="quickstart-title" data-i18n="qs.title">Quick Start</h2>
         <div class="card-grid two-col">
           <div class="panel stack">
@@ -209,7 +205,7 @@ make bootstrap &amp;&amp; make build &amp;&amp; make verify</code></pre>
     </main>
 
     <footer class="site-footer">
-      <div class="footer-inner">
+      <div class="site-frame footer-inner">
         <div class="row">
           <img src="./assets/mark.svg" alt="" width="24" height="24" />
           <strong>Airedale</strong>

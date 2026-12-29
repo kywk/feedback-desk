@@ -11,8 +11,15 @@ test('website typography and interactive preview', async (t) => {
     : await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
   t.after(() => browser.close());
   const root = resolve(process.env.SITE_DIR || '_site');
+  const read = (file) => require('node:fs').readFileSync(resolve(root, file));
+  const html = read('index.html').toString();
+  const assets = ['styles.css', 'frame.css', 'app.js'].map((file) => {
+    const hash = require('node:crypto').createHash('sha256').update(read(file)).digest('hex').slice(0, 12);
+    return `./${file}?v=${hash}`;
+  });
+  assert.deepEqual([...html.matchAll(/(?:href|src)="(\.\/[^"]+\.(?:css|js)[^"]*)"/g)].map(m => m[1]), assets);
   const errors = [];
-  for (const width of [1440, 1280, 1279, 1160, 1024, 961, 960, 768, 390, 375, 320]) {
+  for (const width of [1440, 1280, 1279, 1160, 1024, 961, 960, 901, 900, 768, 390, 375, 320]) {
     const page = await browser.newPage({ viewport: { width, height: width < 768 ? 844 : 900 }, reducedMotion: 'reduce' });
     page.setDefaultTimeout(3500);
     page.on('pageerror', (e) => errors.push(e.message));
@@ -32,30 +39,50 @@ test('website typography and interactive preview', async (t) => {
     await demo.getByRole('button', { name: '清單', exact: true }).click();
     for (const locale of ['en', 'zh-TW']) {
       if (locale === 'zh-TW') {
-        if (width <= 960) await page.locator('#nav-toggle').click();
+        if (width < 1280) {
+          await page.locator('#nav-toggle').click();
+          assert.ok(await page.locator('.frame-links a').first().evaluate(el => el.matches(':focus')));
+          assert.ok(await page.locator('.nav-demo-btn').isVisible());
+        }
         await page.locator('[data-locale="zh-TW"]').click();
         await page.keyboard.press('Escape');
+        if (width < 1280) {
+          assert.ok(await page.locator('#nav-toggle').evaluate(el => el.matches(':focus[aria-expanded=false]')));
+          assert.ok(await page.locator('.frame-actions').isHidden());
+        }
       }
       const metrics = await page.evaluate(() => {
         const el = (s) => document.querySelector(s);
         const css = (s) => getComputedStyle(el(s));
+        const poster = el('.hero-poster').getBoundingClientRect();
         return {
+          children: [...el('.frame-bar').children].map(el => el.className),
+          frames: [...document.querySelectorAll('header > div, main > *, footer > div')].map(el =>
+            [el.matches('.site-frame'), el.getBoundingClientRect().width]),
+          poster: [poster.width, innerWidth - poster.right],
+          toggle: el('.frame-toggle').offsetWidth > 0,
           overflow: document.documentElement.scrollWidth - innerWidth,
           header: el('header').offsetHeight,
-          mark: ['width', 'height', 'borderRadius', 'paddingTop'].map((key) => css('.site-brand img')[key]),
+          mark: ['width', 'height', 'borderRadius', 'paddingTop'].map((key) => css('.frame-brand img')[key]),
           lines: ['.example dt', '.example dd', 'code'].map((s) => +parseFloat(css(s).lineHeight).toFixed(2)),
           titles: ['h1', 'h2'].map((s) => parseFloat(css(s).fontSize)),
-          logo: el('.site-brand').innerText,
-          left: [...document.querySelectorAll('.site-brand, main h1, main h2, [role=tablist]')]
+          logo: el('.frame-brand').innerText,
+          left: [...document.querySelectorAll('.frame-brand, main h1, main h2, [role=tablist]')]
             .map((item) => item.getBoundingClientRect().left),
-          navFits: innerWidth <= 960 || el('.site-nav a:last-child').getBoundingClientRect().right
-            <= el('.header-actions').getBoundingClientRect().left,
+          navFits: innerWidth < 1280 || el('.frame-links a:last-child').getBoundingClientRect().right
+            <= el('.frame-actions').getBoundingClientRect().left,
           underline: css('[role=tab][aria-selected=true]').borderBottomWidth,
-          type: ['body', '.site-brand span', '.site-nav a', '.locale-btn', '.hero-lead', '.btn.lg',
+          type: ['body', '.frame-brand span', '.frame-links a', '.locale-btn', '.hero-lead', '.btn.lg',
             'h3', '.example dt', '.example dd', 'small', 'code', '[role=tab]'].map((s) => [+parseFloat(css(s).fontSize).toFixed(2), +css(s).fontWeight]),
         };
       });
       assert.equal(metrics.overflow, 0, width + locale);
+      const frameWidth = Math.min(1280, width - 48);
+      assert.deepEqual(metrics.children, ['frame-brand', 'frame-links', 'frame-actions', 'frame-toggle']);
+      assert.deepEqual(metrics.frames, Array(7).fill([true, frameWidth]));
+      assert.ok(Math.abs(metrics.poster[0] - (width <= 900 ? frameWidth : (frameWidth - 48) * .45)) < .05);
+      assert.ok(Math.abs(metrics.poster[1] - (width - frameWidth) / 2) < .05);
+      assert.equal(metrics.toggle, width < 1280);
       assert.equal(metrics.header, 64);
       assert.deepEqual(metrics.mark, ['34px', '34px', '10px', '0px']);
       assert.deepEqual(metrics.lines, [22.4, 22.4, 20.8]);
@@ -65,7 +92,7 @@ test('website typography and interactive preview', async (t) => {
       assert.ok(metrics.left.every((x) => x === Math.max(24, (width - 1280) / 2)), JSON.stringify(metrics.left));
       assert.ok(metrics.navFits, width + locale);
       assert.equal(metrics.underline, '3px');
-      assert.deepEqual(metrics.type, [[14,400], [20,750], [14,600], [12,600], [15.68,400],
+      assert.deepEqual(metrics.type, [[14,400], [20,700], [14,600], [12,600], [15.68,400],
         [14,600], [16,700], [16,700], [14,400], [12,400], [13,400], [14.4,600]]);
       assert.equal(await tabs.count(), 5);
       assert.equal(await tabs.first().innerText(), locale === 'en' ? 'Tickets' : '工單清單');
@@ -92,6 +119,18 @@ test('website typography and interactive preview', async (t) => {
     await demo.getByLabel('切換角色').selectOption('管理者');
     await demo.getByRole('heading', { name: '首頁', exact: true }).waitFor();
     assert.equal(await page.evaluate(() => sessionStorage.getItem('airedale.preview.u104.v1')), null);
+    if (width === 390) {
+      await page.setViewportSize({ width, height: 300 });
+      const toggle = page.locator('#nav-toggle');
+      await toggle.click();
+      await page.locator('.frame-links a[href="#architecture"]').click();
+      await page.locator('#architecture[open]').waitFor();
+      assert.ok(await page.locator('.frame-links').isHidden());
+      await toggle.click();
+      await page.mouse.click(8, 200);
+      assert.ok(await page.locator('.frame-actions').isHidden());
+      await page.setViewportSize({ width, height: 844 });
+    }
     await page.locator('#workbench a').click();
     await page.getByRole('heading', { name: '登入 Airedale' }).waitFor();
     await page.close();

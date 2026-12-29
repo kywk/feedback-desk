@@ -1,5 +1,5 @@
 /* Airedale Official Website Stylesheet
- * Grounded in DESIGN.md 2.3.0, packages/ui/src/style.css, and apps/airedale-web/src/unified/style.css.
+ * Grounded in DESIGN.md 2.3.1, packages/ui/src/style.css, and apps/airedale-web/src/unified/style.css.
  */
 
 :root {
@@ -242,48 +242,16 @@ button:disabled {
   outline-offset: 2px;
 }
 
-.header-inner,
-main,
-.footer-inner {
-  width: calc(100% - 48px);
-  max-width: 1280px;
-  margin-inline: auto;
-}
-
-.header-inner {
-  position: relative;
-  min-height: var(--header-height);
-  padding-block: 8px;
-  display: flex;
-  align-items: center;
-  gap: 14px;
-}
-
-.site-brand {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.65rem;
+.frame-brand {
+  justify-self: start;
   text-decoration: none;
   color: #ffffff;
-  font-size: 20px;
-  font-weight: 750;
   letter-spacing: -0.02em;
   flex-shrink: 0;
   white-space: nowrap;
 }
 
-.site-brand img {
-  display: block;
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: 10px;
-  box-shadow: 0 0 0 1.5px rgb(255 255 255 / 0.75);
-}
-
-.menu-button {
-  display: none;
-  margin-inline-start: auto;
+.frame-toggle {
   min-height: 40px;
   padding: 6px 12px;
   background: rgb(9 22 41 / 0.28);
@@ -293,55 +261,26 @@ main,
   font-weight: 600;
 }
 
-.menu-button:hover:not(:disabled),
-.menu-button[aria-expanded="true"] {
+.frame-toggle:hover:not(:disabled),
+.frame-toggle[aria-expanded="true"] {
   background: rgb(255 255 255 / 0.24);
   color: #ffffff;
 }
 
-.nav-collapse {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 1;
-  min-width: 0;
-}
-
-.site-nav {
-  display: flex;
-  align-items: center;
-  gap: 2px;
-}
-
-.site-nav a {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+.frame-links a {
   min-height: 38px;
-  padding: 6px 10px;
   border-radius: var(--radius-sm);
   color: #ffffff;
-  font-size: 14px;
-  font-weight: 600;
   text-decoration: none;
-  white-space: nowrap;
   transition: background-color 140ms ease;
 }
 
-.site-nav a:hover {
+.frame-links a:hover {
   background: rgb(255 255 255 / 0.18);
 }
 
-.site-nav a svg {
+.frame-links a svg {
   flex: none;
-}
-
-.header-actions {
-  margin-inline-start: auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
 }
 
 .locale-switch {
@@ -418,39 +357,15 @@ main,
   color: #ffffff;
 }
 
-@media (max-width: 1180px) and (min-width: 961px) {
-  .header-inner {
-    gap: 10px;
-  }
-
-  .site-nav a {
-    padding: 6px 5px;
-  }
-
-  .nav-pill {
-    padding: 6px 10px;
-  }
-}
-
-/* Main container */
 main {
-  padding-block: 24px;
-  display: grid;
-  gap: 56px;
+  padding-bottom: 24px;
 }
 
-/* 1. Hero Section (55/45 split echoing .login-shell) */
-.hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
-  gap: 24px;
+main > :not(.frame-hero) + * {
+  margin-top: 56px;
 }
 
-.hero-copy {
-  align-content: center;
-}
-
-.hero h1 {
+.frame-hero h1 {
   text-wrap: balance;
 }
 
@@ -564,7 +479,7 @@ main {
 }
 
 .technical {
-  padding-block: 0;
+  border-block: 1px solid var(--color-border);
 }
 
 .technical details + details {
@@ -609,50 +524,54 @@ main {
 }
 
 /* Responsive Breakpoints aligned with DESIGN.md */
-@media (max-width: 960px) {
-  .menu-button {
-    display: inline-flex;
+@media (max-width: 1279px) {
+  .site-header {
+    height: var(--header-height);
   }
 
-  .nav-collapse {
-    position: absolute;
-    inset-block-start: calc(100% + 6px);
-    inset-inline-end: 0;
-    width: min(320px, 100%);
+  .site-frame.frame-bar.is-open {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: var(--header-height) auto auto;
+    gap: 0;
+    height: auto;
+    max-height: 100dvh;
+    overflow-y: auto;
+  }
+
+  .frame-bar.is-open .frame-toggle {
+    grid-area: 1 / 2;
+  }
+
+  .frame-bar.is-open .frame-links,
+  .frame-bar.is-open .frame-actions {
+    display: flex;
+    grid-column: 1 / -1;
+    justify-self: end;
+    width: min(360px, 100%);
     padding: 12px;
-    border-radius: var(--radius-md);
     background: var(--color-navigation);
-    color: #ffffff;
-    box-shadow: 0 14px 36px rgb(9 22 41 / 0.28);
-    display: grid;
-    gap: 10px;
-    z-index: 50;
   }
 
-  .site-nav {
-    display: grid;
+  .frame-bar.is-open .frame-links {
+    flex-direction: column;
     gap: 4px;
   }
 
-  .site-nav a {
+  .frame-bar.is-open .frame-links a {
     width: 100%;
-    padding: 9px 12px;
+    padding-inline: 12px;
   }
 
-  .header-actions {
-    margin-inline-start: 0;
-    padding-top: 10px;
-    border-top: 1px solid rgb(255 255 255 / 0.18);
+  .frame-bar.is-open .frame-actions {
     flex-wrap: wrap;
-  }
-
-  .hero {
-    grid-template-columns: 1fr;
+    border-top: 1px solid rgb(255 255 255 / 0.18);
+    border-radius: 0 0 var(--radius-md) var(--radius-md);
   }
 }
 
 @media (max-width: 800px) {
-  .panel:not(.technical) {
+  .panel {
     padding: 16px;
   }
 

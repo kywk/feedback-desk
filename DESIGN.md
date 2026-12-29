@@ -1,11 +1,11 @@
 ---
-design-version: 2.3.0
+design-version: 2.3.1
 navigation-pattern: sidebar
 ---
 
 # Airedale 介面規範
 
-本頁描述已實作的介面，足以重建同一套畫面。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。2.3.0 統一雙語官網排版與互動預覽，沿用七產品線（Airedale 含 Collie、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet）官網導覽、區塊順序與視覺語言；產品內頁設計仍延續 2.1.0。字體、間距、登入框架、共用元件、導覽版型與官網共用規範屬產品線共用，重大設計變更須同步更新所有七個關聯專案。
+本頁描述已實作的介面，足以重建同一套畫面。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。2.3.1 統一雙語官網排版與互動預覽，沿用七產品線（Airedale 含 Collie、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet）官網導覽、區塊順序與視覺語言；產品內頁設計仍延續 2.1.0。字體、間距、登入框架、共用元件、導覽版型與官網共用規範屬產品線共用，重大設計變更須同步更新所有七個關聯專案。
 
 ## 原則
 
@@ -130,7 +130,7 @@ navigation-pattern: sidebar
 
 官網共用規格（產品工作台及其預覽內容沿用產品規格）。Shared website rules. Product screens retain their own typography.
 
-- 頂列 / Header: 64px. Mark 34×34px, radius 10px, shadow `0 0 0 1.5px rgb(255 255 255 / 0.75)`, no padding, background or version badge. Brand 20px/750, gap 0.65rem.
+- 頂列 / Header: 64px. Mark 34×34px, radius 10px, shadow `0 0 0 1.5px rgb(255 255 255 / 0.70)`, no padding, background or version badge. Brand 20px/700, gap 10px.
 - 內文 / Main content: centered, max-width 1280px, 24px minimum gutter per side.
 - 字型 / Fonts: `"Inter", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif`. Code: `ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace`. Local fonts only. Root 100% (16px default).
 - 正文 / Body: 14px/1.6, weight 400. H1: `clamp(1.75rem, 1.2rem + 2vw, 2.65rem)`/1.24, 700, tracking -0.025em. Lead: 0.98rem/1.75, 400. H2: `clamp(1.3rem, 1.05rem + 0.9vw, 1.7rem)`/1.32, 700, tracking -0.02em. H3: 16px/1.4, 700.
@@ -143,9 +143,9 @@ Align the headline, section titles and tabs to the content edge. Frame only the 
 
 ### 官網範圍 / Scope
 
-- `node scripts/site/build.mjs` 將 `site/` 的 HTML、CSS、JS 與 `apps/airedale-web/src/brand/` 的品牌資產組裝至 `_site/`。使用系統字型、同源圖示與腳本。
+- `node scripts/site/build.mjs` 將 `site/` 的 HTML、CSS、JS 與 `apps/airedale-web/src/brand/` 的品牌資產組裝至 `_site/`。首頁 CSS 與 JS 保留原檔名，網址附加內容雜湊 `?v=`。使用系統字型、同源圖示與腳本。
 
-  The build combines the static site and shared brand assets in `_site/`. Use system fonts and same-origin assets without external CDNs.
+  The build combines the static site and shared brand assets in `_site/`. Keep CSS and JS filenames and append a content hash in `?v=`. Use system fonts and same-origin assets without external CDNs.
 - 預設英文。初始 HTML 與英文詞典的文案、頁名、摘要、替代文字與控制項名稱須一致。`EN`／`繁中` 即時切換並記住偏好。產品與完整展示維持繁中。
 
   English is the default. Match the initial HTML to the English dictionary, including metadata and accessible names. Remember the locale choice. The product and full demo remain in Traditional Chinese.
@@ -155,16 +155,16 @@ Align the headline, section titles and tabs to the content edge. Frame only the 
 - 保留 64px 黏附頂列、主色 `#147566`、白字與白色焦點環。直接顯示 `mark.svg` 與 Airedale，不顯示版號。章節連結以 18–20px 行內 SVG 起頭。
 
   Keep the 64px sticky teal header, white text and focus rings, unframed mark and product name without a version. Lead each single-line section link with an inline SVG.
-- 右側依序為語系按鈕組（`aria-pressed`）、Live Demo（`data-nav-demo="true"`）與 [GitHub](https://github.com/kywk/feedback-desk)。960px 以下由 `#nav-toggle` 控制深色抽屜，連結、外部點擊或 Escape 可關閉，Escape 還原焦點。
+- 右側依序為語系按鈕組（`aria-pressed`）、Live Demo（`data-nav-demo="true"`）與 [GitHub](https://github.com/kywk/feedback-desk)。低於 1280px 由 `#nav-toggle` 控制深色抽屜，連結、外部點擊或 Escape 可關閉，Escape 還原焦點。
 
-  Place the locale group, Live Demo and GitHub on the right. At 960px and below, move navigation and controls into a dark drawer. Close on link activation, outside click or Escape. Escape returns focus to the toggle.
+  Place the locale group, Live Demo and GitHub on the right. Below 1280px, move navigation and controls into a dark drawer. Close on link activation, outside click or Escape. Escape returns focus to the toggle.
 
 ### 首頁五段 / Homepage order
 
 | 錨點 / Anchor | 繁中 | English |
 | --- | --- | --- |
 | `#top` | 短標題點出誰接手，一句說明如何整合工單。主動作為線上展示，次動作為快速開始。保留右側品牌插畫。 | Name the next owner in the headline and explain the shared queue in one sentence. Pair Live Demo and Quick Start with the brand illustration. |
-| `#core-value` | 用 AD-1042 一例呈現報案內容、AI 初判與下一步，最多三點。 | Use one ticket to show the reported issue, AI analysis and next action in three short entries. |
+| `#core-value` | 用 AD-106 一例呈現報案內容、AI 初判與下一步，最多三點。 | Use one ticket to show the reported issue, AI analysis and next action in three short entries. |
 | `#workbench` | 五個功能分頁直接切換繁中 Vue 合成情境。切換會重置預覽，保留角色切換、清單／看板與獨立的完整展示入口。 | Five feature tabs reset the embedded Traditional Chinese Vue demo to the selected scenario. Keep role selection, list and board views and a separate full demo link. |
 | `#principles`、`#status-system`、`#architecture` | 人工審查、狀態與來源權限以原生 `details` 預設收合，直達錨點時展開對應內容。 | Use closed native disclosures for review, status and source permissions. Open the targeted disclosure on direct navigation. |
 | `#quickstart` | 分列瀏覽器體驗與本機建置，保留複製指令與文件入口。 | Separate the browser demo from local setup. Keep the copy button and documentation links. |
@@ -177,3 +177,9 @@ Align the headline, section titles and tabs to the content edge. Frame only the 
 - 驗收雙語切換、鍵盤操作、錨點與互動預覽。1440×900、390×844 皆須無水平溢位。七產品共用樣式或導覽若有重大異動，須同步檢視各站實作、設計文件與跨解析度回歸。
 
   Check both locales, keyboard navigation, anchors and preview controls. Prevent horizontal overflow at both sizes. Coordinate major shared style or navigation changes across all seven sites, their design guides and responsive tests.
+
+### 官網共用版心 / Shared website frame v1
+
+- 七站共用同一份 `frame.css`，最後載入。頂列、首屏、各節（含預覽）及頁尾各使用一層 `.site-frame`，背景可滿版。以可用頁寬減 48px，上限 1280px，水平置中，不再加左右內距。1440px 時左右界為 80 / 1360，1280px 時為 24 / 1256。
+- 頂列高 64px，34px 品牌圖靠左，導覽與品牌間隔 24px，操作列靠右。低於 1280px 改為右側選單。首屏欄寬 11:9，間隔 48px，900px 以下含 900px 改單欄。產品預覽內部保留原生版型。
+- Load the identical frame.css last across all seven sites. Use one centered frame per header, hero, section, preview and footer. Cap content at 1280px with 24px minimum gutters. Align the brand left and controls right in a 64px bar. Collapse navigation below 1280px and stack the 11:9 hero at 900px or narrower. Keep product layouts inside previews.

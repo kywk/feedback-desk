@@ -168,56 +168,31 @@ function applyLocale(locale, persist = true) {
   }
 }
 
-// 1. Responsive Topbar Navigation (<= 960px mobile drawer with Escape focus restore)
 function initNavbar() {
-  const navToggle = document.getElementById('nav-toggle');
-  const navPanel = document.getElementById('site-nav-panel');
-  if (!navToggle || !navPanel) return;
+  const bar = document.querySelector('.frame-bar');
+  const toggle = document.getElementById('nav-toggle');
+  const narrow = window.matchMedia('(max-width: 1279px)');
 
-  const narrow = window.matchMedia('(max-width: 960px)');
-
-  function syncNav() {
-    const isNarrow = narrow.matches;
-    navPanel.hidden = isNarrow;
-    navToggle.setAttribute('aria-expanded', 'false');
+  function setOpen(open) {
+    bar.classList.toggle('is-open', open);
+    toggle.setAttribute('aria-expanded', String(open));
   }
 
-  syncNav();
-  narrow.addEventListener('change', syncNav);
-
-  navToggle.addEventListener('click', () => {
-    const expanded = navToggle.getAttribute('aria-expanded') === 'true';
-    navToggle.setAttribute('aria-expanded', String(!expanded));
-    navPanel.hidden = expanded;
-    if (!expanded) {
-      navPanel.querySelector('a, button')?.focus();
-    }
+  narrow.addEventListener('change', () => setOpen(false));
+  toggle.addEventListener('click', () => {
+    const open = !bar.classList.contains('is-open');
+    setOpen(open);
+    if (open) bar.querySelector('.frame-links a').focus();
   });
-
-  navPanel.addEventListener('click', (event) => {
-    if (narrow.matches && event.target.closest('a')) {
-      navPanel.hidden = true;
-      navToggle.setAttribute('aria-expanded', 'false');
-    }
-  });
-
-  document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape' && narrow.matches && !navPanel.hidden) {
-      navPanel.hidden = true;
-      navToggle.setAttribute('aria-expanded', 'false');
-      navToggle.focus();
-    }
-  });
-
   document.addEventListener('click', (event) => {
-    if (
-      narrow.matches &&
-      !navPanel.hidden &&
-      !navToggle.contains(event.target) &&
-      !navPanel.contains(event.target)
-    ) {
-      navPanel.hidden = true;
-      navToggle.setAttribute('aria-expanded', 'false');
+    if (!event.target.closest('.frame-toggle, .frame-links, .frame-actions') || event.target.closest('a')) {
+      setOpen(false);
+    }
+  });
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && bar.classList.contains('is-open')) {
+      setOpen(false);
+      toggle.focus();
     }
   });
 }

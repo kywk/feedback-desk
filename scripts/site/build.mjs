@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -25,9 +26,14 @@ mkdirSync(assetsDir, { recursive: true });
 mkdirSync(previewDir, { recursive: true });
 
 // 1. Copy static landing site files
-for (const file of ['index.html', 'styles.css', 'app.js']) {
-  copyFileSync(resolve(root, 'site', file), resolve(outDir, file));
+let html = readFileSync(resolve(root, 'site/index.html'), 'utf8');
+for (const file of ['styles.css', 'frame.css', 'app.js']) {
+  const content = readFileSync(resolve(root, 'site', file));
+  const version = createHash('sha256').update(content).digest('hex').slice(0, 12);
+  writeFileSync(resolve(outDir, file), content);
+  html = html.replaceAll(`"./${file}"`, `"./${file}?v=${version}"`);
 }
+writeFileSync(resolve(outDir, 'index.html'), html);
 
 // 2. Copy single-source-of-truth brand assets from apps/airedale-web
 for (const asset of ['mark.svg', 'favicon.svg', 'login-art.webp']) {

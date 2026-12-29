@@ -1,11 +1,11 @@
 ---
-design-version: 2.3.2
+design-version: 2.3.3
 navigation-pattern: sidebar
 ---
 
 # Airedale 介面規範
 
-本頁描述已實作的介面，足以重建同一套畫面。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。2.3.2 統一雙語官網排版與互動預覽，沿用七產品線（Airedale 含 Collie、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet）官網導覽、區塊順序與視覺語言；產品內頁設計仍延續 2.1.0。字體、間距、登入框架、共用元件、導覽版型與官網共用規範屬產品線共用，重大設計變更須同步更新所有七個關聯專案。
+本頁描述已實作的介面，足以重建同一套畫面。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。2.3.2 統一雙語官網排版與互動預覽，沿用七產品線（Airedale 含 Collie、Bloodhound、Charlotte、Corgi、Husky、Pointer、Whippet）官網導覽、區塊順序與視覺語言；2.3.3 更新產品側欄與設定選單。字體、間距、登入框架、共用元件、導覽版型與官網共用規範屬產品線共用，重大設計變更須同步更新所有七個關聯專案。
 
 ## 原則
 
@@ -48,6 +48,17 @@ navigation-pattern: sidebar
 - 外殼為深色側欄、64px 白色頂列與內容區。內容最寬 1180px，表單 690px。頂列依序為側欄切換、工作區、目前頁名、登出。
 - 登入頁左側插畫 55%、右側表單 45%。高度低於 600px 隱藏插畫。
 - 側欄偏好只存分頁的 sessionStorage，預設首頁依使用者與工作區存 localStorage。
+
+### 產品側欄共用規則 / Product sidebar
+
+- 桌面頂列高 64px。收合鈕位於主內容頂列首位，距側欄右緣 20px，垂直置中。36×36px 按鈕，1px 分隔色框、8px 圓角、表面底色。沿用 Whippet 雙態同圖示，20×20px、viewBox 0 0 20 20、無填色、currentColor 1.6 圓端圓角，rect x3 y4 width14 height12 rx2，path M7.5 4v12。切換時更新可讀名稱與 aria-expanded。
+- 展開寬 248px，收合寬 68px。保留品牌、主要導覽與底部功能的圖示、目前位置、鍵盤操作及可讀名稱，滑鼠或鍵盤聚焦時顯示提示。手機保留抽屜。
+- 產品品牌圖用品牌底色與側欄區隔，無常駐邊框、白底外框或外圈陰影。保留鍵盤焦點環。
+- 展開時底部功能選單彈層左右各內縮 14px（248px 側欄內為 220px），對齊觸發鈕，長內容可捲動。收合時在圖示旁開啟可讀寬度選單，限制在視窗內。支援 Escape 與外部點擊關閉。
+
+- 左上品牌鈕內的 `mark.svg` 固定 38×38px（`flex: none`），圖內青綠色底約 36px。收合時圖示以滑鼠懸停或鍵盤聚焦顯示名稱。品牌與設定固定在兩端，中間導覽獨立捲動。
+- 底部「設定」只列本次授權的設定頁，沒有項目就隱藏。彈層為白色表面、深色文字、分隔色框及藍色內焦點環。展開時位於觸發鈕上方 8px，收合時距側欄右緣 8px，寬 220px。鍵盤開啟聚焦第一項，上下鍵循環選取，Escape 回到觸發鈕。手機再按 Escape 關閉抽屜。
+- 這些尺寸適用於正式工作區、完整 Demo 和嵌入預覽，官網品牌頂列維持下方官網規格。
 
 ## 導覽與權限
 
@@ -105,7 +116,7 @@ navigation-pattern: sidebar
 
 ## 畫面清單
 
-正式 Vue 元件同時供[合成預覽](apps/airedale-web/PREVIEW.md)使用。下列各列須能操作並觀察結果。預覽不送外部請求，正式包不含模擬入口。
+[合成預覽](apps/airedale-web/PREVIEW.md)與正式版共用 Sidebar、報案表單和基礎控制項。情境 01～10 由 `src/preview/app.ts` 自行組合頁面與角色選項，使用 `model.ts` 合成案件與 `operations.ts` 模擬操作。情境 11 另用正式 Desk、permitted 與合成請求。官網內嵌版由 `site/embed/main.js` 掛載相同 Preview，分頁對應 05、04、07、08、03，以記憶體隔離儲存。正式版依實際角色驗權，展示角色無法代表真實授權。下列各列須能操作並觀察結果。預覽不送外部請求，正式包不含模擬入口。
 
 | 畫面 | 操作與觀察 |
 | --- | --- |

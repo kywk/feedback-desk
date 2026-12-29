@@ -34,3 +34,9 @@
 | 同檔的分頁與相簿觀察案例 | 模組仍在使用 | 移至 `desk-state.test.mjs` |
 | `TestV07` 及其對話、流程輔助測試 | 路由已退役，執行即失敗 | `Test{Unified,Conversation,Report,Upload}Postgres`，並行重送移至 `TestReportPostgres` |
 | `tests/bench/ticket-list.mjs` | 只量舊模組 | `BenchmarkTicketsPostgres` |
+
+## 2026-12-29 產品側欄
+
+- 正式版與合成入口共用 `unified/navigation.ts`，延用現有群組授權。底部設定選單、切換鈕與品牌尺寸見 [DESIGN](../../../DESIGN.md)。官網頂列未變動。
+- 本機以 main `0390815` 加本次變更建置 Web、完整預覽和官網嵌入版。型別檢查通過。合成資料與攔截回應測試通過 202 項 Node、80 項 Chromium／WebKit，補強低高度與正式入口後另重跑 16 項通過。
+- 驗收資料保留於 `~/workspace/tests/airedale/rail-1229/`。真實 API、部署站與實機待驗。

@@ -30,7 +30,7 @@ suite('人工決策鍵盤流程', async ({ page, button, width }) => {
   await seen('檢查日期格式')
   await page.keyboard.press('Escape')
   await page.locator('[data-ticket]:focus').waitFor()
-  if (width <= 960) await press('切換側欄')
+  if (width <= 960) await press('開啟側欄')
   await press('待人工介入')
   await press('報表下載中斷')
   await press('單頁')

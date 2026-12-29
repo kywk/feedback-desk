@@ -146,16 +146,69 @@ summary {
   color: white;
   width: 248px;
   flex: none;
-  padding: 12px;
+  --rail-inset: 14px;
+  padding: 8px 0 12px;
   position: sticky;
+  z-index: 2;
   top: 0;
   height: 100dvh;
-  overflow: auto;
-  transition: width 180ms;
 }
 .rail.compact {
   width: 68px;
-  padding: 8px;
+  --rail-inset: 8px;
+}
+.rail-links {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 4px;
+  overflow: auto;
+  padding: 6px var(--rail-inset);
+  scroll-padding: 6px;
+}
+.rail-links > * {
+  flex: none;
+}
+.rail-footer {
+  flex: none;
+  position: relative;
+  margin: 0 var(--rail-inset);
+  padding-top: 8px;
+}
+.rail-footer button {
+  width: 100%;
+}
+.rail-footer > button[aria-expanded]::after {
+  content: '';
+  margin-left: auto;
+  width: 7px;
+  height: 7px;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(-45deg);
+}
+.rail-footer > button[aria-expanded=true]::after {
+  transform: rotate(135deg);
+}
+.rail-menu {
+  position: absolute;
+  bottom: 100%;
+  width: 100%;
+  max-height: calc(100dvh - 80px);
+  overflow: auto;
+  padding: 6px;
+  scroll-padding: 6px;
+  border-radius: 12px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  box-shadow: 0 6px 18px #09162940;
+}
+.compact .rail-menu {
+  left: calc(100% + 16px);
+  bottom: 0;
+  width: min(220px, 100vw - 88px);
+  max-height: calc(100dvh - 24px);
 }
 .rail button {
   display: flex;
@@ -173,12 +226,33 @@ summary {
 }
 .rail .brand {
   font-size: 20px;
-  margin-bottom: 8px;
-  min-height: 48px;
+  margin: 0 var(--rail-inset);
+  height: 48px;
+  padding-block: 4px;
 }
-.compact button {
+.rail .brand img {
+  flex: none;
+  border: none;
+  box-shadow: none;
+  background: transparent;
+}
+.compact .rail-footer > button[aria-expanded]::after {
+  display: none;
+}
+.compact button:not(.rail-menu button) {
   justify-content: center;
   padding: 4px;
+}
+.compact button:not(.rail-menu button, [aria-expanded=true]):is(:hover, :focus-visible)::before {
+  content: attr(aria-label);
+  position: fixed;
+  left: 76px;
+  z-index: 1;
+  padding: 6px 12px;
+  border-radius: 8px;
+  background: var(--color-navigation);
+  color: white;
+  pointer-events: none;
 }
 .rail small {
   margin: 16px 12px 4px;
@@ -196,8 +270,16 @@ summary {
 .rail [aria-current] {
   background: #147566;
 }
+.rail-menu [aria-current] {
+  color: var(--color-brand-hover);
+  background: var(--color-brand-subtle);
+}
 .rail :focus-visible {
   outline-color: #ffd166;
+}
+.rail-menu :focus-visible {
+  outline-color: #2169ce;
+  outline-offset: -3px;
 }
 dialog {
   border: none;
@@ -232,8 +314,33 @@ dialog::backdrop {
 .bar {
   min-height: 64px;
   background: white;
-  padding: 12px 24px;
-  border-bottom: 1px solid var(--color-border);
+  padding: 0 20px;
+  box-shadow: inset 0 -1px var(--color-border);
+}
+.rail-toggle {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+@media (min-width: 961px) {
+  .bar {
+    height: 64px;
+    flex-wrap: nowrap;
+  }
+  .bar strong, .bar span {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .bar button {
+    flex: none;
+  }
 }
 main:not(.login-shell) {
   padding: 24px;

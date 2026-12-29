@@ -19,6 +19,7 @@ const icons = {
   工作區設定: 'M12 3a9 9 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0',
   整合與來源: 'M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4',
   系統管理: 'M12 2l8 4v7l-8 9-8-9V6z',
+  設定: 'M4 7h5m4 0h7M4 17h9m4 0h3M9 4v6h4V4zM13 14v6h4v-6z',
   個人設定: 'M12 3a4 4 0 1 0 .01 0M4 21a8 8 0 0 1 16 0',
   切換組織與工作區: 'M4 8h16l-4-4M20 16H4l4 4',
 }
@@ -55,7 +56,26 @@ export const Sidebar = defineComponent({
     const preference = () => sessionStorage.getItem(p.preferenceKey)
     const compact = ref(preference() ? preference() === 'compact' : !wide.matches)
     const picker = ref<HTMLDialogElement>()
+    const drawerOpen = ref(false)
+    const settings = ref<HTMLElement>()
+    const settingsOpen = ref(false)
+    function dismiss(event: Event) {
+      if (!settings.value?.contains(event.target as Node)) settingsOpen.value = false
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || !settingsOpen.value) return
+      event.preventDefault()
+      settingsOpen.value = false
+      settings.value?.querySelector('button')?.focus()
+    }
+    onMounted(() => document.addEventListener('keydown', escape))
+    onUnmounted(() => document.removeEventListener('keydown', escape))
+    for (const event of ['pointerdown', 'focusin']) {
+      onMounted(() => document.addEventListener(event, dismiss))
+      onUnmounted(() => document.removeEventListener(event, dismiss))
+    }
     function resize() {
+      settingsOpen.value = false
       drawer.value?.close()
       picker.value?.close()
       narrow.value = mobile.matches
@@ -71,24 +91,40 @@ export const Sidebar = defineComponent({
       if (narrow.value) {
         navigating = false
         drawer.value?.showModal()
+        drawerOpen.value = true
       } else {
         compact.value = !compact.value
         sessionStorage.setItem(p.preferenceKey, compact.value ? 'compact' : 'full')
       }
     }
-    function link(label: string, click: () => void, small: boolean) {
+    function toggleSettings(event: MouseEvent) {
+      settingsOpen.value = !settingsOpen.value
+      if (settingsOpen.value && event.detail === 0)
+        nextTick(() => settings.value?.querySelector<HTMLButtonElement>('.rail-menu button')?.focus())
+    }
+    function moveFocus(event: KeyboardEvent) {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+      event.preventDefault()
+      const items = Array.from((event.currentTarget as HTMLElement).querySelectorAll('button'))
+      const index = items.indexOf(event.target as HTMLButtonElement)
+      items.at((index + (event.key === 'ArrowDown' ? 1 : -1)) % items.length)?.focus()
+    }
+    function link(label: string, click: (event: MouseEvent) => void, small: boolean) {
+      const trigger = label === '設定'
+      const current = trigger ? p.groups.設定.includes(p.page) && !settingsOpen.value : p.page === label
       const d = icons[label.replaceAll(' ', '') as keyof typeof icons]
       return h(
         'button',
         {
           ref: label === '切換組織與工作區' ? pickerTrigger : undefined,
-          title: label,
+          'aria-expanded': trigger ? settingsOpen.value : undefined,
           'aria-label': label,
-          'aria-current': p.page === label ? 'page' : undefined,
-          onClick: () => {
+          'aria-current': current ? (trigger ? 'location' : 'page') : undefined,
+          onClick: trigger ? click : (event: MouseEvent) => {
+            settingsOpen.value = false
             navigating = true
             drawer.value?.close()
-            click()
+            click(event)
           },
         },
         [
@@ -129,18 +165,25 @@ export const Sidebar = defineComponent({
               emit('go', '首頁')
             },
           },
-          [h('img', { src: mark, alt: '', width: 32 }), !small && 'Airedale'],
+          [h('img', { src: mark, alt: '', width: 38, height: 38 }), !small && 'Airedale'],
         ),
-        narrow.value && button('關閉導覽', () => drawer.value?.close()),
-        small ? link('切換組織與工作區', () => picker.value?.showModal(), true) : choices(),
-        ...Object.entries(p.groups).flatMap(([name, items]) =>
-          items.length
-            ? [
-                name && !small && h('small', name),
-                ...items.map((item) => link(item, () => emit('go', item), small)),
-              ]
-            : [],
-        ),
+        h('div', { class: 'rail-links' }, [
+          narrow.value && button('關閉導覽', () => drawer.value?.close()),
+          small ? link('切換組織與工作區', () => picker.value?.showModal(), true) : choices(),
+          ...Object.entries(p.groups).flatMap(([name, items]) =>
+            name !== '設定' && items.length
+              ? [
+                  name && !small && h('small', name),
+                  ...items.map((item) => link(item, () => emit('go', item), small)),
+                ]
+              : [],
+          ),
+        ]),
+        !!p.groups.設定?.length && h('div', { class: 'rail-footer', ref: settings }, [
+          link('設定', toggleSettings, small),
+          settingsOpen.value && h('div', { class: 'rail-menu', onKeydown: moveFocus, role: 'group', 'aria-label': '設定' },
+            p.groups.設定.map(item => link(item, () => emit('go', item), false))),
+        ]),
       ])
     return () =>
       h('div', { class: 'layout' }, [
@@ -152,6 +195,8 @@ export const Sidebar = defineComponent({
                 class: 'drawer',
                 'aria-label': '導覽',
                 onClose: () => {
+                  drawerOpen.value = false
+                  settingsOpen.value = false
                   if (!navigating) nextTick(() => toggle.value?.focus())
                 },
                 onClick: (e: MouseEvent) => {
@@ -170,11 +215,18 @@ export const Sidebar = defineComponent({
               'button',
               {
                 ref: toggle,
-                'aria-label': '切換側欄',
-                'aria-expanded': narrow.value ? undefined : !compact.value,
+                class: 'rail-toggle',
+                'aria-label': narrow.value ? (drawerOpen.value ? '關閉側欄' : '開啟側欄') : compact.value ? '展開側欄' : '收合側欄',
+                'aria-expanded': narrow.value ? drawerOpen.value : !compact.value,
                 onClick: switchNav,
               },
-              '☰',
+              h('svg', {
+                width: 20, height: 20, viewBox: '0 0 20 20', fill: 'none', stroke: 'currentColor',
+                'stroke-width': 1.6, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': true,
+              }, [
+                h('rect', { x: 3, y: 4, width: 14, height: 12, rx: 2 }),
+                h('path', { d: 'M7.5 4v12' }),
+              ]),
             ),
             h('strong', p.spaceName ?? p.space),
             h('span', '／ ' + p.page),

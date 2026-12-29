@@ -13,6 +13,14 @@ suite('登入失敗保留帳號並清除密碼，換頁保留側欄', async ({ l
   await button('登入').click()
   assert.equal(await first, undefined)
 
+  if (width > 960) {
+    await button('收合側欄').press('Enter')
+    await button('設定').press('Enter')
+    assert.deepEqual(await page.locator('.rail-menu button').allTextContents(), ['個人設定'])
+    await page.keyboard.press('Escape')
+    await button('展開側欄').press('Enter')
+  }
+
   // Hold the next verification open. Case data must be gone while the shell stays.
   const key = '/workspaces/' + workspace.workspaceId
   let release
@@ -23,7 +31,7 @@ suite('登入失敗保留帳號並清除密碼，換頁保留側欄', async ({ l
   const nav = width > 960 ? page.locator('nav.rail') : page.locator('header.bar')
   await nav.evaluate(el => { el.dataset.kept = 'yes' })
   const open = async label => {
-    if (width <= 960) await button('切換側欄').click()
+    if (width <= 960) await button('開啟側欄').click()
     await button(label).click()
   }
   await open('我要報案')

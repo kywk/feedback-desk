@@ -1,6 +1,6 @@
 # 隔離 PostgreSQL 專項
 
-從儲存庫根目錄執行。需本機 Docker、Python 3、Go 1.27.5 與模組快取，以及已快取的 `postgres:16.11-alpine`、`flyway/flyway:13.13.0`。任一組失敗即停。
+從儲存庫根目錄執行。需本機 Docker、Python 3、Go 1.27.5 與模組快取，以及已快取的 `postgres:16.16-alpine`、`flyway/flyway:13.15.0`。任一組失敗即停。
 
 ```sh
 python3 -B tests/e2e/v1/corepg/run.py scope accounts

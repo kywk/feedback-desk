@@ -8,15 +8,15 @@
     "manifestFields": ["layoutVersion", "sha", "platform", "files", "images", "contractVersions"],
     "runtimeRoot": "/opt/v1",
     "platform": "linux/arm64",
-    "toolchain": {"node": "26.15.x", "pnpm": "12.30.1", "go": "1.27.5"},
+    "toolchain": {"node": "26.15.x", "pnpm": "12.31.0", "go": "1.27.5"},
     "images": {
-      "postgres": {"ref": "postgres:16.11-alpine", "id": "sha256:4327b9fd295502f326f44153a1045a7170ddbfffed1c3829798328556cfd09e2"},
-      "flyway": {"ref": "flyway/flyway:13.13.0", "id": "sha256:53b3979ee3928ffab3019aadac89704dc939d54489e02dc3a600d86a4afb110c"},
+      "postgres": {"ref": "postgres:16.16-alpine", "id": "sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93"},
+      "flyway": {"ref": "flyway/flyway:13.15.0", "id": "sha256:9066bae496d1a249a5e70d181e6cf9e0cf3541f7aa9c910c9be28c80cae2e824"},
       "s3": {"ref": "quay.io/minio/minio:RELEASE.2024-08-29T01-40-52Z", "id": "sha256:0bd79595dbcf155782860716abf4cf79d5ee32a9508b60fa1a88793bbe55b245"},
       "go-service": {"ref": "nginx:stable-alpine", "id": "sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"},
       "proxy": {"ref": "nginx:stable-alpine", "id": "sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"},
-      "prometheus": {"ref": "prom/prometheus:v3.5.0", "id": "sha256:63805ebb8d2b3920190daf1cb14a60871b16fd38bed42b857a3182bc621f4996"},
-      "runner-sandbox": {"ref": "golang:1.27.5-bookworm", "id": "sha256:d1bc0f00c05a24cd683dedbfc646002be4721ad993f09ea3f3188e55c2bfe319"}
+      "prometheus": {"ref": "prom/prometheus:v3.17.0", "id": "sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c"},
+      "runner-sandbox": {"ref": "golang:1.27.5-bookworm", "id": "sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e"}
     },
     "artifacts": {
       "airedale-web": {"target": "build-airedale-web", "source": "apps/airedale-web/dist/", "path": "web/airedale/"},

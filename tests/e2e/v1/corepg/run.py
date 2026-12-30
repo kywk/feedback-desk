@@ -10,8 +10,8 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parents[4]
-PG = "postgres:16.11-alpine"
-FLY = "flyway/flyway:13.13.0"
+PG = "postgres:16.16-alpine"
+FLY = "flyway/flyway:13.15.0"
 # Each entry gets an empty database. Only explicitly selected tests count.
 CASES = {
     "scope": {"internal/platform": "TestSynthetic TestMissingScope"},
@@ -88,7 +88,7 @@ def exercise(group, svc, dest, cid, env, report):
                      FLY, f"-url=jdbc:postgresql://127.0.0.1:5432/{svc}",
                      f"-user={svc}_migrator", "-cleanDisabled=true", "-target=1",
                      "migrate", "validate", env=dict(env, FLYWAY_PASSWORD=env["R2_MIGRATOR_PASSWORD"]))
-        if "13.13.0" not in log or sql("select version,success from flyway_schema_history where type='SQL';") != "1|t":
+        if "13.15.0" not in log or sql("select version,success from flyway_schema_history where type='SQL';") != "1|t":
             raise ValueError
     report["stage"] = "fixtures"
     docker("cp", f"{dest}/.", cid + ":/tmp/")

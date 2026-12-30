@@ -35,7 +35,7 @@ jobs:
 
       - uses: pnpm/action-setup@v4
         with:
-          version: '12.30.1'
+          version: '12.31.0'
 
       - name: Install workspace dependencies
         run: pnpm install --frozen-lockfile

@@ -280,8 +280,8 @@ def validate_source(layout, source, *, clean=True):
             and release["contractFiles"] == [CONTRACT], "非單站 V1 發行清單")
     check_compose(layout, source)
     package = json.loads(required(source / "package.json").read_text())
-    require(package["engines"]["node"] == "26.15.x" and package["packageManager"] == "pnpm@12.30.1"
-            and release["toolchain"] == {"node": "26.15.x", "pnpm": "12.30.1", "go": "1.27.5"},
+    require(package["engines"]["node"] == "26.15.x" and package["packageManager"] == "pnpm@12.31.0"
+            and release["toolchain"] == {"node": "26.15.x", "pnpm": "12.31.0", "go": "1.27.5"},
             "建置工具鏈不符")
     require(re.search(r"^info:\n(?:  .*\n)*?  version: 1\.0\.0$", required(source / CONTRACT).read_text(), re.M),
             "OpenAPI 版本不符")
@@ -366,7 +366,7 @@ def compile_targets(source, work, env, layout, cross_only):
     log = work / "build.log"
     if not cross_only:
         require(re.fullmatch(r"v26\.15\.\d+", output(["node", "--version"], work, env)), "需 Node 26.15.x")
-        require(output(["pnpm", "--version"], work, env) == "12.30.1", "需 pnpm 12.30.1")
+        require(output(["pnpm", "--version"], work, env) == "12.31.0", "需 pnpm 12.31.0")
         store, cache = seed_pnpm(work)
         env.update(pnpm_config_store_dir=str(store), pnpm_config_cache_dir=str(cache))
         logged(["pnpm", "install", "--offline", "--frozen-lockfile"], source, env, log, "離線安裝 workspace")

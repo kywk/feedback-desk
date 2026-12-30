@@ -4,10 +4,10 @@
 
 ## 執行
 
-需要 Python 3.12 以上、Git、Go 1.27.4（含本機模組快取）、本機 Docker Unix socket、`lsof`，以及 macOS 的 `netstat` 或 Linux 的 `ip`。Docker 須已快取下列版本的映像。
+需要 Python 3.12 以上、Git、Go 1.27.5（含本機模組快取）、本機 Docker Unix socket、`lsof`，以及 macOS 的 `netstat` 或 Linux 的 `ip`。Docker 須已快取下列版本的映像。
 
-- `postgres:16.11-alpine`
-- `flyway/flyway:13.13.0`
+- `postgres:16.16-alpine`
+- `flyway/flyway:13.15.0`
 - `quay.io/minio/minio:RELEASE.2024-08-29T01-40-52Z`（內含 `mc`）
 
 從儲存庫根目錄執行。

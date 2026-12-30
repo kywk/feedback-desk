@@ -4,7 +4,4 @@ packages:
   - packages/airedale-client
   - packages/ui
 
-minimumReleaseAgeExclude:
-  - vite@8.4.5
-
 verifyDepsBeforeRun: error

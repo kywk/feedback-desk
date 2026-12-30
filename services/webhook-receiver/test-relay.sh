@@ -8,7 +8,7 @@ export POSTGRES_PASSWORD="$(openssl rand -hex 24)"
 export FLYWAY_PASSWORD="$(openssl rand -hex 24)"
 export PGPASSWORD="$(openssl rand -hex 24)"
 start() {
- pg=$(docker run --pull=never --network bridge --tmpfs /var/lib/postgresql/data -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD "$@" postgres:16.11-alpine)
+ pg=$(docker run --pull=never --network bridge --tmpfs /var/lib/postgresql/data -d -p 127.0.0.1::5432 -e POSTGRES_PASSWORD "$@" postgres:16.16-alpine)
  echo "T13 $pg"
  for i in $(seq 1 60); do
   if docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then return; fi
@@ -22,7 +22,7 @@ admin() {
 migrate() {
  docker run --pull=never --rm --network "container:$pg" -e FLYWAY_PASSWORD \
   -e JAVA_ARGS="-Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=1" \
-  -v "$PWD/db/migrations:/flyway/sql:ro" flyway/flyway:13.13.0 \
+  -v "$PWD/db/migrations:/flyway/sql:ro" flyway/flyway:13.15.0 \
   -url="jdbc:postgresql://127.0.0.1:5432/$1" -user="${1}_migrator" migrate validate
  export T13_FRESH="$pg" T13_PORT="$(docker port "$pg" 5432/tcp | cut -d: -f2)"
 }

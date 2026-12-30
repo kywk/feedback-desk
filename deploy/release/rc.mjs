@@ -364,7 +364,7 @@ function candidate(sha, directory) {
   const layout = json(layoutBytes);
   const release = layout.release;
   unifiedLayout(layout);
-  check(equal(release.toolchain, { go: '1.27.5', node: '26.15.x', pnpm: '12.30.1' }), 'invalid-toolchain-lock');
+  check(equal(release.toolchain, { go: '1.27.5', node: '26.15.x', pnpm: '12.31.0' }), 'invalid-toolchain-lock');
   check(fs.lstatSync(directory).isDirectory(), 'regular-release-directory-required');
   directory = fs.realpathSync(directory);
   const inventory = Object.fromEntries(releaseFiles(directory));

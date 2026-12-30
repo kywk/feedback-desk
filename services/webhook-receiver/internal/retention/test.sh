@@ -62,7 +62,7 @@ pg=$(docker run --pull=never --cidfile "$tmp/pg.cid" -d -e POSTGRES_PASSWORD -e 
     -e R2_APP_PASSWORD -e R2_MIGRATOR_PASSWORD \
     -v "$tmp/pgdata:/var/lib/postgresql/data" \
     -v "$tmp/init-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro" \
-    --name "$name" --network none postgres:16.11-alpine)
+    --name "$name" --network none postgres:16.16-alpine)
 mount=$(docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Type}}:{{.Source}}{{end}}{{end}}' "$pg")
 [ "$mount" = "bind:$tmp/pgdata" ] || exit 1
 echo "Q61 PostgreSQL $pg"
@@ -73,7 +73,7 @@ done
 docker exec "$pg" pg_isready -h 127.0.0.1 -U postgres
 export FLYWAY_PASSWORD="$R2_MIGRATOR_PASSWORD"
 docker run --pull=never --cidfile "$tmp/flyway.cid" --name "$name-flyway" --network "container:$pg" -e FLYWAY_PASSWORD \
-    -v "$tmp/sql:/flyway/sql:ro" flyway/flyway:13.13.0 \
+    -v "$tmp/sql:/flyway/sql:ro" flyway/flyway:13.15.0 \
     -url=jdbc:postgresql://127.0.0.1:5432/receiver -user=receiver_migrator migrate validate
 
 docker exec -i "$pg" psql -X -U postgres -d receiver -v ON_ERROR_STOP=1 <<'SQL'

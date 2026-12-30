@@ -72,7 +72,7 @@ trap 'exit 1' HUP INT TERM
 pg=$(local_docker run --cidfile "$run/postgres.cid" -d --pull=never --network none -e POSTGRES_HOST_AUTH_METHOD=trust \
     --mount "type=bind,src=$run/data,dst=/var/lib/postgresql/data" \
     --mount "type=bind,src=$run/bin,dst=/checks,readonly" \
-    --mount "type=bind,src=$run/tmp,dst=/work" postgres:16.11-alpine)
+    --mount "type=bind,src=$run/tmp,dst=/work" postgres:16.16-alpine)
 echo "Isolated PostgreSQL: $pg"
 local_docker inspect --format '{{json .Mounts}}' "$pg"
 test "$(local_docker inspect --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Type}}:{{.Source}}{{end}}{{end}}' "$pg")" = "bind:$run/data"
@@ -87,7 +87,7 @@ sql() { local_docker exec -i "$pg" psql -Xq -v ON_ERROR_STOP=1 -U postgres -d ai
 migrate() {
     local_docker run --cidfile "$run/flyway.cid" --rm --pull=never --network "container:$pg" \
         --mount "type=bind,src=$run/bin/db/migrations,dst=/flyway/sql,readonly" \
-        flyway/flyway:13.13.0 -url=jdbc:postgresql://127.0.0.1:5432/airedale \
+        flyway/flyway:13.15.0 -url=jdbc:postgresql://127.0.0.1:5432/airedale \
         -user=airedale_migrator -connectRetries=0 -cleanDisabled=true migrate
     if [ -f "$run/flyway.cid" ]; then mv "$run/flyway.cid" "$run/last-flyway.cid"; fi
 }

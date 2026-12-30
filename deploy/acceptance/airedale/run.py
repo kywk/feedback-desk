@@ -29,8 +29,8 @@ from qa_api import CheckFailed, Checks, run_api, sha256
 from qa_s3 import run_s3
 
 
-POSTGRES = "postgres:16.11-alpine"
-FLYWAY = "flyway/flyway:13.13.0"
+POSTGRES = "postgres:16.16-alpine"
+FLYWAY = "flyway/flyway:13.15.0"
 MINIO = "quay.io/minio/minio:RELEASE.2024-08-29T01-40-52Z"
 LABEL = "io.airedale.acceptance.project"
 REGION = "us-east-1"
@@ -150,7 +150,7 @@ class Lab:
                    GOSUMDB="off", GOVCS="*:off", GOTELEMETRY="off", CGO_ENABLED="0",
                    GOCACHE=str(cache), GOTMPDIR=str(temp))
         version = self.output("Go version", [go, "version"], env=env)
-        self.ok("Go 1.27.4", bool(re.fullmatch(r"go version go1\.27\.4 \S+", version)))
+        self.ok("Go 1.27.5", bool(re.fullmatch(r"go version go1\.27\.5 \S+", version)))
         self.metadata["goVersion"] = version
         self.api_bin = self.private / "airedale"
         self.dbcheck_bin = self.private / "dbcheck"
@@ -330,7 +330,7 @@ class Lab:
             required=False, timeout=10).returncode == 0)
         preflight = self.postgres_sql("empty database preflight",
                                       (self.source / "deploy/r2/preflight.sql").read_bytes())
-        self.ok("new PostgreSQL 16.11 catalog is empty", preflight == "empty")
+        self.ok("new PostgreSQL 16.16 catalog is empty", preflight == "empty")
         ops_password = secrets.token_hex(32)
         self.postgres_sql("provision synthetic account operator", (FIXTURES / "account-ops.sql").read_bytes(),
                           password=ops_password)

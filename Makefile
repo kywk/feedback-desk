@@ -27,7 +27,7 @@ go_builds := $(api_builds) build-webhook-receiver build-dbcheck build-agent-brid
 
 bootstrap:
 	@node -e 'if (!/^26\.15\./.test(process.versions.node)) throw Error("需要 Node 26.15.x")'
-	@test "$$(pnpm --version)" = 12.30.1 || { echo '需要 pnpm 12.30.1'; exit 1; }
+	@test "$$(pnpm --version)" = 12.31.0 || { echo '需要 pnpm 12.31.0'; exit 1; }
 	pnpm install --frozen-lockfile $(if $(filter 1,$(OFFLINE)),--offline)
 	@set -e; for module in $(modules); do \
 		$(GO) -C "$$module" list -deps -test ./... >/dev/null; \

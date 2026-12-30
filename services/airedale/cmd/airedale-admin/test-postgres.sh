@@ -14,7 +14,7 @@ for svc in airedale; do
   cid=$(docker run --pull=never --network none -d -e POSTGRES_DB="$svc" \
     -e POSTGRES_PASSWORD -e R2_APP_PASSWORD -e R2_MIGRATOR_PASSWORD -e R2_VAULT_PASSWORD \
     -e POSTGRES_INITDB_ARGS="--encoding=UTF8 --locale=C --auth-host=scram-sha-256" \
-    -v "$PWD/deploy/r2/init-roles.sh:/docker-entrypoint-initdb.d/roles.sh:ro" postgres:16.11-alpine)
+    -v "$PWD/deploy/r2/init-roles.sh:/docker-entrypoint-initdb.d/roles.sh:ro" postgres:16.16-alpine)
   echo "isolated $svc $cid"
   for i in $(seq 1 60); do
     if docker exec "$cid" pg_isready -h 127.0.0.1 -U postgres -d "$svc" >/dev/null; then break; fi
@@ -22,7 +22,7 @@ for svc in airedale; do
   done
   FLYWAY_PASSWORD="$R2_MIGRATOR_PASSWORD" docker run --pull=never --rm --network "container:$cid" \
     -e FLYWAY_PASSWORD -e FLYWAY_USER="${svc}_migrator" -e FLYWAY_URL="jdbc:postgresql://127.0.0.1:5432/$svc" \
-    -v "$PWD/services/$svc/db/migrations:/flyway/sql:ro" flyway/flyway:13.13.0 -cleanDisabled=true migrate validate >/dev/null
+    -v "$PWD/services/$svc/db/migrations:/flyway/sql:ro" flyway/flyway:13.15.0 -cleanDisabled=true migrate validate >/dev/null
   docker cp "$bin/$svc-admin" "$cid:/tmp/admin"
   if [ "$svc" = airedale ]; then docker cp "$bin/airedale" "$cid:/tmp/server"; fi
   docker cp "services/$svc/db/manifest.json" "$cid:/tmp/manifest.json"

@@ -13,7 +13,7 @@ import (
 	"unicode/utf8"
 )
 
-const image = "sha256:d1bc0f00c05a24cd683dedbfc646002be4721ad993f09ea3f3188e55c2bfe319"
+const image = "sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e"
 
 // A dedicated node is required. Never remove a resource by image or name.
 func empty(ctx context.Context, dir string) bool {

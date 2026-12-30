@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-const image = "sha256:d1bc0f00c05a24cd683dedbfc646002be4721ad993f09ea3f3188e55c2bfe319"
+const image = "sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e"
 
 // The only writable build directory is a bounded tmpfs. Receive a length
 // framed snapshot on stdin, never interpolate repository data into code.

@@ -10,7 +10,7 @@ if [[ ${1:-} == vault ]]; then
   test -f "$migrations/V1__init.sql"
 fi
 export POSTGRES_PASSWORD=$(openssl rand -hex 24)
-id=$(docker run -d --pull=never -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres:16.11-alpine)
+id=$(docker run -d --pull=never -e POSTGRES_PASSWORD -p 127.0.0.1::5432 postgres:16.16-alpine)
 echo "dbcheck test container $id"
 for i in {1..60}; do
   if docker exec "$id" pg_isready -h 127.0.0.1 -U postgres >/dev/null; then break; fi
@@ -36,7 +36,7 @@ GRANT USAGE ON SCHEMA public TO collie_vault;
 SQL
 fi
 FLYWAY_PASSWORD="$POSTGRES_PASSWORD" docker run --rm --pull=never --network "container:$id" \
-  -v "$migrations:/flyway/sql:ro" -e FLYWAY_PASSWORD flyway/flyway:13.13.0 \
+  -v "$migrations:/flyway/sql:ro" -e FLYWAY_PASSWORD flyway/flyway:13.15.0 \
   -url=jdbc:postgresql://127.0.0.1:5432/collie -user=collie_migrator migrate
 port=$(docker port "$id" 5432/tcp)
 export DATABASE_URL="postgres://collie_app:$POSTGRES_PASSWORD@$port/collie?sslmode=disable"

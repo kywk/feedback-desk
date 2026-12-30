@@ -16,7 +16,7 @@ scripts/release/build.sh "$sha"
 | --- | --- | --- |
 | `--check-inputs` | Git 快照、Python、Make，透過 `make -n` 檢查目標 | JSON，含 SHA、模組、依賴與必要設定摘要 |
 | `--cross-compile` | 另需 Go 1.27.5 和離線模組快取 | 七個 Linux arm64 命令的 SHA-256 JSON |
-| 不加選項 | 另需 Node 26.15.x、pnpm 12.30.1、[pnpm 離線種子](cache-pnpm.md)、Docker CLI 與本機 Unix socket | `dist/v1/{sha}/linux-arm64/` 的絕對路徑 |
+| 不加選項 | 另需 Node 26.15.x、pnpm 12.31.0、[pnpm 離線種子](cache-pnpm.md)、Docker CLI 與本機 Unix socket | `dist/v1/{sha}/linux-arm64/` 的絕對路徑 |
 
 前兩種都不呼叫 Docker、不出包。靜態檢查無法證明快取及實際工具、映像已備齊。建置前指定 `GO` 為固定版本的執行檔，未指定時優先尋找 mise 的 go/1.27，再用 PATH。將 `AIREDALE_V1_GO_MODCACHE` 設為專用模組快取的絕對路徑，須含 `cache/download`，只作本機 file proxy。停用 Go 自動下載工具鏈與 VCS，使用唯讀模組模式及全新的模組、編譯快取。
 

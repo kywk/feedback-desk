@@ -1,7 +1,7 @@
 # Airedale CLI
 
 唯一執行檔為 `airedale`，建置後可直接執行 `apps/airedale-cli/dist/index.js`。
-使用 Node 26.15.x、pnpm 12.30.1，在已安裝固定依賴的工作區根目錄執行下列命令。
+使用 Node 26.15.x、pnpm 12.31.0，在已安裝固定依賴的工作區根目錄執行下列命令。
 測試使用合成資料與 HTTP 回送替身，暫存目錄須在本次工作區的隔離目錄內。
 
 ```sh

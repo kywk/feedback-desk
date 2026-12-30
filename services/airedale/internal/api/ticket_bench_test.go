@@ -11,12 +11,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Run with: sh internal/api/test.sh bench
-// 5,000 native tickets with two public messages each, listed by an engineer.
-func BenchmarkTicketsPostgres(b *testing.B) {
-	if os.Getenv("AIREDALE_TICKET_BENCH_DB") != "1" {
-		b.Skip("run sh internal/api/test.sh bench")
-	}
+// ticketFixture installs one workspace with an engineer and one report, which
+// provisions the native binding. seed runs as the cluster owner.
+func ticketFixture(b testing.TB, members ...Account) (list func(string) object, seed func(string), org, ws string) {
+	b.Helper()
 	ctx := b.Context()
 	open := func(user string) *pgxpool.Pool {
 		p, err := pgxpool.New(ctx, "host=/var/run/postgresql dbname=airedale user="+user)
@@ -28,7 +26,7 @@ func BenchmarkTicketsPostgres(b *testing.B) {
 	}
 	app, owner := open("airedale_app"), open("postgres")
 	admin := Account{Login: "admin", DisplayName: "Admin", Password: token()}
-	init, err := bootstrap(ctx, app, Setup{Organization: "Synthetic", Project: "Synthetic", Slug: "bench", KeyPrefix: "B", Admin: admin}, "fixture")
+	init, err := bootstrap(ctx, app, Setup{Organization: "Synthetic", Project: "Synthetic", Slug: "bench", KeyPrefix: "B", Admin: admin, Members: members}, "fixture")
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -66,27 +64,46 @@ func BenchmarkTicketsPostgres(b *testing.B) {
 			b.Fatal(err)
 		}
 	}
-	org, ws := init["organizationId"].(string), init["workspaceId"].(string)
+	org, ws = init["organizationId"].(string), init["workspaceId"].(string)
 	exec(`INSERT INTO member_roles(id,organization_id,workspace_id,member_id,role)
- SELECT $3,$1,$2,id,'developer' FROM workspace_members WHERE workspace_id=$2`, org, ws, id())
+ SELECT overlay(gen_random_uuid()::text placing '7' from 15)::uuid,$1,$2,id,'developer' FROM workspace_members WHERE workspace_id=$2`, org, ws)
 	auth = call(200, "POST", "/auth/local", object{"login": admin.Login, "password": admin.Password})["accessToken"].(string)
 	call(200, "GET", "/auth/session", nil)
 	auth = call(200, "POST", "/auth/session/workspace", object{"workspaceId": ws})["accessToken"].(string)
 	call(200, "GET", "/workspaces/"+ws, nil)
 	call(200, "PUT", "/workspaces/"+ws, object{"name": "Synthetic", "state": "active", "defaultProductId": id()})
 	tag = ""
-	list := "/workspaces/" + ws + "/tickets"
-	// The first report provisions the native binding the seed reuses.
-	call(202, "POST", list, object{"summary": "seed", "description": "seed"})
+	path := "/workspaces/" + ws + "/tickets"
+	call(202, "POST", path, object{"summary": "seed", "description": "seed"})
+	list = func(query string) object {
+		b.Helper()
+		return call(200, "GET", path+"?"+query, nil)
+	}
+	return list, func(sql string) { b.Helper(); exec(sql) }, org, ws
+}
+
+// Run with: sh internal/api/test.sh bench
+// 5,000 native tickets with two public messages each, assigned across 50
+// members with every fifth ticket edited, listed by an engineer.
+func BenchmarkTicketsPostgres(b *testing.B) {
+	if os.Getenv("AIREDALE_TICKET_BENCH_DB") != "1" {
+		b.Skip("run sh internal/api/test.sh bench")
+	}
+	members := make([]Account, 49)
+	for i := range members {
+		members[i] = Account{Login: fmt.Sprintf("member-%d", i), DisplayName: "Member", Password: token()}
+	}
+	list, exec, org, ws := ticketFixture(b, members...)
 	exec(fmt.Sprintf(benchSeed, org, ws))
 	exec("VACUUM ANALYZE")
 	for _, c := range []struct{ name, query string }{
 		{"first", ""}, {"keyword", "&keyword=ticket%20499"}, {"unread", "&unread=true"},
-		{"progress", "&progress=waiting_input"}, {"awaiting", "&awaitingHuman=true"},
+		{"progress", "&progress=waiting_input"}, {"received", "&progress=received"},
+		{"awaiting", "&awaitingHuman=true"},
 	} {
 		b.Run(c.name, func(b *testing.B) {
 			for b.Loop() {
-				if len(call(200, "GET", list+"?limit=50"+c.query, nil)["items"].([]any)) == 0 {
+				if len(list("limit=50" + c.query)["items"].([]any)) == 0 {
 					b.Fatal("empty page")
 				}
 			}
@@ -111,6 +128,11 @@ INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,dis
 INSERT INTO report_events(id,organization_id,workspace_id,report_id,revision,kind,actor_ref,occurred_at,payload)
  SELECT overlay(gen_random_uuid()::text placing '7' from 15)::uuid,'%[1]s','%[2]s',id,1,'ticket.created','bench',now()-n*interval '1 minute',
  jsonb_build_object('summary','ticket '||n,'description',repeat('synthetic ',40)) FROM seed;
+INSERT INTO report_events(id,organization_id,workspace_id,report_id,revision,kind,actor_ref,occurred_at,payload)
+ SELECT overlay(gen_random_uuid()::text placing '7' from 15)::uuid,'%[1]s','%[2]s',id,2,'ticket.updated','bench',now(),
+ jsonb_build_object('summary','ticket '||n,'description',repeat('edited ',40)) FROM seed WHERE n%%5=0;
+UPDATE reports r SET assignee_id=m.id FROM seed s, (SELECT id,row_number() OVER (ORDER BY id)-1 AS k FROM workspace_members WHERE workspace_id='%[2]s') m
+ WHERE r.id=s.id AND m.k=s.n%%50;
 INSERT INTO messages(id,organization_id,workspace_id,report_id,author_ref,revision,author_kind,visibility,body)
  SELECT overlay(gen_random_uuid()::text placing '7' from 15)::uuid,'%[1]s','%[2]s',id,'bench',1,'reporter','public','synthetic'
  FROM seed, generate_series(1,2);`

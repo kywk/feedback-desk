@@ -1,6 +1,7 @@
 #!/bin/sh
 # Run from services/airedale: sh internal/api/test.sh [suite ... | bench]
-# Every suite gets its own empty V1 database. No host ports, external network,
+# Every suite gets its own empty V1 database, including the worker suites that
+# plain "go test" skips. No host ports, external network,
 # or reused data. AIREDALE_TEST_PG and AIREDALE_TEST_FLYWAY select cached images.
 set -eu
 unset GOROOT
@@ -29,15 +30,17 @@ cleanup() {
     docker rm "$name" >/dev/null
     docker run --rm --pull=never --network none -v "$run/data:/data" --entrypoint sh "$pg_image" \
         -c 'find /data -mindepth 1 -delete'
-    rm -f "$run/api.test" && rmdir "$run/data" "$run"
+    rm -f "$run"/*.test && rmdir "$run/data" "$run"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
-pg_image=${AIREDALE_TEST_PG:-postgres:16.11-alpine}
-flyway_image=${AIREDALE_TEST_FLYWAY:-flyway/flyway:13.13.0}
+pg_image=${AIREDALE_TEST_PG:-postgres:16.16-alpine}
+flyway_image=${AIREDALE_TEST_FLYWAY:-flyway/flyway:13.15.0}
 
-CGO_ENABLED=0 GOOS=linux GOARCH="$(docker version --format '{{.Server.Arch}}')" \
-    go test -c -o "$run/api.test" ./internal/api
+packages="api automation platform sourcesync triage"
+CGO_ENABLED=0 GOOS=linux GOARCH="$(docker version --format '{{.Server.Arch}}')"
+export CGO_ENABLED GOOS GOARCH
+for package in $packages; do go test -c -o "$run/$package.test" "./internal/$package"; done
 docker run --pull=never -d --name "$name" --network none -v "$run/data:/var/lib/postgresql/data" \
     -e POSTGRES_HOST_AUTH_METHOD=trust "$pg_image" -c fsync=off >/dev/null
 for i in $(seq 1 60); do
@@ -65,46 +68,58 @@ docker run --rm --pull=never --network "container:$name" -v "$service/db/migrati
 # The schema check refuses an app role that can reach any other database.
 sql -c 'ALTER DATABASE airedale RENAME TO fresh' -c 'REVOKE ALL ON DATABASE fresh FROM PUBLIC'
 docker cp -q db/manifest.json "$name:/tmp/manifest.json"
-docker cp -q "$run/api.test" "$name:/tmp/api.test"
+for package in $packages; do docker cp -q "$run/$package.test" "$name:/tmp/$package.test"; done
 
 app="host=/var/run/postgresql dbname=airedale user=airedale_app"
+# suite <package> <database> <test> [docker exec option ...]
 suite() {
-    sql <<'SQL'
-SET client_min_messages=warning;
-DROP DATABASE IF EXISTS airedale WITH (FORCE);
-CREATE DATABASE airedale TEMPLATE fresh;
-REVOKE ALL ON DATABASE airedale FROM PUBLIC;
-GRANT CONNECT ON DATABASE airedale TO airedale_migrator, airedale_vault, airedale_app, fixture_ops;
+    binary=$1 db=$2 test=$3
+    shift 3
+    sql <<SQL
+CREATE DATABASE $db TEMPLATE fresh;
+REVOKE ALL ON DATABASE $db FROM PUBLIC;
+GRANT CONNECT ON DATABASE $db TO airedale_migrator, airedale_vault, airedale_app, fixture_ops;
 SQL
-    test=$1
-    shift
     # A skipped suite must never pass as verified.
-    out=$(docker exec -e DB_MANIFEST=/tmp/manifest.json -e AIREDALE_OPS_USER=fixture_ops \
-        -e AIREDALE_OPS_PASSWORD="$ops_password" "$@" "$name" /tmp/api.test -test.v -test.run "^$test\$" 2>&1) ||
+    out=$(docker exec -w /tmp -e DB_MANIFEST=/tmp/manifest.json -e AIREDALE_OPS_USER=fixture_ops \
+        -e AIREDALE_OPS_PASSWORD="$ops_password" "$@" "$name" "/tmp/$binary.test" -test.v -test.run "^$test\$" 2>&1) ||
         { printf '%s\n' "$out" >&2; exit 1; }
-    case "$out" in *"--- SKIP: $test "*) echo "$test skipped" >&2; exit 1 ;; *"--- PASS: $test "*) echo "PASS $test" ;;
+    case "$out" in *"--- SKIP: $test"*) echo "$test skipped" >&2; exit 1 ;; *"--- PASS: $test "*) echo "PASS $test" ;;
         *) echo "$test did not run" >&2; exit 1 ;; esac
+    # The schema check refuses any other reachable database, so drop it now.
+    sql -c "DROP DATABASE $db WITH (FORCE)"
 }
+api() { suite api airedale "$@"; }
 if [ "${1:-}" = bench ]; then
     sql -c 'CREATE DATABASE airedale TEMPLATE fresh'
     docker exec -e DB_MANIFEST=/tmp/manifest.json -e AIREDALE_TICKET_BENCH_DB=1 "$name" \
         /tmp/api.test -test.run '^$' -test.bench TicketsPostgres -test.benchtime 20x
     exit 0
 fi
-pg_env="-e PGHOST=/var/run/postgresql -e PGDATABASE=airedale -e PGUSER=postgres"
+socket=/var/run/postgresql
+pg_env="-e PGHOST=$socket -e PGDATABASE=airedale -e PGUSER=postgres"
+worker_env="-e AIREDALE_SYNTHETIC=1 -e WORKER_TEST_SOCKET=$socket"
 for test in ${*:-TestUnifiedPostgres TestConversationPostgres TestReportPostgres TestUploadPostgres \
-    TestNotificationPostgres TestPairingPostgres TestProviderPostgres TestRoutingPostgres TestVaultAPI}; do
+    TestNotificationPostgres TestPairingPostgres TestProviderPostgres TestRoutingPostgres TestVaultAPI TestTicketListPostgres \
+    TestResumeExpiredPM TestRecovery TestPM TestApply TestSourceSyncStorage TestConfiguredReadiness}; do
     case "$test" in
-        TestUnifiedPostgres) suite "$test" -e "AIREDALE_U103_EMPTY_DATABASE_URL=host=127.0.0.1 dbname=airedale user=airedale_app" ;;
-        TestConversationPostgres) suite "$test" -e "AIREDALE_U301_DIALOG_EMPTY_DATABASE_URL=$app" ;;
-        TestReportPostgres) suite "$test" -e "AIREDALE_REPORT_EMPTY_DATABASE_URL=$app" ;;
-        TestUploadPostgres) suite "$test" -e "AIREDALE_UPLOAD_EMPTY_DATABASE_URL=$app" ;;
-        TestNotificationPostgres) suite "$test" -e "AIREDALE_NOTIFICATION_EMPTY_DATABASE_URL=$app" \
-            -e "AIREDALE_NOTIFICATION_FIXTURE_URL=host=/var/run/postgresql dbname=airedale user=postgres" ;;
-        TestPairingPostgres) suite "$test" $pg_env -e AIREDALE_PAIRING_EMPTY_DB=1 ;;
-        TestProviderPostgres) suite "$test" $pg_env -e AIREDALE_PROVIDER_EMPTY_DB=1 ;;
-        TestRoutingPostgres) suite "$test" $pg_env -e AIREDALE_ROUTING_EMPTY_DB=1 ;;
-        TestVaultAPI) suite "$test" -e AIREDALE_VAULT_TEST=1 ;;
+        TestUnifiedPostgres) api "$test" -e "AIREDALE_U103_EMPTY_DATABASE_URL=host=127.0.0.1 dbname=airedale user=airedale_app" ;;
+        TestConversationPostgres) api "$test" -e "AIREDALE_U301_DIALOG_EMPTY_DATABASE_URL=$app" ;;
+        TestReportPostgres) api "$test" -e "AIREDALE_REPORT_EMPTY_DATABASE_URL=$app" ;;
+        TestUploadPostgres) api "$test" -e "AIREDALE_UPLOAD_EMPTY_DATABASE_URL=$app" ;;
+        TestNotificationPostgres) api "$test" -e "AIREDALE_NOTIFICATION_EMPTY_DATABASE_URL=$app" \
+            -e "AIREDALE_NOTIFICATION_FIXTURE_URL=host=$socket dbname=airedale user=postgres" ;;
+        TestPairingPostgres) api "$test" $pg_env -e AIREDALE_PAIRING_EMPTY_DB=1 ;;
+        TestProviderPostgres) api "$test" $pg_env -e AIREDALE_PROVIDER_EMPTY_DB=1 ;;
+        TestRoutingPostgres) api "$test" $pg_env -e AIREDALE_ROUTING_EMPTY_DB=1 ;;
+        TestVaultAPI) api "$test" -e AIREDALE_VAULT_TEST=1 ;;
+        TestTicketListPostgres) api "$test" -e AIREDALE_TICKET_LIST_EMPTY_DB=1 ;;
+        TestResumeExpiredPM) suite api worker_final "$test" $worker_env ;;
+        TestRecovery | TestPM) suite automation worker_final "$test" $worker_env ;;
+        TestApply) suite triage decision_test "$test" -e AIREDALE_SYNTHETIC=1 -e TRIAGE_TEST_SOCKET=$socket ;;
+        TestSourceSyncStorage) suite sourcesync sync_test "$test" -e AIREDALE_SYNC_TEST_SOCKET=$socket ;;
+        TestConfiguredReadiness) suite platform support_qa "$test" \
+            -e "AIREDALE_TEST_DATABASE_URL=host=$socket dbname=support_qa user=airedale_app" ;;
         *) echo "unknown suite: $test" >&2; exit 2 ;;
     esac
 done

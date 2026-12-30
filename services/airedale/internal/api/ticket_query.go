@@ -99,12 +99,9 @@ func (q *request) presentReporter(m object) {
 	}
 }
 
-func (q *request) present(m object, detail bool) object {
-	if m["sourceKind"] != "builtin" {
-		return m
-	}
-	actions := []string{}
-	waiting, next := "team", "等待團隊處理"
+// ticketWaiting tells who acts next. A completed ticket also gets its reason.
+func ticketWaiting(m object) (waiting, next string) {
+	waiting, next = "team", "等待團隊處理"
 	switch m["progress"] {
 	case "received":
 		if items, ok := m["tasks"].([]any); ok {
@@ -141,6 +138,12 @@ func (q *request) present(m object, detail bool) object {
 			next = "等待人工接手"
 		}
 	}
+	return waiting, next
+}
+
+// allowedActions lists what this caller may do now. Every write checks again.
+func (q *request) allowedActions(m object, detail bool) []string {
+	actions := []string{}
 	canWrite := q.kind == "ticket" || (q.kind == "session" || slices.Contains(q.scopes, "tickets:write")) && canIssue(q.roles, []string{"tickets:write"})
 	reporter := m["reporterRef"] == q.actor
 	if m["sourceState"] == "closed" {
@@ -208,7 +211,15 @@ func (q *request) present(m object, detail bool) object {
 			}
 		}
 	}
-	m["allowedActions"] = actions
+	return actions
+}
+
+func (q *request) present(m object, detail bool) object {
+	if m["sourceKind"] != "builtin" {
+		return m
+	}
+	waiting, next := ticketWaiting(m)
+	m["allowedActions"] = q.allowedActions(m, detail)
 	if detail {
 		if m["latest"] != nil && hash(m["latest"]) != hash(m["original"]) {
 			m["currentReport"] = m["latest"]

@@ -39,6 +39,25 @@ func conversation(q *request) {
 		return
 	}
 	mid, did := q.r.PathValue("commentId"), q.r.PathValue("draftId")
+	visibility := q.conversationAccess(tid, mid)
+	if q.replay(tid + mid + did) {
+		return
+	}
+	if q.kind == "service" {
+		require(current["control"] == "active", 409)
+	}
+	q.precondition()
+	if q.op == "markRead" {
+		q.markRead(tid, current)
+	} else {
+		q.writeConversation(tid, mid, did, visibility, current)
+	}
+	q.finish(false)
+}
+
+// conversationAccess validates the input and the caller's right to this exact
+// write. It returns the visibility of the message being written.
+func (q *request) conversationAccess(tid, mid string) string {
 	teamWriter := q.team() && (q.editor() || slices.Contains(q.roles, "reviewer"))
 	visibility := "internal"
 	switch q.op {
@@ -74,86 +93,83 @@ func conversation(q *request) {
 	default:
 		require(false, 400)
 	}
-	if q.replay(tid + mid + did) {
-		return
-	}
-	if q.kind == "service" {
-		require(current["control"] == "active", 409)
-	}
-	q.precondition()
-	if q.op == "markRead" {
-		through, err := time.Parse(time.RFC3339Nano, q.input["through"].(string))
-		latest, e := time.Parse(time.RFC3339Nano, current["latestActivityAt"].(string))
-		require(err == nil && e == nil && through.Nanosecond()%1000 == 0 && !through.After(latest), 422)
-		if !through.Equal(latest) {
-			var visible bool
-			check(q.row(`SELECT EXISTS(SELECT FROM reports WHERE id=$1 AND created_at=$2
+	return visibility
+}
+
+func (q *request) markRead(tid string, current object) {
+	through, err := time.Parse(time.RFC3339Nano, q.input["through"].(string))
+	latest, e := time.Parse(time.RFC3339Nano, current["latestActivityAt"].(string))
+	require(err == nil && e == nil && through.Nanosecond()%1000 == 0 && !through.After(latest), 422)
+	if !through.Equal(latest) {
+		var visible bool
+		check(q.row(`SELECT EXISTS(SELECT FROM reports WHERE id=$1 AND created_at=$2
  UNION ALL SELECT FROM messages WHERE report_id=$1 AND created_at=$2 AND deleted_at IS NULL AND ($3 OR visibility='public'))`, tid, through, q.privateConversation()).Scan(&visible))
-			require(visible, 422)
-		}
-		q.exec(`INSERT INTO read_positions(id,organization_id,workspace_id,report_id,viewer_ref,last_read_at)
+		require(visible, 422)
+	}
+	q.exec(`INSERT INTO read_positions(id,organization_id,workspace_id,report_id,viewer_ref,last_read_at)
  VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(organization_id,workspace_id,report_id,viewer_ref)
  DO UPDATE SET last_read_at=greatest(read_positions.last_read_at,excluded.last_read_at)`, id(), q.org, q.ws, tid, q.actor, through)
-		q.record(tid)
-	} else {
-		requireOpenReport(current)
-		public := visibility == "public"
-		// A reporter reply ends the no-response timer. Changing a supplement
-		// also fences work based on its previous body or attachments.
-		changedInput := public && q.op == "postMessage" && current["reporterRef"] == q.actor && current["progress"] == "waiting_input"
-		answer := false
-		if public && mid != "" {
-			check(q.row(`SELECT EXISTS(SELECT FROM report_events e JOIN report_events c USING(report_id,revision)
+	q.record(tid)
+}
+
+// writeConversation advances the report, then stores the message or draft.
+func (q *request) writeConversation(tid, mid, did, visibility string, current object) {
+	requireOpenReport(current)
+	public := visibility == "public"
+	// A reporter reply ends the no-response timer. Changing a supplement
+	// also fences work based on its previous body or attachments.
+	changedInput := public && q.op == "postMessage" && current["reporterRef"] == q.actor && current["progress"] == "waiting_input"
+	answer := false
+	if public && mid != "" {
+		check(q.row(`SELECT EXISTS(SELECT FROM report_events e JOIN report_events c USING(report_id,revision)
  WHERE e.report_id=$1 AND c.message_id=$2 AND c.kind='comment.created' AND e.payload->>'action'='supplement'),
  EXISTS(SELECT FROM report_events c WHERE c.report_id=$1 AND c.message_id=$2 AND c.kind='comment.created'
  AND c.revision=(SELECT max(revision) FROM report_events WHERE report_id=$1 AND payload->>'action'='request_confirmation'))`, tid, mid).Scan(&changedInput, &answer))
-		}
-		answered := current["status"] == "waiting" && (answer || changedInput || q.op == "postMessage" && current["reporterRef"] == q.actor)
-		var rev int64
-		check(q.row(`UPDATE reports SET revision=revision+CASE WHEN $2 THEN 1 ELSE 0 END,
+	}
+	answered := current["status"] == "waiting" && (answer || changedInput || q.op == "postMessage" && current["reporterRef"] == q.actor)
+	var rev int64
+	check(q.row(`UPDATE reports SET revision=revision+CASE WHEN $2 THEN 1 ELSE 0 END,
  status=CASE WHEN $4 THEN 'in_progress' ELSE status END,
  confirmation_started_at=CASE WHEN $4 THEN NULL ELSE confirmation_started_at END,
  latest_activity_at=CASE WHEN $3 THEN clock_timestamp() ELSE latest_activity_at END WHERE id=$1 RETURNING revision`, tid, public, public && mid == "", answered).Scan(&rev))
-		if changedInput || answered {
-			action := "reply"
-			if changedInput {
-				action = "supplement"
-			}
-			progress := inputProgress(current)
-			q.confirmationControl(tid, action, progress)
-			q.event(tid, rev, "ticket.updated", nil, object{"action": action, "progress": progress, "receiptId": q.receipt})
+	if changedInput || answered {
+		action := "reply"
+		if changedInput {
+			action = "supplement"
 		}
-		switch q.op {
-		case "postMessage":
-			mid = q.message(tid, rev, q.input["body"].(string), visibility)
-			q.attach(tid, rev, mid, nil, visibility)
+		progress := inputProgress(current)
+		q.confirmationControl(tid, action, progress)
+		q.event(tid, rev, "ticket.updated", nil, object{"action": action, "progress": progress, "receiptId": q.receipt})
+	}
+	switch q.op {
+	case "postMessage":
+		mid = q.message(tid, rev, q.input["body"].(string), visibility)
+		q.attach(tid, rev, mid, nil, visibility)
+		if changedInput && current["control"] == "active" {
+			q.enqueuePM(tid)
+		}
+		q.record(mid)
+	case "editMessage", "withdrawMessage":
+		deleting := q.op == "withdrawMessage"
+		body, _ := q.input["body"].(string)
+		var changed string
+		check(q.row(`UPDATE messages SET body=$3,origin=CASE WHEN origin='ai_confirmed' AND body<>$3 AND NOT $4 THEN 'ai_assisted' ELSE origin END,deleted_at=CASE WHEN $4 THEN clock_timestamp() END,
+ revision=CASE WHEN visibility='public' THEN $5 ELSE revision+1 END
+ WHERE report_id=$1 AND id=$2 AND deleted_at IS NULL RETURNING id`, tid, mid, body, deleting, rev).Scan(&changed))
+		if public {
+			kind := "comment.updated"
+			if deleting {
+				kind = "comment.deleted"
+			}
+			q.event(tid, rev, kind, mid, object{})
 			if changedInput && current["control"] == "active" {
 				q.enqueuePM(tid)
 			}
-			q.record(mid)
-		case "editMessage", "withdrawMessage":
-			deleting := q.op == "withdrawMessage"
-			body, _ := q.input["body"].(string)
-			var changed string
-			check(q.row(`UPDATE messages SET body=$3,origin=CASE WHEN origin='ai_confirmed' AND body<>$3 AND NOT $4 THEN 'ai_assisted' ELSE origin END,deleted_at=CASE WHEN $4 THEN clock_timestamp() END,
- revision=CASE WHEN visibility='public' THEN $5 ELSE revision+1 END
- WHERE report_id=$1 AND id=$2 AND deleted_at IS NULL RETURNING id`, tid, mid, body, deleting, rev).Scan(&changed))
-			if public {
-				kind := "comment.updated"
-				if deleting {
-					kind = "comment.deleted"
-				}
-				q.event(tid, rev, kind, mid, object{})
-				if changedInput && current["control"] == "active" {
-					q.enqueuePM(tid)
-				}
-			}
-			q.record(mid)
-		default:
-			q.draft(tid, did, rev)
 		}
+		q.record(mid)
+	default:
+		q.draft(tid, did, rev)
 	}
-	q.finish(false)
 }
 
 func (q *request) message(tid string, rev int64, body, visibility string) string {

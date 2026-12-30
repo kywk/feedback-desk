@@ -13,7 +13,7 @@
 | 用詞與決策 | [領域與 ADR](docs/agents/domain.md) |
 | 任務、派工、Issue | [派工交接](.agent-rules/tracking.md)、[Issues](docs/agents/issue-tracker.md) |
 
-R 系列與 Collie 文件僅供回歸查考，與 U 系列衝突時以 U 為準。不恢復雙站。
+R 系列、Collie 與 `docs/history` 只供查考，衝突時以 U 系列為準，不恢復雙站。
 
 ## 不可違反
 
@@ -22,6 +22,6 @@ R 系列與 Collie 文件僅供回歸查考，與 U 系列衝突時以 U 為準�
 - **AI**：依 [AI 契約](docs/requirements/ai-integration.md)限制工具與外送。停用 AI 時人工流程須完整可用。
 - **資料庫**：每庫只有一份 Flyway V1，只允許空庫新裝或同版復工。歷史、指紋、結構或權限不符即停，保留現場。禁止舊版相容層。
 - **契約**：先改 `contracts/unified/openapi.yaml`，再以 `make generate` 更新用戶端。禁止手改產生碼。
-- **環境**：工作樹、產物、暫存及 Docker 掛載放 `~/workspace/`，本機腳本放未版控的 `local/`。只用合成資料，不變更檔案同步設定。
+- **環境**：工作樹、產物、暫存及 Docker 掛載放 `~/workspace/`，本機腳本放未版控的 `local/`。只用合成資料。
 - **證據**：模擬、本機、實站結果分列。未執行就寫待驗。
 - **授權**：未獲授權不提交、推送、部署、發布 Issue 或對外送件。提交前載入 `smart-commit`，只暫存本次檔案。

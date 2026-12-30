@@ -12,6 +12,7 @@
 ## 載入與換頁
 
 - 登入頁只載入 `index.ts`。[views.ts](src/unified/views.ts) 與各頁面在登入期間預先下載，公開入口另載 `intake.ts`。下載失敗會顯示重新整理按鈕。
+- 頁面在建立或繪製時發生例外，外殼的 `Guard` 會移除該頁並顯示提示，導覽仍可使用。事件處理的錯誤不清頁，以免遺失輸入。
 - 進入工作區、換頁及定期重驗都由 `verify()` 並行查詢工作階段、工作區與本人組織角色，全部通過才顯示內容。
 - 同一工作區換頁時，`frame` 保留側欄與頂列，內容區立即清空並取消舊請求。切換組織或工作區、登出、失權時連同側欄一併移除。連續點選以最後一次為準。
 - 帳密錯誤時保留帳號與原本要開啟的網址，密碼一律清除。
@@ -22,7 +23,7 @@
 - 公開與登入報案只需標題及問題描述，可在表單貼圖、拖放、選檔及移除。公開先向 `/public/sessions` 取短效授權，附件完成後以同一授權送至 `/public/tickets`。登入使用目前工作區的 `/tickets`。同一表單原內容及原附件重試沿用金鑰。「再報一單」清空欄位及附件，即使內容相同也使用新金鑰，公開另取授權。
 - 受理後顯示編號與案件 ID。公開限單憑證只在首次收據顯示，請在追蹤或離開前保存。原鍵重送只取回原收據。登入後「追蹤案件」前往「我的報案」單頁，公開追蹤與限單查詢共用原文、進度、時間軸、相簿與公開對話。結束查詢會中止請求並清掉限單資料。
 - 依原單 `allowedActions` 顯示確認解決、尚未解決或需要協助。選擇後可加說明，再送出驗收。寫入 `/tickets/{ticketId}/acceptance` 帶原單 ETag，受理或版本衝突皆重讀。逾期結案與確認解決分開呈現，逾期異議依來源授權處理。
-- 在本目錄執行 `node --test --test-name-pattern='E01|E04' shell.test.mjs` 驗證合成 HTTP 回應。瀏覽器及本機服務整合由 U3-QA 另驗。
+- 在本目錄執行 `node --test --test-name-pattern='E01|E04' shell.test.mjs` 驗證合成 HTTP 回應。
 
 ## 工作台接點
 
@@ -37,7 +38,7 @@
 
 清單每次讀 50 筆，只保留本頁資料與前頁游標。我的報案使用 `reportedByMe`，我的待辦與待人工介入可從決策佇列切到工單篩選，分別查本人受派及 `awaitingHuman`。重大及逾期入口使用 `criticalOrOverdue=true`，包含嚴重度 S1 或有效逾期案件。另可單獨查逾期或優先度 P0、P1。
 
-- 開啟詳情先取得原單及全部可見對話，再用原單 ETag 和 updatedAt 推進已讀。412 須重新讀取。報案檢視排除內部對話及內部附件，所有檢視排除草稿附件。回覆與補件依原單授權顯示。
+- 開啟詳情先讀原單，再讀全部可見對話，順序不可對調，否則會把未顯示的留言標為已讀。內建單的工作區能力與對話同時讀取。接著用原單 ETag 和 updatedAt 推進已讀。412 須重新讀取。報案檢視排除內部對話及內部附件，所有檢視排除草稿附件。回覆與補件依原單授權顯示。
 - 清單與看板共用搜尋、來源、進度和未讀篩選。單頁返回重查原頁，歷史紀錄只存隨機識別，位置和查詢留在工作階段記憶體。附件可用左右鍵切換，Esc 先關預覽再關詳情或面板。
 - 在隔離副本建置後，從此目錄執行 `pnpm test`，自動執行本目錄所有 `*.test.mjs`。
 - 清單整列可點，鍵盤與輔助技術使用列內按鈕。撤權時清空清單、關閉詳情並聚焦說明。
@@ -56,6 +57,6 @@
 
 - 選區時可依身分建立組織與首個工作區。組織管理權以目前組織的 `/members/{userId}` 查詢本人，須為啟用中的人員且具有 organization_admin。平台管理員可管理組織與主金鑰，無法由平台或工作區角色推定組織管理權。
 - `metrics` 限 developer、reviewer、viewer。AI 任務 `tasks` 限 developer。執行紀錄 `runs` 的來源健康、稽核與用量限 workspace_admin。個人設定保留來源帳號、個人權杖和預設首頁。首頁捷徑、側欄、網址與登入後的預設頁依同一組權限篩選，偏好失效時回首頁。
-- 工作區管理員可進入 `settings?filter=workspace|members|integration|providers|policy|identity`。原有來源管理保留在 `sources`。組織管理員可進入 `system?filter=workspace|members|integration|vault`。只有平台管理權時系統管理僅開放 workspace 與 vault 分區，分區內依實際身分限制操作。未指定分區時顯示概況與範本。
+- 工作區管理員可進入 `settings?filter=workspace|members|integration|providers|policy|identity|retention`。原有來源管理保留在 `sources`。組織管理員可進入 `system?filter=workspace|members|integration|vault|retention`。只有平台管理權時系統管理僅開放 workspace 與 vault 分區，分區內依實際身分限制操作。未指定分區時顯示概況與範本。
 - `ctx.orgRequest` 固定目前組織，`ctx.request` 固定目前工作區，空字串指向該資源本身。`ctx.platformRequest` 限組織集合與主金鑰操作。權限或目錄異動可用 `ctx.refreshDirectory()` 返回選區重讀，`ctx.reload()` 重驗本頁，`ctx.invalidate()` 清除登入狀態。
 - 在 Web 目錄以 Node 26 執行 `node --test shell.test.mjs`，涵蓋 31 種非空工作區角色組合、分區直連、組管辨識、失權通知與路徑限制。

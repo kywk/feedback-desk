@@ -28,7 +28,7 @@ scripts/ops/v1.sh init "$run_id" collie
 scripts/ops/v1.sh init "$run_id" receiver
 ```
 
-逐庫選擇當次組合已啟用且健康的 DB。首次驗 PostgreSQL 16.11 及空庫，建立獨立 migrator、app、維運角色及 Collie vault 角色，撤除 PUBLIC 跨庫權限。只遷移唯一 V1，執行 Flyway validate、應用身分 dbcheck verify、維運及 vault 權限與登入查核。成功退出碼 0。
+逐庫選擇當次組合已啟用且健康的 DB。首次驗 PostgreSQL 16.16 及空庫，建立獨立 migrator、app、維運角色及 Collie vault 角色，撤除 PUBLIC 跨庫權限。只遷移唯一 V1，執行 Flyway validate、應用身分 dbcheck verify、維運及 vault 權限與登入查核。成功退出碼 0。
 
 `private/journal/{db}-init.started.json` 在角色建立前記錄發行、卷、網路與 PostgreSQL system identifier。全部通過後寫入相同識別的 `{db}-init.verified.json`。同版復工要求兩份紀錄、原庫識別及 V1 歷史一致，僅重驗。首次空庫以外、遷移中斷、身分或權限錯配、歷史缺失及漂移均停止。編排器收到非零退出碼須停止該庫相關服務及領件，保留卷與私有紀錄。禁止 baseline、clean、repair 及自動重設角色密碼。
 

@@ -153,7 +153,7 @@ make check-generated
 import type { CreateTicket, WorkflowEvent } from '@airedale/airedale-client/unified'
 ```
 
-兩個套件的 `src/index.ts` 凍結於 `253adb7`，既有套件根入口只供尚未搬移的 Web、CLI 使用。產生和檢查時各套件驗證自己的凍結檔摘要，拒絕漂移且不改寫。新版產生與檢查指令分別對應 `node packages/generate.mjs airedale` 與附加 `--check` 的檢查命令。舊根入口與 R9 讀取器待消費端搬完再移除。
+套件只有 `/unified` 一個入口。`make generate` 重新產生，`make check-generated` 拒絕與契約不符的內容。
 
 ## 權限、修訂與錯誤
 

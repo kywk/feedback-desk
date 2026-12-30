@@ -1,6 +1,6 @@
 # R11-01 · T26 同版驗收與證據索引
 
-> 本頁保留 R 系列回歸步驟與證據。雙站發行及三庫初始化入口已退役。整併版依 [U 系列驗收矩陣](../tracking/acceptance-u.md)及 [V1 部署契約](../../deploy/v1/README.md)驗收。
+> **歷史文件，指令多已失效。** 現行測試見[驗證規則](../../.agent-rules/verification.md)。`tests/e2e/v1/accept.py` 仍會讀取本頁的表格，因此保留原文。本頁保留 R 系列回歸步驟與證據。雙站發行及三庫初始化入口已退役。整併版依 [U 系列驗收矩陣](../tracking/acceptance-u.md)及 [V1 部署契約](../../deploy/v1/README.md)驗收。
 
 設計基準 `19c2b5060cb1532dbe0855cfb37b4e24d5726553`。本表補充[原矩陣](../tracking/acceptance-matrix.md)的操作與必留證據，兩者由入口合併。歷次 [R2～R9 devlog](../tracking/devlog/) 只供定位反例。[T26](../tracking/handoff/tickets.md) 的正式候選由 R11-02 凍結，另派 R11-QA 驗收。
 

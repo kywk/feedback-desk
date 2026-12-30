@@ -4,12 +4,14 @@
 
 **2026-12-29 介面與效能整理**見[紀錄](../devlog/polish.md)。合併後以 `9dc2c1c825cc3099cf855f2941d511c9134c3367` 重驗，本機項目通過，但鎖定的 MinIO 映像已無法公開取得，**凍結受阻**，見[候選紀錄](../release/U-candidate.md)。
 
+**2026-12-30 全面優化**見[紀錄](../devlog/top-v1.md)。含依賴與映像升級、清單查詢、頁面例外保護及文件更新，本機項目通過。上述候選都不含本次變更，**發行前須重新凍結並重驗**。
+
 2026-12-29 [產品側欄](../devlog/polish.md#2026-12-29-產品側欄)已完成本機合成回歸，正式 API 與實站待驗。
 
 ## 接續順序
 
 1. [單站來源候選](../release/U-candidate.md) 已固定，依[逐案對照](../release/U-matrix.md)核對未驗項目。下一步先決定 MinIO 映像來源，再做離線包、新裝與備份復原。受控實站仍待驗。
-2. 新程式採用 [單一契約](../../../contracts/unified/README.md) 與 `@airedale/airedale-client/unified`。舊 client 的 index.ts 已無 Web 使用者，尚未移除。新版 170 項操作已掛載，含 11 項保存與清理，另有本機外送 Webhook。已驗內建原單撤權，外部原單授權採本機迴環驗證，本機常駐 Worker 已驗合成復工，實站 Worker、外部 OIDC 與發行鎖定版 Docker 驗庫待驗。
+2. 新程式採用 [單一契約](../../../contracts/unified/README.md) 與 `@airedale/airedale-client/unified`。舊 client 已移除。新版 170 項操作已掛載，含 11 項保存與清理，另有本機外送 Webhook。已驗內建原單撤權，外部原單授權採本機迴環驗證，本機常駐 Worker 已驗合成復工，實站 Worker、外部 OIDC 與發行鎖定版 Docker 驗庫待驗。
 3. 依 [驗證規則](../../../.agent-rules/verification.md) 在隔離工作樹驗證。每卡只重驗異動及相依範圍。完成後更新本頁及 devlog，分列模擬、本機與實站證據。
 
 ## 不可遺失的驗收責任

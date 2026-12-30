@@ -8,7 +8,7 @@ Airedale 將內建報案、外部工單、AI 初判與人工審查整合在同�
 
 ## 快速開始
 
-在 `~/workspace/` 下的隔離工作樹根目錄操作。使用 Node 26.15.x、pnpm 12.30.1、Go 1.27.5、Make 與 Python 3.11.4 以上版本。先將快取和暫存指向工作區內的任務專用目錄。
+在 `~/workspace/` 下的隔離工作樹根目錄操作。使用 Node 26.15.x、pnpm 12.31.0、Go 1.27.5、Make 與 Python 3.11.4 以上版本。先將快取和暫存指向工作區內的任務專用目錄。
 
 ```sh
 unset GOROOT
@@ -17,7 +17,7 @@ make build
 make verify
 ```
 
-`make verify` 不含實庫與瀏覽器測試。只改單一模組或需要補跑時，依[驗證規則](.agent-rules/verification.md)選擇目標。API 與用戶端以[整併契約](contracts/unified/README.md)為準。
+`make verify` 不含實庫與瀏覽器測試，補跑方式見[驗證規則](.agent-rules/verification.md)。API 與用戶端以[整併契約](contracts/unified/README.md)為準。
 
 ## 組成
 

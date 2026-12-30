@@ -2,7 +2,7 @@
 
 以正式建置與合成回應驗證 Airedale Web。所有請求在瀏覽器內攔截，不連外，也不需後端。
 
-準備 Playwright Core（目前驗證版本 1.65.2）與對應的 Chromium、WebKit。放在 `~/workspace/tests/` 的任務目錄，不加入專案依賴。從隔離工作樹根目錄執行：
+準備 Playwright Core（目前驗證版本 1.66.1）與對應的 Chromium、WebKit。放在 `~/workspace/tests/` 的任務目錄，不加入專案依賴。從隔離工作樹根目錄執行：
 
 ```sh
 unset GOROOT
@@ -18,9 +18,9 @@ node --test --test-concurrency=4 *.test.cjs
 
 | 檔案 | 範圍 |
 | --- | --- |
-| `shell.test.cjs` | 登入失敗、深層連結、換頁保留側欄、連續點選、整列開啟 |
+| `shell.test.cjs` | 登入失敗、深層連結、換頁保留側欄、連續點選、整列開啟、頁面例外提示 |
 | `focus.test.cjs`、`pagination.test.cjs` | 詳情與返回位置、已讀、分頁、撤權清空 |
-| `board.test.cjs`、`albums.test.cjs` | 看板移動與衝突、附件延遲載入與鍵盤 |
+| `board.test.cjs`、`albums.test.cjs` | 看板移動與衝突、搜尋不凍結、附件延遲載入與鍵盤 |
 | `rail.test.cjs` | 共用側欄、品牌圖、頂列切換、設定選單與手機焦點 |
 | `decisions.test.cjs` | 人工決策，使用合成預覽 |
 

@@ -14,7 +14,7 @@
 | API、管理命令與 Worker | 分別用 `make build-airedale`、`make build-airedale-admin`、`make build-airedale-worker`。服務測試用 `make test-airedale`。 |
 | Receiver 與驗庫 | `make build-webhook-receiver build-dbcheck`、`make test-webhook-receiver test-dbcheck`。 |
 | 跨模組與整合 | 跨模組跑 `make check-boundaries check-generated`。整合先 `make build` 再 `make verify`，兩者不可同時執行。 |
-| 主庫 API | 在 `services/airedale` 執行 `sh internal/api/test.sh`。每組測試各用一座空庫，略過視為失敗。可指定單一測試名，`bench` 量測工單清單。`make verify` 不含這項。 |
+| 主庫 API | 在 `services/airedale` 執行 `sh internal/api/test.sh`。每組測試各用一座空庫，略過視為失敗。可指定測試名，新增實庫測試須登記於此腳本。改清單 SQL 前後都要跑 `TestTicketListPostgres` 與 `bench`，後者量測 5,000 張工單。`make verify` 不含這項。 |
 | 瀏覽器 | 依[瀏覽器回歸](../tests/e2e/README.md)執行。`make verify` 不含這項，前端變更須另跑。 |
 
 各 `make` 目標可平行執行，`build` 與 `verify` 除外。新畫面依[介面回歸](../docs/requirements/acceptance.md#介面回歸)驗收。

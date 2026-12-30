@@ -4,7 +4,7 @@
 
 - 原分支 `main`。R0 規格 `b6e4f081800c2e349eb9713402a6eff1f5e491da`，追蹤設定及整合起點 `6bb783b8c8a44144d0793ec01a94d2a875171cf4`。R2～R11 曾以 `feature/airedale-v1` 整合。2026-12-21 起從 `main` 接續，開工時重新核對實際 HEAD。
 - 開始先看[目前交接](current.md)、[批次](../roadmap.md)、[功能票](tickets.md)及當批卡。查 Git 分支、HEAD、工作樹及 Herdr 現有子終端，核對已領取項目後再派。勿重建已存在的分支、工單或執行中的工作。
-- GitHub 固定 `kywk/feedback-desk`，公開內容限去敏需求及驗收條件。發布前依 to-tickets 核對使用者同意的切票及阻擋關係。以真實 Issue 編號建立原生相依，不以 T 編號代替。不得變更母 Issue 或 upstream。未授權不推送程式、部署或呼叫真實外部任務。
+- GitHub 固定 `kywk/airedale`，公開內容限去敏需求及驗收條件。發布前依 to-tickets 核對使用者同意的切票及阻擋關係。以真實 Issue 編號建立原生相依，不以 T 編號代替。不得變更母 Issue 或 upstream。未授權不推送程式、部署或呼叫真實外部任務。
 - 僅在當次取得提交授權後，由 PM 逐卡核對提交提案。每個實際建立 commit 的代理都要先讀 smart-commit，核對檔名、忽略規則、內容及完整訊息，候選掃描後只暫存該卡明確路徑，再跑 staged 掃描及差異檢查。遇風險停下，只回報位置。記錄 SHA 和實際作者模型。禁止略過 hooks、改寫歷史或夾帶他人異動。
 
 ## 派工順序

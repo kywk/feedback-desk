@@ -169,7 +169,7 @@ Align the headline, section titles and tabs to the content edge. Frame only the 
 - 保留 64px 黏附頂列、主色 `#147566`、白字與白色焦點環。直接顯示 `mark.svg` 與 Airedale，不顯示版號。章節連結以 18–20px 行內 SVG 起頭。
 
   Keep the 64px sticky teal header, white text and focus rings, unframed mark and product name without a version. Lead each single-line section link with an inline SVG.
-- 右側依序為語系按鈕組（`aria-pressed`）、Live Demo（`data-nav-demo="true"`）與 [GitHub](https://github.com/kywk/feedback-desk)。低於 1280px 由 `#nav-toggle` 控制深色抽屜，連結、外部點擊或 Escape 可關閉，Escape 還原焦點。
+- 右側依序為語系按鈕組（`aria-pressed`）、Live Demo（`data-nav-demo="true"`）與 [GitHub](https://github.com/kywk/airedale)。低於 1280px 由 `#nav-toggle` 控制深色抽屜，連結、外部點擊或 Escape 可關閉，Escape 還原焦點。
 
   Place the locale group, Live Demo and GitHub on the right. Below 1280px, move navigation and controls into a dark drawer. Close on link activation, outside click or Escape. Escape returns focus to the toggle.
 

@@ -1,8 +1,8 @@
 # Issue Tracker — GitHub
 
-使用 [kywk/feedback-desk 的 GitHub Issues](https://github.com/kywk/feedback-desk/issues) 管理已發布的規格、需求、任務、相依關係及實際派工狀態。[本機追蹤文件](../tracking/roadmap.md)保留開發計畫、任務卡、驗收證據與交接紀錄。兩邊以任務 ID 和 Issue 編號交叉引用。
+使用 [kywk/airedale 的 GitHub Issues](https://github.com/kywk/airedale/issues) 管理已發布的規格、需求、任務、相依關係及實際派工狀態。[本機追蹤文件](../tracking/roadmap.md)保留開發計畫、任務卡、驗收證據與交接紀錄。兩邊以任務 ID 和 Issue 編號交叉引用。
 
-使用 `gh`，每次操作都明確指定 `kywk/feedback-desk`（origin）。禁止向 upstream 發布。每次工作階段首次建立 Issue 前，執行 `gh repo view kywk/feedback-desk --json nameWithOwner,hasIssuesEnabled` 核對目的地。
+使用 `gh`，每次操作都明確指定 `kywk/airedale`（origin）。禁止向 upstream 發布。每次工作階段首次建立 Issue 前，執行 `gh repo view kywk/airedale --json nameWithOwner,hasIssuesEnabled` 核對目的地。
 
 ## 處理順序
 

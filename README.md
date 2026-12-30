@@ -1,3 +1,5 @@
+![Airedale 將報案轉為工單，經 AI 初判、工程師審查後驗證處理結果。](docs/assets/brand/hero.png)
+
 # Airedale
 
 Airedale 將內建報案、外部工單、AI 初判與人工審查整合在同一工作區。報案人可隨時追蹤進度、補件或要求真人協助，工程師可追溯每次授權與驗證。

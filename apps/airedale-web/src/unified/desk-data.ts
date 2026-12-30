@@ -88,8 +88,10 @@ export async function readTicket(ctx: PageContext, ticketId: string, signal: Abo
   return { ticket, etag }
 }
 
-export async function readDetail(ctx: PageContext, ticketId: string, signal: AbortSignal) {
+export async function readDetail(ctx: PageContext, ticketId: string, signal: AbortSignal,
+  onTicket?: (ticket: Schema['TicketDetail']) => void) {
   const { ticket, etag } = await readTicket(ctx, ticketId, signal)
+  onTicket?.(ticket)
   const messages = await all<Schema['ReportingMessage']>(ctx, '/tickets/' + ticketId + '/messages', signal)
   if (ticket.sourceKind === 'jira' || ticket.sourceKind === 'gitlab') {
     const roles = ctx.workspace.roles

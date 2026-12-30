@@ -76,8 +76,15 @@ export const Detail = defineComponent({
         emit('changed')
         await load(reconciliation.notice.value)
       }, denied, signal)
+      // Capabilities do not depend on the conversation, so read both at once.
+      let ability: ReturnType<typeof readWorkbench> | undefined
+      const known = (ticket: Schema['TicketDetail']) => {
+        if (!operator || ticket.sourceKind !== 'builtin') return
+        ability = readWorkbench(p.ctx, signal)
+        ability.catch(() => {})
+      }
       try {
-        let data = await readDetail(p.ctx, p.ticketId, signal)
+        let data = await readDetail(p.ctx, p.ticketId, signal, known)
         signal.throwIfAborted()
         const { ticket, etag } = data
         if (ticket.unread) {
@@ -92,8 +99,8 @@ export const Detail = defineComponent({
           data = await readDetail(p.ctx, p.ticketId, signal)
           signal.throwIfAborted()
         }
-        if (operator && ticket.sourceKind === 'builtin') {
-          const current = await readWorkbench(p.ctx, signal)
+        if (ability) {
+          const current = await ability
           signal.throwIfAborted()
           workbench.value = current
           data.ticket = restrictActions(data.ticket, current)

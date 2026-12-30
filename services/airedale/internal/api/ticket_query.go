@@ -11,13 +11,15 @@ import (
 )
 
 // Scope first. Internal messages, unpublished drafts and withdrawn files
-// must not affect a reporter's counts or unread status.
+// must not affect a reporter's counts or unread status. Scalar subqueries keep
+// the assignee and latest edit lazy: a page computes them only for its own rows
+// unless a filter needs them, so prefer that shape over joins here.
 const projection = taskRows + `, visible AS (
- SELECT r.*,assignee.user_id AS assigned_user,t.input_revision,t.source_revision,t.control,t.control_version,
+ SELECT r.*,(SELECT o.user_id FROM workspace_members w JOIN organization_members o ON o.id=w.member_id WHERE w.id=r.assignee_id) AS assigned_user,t.input_revision,t.source_revision,t.control,t.control_version,
  CASE WHEN t.progress IN ('received','analysis') THEN CASE
  WHEN EXISTS(SELECT FROM work WHERE ticket_id=t.id AND state='running') THEN 'analysis'
  WHEN EXISTS(SELECT FROM work WHERE ticket_id=t.id AND attempt_id IS NOT NULL AND state IN ('stopping','reconciling')) THEN 'manual'
- ELSE 'received' END ELSE t.progress END AS progress,t.round,
+ ELSE 'received' END ELSE t.progress END AS progress,t.progress AS stored_progress,t.round,
  t.row_version AS ticket_version, b.id AS binding,
  CASE WHEN r.status IN ('resolved','closed','expired') THEN 'closed' WHEN r.status='reopened' THEN 'reopened' ELSE 'open' END AS source_state,
  CASE WHEN r.status='reopened' THEN 'open' WHEN r.status='expired' THEN 'closed' ELSE r.status END AS normalized,
@@ -31,13 +33,11 @@ const projection = taskRows + `, visible AS (
  CASE WHEN $2 THEN r.status IN ('open','reopened','in_progress') AND coalesce(
  (SELECT m.author_kind='reporter' FROM messages m WHERE m.report_id=r.id AND m.visibility='public' AND m.deleted_at IS NULL ORDER BY m.created_at DESC,m.id DESC LIMIT 1),true)
  ELSE r.status='waiting' END AS reply,
- original.payload AS original, coalesce(edit.payload, original.payload) AS latest
+ original.payload AS original, coalesce((SELECT payload FROM report_events e WHERE e.report_id=r.id AND e.kind='ticket.updated'
+ AND e.payload?'summary' ORDER BY sequence DESC LIMIT 1),original.payload) AS latest
  FROM reports r JOIN source_refs s ON s.report_id=r.id JOIN tickets t ON t.source_ref_id=s.id AND t.id=r.id
  JOIN source_bindings b ON b.id=s.binding_id AND b.enabled AND b.kind='native'
- LEFT JOIN workspace_members aw ON aw.id=r.assignee_id LEFT JOIN organization_members assignee ON assignee.id=aw.member_id
  JOIN report_events original ON original.report_id=r.id AND original.kind='ticket.created'
- LEFT JOIN LATERAL (SELECT payload FROM report_events e WHERE e.report_id=r.id AND e.kind='ticket.updated'
- AND e.payload?'summary' ORDER BY sequence DESC LIMIT 1) edit ON true
  LEFT JOIN LATERAL (SELECT author_ref,created_at FROM messages m WHERE m.report_id=r.id AND m.deleted_at IS NULL
  AND ($2 OR m.visibility='public') ORDER BY created_at DESC,id DESC LIMIT 1) last_message ON true
  WHERE ($3 OR r.reporter_ref=$1) AND r.deleted_at IS NULL
@@ -244,14 +244,19 @@ func (q *request) present(m object, detail bool) object {
 	return m
 }
 
+// Only received and analysis are derived from execution evidence, and they
+// resolve to received, analysis or manual, so other values skip that lookup.
+// The never-true null checks tie that condition to every join. Checked during
+// a scan, its cost hides bad join orders from the planner (1 s, not 40 ms).
 const listFilter = `($4::jsonb->>'status' IS NULL OR normalized=$4->>'status')
  AND (NOT $4?'sourceKind' OR $4->>'sourceKind'='builtin')
  AND (NOT $4?'connectionId' OR binding::text=lower($4->>'connectionId'))
  AND NOT ($4 ?| array['projectRef','component'])
  AND (NOT $4?'sourceState' OR source_state=$4->>'sourceState')
  AND (NOT $4?'control' OR control=$4->>'control')
- AND (NOT $4?'progress' OR progress=$4->>'progress')
- AND (NOT $4?'keyword' OR strpos(lower((latest->>'summary')||' '||(latest->>'description')||' '||display_key),lower($4->>'keyword'))>0)
+ AND (NOT $4?'progress' OR CASE WHEN binding IS NULL OR original IS NULL OR activity IS NULL
+ OR stored_progress IN ('received','analysis') AND $4->>'progress' NOT IN ('received','analysis','manual') THEN false ELSE progress=$4->>'progress' END)
+ AND (NOT $4?'keyword' OR (SELECT strpos(lower((l->>'summary')||' '||(l->>'description')||' '||display_key),lower($4->>'keyword'))>0 FROM (SELECT latest AS l OFFSET 0) once))
  AND (NOT $4?'assigneeId' OR assigned_user::text=lower($4->>'assigneeId'))
  AND (NOT $4?'issueType' OR issue_type=$4->>'issueType')
  AND (NOT $4?'priority' OR coalesce(CASE WHEN $2 THEN

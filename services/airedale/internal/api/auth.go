@@ -189,7 +189,8 @@ func session(q *request) {
 
 // All tenant settings are transaction local, including on pooled connections.
 func (q *request) scope(user string) {
-	q.exec("SELECT set_config('app.organization_id',$1,true),set_config('app.workspace_id',$2,true),set_config('app.user_id',$3,true),set_config('app.route_id','',true)", q.org, q.ws, user)
+	// Requests are short. Compiling a plan costs more than running it.
+	q.exec("SELECT set_config('app.organization_id',$1,true),set_config('app.workspace_id',$2,true),set_config('app.user_id',$3,true),set_config('app.route_id','',true),set_config('jit','off',true)", q.org, q.ws, user)
 }
 
 func (q *request) organizations() []string {

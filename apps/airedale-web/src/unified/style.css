@@ -61,8 +61,16 @@ button:disabled {
 :is(h1, h2, .results)[tabindex='-1']:focus-visible {
   outline: none;
 }
+/* Links and checkboxes stand alone, so each needs a 24px touch target. */
 a {
+  display: inline-block;
+  min-height: 24px;
   color: var(--color-brand-primary);
+}
+input[type=checkbox] {
+  width: 24px;
+  height: 24px;
+  min-height: 0;
 }
 .pending {
   color: var(--color-text-secondary);
@@ -351,11 +359,15 @@ main.public,
 .narrow {
   max-width: 690px;
 }
+/* A column, not a one-track grid. Stacks nest deeply, and WebKit 27 lays out
+   grid items twice per level, which froze the board when its search was focused. */
 .stack {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
+  display: flex;
+  flex-direction: column;
   gap: 16px;
-  align-content: start;
+}
+.stack > * {
+  flex-shrink: 0;
 }
 .panel {
   border: 1px solid var(--color-border);
@@ -431,7 +443,9 @@ article {
   gap: 12px;
 }
 .board .ticket {
-  grid-template-columns: 1fr;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
 }
 .split {
   display: grid;

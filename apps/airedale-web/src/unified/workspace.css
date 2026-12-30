@@ -19,7 +19,7 @@
 }
 .workspace-admin fieldset { border: 1px solid var(--color-border); border-radius: 8px }
 .workspace-admin summary { cursor: pointer; padding-block: 8px }
-.workspace-admin button { justify-self: start }
+.workspace-admin.stack > button, .workspace-admin .stack > button { align-self: start }
 .workspace-admin .ws-action > summary {
   font-weight: 600;
   color: var(--color-brand-hover);

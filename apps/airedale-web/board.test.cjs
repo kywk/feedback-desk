@@ -118,3 +118,19 @@ suite('V27 重開後重讀失敗不留舊卡', async ({ login, tickets, page, bu
   assert.equal(writes, 1)
   assert.equal(await page.locator('[data-ticket]').count(), 0)
 })
+
+// WebKit 27 lays out nested grid items twice per level. The board froze here.
+suite('看板搜尋取得焦點後仍可操作', async ({ login, tickets, page, button }) => {
+  await login('reports?filter=waiting_input', () => ({ json: { items: tickets } }))
+  await button('看板').click()
+  await page.getByLabel('搜尋').fill('A')
+  // The editor lays the page out again shortly after focus.
+  await page.waitForTimeout(400)
+  const wait = await page.evaluate(() => {
+    const start = performance.now()
+    document.querySelector('.board').style.width = '90%'
+    document.querySelector('.board').getBoundingClientRect()
+    return performance.now() - start
+  })
+  assert(wait < 1000, wait + ' ms')
+})

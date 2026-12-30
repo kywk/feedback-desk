@@ -1,6 +1,6 @@
 .vault > button,
 .vault .panel > button {
-  justify-self: start;
+  align-self: start;
 }
 .vault article {
   display: flex;

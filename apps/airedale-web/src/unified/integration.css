@@ -25,7 +25,7 @@
   min-height: 64px;
 }
 .integration .stack > button {
-  justify-self: start;
+  align-self: start;
 }
 .integration [role="status"]:empty {
   display: none;

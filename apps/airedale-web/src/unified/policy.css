@@ -8,5 +8,6 @@
 .policy select { display: block; width: 100%; margin-top: 6px }
 .policy .policy-flag { display: flex; align-items: center; gap: 8px; min-height: 40px }
 .policy input[type=checkbox] { margin: 0; width: 20px; height: 20px }
-.policy button { justify-self: start; white-space: normal }
+.policy button { white-space: normal }
+.policy.stack > button, .policy .stack > button { align-self: start }
 .policy small { display: block; margin-bottom: 12px }

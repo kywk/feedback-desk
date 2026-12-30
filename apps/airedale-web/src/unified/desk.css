@@ -119,7 +119,7 @@ dialog.floating {
 }
 .board-move textarea { min-height: 120px }
 .desk .decision { gap: 8px; overflow-wrap: anywhere }
-.decision .ticket-link { justify-self: start; max-width: 100%; white-space: normal }
+.decision .ticket-link { align-self: start; max-width: 100%; white-space: normal }
 .decision p { margin: 0; white-space: pre-wrap }
 .list .ticket:not(.headings) { cursor: pointer }
 .list .ticket:hover:not(.headings) { border-color: var(--color-brand-primary) }

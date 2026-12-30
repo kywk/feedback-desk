@@ -52,3 +52,18 @@ suite('登入失敗保留帳號並清除密碼，換頁保留側欄', async ({ l
   await button('返回清單').click()
   await page.locator('[data-ticket="' + tickets[0].ticketId + '"]:focus').waitFor()
 })
+
+suite('頁面無法呈現時改顯示提示，導覽仍可使用', async ({ login, tickets, page, button, width, workspace, responses }) => {
+  workspace.roles = ['developer', 'workspace_admin']
+  const key = '/workspaces/' + workspace.workspaceId
+  // A response of the wrong shape breaks rendering, not the request.
+  responses[key + '/analysis-policy'] = { items: [] }
+  await login('tickets', () => ({ json: { items: tickets } }))
+  await page.evaluate(id => { location.hash = '#/' + id + '/settings?filter=policy' }, workspace.workspaceId)
+  const alert = page.getByRole('alert').filter({ hasText: '此頁面發生錯誤，內容已清除' })
+  await alert.getByRole('button', { name: '重新整理頁面' }).waitFor()
+  if (width <= 960) await button('開啟側欄').click()
+  await button('全部工單').click()
+  await page.locator('[data-ticket]').first().waitFor()
+  assert.equal(await alert.count(), 0)
+})

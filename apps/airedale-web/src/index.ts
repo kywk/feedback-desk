@@ -1,4 +1,4 @@
-import { createApp, defineAsyncComponent, defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { createApp, defineAsyncComponent, defineComponent, h, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import '@airedale/ui/style.css'
 import './unified/style.css'
 import { ApiError, directory, id, identity, organizationAdmin, request, scopedRequest, uuid, verify, type Schema } from './unified/api.ts'
@@ -11,14 +11,31 @@ import type { AdminContext, SetupContext } from './unified/views.ts'
 
 const Loading = () => h('p', { role: 'status', class: 'pending' }, '載入中…')
 // A replaced release removes old chunks. Offer a reload instead of a blank page.
-const Failed = () => h('div', { role: 'alert', class: 'notice row' }, ['無法載入頁面元件，請檢查連線後重新整理。',
+const failure = (text: string) => h('div', { role: 'alert', class: 'notice row' }, [text,
   button('重新整理頁面', () => location.reload())])
+const Failed = () => failure('無法載入頁面元件，請檢查連線後重新整理。')
 const states = { delay: 200, loadingComponent: Loading, errorComponent: Failed }
 const loadPages = () => import('./unified/views.ts')
 const loadEntry = () => import('./unified/intake.ts')
 const PageContent = defineAsyncComponent({ ...states, loader: () => loadPages().then(m => m.PageContent) })
 const PublicEntry = defineAsyncComponent({ ...states, loader: () => loadEntry().then(m => m.PublicEntry) })
 const WorkspaceSetup = defineAsyncComponent({ ...states, loader: () => import('./unified/workspace.ts').then(m => m.WorkspaceSetup) })
+
+// A page that cannot render, such as on an unexpected response, is replaced by
+// an alert while navigation keeps working. Only setup and render errors (Vue
+// codes 0 and 1) leave a page unusable; failed event handlers keep their input.
+const Guard = defineComponent({
+  setup(_, { slots }) {
+    const broken = ref(false)
+    onErrorCaptured((e, _instance, info) => {
+      if (!/(setup|render) function|#runtime-[01]$/.test(info)) return
+      console.error(e)
+      broken.value = true
+      return false
+    })
+    return () => broken.value ? failure('此頁面發生錯誤，內容已清除。請重新整理，或先前往其他頁面。') : slots.default!()
+  },
+})
 
 type Frame = Pick<AdminContext, 'page' | 'workspace' | 'allowed' | 'orgAdmin'>
 
@@ -334,7 +351,7 @@ const Shell = defineComponent({
     const switchOrg = (value: string) => transition(signal => choose(signal, value))
     return () => {
       if (phase.value === 'login') return loginView({ error: error.value, account, busy: signing.value }, login, oidc)
-      if (phase.value === 'public') return h(PublicEntry, { ...entry.value, key: location.hash })
+      if (phase.value === 'public') return h(Guard, { key: location.hash }, () => h(PublicEntry, entry.value))
       if (phase.value === 'busy') return h('main', { role: 'status' }, '正在確認身分與權限…')
       if (phase.value === 'choose') return h('main', { class: 'public stack' }, [
         title('選擇工作區'),
@@ -345,7 +362,7 @@ const Shell = defineComponent({
           spaces.value.map(s => button(s.name + ' · ' + s.slug, () => enter(s.workspaceId))))
           : h('p', setup.value?.orgAdmin ? '尚無工作區，可在下方建立。' : '沒有可用的工作區，請聯絡管理者。'),
         setup.value && (setup.value.orgAdmin || setup.value.principal.platformAdmin) &&
-          h(WorkspaceSetup, { ctx: setup.value }),
+          h(Guard, () => h(WorkspaceSetup, { ctx: setup.value! })),
         button('登出', logout),
       ])
       const at = frame.value!
@@ -359,7 +376,7 @@ const Shell = defineComponent({
         canChoose: at.allowed.has('system'),
         onOrg: switchOrg, onChoose: () => transition(loadDirectory), onSpace: enter, onLogout: logout, onGo: (label: string) => go(pageFor(label)!),
       }, () => h('main', { class: 'stack', key: ctx ? 'page' : 'pending', 'aria-busy': !ctx }, [title(pages[at.page]),
-        ctx ? h(PageContent, { ctx }) : h('p', { role: 'status', class: 'pending' }, '載入中…')]))
+        ctx ? h(Guard, () => h(PageContent, { ctx })) : h('p', { role: 'status', class: 'pending' }, '載入中…')]))
     }
   },
 })

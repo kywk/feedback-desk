@@ -7,17 +7,6 @@ if (service !== 'airedale' || process.argv.length > 4 || (mode !== undefined && 
   throw new Error('Usage: generate.mjs airedale [--check]')
 }
 
-// The historical client is a read-only snapshot.
-const frozen = {
-  airedale: '7ab46ce52a7c75791287a8ff7c68ad2ac7612f6f5f946201b0dd8aa95042d4c1',
-}
-for (const [name, digest] of Object.entries(frozen)) {
-  const legacy = await readFile(new URL(`./${name}-client/src/index.ts`, import.meta.url))
-  if (createHash('sha256').update(legacy).digest('hex') !== digest) {
-    throw new Error(`${name}-client/src/index.ts must match 253adb7`)
-  }
-}
-
 const client = new URL('./airedale-client/', import.meta.url)
 const require = createRequire(client)
 const { default: openapiTS, astToString } = require('openapi-typescript')

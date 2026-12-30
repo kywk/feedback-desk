@@ -32,7 +32,7 @@
 | Go 六模組單元測試 | 通過 |
 | Web 202、CLI 5、瀏覽器 96 | 通過 |
 | 實庫 16 組、V1 指紋、驗庫、Receiver 轉送與保存 | 通過 |
-| 發行與維運的 Python 測試 | 通過 |
+| 發行與維運的 Python 測試、`test_rc.py`（合併版 `d70aac4`） | 通過 |
 | 修復沙箱 `TestLive` 4 案 | 通過。本機 OrbStack 沒有 `/var/run/docker.sock`，以編譯覆蓋檔改指其 socket，未改產品碼 |
 | `pnpm audit`、七模組 `govulncheck` | 無已知漏洞 |
 | 截圖 135 張前後比對 | 版面差異只來自放大的連結與核取方塊 |
@@ -41,6 +41,6 @@
 
 ## 待驗
 
-- 離線包、`deploy/release/test_rc.py`（需已提交的 SHA）、新映像的完整啟停與備份復原。
+- 離線包、新映像的完整啟停與備份復原。
 - MinIO 映像仍無公開來源，凍結受阻，也因此未升級。
 - 實站、OIDC、實機 Safari。

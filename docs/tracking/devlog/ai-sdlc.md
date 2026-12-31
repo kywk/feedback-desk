@@ -93,3 +93,9 @@
 
 - S6-01 `d1caff8` 完成契約、合成正反例與產生碼。make generate test-contracts check-generated 通過。02 負責 API、主庫及執行邏輯，03 負責 Web。
 - 同一基準分派 `sdlc/s6-api`、`sdlc/s6-web`。主代理同步掛載及產生碼。整合與實站待驗。
+
+### S6-02、S6-03 與 S6-QA 本機通過
+
+- `9c7b275` API、Worker、Bridge 與主庫 V1，限新空庫或同版復工。預設租期 120 秒，90 秒失聯查證。修正重啟解除封鎖的控制版本，PM 不可用同一識別代替三份收據。背景掃描限設定工作區。分樹合成實庫 33 組通過。`a462686` Web 監控與決策往返，248 項單元通過。合併 `160fbea`。
+- `b4bd57b49aabff21364248c225b76870cc573881` 路由驗證器沿正式入口追到新增時鐘注入層。make generate test-contracts check-generated、test-airedale test-dbcheck check-boundaries、Web 建置通過。獨立 QA 以 sh internal/api/test.sh 驗 TestSDLCD08Postgres、TestSDLCD09Postgres、TestRunPolicyPostgres、TestRunTakeoverPostgres，含合成時鐘、重啟、逾期與證據核銷。TestD07 六情境通過，控制模型呼叫零次。
+- 合成 API 搭配 Chromium、WebKit 三寬度，run.test.cjs 12 組與 decision-center.test.cjs 18 組通過。建置更新工作樹內 apps/airedale-web/node_modules/.vite/lock 時間，檢查時為空。保留診斷與建置見 ~/workspace/tests/airedale/s6-qa-web/KEEP.md。專屬容器與子終端已回收。未驗正式執行端或實站。

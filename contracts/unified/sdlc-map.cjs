@@ -49,11 +49,12 @@ module.exports = function checkMap(doc) {
   }
   assert.deepEqual(counts, { api: 158, relay: 7, maintenance: 5, outbound: 1 })
   assert.equal(existing.get('notifyTicketStatus')?.scope, 'outbound')
-  assert.equal(added.size, 10)
+  const baseline = [...added.values()].filter(row => row.wave === 'S1')
+  assert.equal(baseline.length, 10)
+  assert.equal(added.get('actOnWorkItem')?.wave, 'S2')
   for (const [id, row] of added) {
     assert(!existing.has(id), id)
-    assert.equal(row.wave, 'S1', id)
-    assert.match(row.method, /^(GET|PUT|POST)$/, id)
+    assert.match(row.method, /^(GET|PUT|POST|PATCH|DELETE)$/, id)
   }
 
   // 兩個方向都核對，避免一增一減或跨入口重複使用同一識別。
@@ -67,6 +68,8 @@ module.exports = function checkMap(doc) {
     seen.add(id)
     assert.equal(row.method, method.toUpperCase(), id)
     if (added.has(id)) {
+      assert.match(op['x-wave'], /^S[1-9]$/, id)
+      assert(row.wave <= op['x-wave'], id)
       assert.deepEqual(row.tests.split(','), op['x-acceptance'], id)
       assert.match(path, /^\/api\/v1\/workspaces\/\{workspaceId\}\//, id)
       return
@@ -85,4 +88,5 @@ module.exports = function checkMap(doc) {
   check('webhooks.ticketStatus', 'post', doc.webhooks.ticketStatus.post)
   const missing = [...expected.keys()].filter(id => !seen.has(id))
   assert.equal(missing.length, 0, 'OpenAPI 缺少 ' + missing.join(', '))
+  return added
 }

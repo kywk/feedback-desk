@@ -73,7 +73,7 @@ function mountedOperations() {
       mounted.set(id, { method, path })
     }
   }
-  assert.equal(mounted.size, 158 + liveSdlc.size, 'Airedale API operations')
+  assert.equal([...mounted.keys()].filter(id => !added.has(id)).length, 158, 'U9 Airedale API operations')
 
   const relay = read('../../services/webhook-receiver/internal/relay/http.go')
   assert(!relay.includes('retention.Register('), 'Maintenance cannot use the public relay')
@@ -133,7 +133,7 @@ function mountedOperations() {
   return mounted
 }
 // S1-01 defines the contract. x-wave tracks the first serving wave.
-const liveSdlc = new Set(['readWorkItem', 'createWorkItem', 'transitionWorkItem'])
+const requiredS1Routes = new Set(['readWorkItem', 'createWorkItem', 'transitionWorkItem'])
 const sdlc = new Map([
   ['readWorkflowDraft', ['/workflow/draft', 'S3', 'human-workspace-admin']],
   ['saveWorkflowDraft', ['/workflow/draft', 'S3', 'human-workspace-admin',
@@ -152,15 +152,18 @@ const sdlc = new Map([
     'readTicket', 'work_item.created']],
   ['transitionWorkItem', ['/work-items/{id}/transitions', 'S1', 'human-developer',
     'readWorkItem', 'work_item.transitioned']],
+  // S2 adds one single-card write. S3+ can append rows without changing earlier cases.
+  ['actOnWorkItem', ['/work-items/{id}/actions', 'S2', 'human-developer',
+    'readWorkItem', 'work_item.acted']],
 ])
 const sdlcEvents = resolve(doc['x-events'].sdlc).oneOf.flatMap(branch => branch.properties.kind.enum)
-assert.deepEqual(sdlcEvents.sort(), [...sdlc.values()].map(row => row[4]).filter(Boolean).sort())
+assert.equal(new Set(sdlcEvents).size, sdlcEvents.length)
 function checkSdlc(path, op, header) {
   const id = op.operationId
   const [suffix, wave, access, source, event] = sdlc.get(id)
   assert.equal(path, '/api/v1/workspaces/{workspaceId}' + suffix, id)
   assert.equal(op['x-wave'], wave, id)
-  assert.equal(mounted.has(id), liveSdlc.has(id), id)
+  if (requiredS1Routes.has(id)) assert(mounted.has(id), id)
   assert.equal(op['x-access'], access, id)
   assert.deepEqual(op['x-callers'], ['web', 'api'], id)
   assert.deepEqual(op.security ?? doc.security, [{ bearer: [] }], id)
@@ -179,7 +182,7 @@ function checkSdlc(path, op, header) {
   assert(body.required.includes('receipt'), id)
   assert.equal(body.properties.receipt.$ref, '#/components/schemas/SdlcReceipt', id)
 }
-require('./sdlc-map.cjs')(doc)
+const added = require('./sdlc-map.cjs')(doc)
 const mounted = mountedOperations()
 const localTable = read('README.md').split('| 範圍 | 已掛載的 operationId |')[1]?.split('\n\n')[0]
 assert(localTable, 'Missing local operation inventory')
@@ -207,7 +210,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
         : id === 'setOrganizationRetention' ? 'organization-admin' : 'retention-admin', id)
       assert.deepEqual(op.security ?? doc.security, receiver ? [{ receiverMaintenance: [] }] : [{ bearer: [] }], id)
     }
-    if (!sdlc.has(id)) {
+    if (!added.has(id)) {
       assert(mounted.has(id), id)
       assert.match(op['x-wave'], /^U[1-9]$/)
       for (const test of op['x-acceptance']) assert.match(test, /^E(0[1-9]|1[0-2])$/)
@@ -226,6 +229,10 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     for (const p of params) compile(p.schema)
     const header = name => params.some(p => p.name === name && p.in === 'header' && p.required)
     if (sdlc.has(id)) checkSdlc(path, op, header)
+    if (added.has(id) && method !== 'get') {
+      assert(header('If-Match'), id)
+      assert(op['x-if-match-source'] && op['x-event'], id)
+    }
     const policy = method === 'get' ? 'read' : ['reportMcp', 'claimMcp'].includes(id) ? 'tool-arguments'
       : ['receivejira', 'receivegitlab'].includes(id) ? 'binding-event' : 'operation-key'
     assert.equal(op['x-idempotency'], policy, id)
@@ -246,11 +253,18 @@ for (const [path, methods] of Object.entries(doc.paths)) {
   }
 }
 for (const [id, route] of mounted) assert.deepEqual(byTarget.get(id), route, 'Mounted route: ' + id)
-assert.equal(ops.size, 170 + sdlc.size, 'U9 and SDLC routes')
-for (const [id, [, , , source]] of sdlc) {
-  assert(ops.has(id), id)
-  if (source) assert(ops.get(source).responses[200].headers.ETag.required, source)
+assert.equal(ops.size, 170 + added.size, 'U9 and SDLC routes')
+for (const id of sdlc.keys()) assert(added.has(id), id)
+const declaredEvents = []
+for (const [id, row] of added) {
+  if (row.method === 'GET') continue
+  const op = ops.get(id)
+  const source = op['x-if-match-source']
+  assert.equal(byTarget.get(source)?.method, 'GET', id)
+  assert(ops.get(source).responses[200].headers.ETag.required, source)
+  declaredEvents.push(op['x-event'])
 }
+assert.deepEqual(sdlcEvents.sort(), declaredEvents.sort())
 assert.deepEqual(byTarget.get('switchWorkspace'), { path: '/api/v1/auth/session/workspace', method: 'POST' })
 const switchOp = ops.get('switchWorkspace')
 assert.deepEqual(switchOp.security ?? doc.security, [{ bearer: [] }])

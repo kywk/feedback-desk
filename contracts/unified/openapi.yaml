@@ -64,7 +64,7 @@ paths:
                   connectionId: 01900000-0000-7000-8000-000000000011
                   externalId: "17"
                   sourceRevision: r2
-      description: 內建單由本人建立，無 AI 仍受理。外部 connectionId 為工作區綁定，須逐單重讀核對 externalId、sourceRevision
+      description: 正式新單鎖定工作區已發布版並依入口建立首卡，純人工不派 AI。內建單由本人建立，無 AI 仍受理。外部 connectionId 為工作區綁定，須逐單重讀核對 externalId、sourceRevision
         與來源授權。失敗不得另建。重送按工作區、主體、操作及目標查原收據，內容或版本衝突回 409。
       x-access: reporter-or-authorized-importer
       x-wave: U3
@@ -86,7 +86,7 @@ paths:
       operationId: listTickets
       summary: 逐單驗工作區與來源後才篩選分頁。條件取交集，status 為標準化狀態，依 updatedAt 降冪及 ticketId 排序，游標綁定身分、工作區及條件
       description: |
-        每頁重驗目前主體的工作區與原單讀權，只對可見資料套用所有條件的交集，再排序、分頁及產生 nextCursor。
+        每張原單只列一次。僅提單權限用 PublicTicket，限單憑證不得列舉。每頁重驗目前主體的工作區與原單讀權，只對可見資料套用所有條件的交集，再排序、分頁及產生 nextCursor。
         布林條件省略時不限，true 選符合者，false 選可見集合內不符合者。游標區分省略與 false。
       parameters:
         - $ref: "#/components/parameters/workspaceId"
@@ -221,7 +221,9 @@ paths:
                   items:
                     type: array
                     items:
-                      $ref: "#/components/schemas/TicketSummary"
+                      oneOf:
+                        - $ref: "#/components/schemas/TicketSummary"
+                        - $ref: "#/components/schemas/PublicTicket"
                   nextCursor:
                     type: string
                     pattern: \S
@@ -287,7 +289,9 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/TicketDetail"
+                oneOf:
+                  - $ref: "#/components/schemas/TicketDetail"
+                  - $ref: "#/components/schemas/PublicTicket"
           headers:
             Cache-Control:
               required: true
@@ -314,7 +318,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      description: 限本人單或有來源與工作區授權的成員，只回授權投影。原文與已發布分析分離。
+      description: 限本人單或有來源與工作區授權的成員，只回授權投影。原文與已發布分析分離。僅提單權限或限單憑證使用 PublicTicket。內部詳情依權限彙整工作項目與交付進度。ETag 綁定當前投影、驗收輪次及交付版本，不能用於單卡寫入。
       x-access: authorized-member-or-owner
       x-wave: U3
       x-status: local
@@ -592,7 +596,7 @@ paths:
   /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/acceptance:
     post:
       operationId: acceptTicket
-      summary: 報案人確認解決、異議重開或要求人工。help 先封鎖再取消，停止前不可重派。
+      summary: 來源授權驗收、異議重開或報案人要求人工協助
       parameters:
         - name: workspaceId
           in: path
@@ -648,8 +652,8 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/AcceptanceInput"
-      description: 限有權報案人。resolved 依來源權限結案，unresolved 或 help 保留後續處理。外部單以原站狀態為準。
-      x-access: ticket-reporter
+      description: 限來源授權的報案人或驗收人。help 限報案人。resolved 須對應最新已驗證交付，正式結案另依來源。unresolved 沿用原單，可指定本輪公開成果局部退回。help 立即提升整單控制版本，封鎖所有卡片舊寫入、派工及自動回覆後要求停止。
+      x-access: ticket-reporter-or-authorized-acceptor
       x-wave: U3
       x-status: local
       x-acceptance:
@@ -706,7 +710,7 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
-      x-access: ticket-reporter
+      x-access: ticket-reporter-or-authorized-acceptor
       x-wave: U3
       x-status: local
       x-acceptance:
@@ -5294,6 +5298,7 @@ paths:
                     items:
                       type: object
                       properties:
+                        publicProgress: { $ref: '#/components/schemas/PublicProgress' }
                         eventId:
                           type: string
                           minLength: 1
@@ -5436,7 +5441,7 @@ paths:
   /api/v1/workspaces/{workspaceId}/public/tickets:
     post:
       operationId: createPublicTicket
-      summary: 限短效報案階段，原子認領本人附件，限單憑證只發一次
+      summary: 限短效報案階段，原子認領本人附件，限單憑證只發一次。依發布版流程入口建立首卡，純人工不派 AI。
       parameters:
         - $ref: "#/components/parameters/ReportingworkspaceId"
         - $ref: "#/components/parameters/Idempotency-Key"
@@ -11479,7 +11484,7 @@ paths:
     get:
       operationId: readBoard
       summary: 讀取授權看板
-      description: 逐單重驗來源後才篩選及計數。相同節點及處理者類型可共欄，舊欄保留至清空。控制節點不占欄。
+      description: 逐單重驗來源後才篩選及計數。mine 為待本人處理，exception 為異常或警告。search 比對代號、標題與處理者，與 filter 取交集。按流程順序回傳，保留空欄。相同節點及處理者類型可共欄，舊欄保留至清空。控制節點不占欄。
       x-status: planned
       x-wave: S2
       x-acceptance: [D01, D02, D03]
@@ -11649,6 +11654,63 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/TransitionWorkItem"
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkItemResult"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/work-items/{id}/actions:
+    post:
+      operationId: actOnWorkItem
+      summary: 單卡人工處理、提交成果或接手
+      description: 預設只控制本卡並阻擋受影響的相依項目。重驗原單、造訪、雙層版本與 allowedActions。停止未確認只准 reconcile。提交成果不代表移轉、公開或驗收。
+      x-status: planned
+      x-wave: S2
+      x-acceptance: [D01, D02]
+      x-access: human-developer
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readWorkItem
+      x-event: work_item.acted
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/workItemId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WorkItemAction"
       responses:
         "200":
           description: 已記錄結果及收據
@@ -12528,15 +12590,115 @@ components:
         expected: { $ref: '#/components/schemas/WorkItemVersion' }
         transition: { $ref: '#/components/schemas/WorkItemTransition' }
         reason: { type: string, pattern: '\S', maxLength: 2000 }
+    WorkText:
+      type: string
+      pattern: '\S'
+      maxLength: 4000
+    ManualResult:
+      description: 內部成果。依節點要求檢查修改、測試及證據，不接受客端指定作者、狀態或公開權限。
+      type: object
+      additionalProperties: false
+      required: [summary]
+      properties:
+        summary: { $ref: '#/components/schemas/WorkText' }
+        changes: { $ref: '#/components/schemas/WorkText' }
+        tests: { $ref: '#/components/schemas/WorkText' }
+        evidenceIds: { $ref: '#/components/schemas/SdlcIds' }
+    ResultVersion:
+      type: object
+      additionalProperties: false
+      required: [resultId, revision]
+      properties:
+        resultId: { $ref: '#/components/schemas/SdlcId' }
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+    WorkItemResultRecord:
+      type: object
+      additionalProperties: false
+      required: [version, ticket, current, runId, authorId, submittedAt, result, valid]
+      properties:
+        version: { $ref: '#/components/schemas/ResultVersion' }
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        current: { $ref: '#/components/schemas/WorkItemVersion' }
+        runId: { $ref: '#/components/schemas/SdlcId' }
+        authorId: { $ref: '#/components/schemas/SdlcId' }
+        submittedAt: { type: string, format: date-time }
+        result: { $ref: '#/components/schemas/ManualResult' }
+        valid: { type: boolean }
+    WorkItemAction:
+      type: object
+      required: [ticket, expected]
+      properties:
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        expected: { $ref: '#/components/schemas/WorkItemVersion' }
+      unevaluatedProperties: false
+      oneOf:
+        - properties:
+            action: { const: submit }
+            result: { $ref: '#/components/schemas/ManualResult' }
+          required: [action, result]
+        - properties:
+            action: { const: answer }
+            answer: { $ref: '#/components/schemas/WorkText' }
+          required: [action, answer]
+        - properties:
+            action: { type: string, enum: [pause, takeover, terminate, reconcile, resume] }
+            reason: { $ref: '#/components/schemas/WorkText' }
+          required: [action, reason]
+    WorkItemDetail:
+      description: 只在單卡詳情提供。依來源、角色與保存政策裁切，執行與成果分別識別。
+      type: object
+      additionalProperties: false
+      required: [requirements, acceptanceCriteria, results, decisions, runs]
+      properties:
+        requirements: { $ref: '#/components/schemas/WorkText' }
+        acceptanceCriteria: { $ref: '#/components/schemas/WorkText' }
+        results:
+          type: array
+          items: { $ref: '#/components/schemas/WorkItemResultRecord' }
+        decisions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [visitId, action, at, reason]
+            properties:
+              visitId: { $ref: '#/components/schemas/SdlcId' }
+              action: { type: string, enum: [answer, pause, takeover, terminate, resume, return, skip, approve, reject] }
+              at: { type: string, format: date-time }
+              reason: { $ref: '#/components/schemas/WorkText' }
+              version: { $ref: '#/components/schemas/ResultVersion' }
+        runs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [runId, visitId, processor, startedAt]
+            properties:
+              runId: { $ref: '#/components/schemas/SdlcId' }
+              visitId: { $ref: '#/components/schemas/SdlcId' }
+              processor: { type: string, enum: [human, ai] }
+              actor: { $ref: '#/components/schemas/WorkText' }
+              startedAt: { type: string, format: date-time }
+              endedAt: { type: string, format: date-time }
+              contextSummary: { $ref: '#/components/schemas/WorkText' }
+              evidenceIds: { $ref: '#/components/schemas/SdlcIds' }
     WorkItem:
       type: object
       additionalProperties: false
-      required: [workspaceId, ticket, current, displayKey, title, priority, processor, state, dependencies, nextSteps, allowedActions, updatedAt]
+      required: [workspaceId, ticket, current, displayKey, title, priority, processor, state, summary, nextStep, warnings, dependencies, nextSteps, allowedActions, updatedAt]
       properties:
         workspaceId: { $ref: '#/components/schemas/SdlcId' }
         ticket: { $ref: '#/components/schemas/TicketWorkflow' }
         current: { $ref: '#/components/schemas/WorkItemVersion' }
         displayKey: { type: string, pattern: '\S' }
+        summary: { $ref: '#/components/schemas/WorkText' }
+        nextStep: { $ref: '#/components/schemas/WorkText' }
+        waitingFor: { $ref: '#/components/schemas/WorkText' }
+        warnings:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [stop_unconfirmed, result_unknown, overdue, blocked, needs_help] }
+        detail: { $ref: '#/components/schemas/WorkItemDetail' }
         title: { type: string, pattern: '\S' }
         priority: { type: string, pattern: '\S' }
         processor: { type: string, enum: [human, ai] }
@@ -12553,7 +12715,7 @@ components:
         allowedActions:
           type: array
           uniqueItems: true
-          items: { type: string, enum: [transition, pause, takeover, terminate, reconcile, resume, review, submit] }
+          items: { type: string, enum: [transition, pause, takeover, terminate, reconcile, resume, review, submit, answer] }
         updatedAt: { type: string, format: date-time }
       allOf:
         - if:
@@ -12569,7 +12731,22 @@ components:
           then:
             required: [waitingReason]
         - if:
-            properties: { state: { enum: [stopping, reconciliation_required] } }
+            properties: { allowedActions: { contains: { enum: [submit, answer] } } }
+          then:
+            properties:
+              processor: { const: human }
+              state: { enum: [waiting_human, human_running, needs_help] }
+        - if:
+            properties: { nextSteps: { minItems: 1 } }
+          then:
+            properties: { allowedActions: { contains: { const: transition } } }
+          else:
+            properties: { allowedActions: { items: { not: { const: transition } } } }
+        - if:
+            anyOf:
+              - properties: { state: { enum: [stopping, reconciliation_required] } }
+              - required: [warnings]
+                properties: { warnings: { contains: { enum: [stop_unconfirmed, result_unknown] } } }
           then:
             properties:
               nextSteps: { maxItems: 0 }
@@ -12581,6 +12758,10 @@ components:
       properties:
         item: { $ref: '#/components/schemas/WorkItem' }
         receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    WorkItemCard:
+      allOf:
+        - $ref: '#/components/schemas/WorkItem'
+        - properties: { detail: false }
     WorkItemBoard:
       type: object
       additionalProperties: false
@@ -12593,11 +12774,12 @@ components:
           items:
             type: object
             additionalProperties: false
-            required: [nodeId, name, processor, legacy, versionIds, count, cards]
+            required: [nodeId, name, processor, processorName, legacy, versionIds, count, cards]
             properties:
               nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
               name: { type: string, pattern: '\S' }
               processor: { type: string, enum: [human, ai] }
+              processorName: { $ref: '#/components/schemas/WorkText', description: 人工角色或 AI 群組名稱 }
               legacy: { type: boolean }
               versionIds:
                 type: array
@@ -12607,7 +12789,7 @@ components:
               count: { type: integer, minimum: 0 }
               cards:
                 type: array
-                items: { $ref: '#/components/schemas/WorkItem' }
+                items: { $ref: '#/components/schemas/WorkItemCard' }
     SdlcEvent:
       description: 僅供內部 outbox 使用，依 eventId 去重，不含工單內容或憑證。
       type: object
@@ -12659,6 +12841,21 @@ components:
           required: [kind, ticket, current]
           properties:
             kind: { type: string, enum: [work_item.created, work_item.transitioned] }
+            ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+            current: { $ref: '#/components/schemas/WorkItemVersion' }
+        - type: object
+          required: [kind, ticket, current, action]
+          if:
+            properties: { action: { const: submit } }
+          then:
+            required: [version, runId]
+          else:
+            properties: { version: false, runId: false }
+          properties:
+            kind: { type: string, enum: [work_item.acted] }
+            action: { type: string, enum: [answer, submit, pause, takeover, terminate, reconcile, resume] }
+            version: { $ref: '#/components/schemas/ResultVersion' }
+            runId: { $ref: '#/components/schemas/SdlcId' }
             ticket: { $ref: '#/components/schemas/TicketWorkflow' }
             current: { $ref: '#/components/schemas/WorkItemVersion' }
     LocalLogin:
@@ -14564,7 +14761,7 @@ components:
           type: boolean
         autoTriage:
           type: boolean
-      description: 使用授權組織連線與專案，預設正式新單自動初判。歷史匯入不觸發。
+      description: 使用授權組織連線與專案。autoTriage 只限制流程允許的初判，不能覆蓋入口。歷史匯入不建首卡或派工。
     SourceUpdate:
       type: object
       additionalProperties: false
@@ -14863,6 +15060,7 @@ components:
       type: object
       additionalProperties: false
       properties:
+        delivery: { $ref: '#/components/schemas/TicketDelivery' }
         ticketId:
           type: string
           format: uuid
@@ -16451,6 +16649,10 @@ components:
     ReportingAcceptance:
       type: object
       properties:
+        publicResultIds:
+          description: 僅 unresolved 可指定本單本輪可見的公開成果，伺服器重驗後對應內部退回範圍。
+          $ref: '#/components/schemas/SdlcIds'
+          minItems: 1
         outcome:
           type: string
           enum:
@@ -16472,6 +16674,11 @@ components:
           type: string
           minLength: 1
           pattern: \S
+      if:
+        required: [publicResultIds]
+      then:
+        properties: { outcome: { const: unresolved } }
+        required: [comment]
       required:
         - outcome
         - reporterRef
@@ -16481,6 +16688,7 @@ components:
     ReportingInspection:
       type: object
       properties:
+        publicProgress: { $ref: '#/components/schemas/PublicProgress' }
         ticketId:
           type: string
           format: uuid
@@ -18139,7 +18347,7 @@ components:
         enabled:
           type: boolean
           default: true
-          description: 新單預設初判，未配置能力時改列人工待辦，歷史匯入不觸發。
+          description: 僅在已發布流程入口指定初判且政策允許時啟動。純人工與歷史匯入不派 AI，未配置能力時走人工路徑。
         mode:
           $ref: "#/components/schemas/AnalysisMode"
         maxRounds:
@@ -18701,7 +18909,7 @@ components:
         - connectionId
         - externalId
         - sourceRevision
-      description: 僅授權轉接者。connectionId 指工作區綁定，重讀來源後受理。
+      description: 僅授權轉接者。connectionId 指工作區綁定，重讀來源後受理。同組織、工作區、綁定及 externalId 的不同事件和操作鍵不得重建原單或首卡。
     CreateTicket:
       oneOf:
         - $ref: "#/components/schemas/DirectReport"
@@ -19062,10 +19270,114 @@ components:
                 items:
                   not:
                     const: approve
+    TicketDelivery:
+      description: 依整單必要成果及驗證彙整，各里程碑獨立於原單 sourceState。不得洩漏未授權卡片數或識別。
+      type: object
+      additionalProperties: false
+      required: [development, delivery, verification, acceptance]
+      properties:
+        development: { type: string, enum: [not_required, pending, completed] }
+        delivery: { type: string, enum: [pending, delivered] }
+        verification: { type: string, enum: [pending, failed, passed] }
+        acceptance: { type: string, enum: [not_requested, requested, returned, accepted] }
+      if:
+        properties: { acceptance: { enum: [requested, accepted] } }
+      then:
+        properties:
+          development: { not: { const: pending } }
+          delivery: { const: delivered }
+          verification: { const: passed }
+    ManualDelivery:
+      description: request_confirmation 須由真人檢視全部必要成果及證據後提交。公開本文用 body，公開成果另經授權裁切。服務核對版本、交付目標及驗證，不以 confirmed 取代必要核准。
+      type: object
+      additionalProperties: false
+      required: [results, target, verification, confirmed]
+      properties:
+        results:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/ResultVersion' }
+        target: { $ref: '#/components/schemas/WorkText' }
+        verification: { $ref: '#/components/schemas/WorkText' }
+        confirmed: { const: true }
+        publicResults:
+          description: 另行核准的公開文字。省略不公開任何成果，不得自動複製內部摘要。
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [version, summary]
+            properties:
+              version: { $ref: '#/components/schemas/ResultVersion' }
+              summary: { $ref: '#/components/schemas/WorkText' }
+    PublicText:
+      type: object
+      additionalProperties: false
+      required: [text, origin]
+      properties:
+        text: { $ref: '#/components/schemas/WorkText' }
+        origin: { type: string, enum: [human, ai_confirmed, ai_assisted, ai_generated] }
+    PublicProgress:
+      description: 限目前獲准公開的問題、摘要與成果。publicId 是本輪公開識別，不使用內部卡片或成果識別。
+      type: object
+      additionalProperties: false
+      required: [stage, questions, results, allowedActions]
+      properties:
+        stage: { type: string, enum: [received, processing, waiting_input, waiting_confirmation, accepted, closed] }
+        questions:
+          type: array
+          items: { $ref: '#/components/schemas/PublicText' }
+        approvedSummary: { $ref: '#/components/schemas/PublicText' }
+        results:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [publicId, summary]
+            properties:
+              publicId: { $ref: '#/components/schemas/SdlcId' }
+              summary: { $ref: '#/components/schemas/PublicText' }
+        allowedActions:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [reply, supplement, help, resolved, unresolved] }
+      allOf:
+        - if:
+            properties: { stage: { const: waiting_input } }
+          then:
+            properties: { questions: { minItems: 1 } }
+        - if:
+            properties: { stage: { not: { const: waiting_confirmation } } }
+          then:
+            properties: { allowedActions: { items: { not: { const: resolved } } } }
+        - if:
+            properties: { stage: { enum: [received, processing, waiting_input, accepted] } }
+          then:
+            properties: { allowedActions: { items: { not: { const: unresolved } } } }
+        - if:
+            properties: { stage: { const: closed } }
+          then:
+            properties: { allowedActions: { items: { const: unresolved } } }
+    PublicTicket:
+      description: 僅有提單人或限單權限時的完整投影。由伺服器決定，禁止混用內部欄位。
+      type: object
+      additionalProperties: false
+      required: [ticketId, displayKey, publicProgress, updatedAt]
+      properties:
+        ticketId: { $ref: '#/components/schemas/SdlcId' }
+        displayKey: { $ref: '#/components/schemas/WorkText' }
+        publicProgress: { $ref: '#/components/schemas/PublicProgress' }
+        updatedAt: { type: string, format: date-time }
     TicketDetail:
       type: object
       additionalProperties: false
       properties:
+        workItems:
+          description: 同單所有獲授權卡片。由 current.workItemId 讀取單卡，禁止用此投影直接寫入。
+          type: array
+          items: { $ref: '#/components/schemas/WorkItemCard' }
+        delivery: { $ref: '#/components/schemas/TicketDelivery' }
         workflowVersionId:
           description: 已綁定流程且有內部工作項目讀權時提供，外部投影省略。
           $ref: '#/components/schemas/SdlcId'
@@ -19134,6 +19446,7 @@ components:
           items:
             type: string
             enum:
+              - create_work_item
               - assign
               - claim
               - handoff
@@ -19289,6 +19602,23 @@ components:
         - tasks
         - timeline
       allOf:
+        - dependentRequired:
+            workflowVersionId: [workItems, delivery]
+            workItems: [workflowVersionId, delivery]
+            delivery: [workflowVersionId, workItems]
+        - if:
+            anyOf:
+              - properties: { control: { enum: [awaiting_human, blocked] } }
+              - properties: { sourceState: { enum: [closed, deleted] } }
+          then:
+            properties:
+              workItems:
+                items:
+                  properties:
+                    nextSteps: { maxItems: 0 }
+                    allowedActions: { items: { const: reconcile } }
+              allowedActions:
+                items: { not: { enum: [create_work_item, request_confirmation] } }
         - if:
             properties:
               control:
@@ -19509,9 +19839,14 @@ components:
                     const: false
       description: 控制版本在取消前遞增。stopping 及 reconciling 均不可發布或重派。
     AcceptanceInput:
+      description: 整單驗收沿用 readTicket 強 ETag。help 不接受範圍，局部退回須附理由。
       type: object
       additionalProperties: false
       properties:
+        publicResultIds:
+          description: 僅 unresolved 可指定本單本輪可見的公開成果，伺服器重驗後對應內部退回範圍。
+          $ref: '#/components/schemas/SdlcIds'
+          minItems: 1
         outcome:
           type: string
           enum:
@@ -19521,9 +19856,15 @@ components:
         comment:
           type: string
           pattern: \S
+      if:
+        required: [publicResultIds]
+      then:
+        properties: { outcome: { const: unresolved } }
+        required: [comment]
       required:
         - outcome
     Control:
+      description: 此入口的 takeover 明確接手整單。單卡預設使用 actOnWorkItem。流程要求人工成果時 request_confirmation 必須帶 delivery。
       oneOf:
         - type: object
           properties:
@@ -19575,6 +19916,7 @@ components:
               type: string
               minLength: 1
               pattern: \S
+            delivery: { $ref: '#/components/schemas/ManualDelivery' }
             preventAutoClose:
               type: boolean
               description: 工程師禁止本單逾期自動結案。省略時沿用既有設定。
@@ -20417,6 +20759,7 @@ components:
         kind:
           type: string
           enum:
+            - ticket.imported
             - ticket.created
             - ticket.updated
             - ticket.closed
@@ -20449,7 +20792,7 @@ components:
       else:
         properties:
           commentId: false
-      description: 來源事件識別由來源提供，依租戶、綁定及事件識別去重。與同一連線下其他專案隔離。
+      description: 受信轉接器正規化後只提示重讀。按組織、工作區、綁定及事件識別去重，異內容 409。同綁定及 externalId 只建一單，舊修訂不得倒寫。ticket.imported 限歷史匯入，禁止自動建卡及派工。
     WorkflowEvent:
       oneOf:
         - type: object

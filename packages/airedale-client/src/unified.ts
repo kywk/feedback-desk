@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 20d29f02b0330b6e1666de3cefda31d9b21767324f775eb3bfb7bccb1eb19b9a
+// SHA-256: 107971b4b904d5cbcca0119ec9ec5ed156f545de7766a6cd9fb00c673bf9fafc
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -10,14 +10,14 @@ export interface paths {
         };
         /**
          * 逐單驗工作區與來源後才篩選分頁。條件取交集，status 為標準化狀態，依 updatedAt 降冪及 ticketId 排序，游標綁定身分、工作區及條件
-         * @description 每頁重驗目前主體的工作區與原單讀權，只對可見資料套用所有條件的交集，再排序、分頁及產生 nextCursor。
+         * @description 每張原單只列一次。僅提單權限用 PublicTicket，限單憑證不得列舉。每頁重驗目前主體的工作區與原單讀權，只對可見資料套用所有條件的交集，再排序、分頁及產生 nextCursor。
          *     布林條件省略時不限，true 選符合者，false 選可見集合內不符合者。游標區分省略與 false。
          */
         get: operations["listTickets"];
         put?: never;
         /**
          * 建立原單或接入外部原單
-         * @description 內建單由本人建立，無 AI 仍受理。外部 connectionId 為工作區綁定，須逐單重讀核對 externalId、sourceRevision 與來源授權。失敗不得另建。重送按工作區、主體、操作及目標查原收據，內容或版本衝突回 409。
+         * @description 正式新單鎖定工作區已發布版並依入口建立首卡，純人工不派 AI。內建單由本人建立，無 AI 仍受理。外部 connectionId 為工作區綁定，須逐單重讀核對 externalId、sourceRevision 與來源授權。失敗不得另建。重送按工作區、主體、操作及目標查原收據，內容或版本衝突回 409。
          */
         post: operations["createTicket"];
         delete?: never;
@@ -35,7 +35,7 @@ export interface paths {
         };
         /**
          * 讀取授權工單
-         * @description 限本人單或有來源與工作區授權的成員，只回授權投影。原文與已發布分析分離。
+         * @description 限本人單或有來源與工作區授權的成員，只回授權投影。原文與已發布分析分離。僅提單權限或限單憑證使用 PublicTicket。內部詳情依權限彙整工作項目與交付進度。ETag 綁定當前投影、驗收輪次及交付版本，不能用於單卡寫入。
          */
         get: operations["readTicket"];
         put?: never;
@@ -80,8 +80,8 @@ export interface paths {
         get: operations["listAcceptances"];
         put?: never;
         /**
-         * 報案人確認解決、異議重開或要求人工。help 先封鎖再取消，停止前不可重派。
-         * @description 限有權報案人。resolved 依來源權限結案，unresolved 或 help 保留後續處理。外部單以原站狀態為準。
+         * 來源授權驗收、異議重開或報案人要求人工協助
+         * @description 限來源授權的報案人或驗收人。help 限報案人。resolved 須對應最新已驗證交付，正式結案另依來源。unresolved 沿用原單，可指定本輪公開成果局部退回。help 立即提升整單控制版本，封鎖所有卡片舊寫入、派工及自動回覆後要求停止。
          */
         post: operations["acceptTicket"];
         delete?: never;
@@ -1186,7 +1186,7 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 限短效報案階段，原子認領本人附件，限單憑證只發一次
+         * 限短效報案階段，原子認領本人附件，限單憑證只發一次。依發布版流程入口建立首卡，純人工不派 AI。
          * @description 產品與工作區由入口固定，若提供 productId 必須一致。重送先重驗交易，僅首次回限單 Bearer。
          */
         post: operations["createPublicTicket"];
@@ -2394,7 +2394,7 @@ export interface paths {
         };
         /**
          * 讀取授權看板
-         * @description 逐單重驗來源後才篩選及計數。相同節點及處理者類型可共欄，舊欄保留至清空。控制節點不占欄。
+         * @description 逐單重驗來源後才篩選及計數。mine 為待本人處理，exception 為異常或警告。search 比對代號、標題與處理者，與 filter 取交集。按流程順序回傳，保留空欄。相同節點及處理者類型可共欄，舊欄保留至清空。控制節點不占欄。
          */
         get: operations["readBoard"];
         put?: never;
@@ -2459,6 +2459,26 @@ export interface paths {
          * @description 須具原單及卡片操作權。重驗雙層版本、造訪、合法目標、相依、成果及核准，跳關另驗權限並留痕。不得跳過必要人工核准。在途先停止對帳，非法移轉回 409。退回另建造訪。
          */
         post: operations["transitionWorkItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/work-items/{id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 單卡人工處理、提交成果或接手
+         * @description 預設只控制本卡並阻擋受影響的相依項目。重驗原單、造訪、雙層版本與 allowedActions。停止未確認只准 reconcile。提交成果不代表移轉、公開或驗收。
+         */
+        post: operations["actOnWorkItem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2696,11 +2716,83 @@ export interface components {
             transition: components["schemas"]["WorkItemTransition"];
             reason: string;
         };
+        WorkText: string;
+        /** @description 內部成果。依節點要求檢查修改、測試及證據，不接受客端指定作者、狀態或公開權限。 */
+        ManualResult: {
+            summary: components["schemas"]["WorkText"];
+            changes?: components["schemas"]["WorkText"];
+            tests?: components["schemas"]["WorkText"];
+            evidenceIds?: components["schemas"]["SdlcIds"];
+        };
+        ResultVersion: {
+            resultId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
+        };
+        WorkItemResultRecord: {
+            version: components["schemas"]["ResultVersion"];
+            ticket: components["schemas"]["TicketWorkflow"];
+            current: components["schemas"]["WorkItemVersion"];
+            runId: components["schemas"]["SdlcId"];
+            authorId: components["schemas"]["SdlcId"];
+            /** Format: date-time */
+            submittedAt: string;
+            result: components["schemas"]["ManualResult"];
+            valid: boolean;
+        };
+        WorkItemAction: {
+            ticket: components["schemas"]["TicketWorkflow"];
+            expected: components["schemas"]["WorkItemVersion"];
+        } & ({
+            /** @constant */
+            action: "submit";
+            result: components["schemas"]["ManualResult"];
+        } | {
+            /** @constant */
+            action: "answer";
+            answer: components["schemas"]["WorkText"];
+        } | {
+            /** @enum {string} */
+            action: "pause" | "takeover" | "terminate" | "reconcile" | "resume";
+            reason: components["schemas"]["WorkText"];
+        });
+        /** @description 只在單卡詳情提供。依來源、角色與保存政策裁切，執行與成果分別識別。 */
+        WorkItemDetail: {
+            requirements: components["schemas"]["WorkText"];
+            acceptanceCriteria: components["schemas"]["WorkText"];
+            results: components["schemas"]["WorkItemResultRecord"][];
+            decisions: {
+                visitId: components["schemas"]["SdlcId"];
+                /** @enum {string} */
+                action: "answer" | "pause" | "takeover" | "terminate" | "resume" | "return" | "skip" | "approve" | "reject";
+                /** Format: date-time */
+                at: string;
+                reason: components["schemas"]["WorkText"];
+                version?: components["schemas"]["ResultVersion"];
+            }[];
+            runs: {
+                runId: components["schemas"]["SdlcId"];
+                visitId: components["schemas"]["SdlcId"];
+                /** @enum {string} */
+                processor: "human" | "ai";
+                actor?: components["schemas"]["WorkText"];
+                /** Format: date-time */
+                startedAt: string;
+                /** Format: date-time */
+                endedAt?: string;
+                contextSummary?: components["schemas"]["WorkText"];
+                evidenceIds?: components["schemas"]["SdlcIds"];
+            }[];
+        };
         WorkItem: {
             workspaceId: components["schemas"]["SdlcId"];
             ticket: components["schemas"]["TicketWorkflow"];
             current: components["schemas"]["WorkItemVersion"];
             displayKey: string;
+            summary: components["schemas"]["WorkText"];
+            nextStep: components["schemas"]["WorkText"];
+            waitingFor?: components["schemas"]["WorkText"];
+            warnings: ("stop_unconfirmed" | "result_unknown" | "overdue" | "blocked" | "needs_help")[];
+            detail?: components["schemas"]["WorkItemDetail"];
             title: string;
             priority: string;
             /** @enum {string} */
@@ -2711,13 +2803,16 @@ export interface components {
             waitingReason?: string;
             dependencies: components["schemas"]["WorkItemDependencies"];
             nextSteps: components["schemas"]["WorkItemTransition"][];
-            allowedActions: ("transition" | "pause" | "takeover" | "terminate" | "reconcile" | "resume" | "review" | "submit")[];
+            allowedActions: ("transition" | "pause" | "takeover" | "terminate" | "reconcile" | "resume" | "review" | "submit" | "answer")[];
             /** Format: date-time */
             updatedAt: string;
-        } & (unknown & unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown & unknown & unknown);
         WorkItemResult: {
             item: components["schemas"]["WorkItem"];
             receipt: components["schemas"]["SdlcReceipt"];
+        };
+        WorkItemCard: components["schemas"]["WorkItem"] & {
+            detail?: never;
         };
         WorkItemBoard: {
             workspaceId: components["schemas"]["SdlcId"];
@@ -2727,10 +2822,12 @@ export interface components {
                 name: string;
                 /** @enum {string} */
                 processor: "human" | "ai";
+                /** @description 人工角色或 AI 群組名稱 */
+                processorName: components["schemas"]["WorkText"];
                 legacy: boolean;
                 versionIds: components["schemas"]["SdlcId"][];
                 count: number;
-                cards: components["schemas"]["WorkItem"][];
+                cards: components["schemas"]["WorkItemCard"][];
             }[];
         };
         /** @description 僅供內部 outbox 使用，依 eventId 去重，不含工單內容或憑證。 */
@@ -2775,6 +2872,15 @@ export interface components {
         } | {
             /** @enum {string} */
             kind: "work_item.created" | "work_item.transitioned";
+            ticket: components["schemas"]["TicketWorkflow"];
+            current: components["schemas"]["WorkItemVersion"];
+        } | {
+            /** @enum {string} */
+            kind: "work_item.acted";
+            /** @enum {string} */
+            action: "answer" | "submit" | "pause" | "takeover" | "terminate" | "reconcile" | "resume";
+            version?: components["schemas"]["ResultVersion"];
+            runId?: components["schemas"]["SdlcId"];
             ticket: components["schemas"]["TicketWorkflow"];
             current: components["schemas"]["WorkItemVersion"];
         });
@@ -3353,7 +3459,7 @@ export interface components {
              */
             verifySecretRef?: string;
         };
-        /** @description 使用授權組織連線與專案，預設正式新單自動初判。歷史匯入不觸發。 */
+        /** @description 使用授權組織連線與專案。autoTriage 只限制流程允許的初判，不能覆蓋入口。歷史匯入不建首卡或派工。 */
         SourceInput: {
             /**
              * Format: uuid
@@ -3451,6 +3557,7 @@ export interface components {
             aiConfigured: boolean;
         };
         TicketSummary: {
+            delivery?: components["schemas"]["TicketDelivery"];
             /** Format: uuid */
             ticketId: string;
             displayKey: string;
@@ -3933,6 +4040,8 @@ export interface components {
             assigneeId?: string;
         };
         ReportingAcceptance: {
+            /** @description 僅 unresolved 可指定本單本輪可見的公開成果，伺服器重驗後對應內部退回範圍。 */
+            publicResultIds?: components["schemas"]["SdlcIds"];
             /** @enum {string} */
             outcome: "resolved" | "unresolved" | "help";
             reporterRef: string;
@@ -3942,6 +4051,7 @@ export interface components {
             comment?: string;
         };
         ReportingInspection: {
+            publicProgress?: components["schemas"]["PublicProgress"];
             /** Format: uuid */
             ticketId: string;
             displayKey: string;
@@ -4447,7 +4557,7 @@ export interface components {
         AnalysisPolicy: {
             routes: components["schemas"]["AnalysisRoleRoute"][];
             /**
-             * @description 新單預設初判，未配置能力時改列人工待辦，歷史匯入不觸發。
+             * @description 僅在已發布流程入口指定初判且政策允許時啟動。純人工與歷史匯入不派 AI，未配置能力時走人工路徑。
              * @default true
              */
             enabled: boolean;
@@ -4623,7 +4733,7 @@ export interface components {
             externalId?: never;
             sourceRevision?: never;
         };
-        /** @description 僅授權轉接者。connectionId 指工作區綁定，重讀來源後受理。 */
+        /** @description 僅授權轉接者。connectionId 指工作區綁定，重讀來源後受理。同組織、工作區、綁定及 externalId 的不同事件和操作鍵不得重建原單或首卡。 */
         ExternalReference: {
             /** Format: uuid */
             connectionId: string;
@@ -4772,8 +4882,60 @@ export interface components {
             impact: string;
             actions: ("approve" | "reject" | "request_changes")[];
         } & unknown;
+        /** @description 依整單必要成果及驗證彙整，各里程碑獨立於原單 sourceState。不得洩漏未授權卡片數或識別。 */
+        TicketDelivery: {
+            /** @enum {string} */
+            development: "not_required" | "pending" | "completed";
+            /** @enum {string} */
+            delivery: "pending" | "delivered";
+            /** @enum {string} */
+            verification: "pending" | "failed" | "passed";
+            /** @enum {string} */
+            acceptance: "not_requested" | "requested" | "returned" | "accepted";
+        };
+        /** @description request_confirmation 須由真人檢視全部必要成果及證據後提交。公開本文用 body，公開成果另經授權裁切。服務核對版本、交付目標及驗證，不以 confirmed 取代必要核准。 */
+        ManualDelivery: {
+            results: components["schemas"]["ResultVersion"][];
+            target: components["schemas"]["WorkText"];
+            verification: components["schemas"]["WorkText"];
+            /** @constant */
+            confirmed: true;
+            /** @description 另行核准的公開文字。省略不公開任何成果，不得自動複製內部摘要。 */
+            publicResults?: {
+                version: components["schemas"]["ResultVersion"];
+                summary: components["schemas"]["WorkText"];
+            }[];
+        };
+        PublicText: {
+            text: components["schemas"]["WorkText"];
+            /** @enum {string} */
+            origin: "human" | "ai_confirmed" | "ai_assisted" | "ai_generated";
+        };
+        /** @description 限目前獲准公開的問題、摘要與成果。publicId 是本輪公開識別，不使用內部卡片或成果識別。 */
+        PublicProgress: {
+            /** @enum {string} */
+            stage: "received" | "processing" | "waiting_input" | "waiting_confirmation" | "accepted" | "closed";
+            questions: components["schemas"]["PublicText"][];
+            approvedSummary?: components["schemas"]["PublicText"];
+            results: {
+                publicId: components["schemas"]["SdlcId"];
+                summary: components["schemas"]["PublicText"];
+            }[];
+            allowedActions: ("reply" | "supplement" | "help" | "resolved" | "unresolved")[];
+        } & (unknown & unknown & unknown & unknown);
+        /** @description 僅有提單人或限單權限時的完整投影。由伺服器決定，禁止混用內部欄位。 */
+        PublicTicket: {
+            ticketId: components["schemas"]["SdlcId"];
+            displayKey: components["schemas"]["WorkText"];
+            publicProgress: components["schemas"]["PublicProgress"];
+            /** Format: date-time */
+            updatedAt: string;
+        };
         /** @description 原文、摘要與來源修訂分離。只投影允許閱覽的內容與動作，失權後拒絕整份查詢。 */
         TicketDetail: {
+            /** @description 同單所有獲授權卡片。由 current.workItemId 讀取單卡，禁止用此投影直接寫入。 */
+            workItems?: components["schemas"]["WorkItemCard"][];
+            delivery?: components["schemas"]["TicketDelivery"];
             /** @description 已綁定流程且有內部工作項目讀權時提供，外部投影省略。 */
             workflowVersionId?: components["schemas"]["SdlcId"];
             review?: components["schemas"]["PendingReview"];
@@ -4795,7 +4957,7 @@ export interface components {
             control: "active" | "paused" | "awaiting_human" | "manual_takeover" | "blocked";
             /** Format: date-time */
             updatedAt: string;
-            allowedActions: ("assign" | "claim" | "handoff" | "guide" | "takeover" | "return_ai" | "pause" | "cancel" | "reconcile" | "retry" | "analyze" | "approve" | "reject" | "request_changes" | "close" | "reopen" | "share" | "request_confirmation" | "classify" | "help" | "resolved" | "unresolved" | "reply" | "supplement")[];
+            allowedActions: ("create_work_item" | "assign" | "claim" | "handoff" | "guide" | "takeover" | "return_ai" | "pause" | "cancel" | "reconcile" | "retry" | "analyze" | "approve" | "reject" | "request_changes" | "close" | "reopen" | "share" | "request_confirmation" | "classify" | "help" | "resolved" | "unresolved" | "reply" | "supplement")[];
             /** Format: uuid */
             assigneeId?: string;
             /** Format: uuid */
@@ -4837,7 +4999,7 @@ export interface components {
             version?: string;
             automationMode?: components["schemas"]["AnalysisMode"];
             preventAutoClose?: boolean;
-        } & (unknown & unknown & unknown & unknown & unknown & unknown);
+        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
         /** @description 取消意圖落盤前已阻擋舊寫入。只回停止中或待對帳，停止與回收證據由 readTask 取得。 */
         CancellationReceipt: components["schemas"]["ActionReceipt"] & {
             /** @enum {unknown} */
@@ -4869,11 +5031,15 @@ export interface components {
             state: "recorded" | "accepted" | "stopping" | "reconciling";
             recovery?: components["schemas"]["Recovery"];
         } & (unknown & unknown & unknown);
+        /** @description 整單驗收沿用 readTicket 強 ETag。help 不接受範圍，局部退回須附理由。 */
         AcceptanceInput: {
+            /** @description 僅 unresolved 可指定本單本輪可見的公開成果，伺服器重驗後對應內部退回範圍。 */
+            publicResultIds?: components["schemas"]["SdlcIds"];
             /** @enum {string} */
             outcome: "resolved" | "unresolved" | "help";
             comment?: string;
         };
+        /** @description 此入口的 takeover 明確接手整單。單卡預設使用 actOnWorkItem。流程要求人工成果時 request_confirmation 必須帶 delivery。 */
         Control: {
             /** @enum {string} */
             action: "assign";
@@ -4892,6 +5058,7 @@ export interface components {
             /** @enum {string} */
             action: "request_confirmation";
             body: string;
+            delivery?: components["schemas"]["ManualDelivery"];
             /** @description 工程師禁止本單逾期自動結案。省略時沿用既有設定。 */
             preventAutoClose?: boolean;
         } | {
@@ -5165,7 +5332,7 @@ export interface components {
             /** @enum {string} */
             state: "validating";
         };
-        /** @description 來源事件識別由來源提供，依租戶、綁定及事件識別去重。與同一連線下其他專案隔離。 */
+        /** @description 受信轉接器正規化後只提示重讀。按組織、工作區、綁定及事件識別去重，異內容 409。同綁定及 externalId 只建一單，舊修訂不得倒寫。ticket.imported 限歷史匯入，禁止自動建卡及派工。 */
         SourceEvent: {
             /** @constant */
             schemaVersion: "1.0";
@@ -5181,7 +5348,7 @@ export interface components {
             occurredAt: string;
             sourceRevision: string;
             /** @enum {string} */
-            kind: "ticket.created" | "ticket.updated" | "ticket.closed" | "ticket.reopened" | "ticket.deleted" | "comment.created" | "comment.updated" | "comment.deleted" | "analysis.requested";
+            kind: "ticket.imported" | "ticket.created" | "ticket.updated" | "ticket.closed" | "ticket.reopened" | "ticket.deleted" | "comment.created" | "comment.updated" | "comment.deleted" | "analysis.requested";
             commentId?: string;
         };
         WorkflowEvent: {
@@ -5633,7 +5800,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
-                        items: components["schemas"]["TicketSummary"][];
+                        items: (components["schemas"]["TicketSummary"] | components["schemas"]["PublicTicket"])[];
                         nextCursor?: string;
                     };
                 };
@@ -5706,7 +5873,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["TicketDetail"];
+                    "application/json": components["schemas"]["TicketDetail"] | components["schemas"]["PublicTicket"];
                 };
             };
             400: components["responses"]["Error400"];
@@ -9087,6 +9254,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         changes: {
+                            publicProgress?: components["schemas"]["PublicProgress"];
                             eventId: string;
                             /** Format: uuid */
                             ticketId: string;
@@ -12780,6 +12948,48 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["TransitionWorkItem"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItemResult"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    actOnWorkItem: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["workItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkItemAction"];
             };
         };
         responses: {

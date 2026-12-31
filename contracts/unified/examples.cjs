@@ -225,19 +225,20 @@ module.exports = ({ doc, ops, compile, resolve }) => {
     const validation = { ...publish, valid: true, diagnostics: [] }
     const published = { ...draft, ...publish, workflowVersionId, version: 1, publishedAt: at }
     const binding = { ticketId, workflowVersionId, ...versions }
-    valid(detail, { ...ticket, workflowVersionId })
+    reject(detail, { ...ticket, workflowVersionId })
     reject(detail, { ...ticket, workflowVersionId: 'invalid' })
     const visit = { visitId: id(23), nodeId: 'work', sequence: 1, enteredAt: at }
     const current = { workItemId: id(24), inputRevision: 'i1', controlVersion: 1, visit }
     const dependencies = { mode: 'all', itemIds: [] }
     const transition = { event: 'complete', targetNodeId: 'end' }
     const item = { ...workspace, ticket: binding, current, displayKey: 'AD-1', title: '人工處理', priority: 'normal',
+      summary: '確認匯出', nextStep: '核對成果', warnings: [],
       processor: 'human', state: 'waiting_human', waitingReason: '待認領', dependencies, nextSteps: [transition],
       allowedActions: ['transition'], updatedAt: at }
     const sibling = { ...item, displayKey: 'AD-2', current: { ...current, workItemId: id(25),
       visit: { ...visit, visitId: id(26) } } }
     const targetVersionId = id(27)
-    const column = { nodeId: 'work', name: '處理', processor: 'human', legacy: true,
+    const column = { nodeId: 'work', name: '處理', processor: 'human', processorName: '工程師', legacy: true,
       versionIds: [workflowVersionId], cards: [item, sibling], count: 2 }
     const board = { ...workspace, activeVersionId: targetVersionId, columns: [column] }
     valid(response('readBoard'), board)
@@ -263,6 +264,95 @@ module.exports = ({ doc, ops, compile, resolve }) => {
     for (const change of [{ visit: undefined }, { visit: { ...visit, sequence: 0 } }, { controlVersion: 0 }, { inputRevision: 'i0' }]) {
       reject(request('transitionWorkItem'), { ...move, expected: { ...current, ...change } })
     }
+    // S2 D02. One ticket, two independent cards, one authorized manual result.
+    const version = { resultId: id(80), revision: 1 }
+    const runId = id(81)
+    const result = { summary: '完成匯出', changes: '修正欄位', tests: '合成資料通過', evidenceIds: [id(82)] }
+    const base = { ticket: binding, expected: current }
+    const submit = { ...base, action: 'submit', result }
+    const record = { version, runId, ticket: binding, current, authorId: id(83), submittedAt: at, result, valid: true }
+    const card = { ...item, detail: { requirements: '匯出', acceptanceCriteria: '欄位完整', results: [record],
+      runs: [{ runId, visitId: visit.visitId, processor: 'human', startedAt: at }], decisions: [] } }
+    const read = response('readWorkItem')
+    valid(read, card)
+    reject(read, { ...card, detail: { ...card.detail, results: [{ ...record, version: { ...version, revision: 0 } }] } })
+    reject(read, { ...item, nextSteps: [] })
+    reject(read, { ...item, allowedActions: [] })
+    reject(read, { ...item, warnings: ['stop_unconfirmed'] })
+    reject(read, { ...completed, allowedActions: ['submit'] })
+    valid(read, { ...item, warnings: ['result_unknown'], nextSteps: [], allowedActions: ['reconcile'] })
+    const boardRead = response('readBoard')
+    valid(boardRead, { ...board, columns: [{ ...column, count: 0, cards: [] }] })
+    for (const invalid of [{ processorName: undefined }, { cards: [card] }, { cards: [{ ...item, summary: undefined }] }]) {
+      reject(boardRead, { ...board, columns: [{ ...column, ...invalid }] })
+    }
+    const boardParams = ops.get('readBoard').parameters.map(resolve)
+    const [filter, search] = ['filter', 'search'].map(name => compile(boardParams.find(p => p.name === name).schema))
+    for (const mode of ['all', 'mine', 'exception']) valid(filter, mode)
+    reject(filter, 'other')
+    valid(search, item.displayKey)
+    reject(search, ' ')
+    const action = request('actOnWorkItem')
+    for (const name of ['takeover', 'pause', 'terminate', 'reconcile', 'resume']) {
+      valid(action, { ...base, action: name, reason: '人工查核' })
+      reject(action, { ...base, action: name, reason: ' ' })
+    }
+    valid(action, { ...base, action: 'answer', answer: '需要匯出' })
+    for (const patch of [{ scope: 'ticket' }, { action: 'answer' }, { action: 'approve' }, { result: { summary: ' ' } },
+      { result: { ...result, publish: true } }, { expected: { ...current, visit: undefined } }]) {
+      reject(action, { ...submit, ...patch })
+    }
+    const delivery = { development: 'completed', delivery: 'delivered', verification: 'passed', acceptance: 'requested' }
+    const internal = { ...ticket, workflowVersionId, workItems: [completed, sibling], delivery: {
+      ...delivery, development: 'pending', delivery: 'pending', verification: 'pending', acceptance: 'not_requested' } }
+    valid(detail, internal)
+    const help = { ...internal, control: 'awaiting_human', controlVersion: 2, allowedActions: ['takeover'] }
+    reject(detail, help)
+    valid(detail, { ...help, workItems: [item, sibling].map(entry => ({ ...entry,
+      ticket: { ...binding, controlVersion: 2 }, state: 'stopping', warnings: ['stop_unconfirmed'],
+      nextSteps: [], allowedActions: ['reconcile'] })) })
+    reject(detail, { ...internal, workflowVersionId: undefined })
+    reject(detail, { ...internal, workItems: [card] })
+    valid(detail, { ...internal, workItems: [completed, { ...sibling, state: 'completed', nextSteps: [], allowedActions: [] }], delivery })
+    reject(detail, { ...internal, delivery: { ...delivery, acceptance: 'accepted', verification: 'failed' } })
+    const invite = { action: 'request_confirmation', body: '請核對匯出', delivery: {
+      results: [version], target: '合成環境', verification: '核對成功', confirmed: true,
+      publicResults: [{ version, summary: '可匯出' }] } }
+    valid(request('controlTicket'), invite)
+    for (const patch of [{ results: [] }, { confirmed: false }, { verification: ' ' }, { publicResults: [record] }]) {
+      reject(request('controlTicket'), { ...invite, delivery: { ...invite.delivery, ...patch } })
+    }
+    const publicId = id(84)
+    const publicText = text => ({ text, origin: 'human' })
+    const publicProgress = { stage: 'waiting_confirmation', questions: [], approvedSummary: publicText(invite.body),
+      results: [{ publicId, summary: publicText('可匯出') }], allowedActions: ['resolved', 'unresolved', 'help'] }
+    const visible = { ticketId, displayKey: ticket.displayKey, publicProgress, updatedAt: at }
+    valid(detail, visible)
+    valid(detail, { ...visible, publicProgress: { stage: 'waiting_input', questions: [publicText('需哪些欄位？')],
+      results: [], allowedActions: ['reply', 'help'] } })
+    reject(detail, { ...visible, publicProgress: { ...publicProgress, approvedSummary: { text: '缺出處' } } })
+    reject(detail, { ...visible, publicProgress: { ...publicProgress, stage: 'processing', allowedActions: ['unresolved'] } })
+    valid(response('listTickets'), { items: [visible] })
+    for (const field of ['workItems', 'tasks', 'review', 'workflowVersionId', 'source', 'delivery']) {
+      reject(detail, { ...visible, [field]: internal[field] ?? id(85) })
+    }
+    for (const patch of [{ results: [record] }, { allowedActions: ['takeover'] }, { stage: 'processing' },
+      { stage: 'waiting_input', allowedActions: ['reply'] }, { cost: 1 }, { repositoryId: id(85) }]) {
+      reject(detail, { ...visible, publicProgress: { ...publicProgress, ...patch } })
+    }
+    const back = { outcome: 'unresolved', publicResultIds: [publicId], comment: '缺一欄' }
+    valid(request('acceptTicket'), back)
+    const accept = acceptance => ({ ...supplement, params: { name: 'accept_ticket', arguments: {
+      workspaceId: id(2), ticketId, idempotencyKey: 'return', ifMatch: '"i2"', acceptance } } })
+    valid(report, accept(back))
+    reject(report, accept({ ...back, outcome: 'help' }))
+    const change = { eventId: 'event-1', ticketId, sourceRevision: 'r1', kind: 'ticket.updated', occurredAt: at, publicProgress }
+    valid(response('readChanges'), { changes: [change], nextCursor: 'next' })
+    reject(response('readChanges'), { changes: [{ ...change, publicProgress: internal }], nextCursor: 'next' })
+    for (const patch of [{ comment: undefined }, { outcome: 'help' }, { outcome: 'resolved' }, { publicResultIds: [] },
+      { publicResultIds: [publicId, publicId] }, { workItemId: current.workItemId }]) {
+      reject(request('acceptTicket'), { ...back, ...patch })
+    }
     const writes = [
       ['saveWorkflowDraft', { draftRevision: 1, definition }, { draft }, { workflowId, draftRevision }],
       ['validateWorkflowDraft', { draftRevision }, validation, { workflowId, draftRevision, valid: true }],
@@ -272,6 +362,7 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       ['transferTicketWorkflow', { ...preview, ...ref, reason: '改用新版' },
         { previewId: ref.previewId, ticket: transferred, items: [moved] }, { ticket: transferred, previewId: ref.previewId }],
       ['createWorkItem', create, { item }, { ticket: binding, current }, 201],
+      ['actOnWorkItem', submit, { item: card }, { ticket: binding, current, action: 'submit', version, runId }],
       ['transitionWorkItem', move, { item: completed }, { ticket: binding, current }],
     ]
     const error = (name, status, code) => {
@@ -433,6 +524,12 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const envelope = { schemaVersion: '1.0', eventId: id(10), organizationId: id(11), workspaceId: id(12),
     bindingId: id(13), externalId: '17', occurredAt: at }
   const source = { ...envelope, kind: 'comment.created', sourceRevision: 'r2', commentId: 'c1' }
+  const imported = { ...envelope, kind: 'ticket.imported', sourceRevision: 'r2' }
+  valid(schema('SourceEvent'), imported)
+  valid(schema('SourceEvent'), { ...imported, kind: 'ticket.created' })
+  for (const patch of [{ eventId: ' ' }, { sourceRevision: undefined }, { dispatch: true }, { ticketId }, { commentId: 'c1' }]) {
+    reject(schema('SourceEvent'), { ...imported, ...patch })
+  }
   valid(schema('SourceEvent'), source)
   reject(schema('SourceEvent'), { ...source, kind: 'ticket.created' })
   reject(schema('SourceEvent'), { ...source, bindingId: undefined })

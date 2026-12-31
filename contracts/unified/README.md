@@ -16,9 +16,33 @@ S1 新增 10 項 HTTP 操作，工作項目查詢、建立和人工移轉已掛�
 
 `readBoard` 只投影目前有權查閱的欄位和卡片。看板快照不能作為單卡操作的 If-Match。切區、到期或撤權後須清除內容並丟棄晚到回應。
 
-## S1-03 本機掛載狀態
+## S2-01 人工看板與來源驗收
 
-180 個 HTTP 操作中有 173 個標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 161 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+依 [S2 分工及 D02](../../docs/tracking/tasks/ai-sdlc.md)、[Q3、Q7、Q8、Q11、Q45、Q48、Q49、Q76、Q77](../../docs/requirements/ai-sdlc.md) 和 [V5～V11](../../docs/requirements/ai-sdlc-visual.md)。本波只新增 `POST /api/v1/workspaces/{workspaceId}/work-items/{id}/actions`（`actOnWorkItem`）。它和 `readBoard` 均為 `planned`，另有六項 S3 流程操作待掛載。既有路由的 `local` 只表示已掛載。下列 S2 欄位、授權與交易行為待後端和 Web 整合。
+
+### 受理與查詢
+
+- `createTicket`、`createPublicTicket` 正式受理時鎖定工作區發布版，依入口建立首卡。修錯預設初判，完整開發從訪談開始，純人工不需要模型或供應商。來源、工作區及分析政策只能限制 AI。歷史 `importSource` 使用 `ticket.imported`，不自動建卡、分析或派工。
+- 外部 `SourceEvent` 僅提示重讀。先驗綁定與來源權限，再依組織、工作區、綁定及 eventId 去重。同事件異內容回 409。不同事件或不同操作鍵指向同綁定與 externalId 時沿用同一原單，不重建首卡。舊事件不得倒寫新修訂，重讀失敗不另建副本。
+- `listTickets` 一單一列。內部 `readTicket` 有流程讀權時一併回傳 workflowVersionId、workItems、delivery。從 current.workItemId 進入 `readWorkItem`，用 ticket.ticketId 回到原單。delivery 分別追蹤必要開發、指定交付、驗證及驗收。單卡 completed 只表示該卡完成，正式結案看 sourceState。
+- `readBoard` 依流程排序，欄首用 name、processor、processorName 和 count。先驗權，再把 filter（all、mine 待我處理、exception 異常）與 search（代號、標題、處理者）取交集。各欄只計符合條件的卡片。桌面保留空欄，手機篩選時可略過。精簡、摘要與預設按需展開共用 WorkItemCard。顯示一個 state 並保留 warnings。展開時讀單卡，依權限查看相依、下一步、成果、決策、執行證據及 Context。未授權內容省略，切區或失權即清空。
+
+### 人工操作順序
+
+1. 用 `readTicket` 的強 ETag 和 ticketId、workflowVersionId、sourceRevision、inputRevision、controlVersion、round 組成的 TicketWorkflow 呼叫 `createWorkItem`。只在 allowedActions 有 create_work_item 時加卡。同階段可有多卡。
+2. 用 `readWorkItem` 的強 ETag、ticket 和 current（寫入時叫 expected）操作單卡。只提供 allowedActions 允許的動作。拖曳須有 transition，並從 nextSteps 選 event 與 targetNodeId 呼叫 `transitionWorkItem`。退回填理由，跳關另驗權並稽核，必要人工核准不能跳過。在途工作先停止對帳。
+3. `actOnWorkItem` 可回答 answer、提交 submit 或附理由 pause、takeover、terminate、resume、reconcile。提交產生帶版本的內部成果，保留造訪、作者、執行與證據。提交和移轉分開。寫入回 WorkItemResult，同交易記收據、稽核及 `work_item.acted`。重新讀取詳情才使用新版本。review 導向完整證據，核准走相應決策入口。
+4. 接手預設只對本卡與受影響相依項生效，提高單卡控制版本，不使無關卡的 ETag 失效。明確選整單才用 `controlTicket.takeover`。報案人 `acceptTicket.help` 一律立即提高整單控制版本，阻擋舊寫入、派工及自動回覆，再要求停止。停止或結果未確認只供查核，不重派或啟動第二份執行。
+5. 工程師檢視本輪所有必要成果與證據後，用最新原單強 ETag 呼叫 `controlTicket` 的 request_confirmation。人工交付帶 delivery.results 版本清單、target、verification 和 confirmed。伺服器重驗所有必要成果與核准。body 為正式解答，只有另行核准的 publicResults 可公開。工程交付仍須通過既有逐庫驗證，不可藉人工入口繞過。
+6. 只有提單權限時，`readTicket` 和 `listTickets` 的項目使用 PublicTicket，限單憑證仍不能列舉。Web、CLI、API 及報案 MCP 依 publicProgress 區分公開投影，僅顯示簡化階段、問題、核准摘要、公開成果及合法動作。公開問題、摘要及成果文字使用 PublicText，保留 text 與 origin。巡檢和增量讀取同樣裁切。來源授權驗收人用最新原單強 ETag 呼叫 `acceptTicket`。resolved 核對本輪交付，unresolved 沿用原單，可附 publicResultIds 與 comment 局部退回。公開識別僅限本輪本單，服務端重驗並找回對應版本。逾期結案不算驗收通過。
+
+所有寫入帶冪等鍵，未知結果先用 `readOperation` 查證。提交與重播前均須重驗來源及工作區權限。開發者在根目錄執行 `make generate test-contracts check-generated`。合成案例檢查資料形狀、動作限制及事件。實際多卡併行、重送去重、撤權、交易與無 AI 整單驗收仍須服務及瀏覽器測試。
+
+後續波次在 [新增操作表](sdlc-new.tsv) 追加 operationId、方法、使用端、定義波次及案例，並同步 OpenAPI 和正反例。驗證器依表核對新增操作與事件，保留 S1、S2 的路徑、權限和讀取版本檢查。掛載後再改 x-status 及下表。
+
+## S2-01 本機掛載狀態
+
+181 個 HTTP 操作中有 173 個標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 161 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -84,7 +108,7 @@ listDecisions 只供篩選。真人審查者以 readTicket 的 review 取得方�
 
 ## U4-02 初判
 
-新單、更新原文、補件及異議在同一交易依最新版本排入 PM 工作。工作區 autoTriage 和分析政策均須開啟，缺有效設定時仍可人工處理。管理員用 readAnalysisPolicy 取得 ETag，再以 If-Match 和操作鍵完整替換政策。缺省版本為 0，協作模式，最多兩輪、每輪三題。工程師用 readAnalysis 檢視目前輸入的初判與已送追問輪數。未公開的分析、草稿與分類不提供給報案人。
+S2 起先依流程入口判定。只有適用初判的節點才在新單、更新原文、補件及異議時依最新版本排入 PM 工作。工作區 autoTriage 和分析政策均須開啟，缺有效設定時仍可人工處理。管理員用 readAnalysisPolicy 取得 ETag，再以 If-Match 和操作鍵完整替換政策。缺省版本為 0，協作模式，最多兩輪、每輪三題。工程師用 readAnalysis 檢視目前輸入的初判與已送追問輪數。未公開的分析、草稿與分類不提供給報案人。
 
 controlTicket 的 classify 記錄人工嚴重度、優先度及理由。readAnalysis 分列 suggestedClassification 和 appliedClassification，明確人工決策跨輪保留。cancel 暫停派工，reconcile 只查證，兩者都不會自行恢復。analyze 只接受目前輸入尚未派過的 PM 分析。retry 的 operationId 取自本單 listTicketReceipts 的 worker 對帳操作，須有未送證明或同次停止及回收收據。接手、暫停、輸入改變或政策失效時不得重派。
 
@@ -94,7 +118,7 @@ controlTicket 的 classify 記錄人工嚴重度、優先度及理由。readAnal
 
 工作區管理員以 updateWorkspace 設定 publicReporting 與 defaultProductId。未開放或未指定產品時，公開入口回 404。startPublicReport 無本文，每個工作區每個直連 IP 每分鐘最多 20 次。15 分鐘內可上傳並送出一單，首次回應提供 30 天限單 Bearer。相同操作鍵及內容重送 createPublicTicket 只回非機密收據。startPublicReport 和 startUpload 的一次性憑證不重發，同鍵回 409。
 
-createTicket 目前只受理 DirectReport。產品由工作區帶入，客端不得指定其他產品。更新後以 currentReport 顯示最新內容，original 保留首次提交的原文。清單游標綁定主體、工作區與篩選條件，內建單沒有外部 projectRef 或 component。外部接入仍待後續波次。
+內建報案使用 createTicket 的 DirectReport。產品由工作區帶入，客端不得指定其他產品。更新後以 currentReport 顯示最新內容，original 保留首次提交的原文。清單游標綁定主體、工作區與篩選條件，內建單沒有外部 projectRef 或 component。外部接入的首次受理及事件重送依 S2 契約驗收。
 
 ## U3-02 人工流程
 

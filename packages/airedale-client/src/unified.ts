@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 0a71c5654a4b5d7ece573f717b39f5079fe32cdb8624518b6e87a3ca23fe17f2
+// SHA-256: 311774a71170052f049a3f86f57e163e4e97e625de9ce9a12cf08fca36d35d30
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -612,7 +612,8 @@ export interface paths {
          *     同一快照逐區重驗有效成員、角色、來源與逐庫權限，先過濾再計數。必要查詢失敗整份失敗。不得改選區。
          *     每個工作區、工作項目、最新造訪一件。依 W2 優先度、waitingSince 升冪（未知最後）、workspaceId、workItemId 升冪。
          *     每頁重驗。游標綁本人、組織、授權修訂、條件與末排序鍵，竄改或不符拒絕並從首頁重讀。
-         *     僅接受列出的單值參數。W4 預留 include=alerts，W3 不接受。
+         *     僅接受列出的單值參數。include=alerts 時逐區另驗 runAccess 人員 developer、節點綁定及實例可見性。
+         *     無權區完全排除，無任何監控權或未選用時省略 alerts。異常獨立於待辦篩選、計數及分頁，游標綁 include。
          */
         get: operations["readOverview"];
         put?: never;
@@ -2473,6 +2474,9 @@ export interface paths {
          * @description 每次先驗有效人員、組織、工作區、來源、逐庫可見性及最新造訪，再與 search（代號、標題、處理者）取交集、計數。
          *     mine 仍指 allowedActions 非空，exception 為失敗或警告。requires_me 只取本人現在有責任的卡，不依操作清單推算。
          *     include=responsibility 才附本人責任，與 filter 獨立。無責任省略。每區每工作項目目前造訪一件，處理後重算。
+         *     include=health 可與 responsibility 合用。限 runAccess 人員 developer，逐版重驗節點綁定及實例可見性。
+         *     未選用、人工欄或無權時省略 health。選用且有權時 exception 另聯集相符版本、節點離線或部分離線的未完成卡，仍套搜尋。
+         *     健康與負載取篩選前授權全量，零卡仍回。不得探測外部服務、呼叫模型、改卡或重派。
          *     保留流程欄序及空欄，同節點同處理者類型可共欄，舊欄保留至清空，控制節點不占欄。
          *     requires_me 欄內及平鋪依 P0/critical、P1/high、P2/normal（含其他）、P3/low，
          *     再按 waitingSince 由早到晚（未知最後）、workspaceId、workItemId 升冪。其餘篩選維持原序。
@@ -3723,6 +3727,16 @@ export interface components {
             detail?: never;
         };
         OverviewCursor: string;
+        /** @description 每區每版每節點最多一筆，含零卡異常。切區後重驗綁定與監控權。 */
+        NodeAlert: {
+            workspaceId: components["schemas"]["SdlcId"];
+            workflowVersionId: components["schemas"]["SdlcId"];
+            nodeId: components["schemas"]["WorkflowNodeId"];
+            /** @enum {string} */
+            status: "offline" | "partial_offline";
+            /** @description 僅本節點可見未預留工作項目數，未取得為 null */
+            queued: number | null;
+        };
         WorkspaceOverview: {
             organizationId: components["schemas"]["SdlcId"];
             /** Format: date-time */
@@ -3733,6 +3747,8 @@ export interface components {
                 favorite: boolean;
                 pendingCount?: number;
             }[];
+            /** @description 僅選用且有監控權時提供。查詢成功且無可見異常回空陣列，無法取得完整異常清單回 null。 */
+            alerts?: components["schemas"]["NodeAlert"][] | null;
             /** @description 全部 pendingCount 總和 */
             total: number;
             /** @description 套用 kind 後跨頁筆數 */
@@ -3818,6 +3834,40 @@ export interface components {
             detail?: never;
             responsibility?: components["schemas"]["BoardResponsibility"];
         } & (components["schemas"]["WorkItemFields"] & unknown);
+        /**
+         * @description 欄內每個授權流程版本按 nodeId 與實際綁定聚合。共用池不可跨列相加。服務健康不代表執行心跳或有效進度。
+         *     停用、未配置、全部撤銷依序優先。觀測缺漏或過期即 unknown，保留最後觀測時間，撤下失效數字。
+         *     其餘依序判斷全部離線、部分離線、全忙或無空位、在線。只有 offline 和 partial_offline 為節點異常。
+         */
+        NodeHealth: {
+            workflowVersionId: components["schemas"]["SdlcId"];
+            /** @enum {string} */
+            status: "disabled" | "unconfigured" | "no_eligible" | "unknown" | "offline" | "partial_offline" | "busy" | "online";
+            /**
+             * Format: date-time
+             * @description 最後有效觀測，無紀錄為 null
+             */
+            observedAt: string | null;
+            /**
+             * Format: date-time
+             * @description 最早健康期限，屆時撤下數字並重讀
+             */
+            expiresAt: string | null;
+            /** @description 可見範圍內共用實例池，未取得為 null */
+            shared: boolean | null;
+            /** @description 含忙碌實例 */
+            online: number | null;
+            /** @description 可派候選實例依 ID 去重，排除撤銷 */
+            total: number | null;
+            /** @description 池已占用名額 */
+            reserved: number | null;
+            /** @description 池總名額 */
+            capacity: number | null;
+            /** @description 在線且可接件的剩餘名額 */
+            available: number | null;
+            /** @description 本版此節點可見未預留工作項目數，未取得為 null */
+            queued: number | null;
+        } & (unknown & unknown & unknown & unknown & unknown & unknown);
         WorkItemBoard: {
             workspaceId: components["schemas"]["SdlcId"];
             activeVersionId: components["schemas"]["SdlcId"];
@@ -3829,6 +3879,8 @@ export interface components {
                 /** @description 人工角色或 AI 群組名稱 */
                 processorName: components["schemas"]["WorkText"];
                 legacy: boolean;
+                /** @description 只列本欄 versionIds 內已授權的版本，每版一筆，無權省略整段。 */
+                health?: components["schemas"]["NodeHealth"][];
                 versionIds: components["schemas"]["SdlcId"][];
                 count: number;
                 cards: components["schemas"]["BoardCard"][];
@@ -10072,6 +10124,7 @@ export interface operations {
     readOverview: {
         parameters: {
             query?: {
+                include?: "alerts";
                 /** @description 省略取全部，依首要責任篩選，不改側欄或總數 */
                 kind?: "direct" | "escalated" | "required_vote" | "reply" | "execute" | "review";
                 limit?: number;
@@ -15450,7 +15503,7 @@ export interface operations {
             query?: {
                 filter?: "all" | "mine" | "exception" | "requires_me";
                 /** @description 單一逗號分隔清單，空值、未知值、重複項或重複參數回 400。 */
-                include?: "responsibility"[];
+                include?: ("responsibility" | "health")[];
                 search?: string;
             };
             header?: never;

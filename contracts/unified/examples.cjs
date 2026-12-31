@@ -41,7 +41,20 @@ module.exports = ({ doc, ops, compile, resolve }) => {
     }
     reject(overview, { ...page, nextCursor: '' })
     reject(overview, { ...page, total: -1 })
-    reject(overview, { ...page, alerts: [] })
+    const alertsQuery = compile(query('include'))
+    valid(alertsQuery, 'alerts')
+    for (const value of ['', 'health', 'alerts,alerts', ['alerts']]) reject(alertsQuery, value)
+    const alert = { workspaceId: id(1), workflowVersionId: id(10), nodeId: 'test', status: 'offline', queued: 2 }
+    for (const alerts of [[], null, [alert], [{ ...alert, status: 'partial_offline', queued: null }]]) {
+      valid(overview, { ...page, alerts })
+    }
+    valid(overview, { ...page, total: 0, filteredTotal: 0, workspaces: [{ workspaceId: id(1), favorite: false, pendingCount: 0 }],
+      items: [], nextCursor: undefined, alerts: [{ ...alert, queued: 0 }] })
+    reject(overview, { ...page, alerts: [alert, alert] })
+    for (const patch of [{ status: 'busy' }, { status: 'unknown' }, { status: 'online' }, { queued: -1 },
+      { workflowVersionId: undefined }, { instanceId: id(2) }, { capacity: 1 }, { title: '不可見' }]) {
+      reject(overview, { ...page, alerts: [{ ...alert, ...patch }] })
+    }
     reject(overview, { ...page, workspaces: [{ ...page.workspaces[0], roles: [] }] })
     const replace = request('replaceFavorites')
     const favorites = response('readFavorites')
@@ -462,7 +475,37 @@ module.exports = ({ doc, ops, compile, resolve }) => {
     assert(!expansion.required)
     const include = compile(expansion.schema)
     valid(include, ['responsibility'])
-    for (const value of [[], [''], ['health'], ['responsibility', 'responsibility']]) reject(include, value)
+    valid(include, ['health'])
+    valid(include, ['responsibility', 'health'])
+    valid(include, ['health', 'responsibility'])
+    for (const value of [[], [''], ['alerts'], ['health', 'health'], ['responsibility', 'responsibility']]) reject(include, value)
+
+    {
+      const busy = { workflowVersionId, status: 'busy', observedAt: at, expiresAt: '2026-12-27T01:01:00Z',
+        shared: true, online: 1, total: 1, reserved: 1, capacity: 1, available: 0, queued: 2 }
+      const offline = { ...busy, workflowVersionId: targetVersionId, status: 'offline', shared: false,
+        online: 0, total: 2, capacity: 2, reserved: 0 }
+      const aiColumn = { ...column, legacy: false, processor: 'ai', processorName: '測試池',
+        versionIds: [targetVersionId, workflowVersionId], count: 0, cards: [] }
+      const projected = health => ({ ...board, columns: [{ ...aiColumn, health }] })
+      valid(boardRead, { ...board, columns: [aiColumn] })
+      valid(boardRead, projected([offline, busy]))
+      valid(boardRead, projected([{ ...offline, status: 'partial_offline', online: 1, available: 1 }]))
+      valid(boardRead, projected([{ ...offline, status: 'online', online: 2, available: 2, queued: 0 }]))
+      const unknown = { ...busy, status: 'unknown', online: null, total: null, reserved: null, capacity: null,
+        available: null, queued: null, shared: null }
+      valid(boardRead, projected([unknown]))
+      for (const status of ['unknown', 'disabled', 'unconfigured', 'no_eligible']) {
+        valid(boardRead, projected([{ ...unknown, status, observedAt: null, expiresAt: null }]))
+      }
+      reject(boardRead, { ...board, columns: [{ ...column, health: [busy] }] })
+      for (const health of [null, [], [busy, busy], [{ ...unknown, online: 0 }], [{ ...offline, online: 1 }],
+        [{ ...busy, available: 1 }], [{ ...busy, status: 'partial_offline' }], [{ ...busy, status: 'online' }],
+        [{ ...busy, queued: -1 }], [{ ...busy, expiresAt: null }], [{ ...busy, observedAt: 'invalid' }],
+        [{ ...busy, endpoint: 'forbidden' }], [{ ...busy, workflowVersionId: undefined }]]) {
+        reject(boardRead, projected(health))
+      }
+    }
 
     // WA03–04. Legacy cards stay closed outside the board projection.
     const assigned = { ...item, assignee: '工程師甲', waitingReason: '待處理', allowedActions: ['submit', 'answer', 'transition'] }

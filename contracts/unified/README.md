@@ -2,6 +2,26 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
+## W4-C 節點健康及異常
+
+基準 `82e65691a75494ceb22eef36bf150a532a957b1a`。[WA07、WA08](../../docs/tracking/acceptance-w.md) 沿用兩項 GET，仍為 220 項 HTTP 操作及 1 個外送 Webhook。未選用維持舊回應。以下增量待 B、F 整合。
+
+| 操作 | 選用查詢 | 回應 |
+| --- | --- | --- |
+| readBoard | `include=health` 或 `include=responsibility,health`，順序不限 | AI 欄的 `health: NodeHealth[]`，每個可見 workflowVersionId 一筆。人工欄、無監控權或無可見版本省略。 |
+| readOverview | `include=alerts` | 獨立的 `alerts: NodeAlert[]`，每區每版每節點至多一筆。只列可見 offline、partial_offline，含零卡。無監控權省略，查得無異常回 []，附加查詢失敗回 null。 |
+
+### B 授權與聚合
+
+- 依 [R03、R05](../../docs/architecture/workspace-rbac.md) 逐區重驗 runAccess 的人員 developer、來源、逐庫、節點綁定與實例可見性。管理權不授權監控。看板唯讀者可讀原卡，健康、異常命中及相關計數均不可洩漏。必要授權查詢失敗整份失敗。空值、未知或重複參數、重複項回 400。游標綁 include，強 ETag 涵蓋授權與所選投影，回應 no-store。
+- 依[健康判讀](../../docs/architecture/workspace-hub.md)沿用 runs.go，批次依實際版本綁定去重實例。shared 標示共用池，reserved、capacity 取池占用與總量，available 排除離線與忙碌的名額。queued 只計本版節點未預留且可見的工作項目。禁用外部探測及模型呼叫。
+- 篩選前統計負載。選用 health 且有權時，exception 將原失敗、警告與異常節點受影響的未完成卡去重聯集，再套搜尋。總覽異常不受 kind 或待辦分頁影響，不改任何待辦計數。
+
+### F 呈現與追查
+
+- 欄首、群組和平鋪列依 workspaceId、workflowVersionId、nodeId 對應，不以名稱配對或加總共用池。disabled、unconfigured、no_eligible 分別為停用、未配置、無可派實例。未知或過期顯示 unknown 與最後觀測，null 顯示未取得，期限到即撤下舊數字並重讀。busy 與排隊不觸發告警。保留人工流程。
+- 總覽切區換證後重讀看板，重驗相符版本、節點與監控權，再由 listRuns 的 context 或 queued 定位。零卡仍保留節點摘要，無相符執行不得推定關聯。依 S 系列 Q50、Q58 分開服務健康、心跳和進展，保留停滯警示。失權清空並丟棄晚到回應。
+
 ## W3 本人工作總覽與收藏
 
 基準 `d1bd5f396914a08354aff83581a087ace2bc3b02`。[WA05、WA06](../../docs/tracking/acceptance-w.md) 新增下列四項 [操作](sdlc-new.tsv)，路徑相對於 `/api/v1/organizations/{organizationId}/me`。共 220 項 HTTP 操作，均已由服務掛載，狀態為 `local`。保留既有 1 個外送 Webhook。
@@ -16,7 +36,7 @@
 ### B 授權與一致性
 
 - 依 [R02、R06、R07、R11](../../docs/architecture/workspace-rbac.md) 限有效人員工作階段、已選組織與 active 成員本人。拒絕服務身分、指定他人、未知或重複參數。不可放寬 enter 或改選區。每頁在一致讀取交易內逐區隔離 RLS、角色與來源，舊憑證早於成員變動的區須換證。管理權和收藏不授予案件權。逐庫及原單拒絕列先排除，必要查詢失敗回 503，禁止部分成功。回應 no-store。
-- 同一 asOf 下每個有效加入區只列一次。無案件權省略 pendingCount，具權無待辦回 0。total 等於所有 pendingCount 之和。kind 取 W2 首要責任六種值之一，只改 filteredTotal 與 items。沿用下方 W2 去重與排序規則。游標不透明且防竄改，綁本人、組織、授權版本、kind、limit 及末排序鍵。無效游標回 400，失權優先拒絕。末頁省略 nextCursor。W4 再加選填 include=alerts 與獨立 alerts，無監控權省略，異常不計入待辦。
+- 同一 asOf 下每個有效加入區只列一次。無案件權省略 pendingCount，具權無待辦回 0。total 等於所有 pendingCount 之和。kind 取 W2 首要責任六種值之一，只改 filteredTotal 與 items。沿用下方 W2 去重與排序規則。游標不透明且防竄改，綁本人、組織、授權版本、kind、limit 及末排序鍵。無效游標回 400，失權優先拒絕。末頁省略 nextCursor。W4 加入選填 include=alerts 與獨立 alerts，無監控權省略，異常不計入待辦。
 - 收藏強版本含本人、組織、成員版本與獨立集合修訂。鎖內重驗所有目標，跨組織或失權全拒。撤員同步清收藏並升版，復權不還原。沿用組織收據機制，先驗權再比對原鍵、內容及版本，相同回原收據，不同回 409，新鍵缺前置條件回 428、過期回 412。偏好、修訂、稽核與收據同交易，偏好異動不撤角色憑證。
 
 ### 服務驗證
@@ -44,7 +64,7 @@
 | `include=responsibility` | 全部可見卡，只對有責任者加 responsibility。亦可搭配 mine、exception，不改原篩選及順序。 |
 | `filter=requires_me&include=responsibility&search=AD-1` | 與搜尋取交集，每卡必有責任。 |
 
-include 為單一 query 參數，採 form、explode=false，項目以逗號分隔。W2 只收 responsibility，空項、未知項、重複項或重複參數回 400。W4 可擴充為 `include=responsibility,health`，本批不送 health。缺少擴充能力時不可退回 mine 充當嚴格範圍。強 ETag 須反映本人、授權及所選投影，回應 no-store。
+include 為單一 query 參數，採 form、explode=false，項目以逗號分隔。W2 只收 responsibility，空項、未知項、重複項或重複參數回 400。W4 起亦接受 health，見上表。缺少擴充能力時不可退回 mine 充當嚴格範圍。強 ETag 須反映本人、授權及所選投影，回應 no-store。
 
 ### B 的判定與排序
 

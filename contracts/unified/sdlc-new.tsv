@@ -5,7 +5,7 @@ validateWorkflowDraft	POST	流程編輯器	S1	D01,D03,D04	診斷綁定受驗草�
 publishWorkflowVersion	POST	流程編輯器	S1	D01,D03,D04	僅發布驗證通過的同版草稿，鎖定技能、規範及分合路徑，舊單不換版
 previewWorkflowTransfer	POST	流程管理	S1	D01,D03,D04	預覽節點映射、待辦、失效成果及核准，不改在途項目
 transferTicketWorkflow	POST	流程管理	S1	D01,D03,D04	核對預覽、相依項目、原單修訂與停止證據，拒絕未映射階段
-readBoard	GET	工作區看板	S1	D01,D02,D03,WA03,WA04	逐卡驗權與搜尋，保留 mine 可操作範圍，requires_me 依本人責任去重排序，選用 include=responsibility
+readBoard	GET	工作區看板	S1	D01,D02,D03,WA03,WA04,WA07,WA08	逐卡驗權與搜尋，保留 mine 可操作範圍，requires_me 依本人責任去重排序，選用 responsibility 與授權 health，按版本分列，搜尋不改負載
 readWorkItem	GET	卡片詳情	S1	D01,D02,D04,D05	依角色裁切造訪、執行、成果引用及分支群組，停止不明只供查核
 createWorkItem	POST	工作區看板	S1	D01,D02,D04	同單同階段可有獨立項目，前置相依不得成環，重播不重建
 transitionWorkItem	POST	工作區看板	S1	D01,D02,D04	重驗造訪及移轉權限，同輪只匯合一次，退回建立新造訪
@@ -45,7 +45,7 @@ reportDeliveryEvidence	POST	合成本機轉接器	S8	D11	受信任本機轉接�
 readNotificationPreferences	GET	通知偏好	S9	D12	重驗成員並分列工作區預設、本人訂閱與生效設定
 setNotificationPreferences	PUT	通知偏好	S9	D12	依本人或管理權限更新，核對強版本與原收據，禁止正式外送
 listInbox	GET	站內通知	S9	D12	依目前授權逐單重驗，合併去重、追溯原事件與逾時升級
-readOverview	GET	本人工作總覽	W3	WA05,WA06	逐區重驗來源及角色後統計本人責任，游標綁範圍
+readOverview	GET	本人工作總覽	W3	WA05,WA06,WA07,WA08	逐區重驗來源及角色後統計本人責任，游標綁範圍，選用 alerts 只列授權離線及部分離線節點
 readFavorites	GET	工作區側欄	W3	WA05,WA06	本人有序集合與含成員版本的強 ETag
 replaceFavorites	PUT	工作區側欄	W3	WA05,WA06	重驗全體目標，核對集合強版本及原鍵，原子替換
 lookupFavoritesReceipt	POST	工作區側欄	W3	WA05,WA06	唯讀查本人收藏收據，原鍵僅入本文

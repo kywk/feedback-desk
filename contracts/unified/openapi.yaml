@@ -2930,9 +2930,13 @@ paths:
         同一快照逐區重驗有效成員、角色、來源與逐庫權限，先過濾再計數。必要查詢失敗整份失敗。不得改選區。
         每個工作區、工作項目、最新造訪一件。依 W2 優先度、waitingSince 升冪（未知最後）、workspaceId、workItemId 升冪。
         每頁重驗。游標綁本人、組織、授權修訂、條件與末排序鍵，竄改或不符拒絕並從首頁重讀。
-        僅接受列出的單值參數。W4 預留 include=alerts，W3 不接受。
+        僅接受列出的單值參數。include=alerts 時逐區另驗 runAccess 人員 developer、節點綁定及實例可見性。
+        無權區完全排除，無任何監控權或未選用時省略 alerts。異常獨立於待辦篩選、計數及分頁，游標綁 include。
       parameters:
         - $ref: '#/components/parameters/organizationId'
+        - name: include
+          in: query
+          schema: { type: string, enum: [alerts] }
         - name: kind
           in: query
           description: 省略取全部，依首要責任篩選，不改側欄或總數
@@ -2964,7 +2968,7 @@ paths:
       x-callers: [web]
       x-wave: W3
       x-status: local
-      x-acceptance: [WA05, WA06]
+      x-acceptance: [WA05, WA06, WA07, WA08]
       x-idempotency: read
   /api/v1/organizations/{organizationId}/me/favorites:
     get:
@@ -11670,12 +11674,15 @@ paths:
         每次先驗有效人員、組織、工作區、來源、逐庫可見性及最新造訪，再與 search（代號、標題、處理者）取交集、計數。
         mine 仍指 allowedActions 非空，exception 為失敗或警告。requires_me 只取本人現在有責任的卡，不依操作清單推算。
         include=responsibility 才附本人責任，與 filter 獨立。無責任省略。每區每工作項目目前造訪一件，處理後重算。
+        include=health 可與 responsibility 合用。限 runAccess 人員 developer，逐版重驗節點綁定及實例可見性。
+        未選用、人工欄或無權時省略 health。選用且有權時 exception 另聯集相符版本、節點離線或部分離線的未完成卡，仍套搜尋。
+        健康與負載取篩選前授權全量，零卡仍回。不得探測外部服務、呼叫模型、改卡或重派。
         保留流程欄序及空欄，同節點同處理者類型可共欄，舊欄保留至清空，控制節點不占欄。
         requires_me 欄內及平鋪依 P0/critical、P1/high、P2/normal（含其他）、P3/low，
         再按 waitingSince 由早到晚（未知最後）、workspaceId、workItemId 升冪。其餘篩選維持原序。
       x-status: local
       x-wave: S2
-      x-acceptance: [D01, D02, D03, WA03, WA04]
+      x-acceptance: [D01, D02, D03, WA03, WA04, WA07, WA08]
       x-access: workspace-member-filtered
       x-callers: [web, api]
       x-idempotency: read
@@ -11693,7 +11700,7 @@ paths:
             type: array
             minItems: 1
             uniqueItems: true
-            items: { type: string, enum: [responsibility] }
+            items: { type: string, enum: [responsibility, health] }
         - name: search
           in: query
           schema: { type: string, pattern: '\S', maxLength: 200 }
@@ -14852,6 +14859,17 @@ components:
       type: string
       pattern: '^\S+$'
       maxLength: 2048
+    NodeAlert:
+      description: 每區每版每節點最多一筆，含零卡異常。切區後重驗綁定與監控權。
+      type: object
+      additionalProperties: false
+      required: [workspaceId, workflowVersionId, nodeId, status, queued]
+      properties:
+        workspaceId: { $ref: '#/components/schemas/SdlcId' }
+        workflowVersionId: { $ref: '#/components/schemas/SdlcId' }
+        nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+        status: { type: string, enum: [offline, partial_offline] }
+        queued: { type: [integer, 'null'], minimum: 0, description: 僅本節點可見未預留工作項目數，未取得為 null }
     WorkspaceOverview:
       type: object
       additionalProperties: false
@@ -14871,6 +14889,11 @@ components:
               workspaceId: { $ref: '#/components/schemas/SdlcId' }
               favorite: { type: boolean }
               pendingCount: { type: integer, minimum: 0 }
+        alerts:
+          description: 僅選用且有監控權時提供。查詢成功且無可見異常回空陣列，無法取得完整異常清單回 null。
+          type: [array, 'null']
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/NodeAlert' }
         total: { type: integer, minimum: 0, description: 全部 pendingCount 總和 }
         filteredTotal: { type: integer, minimum: 0, description: 套用 kind 後跨頁筆數 }
         items:
@@ -14980,6 +15003,52 @@ components:
         detail: false
         responsibility: { $ref: '#/components/schemas/BoardResponsibility' }
       unevaluatedProperties: false
+    NodeHealth:
+      description: |
+        欄內每個授權流程版本按 nodeId 與實際綁定聚合。共用池不可跨列相加。服務健康不代表執行心跳或有效進度。
+        停用、未配置、全部撤銷依序優先。觀測缺漏或過期即 unknown，保留最後觀測時間，撤下失效數字。
+        其餘依序判斷全部離線、部分離線、全忙或無空位、在線。只有 offline 和 partial_offline 為節點異常。
+      type: object
+      additionalProperties: false
+      required: [workflowVersionId, status, observedAt, expiresAt, shared, online, total, reserved, capacity, available, queued]
+      properties:
+        workflowVersionId: { $ref: '#/components/schemas/SdlcId' }
+        status: { type: string, enum: [disabled, unconfigured, no_eligible, unknown, offline, partial_offline, busy, online] }
+        observedAt: { type: [string, 'null'], format: date-time, description: 最後有效觀測，無紀錄為 null }
+        expiresAt: { type: [string, 'null'], format: date-time, description: 最早健康期限，屆時撤下數字並重讀 }
+        shared: { type: [boolean, 'null'], description: 可見範圍內共用實例池，未取得為 null }
+        online: { type: [integer, 'null'], minimum: 0, description: 含忙碌實例 }
+        total: { type: [integer, 'null'], minimum: 0, description: 可派候選實例依 ID 去重，排除撤銷 }
+        reserved: { type: [integer, 'null'], minimum: 0, description: 池已占用名額 }
+        capacity: { type: [integer, 'null'], minimum: 0, description: 池總名額 }
+        available: { type: [integer, 'null'], minimum: 0, description: 在線且可接件的剩餘名額 }
+        queued: { type: [integer, 'null'], minimum: 0, description: 本版此節點可見未預留工作項目數，未取得為 null }
+      allOf:
+        - if: { properties: { status: { enum: [offline, partial_offline, busy, online] } } }
+          then:
+            properties:
+              observedAt: { type: string }
+              expiresAt: { type: string }
+              online: { type: integer }
+              total: { type: integer, minimum: 1 }
+              reserved: { type: integer }
+              capacity: { type: integer, minimum: 1 }
+              available: { type: integer }
+          else:
+            properties:
+              online: { type: 'null' }
+              reserved: { type: 'null' }
+              available: { type: 'null' }
+        - if: { properties: { status: { const: offline } } }
+          then: { properties: { online: { const: 0 }, available: { const: 0 } } }
+        - if: { properties: { status: { enum: [partial_offline, busy, online] } } }
+          then: { properties: { online: { minimum: 1 } } }
+        - if: { properties: { status: { const: partial_offline } } }
+          then: { properties: { total: { minimum: 2 } } }
+        - if: { properties: { status: { const: busy } } }
+          then: { properties: { available: { const: 0 } } }
+        - if: { properties: { status: { const: online } } }
+          then: { properties: { available: { minimum: 1 } } }
     WorkItemBoard:
       type: object
       additionalProperties: false
@@ -14993,12 +15062,20 @@ components:
             type: object
             additionalProperties: false
             required: [nodeId, name, processor, processorName, legacy, versionIds, count, cards]
+            if: { required: [health] }
+            then: { properties: { processor: { const: ai } } }
             properties:
               nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
               name: { type: string, pattern: '\S' }
               processor: { type: string, enum: [human, ai] }
               processorName: { $ref: '#/components/schemas/WorkText', description: 人工角色或 AI 群組名稱 }
               legacy: { type: boolean }
+              health:
+                description: 只列本欄 versionIds 內已授權的版本，每版一筆，無權省略整段。
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items: { $ref: '#/components/schemas/NodeHealth' }
               versionIds:
                 type: array
                 minItems: 1

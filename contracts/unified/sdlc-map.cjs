@@ -22,11 +22,11 @@ function table(file, header) {
     if (!hub) assert.match(row.wave, /^S[1-9]$/, id)
     const tests = row.tests.split(',')
     assert.equal(new Set(tests).size, tests.length, id)
-    if (hub) assert.deepEqual(tests, ['WA05', 'WA06'], id)
+    if (hub) assert.deepEqual(tests, id === 'readOverview' ? ['WA05', 'WA06', 'WA07', 'WA08'] : ['WA05', 'WA06'], id)
     else assert(tests.some(test => test.startsWith('D')), id)
     for (const test of tests) {
       if (hub) continue
-      if (id === 'readBoard' && ['WA03', 'WA04'].includes(test)) continue
+      if (id === 'readBoard' && ['WA03', 'WA04', 'WA07', 'WA08'].includes(test)) continue
       assert.match(test, /^(E(0[1-9]|1[0-2])|D(0[1-9]|1[0-3]))$/, id)
     }
     rows.set(id, row)

@@ -260,7 +260,7 @@ function checkHub(path, method, op, params, header) {
   assert.deepEqual(op['x-callers'], ['web'], id)
   assert.deepEqual(op.security ?? doc.security, [{ bearer: [] }], id)
   const names = ['organizationId']
-  if (id === 'readOverview') names.push('kind', 'limit', 'cursor')
+  if (id === 'readOverview') names.push('kind', 'limit', 'cursor', 'include')
   if (method === 'put') names.push('If-Match', 'Idempotency-Key')
   assert.deepEqual(params.map(p => p.name).sort(), names.sort(), id)
   assert.equal(header('If-Match'), method === 'put', id)

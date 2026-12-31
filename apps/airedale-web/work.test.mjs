@@ -6,6 +6,7 @@ import { setImmediate as settle } from 'node:timers/promises'
 import { locale } from './src/locale.ts'
 import { mount } from './test-renderer.mjs'
 import { ApiError, acceptanceSender } from './src/unified/api.ts'
+import { groupBoard } from './src/unified/work-groups.ts'
 import { actions, readBoard, readCard, readOperation, writeCard } from './src/unified/work-data.ts'
 
 const hooks = registerHooks({ load(url, context, next) {
@@ -52,6 +53,25 @@ test('D02 看板交集篩選與角色限制，跨工作區、錯欄或失效計�
     await assert.rejects(readBoard(context(async () => ({ data: { ...board, ...bad } })), 'all', '', signal), { status: 403 })
   for (const role of ['reporter', 'workspace_admin', 'viewer', 'reviewer']) assert.deepEqual(actions(first, [role]), [])
   assert.deepEqual(actions({ ...first, warnings: ['result_unknown'], allowedActions: ['takeover', 'reconcile'] }, ['developer']), ['reconcile'])
+})
+
+test('W2 完成卡依末業務欄分組，保留終點造訪與權限邊界', async () => {
+  const finished = { ...second, state: 'completed', allowedActions: [], nextSteps: [],
+    current: { ...second.current, visit: { ...second.current.visit, nodeId: 'end', sequence: 2 } } }
+  const at = nodeId => ({ current: { ...finished.current, visit: { ...finished.current.visit, nodeId } } })
+  const read = item => readBoard(context(async () => ({ data: { ...board,
+    columns: [{ ...lane, cards: [first, item] }, board.columns[1]] } })), 'all', '', signal)
+  const data = await read(finished)
+  assert.deepEqual(groupBoard(data, 'node', false)[0].items, [first, finished])
+  assert.deepEqual(groupBoard(data, 'state', false).find(g => g.value === 'completed').items, [finished])
+  assert.equal(data.columns[0].cards[1].current.visit.nodeId, 'end')
+  await read({ ...finished, ...at('custom_end') })
+  for (const changes of [{ state: 'human_running' }, { workspaceId: uuid() }, { processor: 'ai' },
+    { ticket: { ...ticket, workflowVersionId: uuid() } }, at('done'), at(undefined), at('bad id'),
+    { nextSteps: [transition] }, { allowedActions: ['transition'] }, { decisionActions: ['help'] }])
+    await assert.rejects(read({ ...finished, ...changes }), { status: 403 })
+  const responsibility = { target: 'work_item', kind: 'execute', decisionCount: 0, waitingSince: null }
+  await assert.rejects(read({ ...finished, responsibility }), { status: 412 })
 })
 
 test('D02 看板展開與收合保留鄰卡，失權後晚到的詳情不復現', async t => {

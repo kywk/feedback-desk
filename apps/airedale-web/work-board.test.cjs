@@ -102,7 +102,9 @@ suite('WA01～02 同批工作切換分組、移轉重驗與撤權', async ({ pag
     return { nodeId, name, processor: 'human', processorName: '工程師', legacy: version !== activeVersionId,
       versionIds: [version], count: cards.length, cards }
   }
-  const columns = [lane('manual', '人工處理', [card]), lane('review', '複核', [stopped]),
+  const finished = { ...sibling('end', 'QA-0-C', '核對已完成工作'), state: 'completed',
+    allowedActions: [], nextSteps: [], nextStep: '查看原單交付進度' }
+  const columns = [lane('manual', '人工處理', [card, finished]), lane('review', '複核', [stopped]),
     lane('done', '結案區', []), lane('previous', '人工處理', [legacy], old)]
   const requests = [], prefix = '/api/v1' + root
   page.on('request', req => {
@@ -117,7 +119,7 @@ suite('WA01～02 同批工作切換分組、移轉重驗與撤權', async ({ pag
     : { headers: { ETag: '"item"' }, json: { ...card, detail } }
   await login('tickets', () => ({ json: { items: [tickets[0]] } }))
   await page.evaluate(id => { location.hash = '#/' + id + '/board' }, workspaceId)
-  const names = [card.title, stopped.title, legacy.title].sort()
+  const names = [card.title, stopped.title, legacy.title, finished.title].sort()
   const titles = page.getByRole('button', { name: new RegExp('^(' + names.join('|') + ')$') })
   async function checkCards() {
     assert.deepEqual((await titles.allTextContents()).sort(), names)
@@ -149,6 +151,7 @@ suite('WA01～02 同批工作切換分組、移轉重驗與撤權', async ({ pag
       assert.equal(await matches.count(), mode === 'node' ? 2 : 1)
       await matches.first().click()
       assert.ok(await button(mode === 'node' ? card.title : stopped.title).isHidden())
+      assert.equal(await button(finished.title).isHidden(), mode === 'node')
       assert.ok(await button(legacy.title).isVisible())
       await matches.first().click()
     }

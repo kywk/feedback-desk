@@ -78,15 +78,23 @@ export async function readBoard(ctx: PageContext, filter: string, search: string
   const { data } = await ctx.request<Board>('/board?' + query, { signal })
   signal.throwIfAborted()
   if (data.workspaceId !== ctx.workspace.workspaceId) throw new ApiError(403)
+  // End IDs are workflow-defined. A terminal visit cannot be another business column of the same version.
+  const stages = new Set(data.columns.flatMap(lane => lane.versionIds.map(version => version + ':' + lane.nodeId)))
   const seen = new Set<string>()
   for (const lane of data.columns) {
     if (lane.count !== lane.cards.length) throw new ApiError(403)
     for (const card of lane.cards) {
       const key = id(card.current.workItemId)
+      const { nodeId } = card.current.visit
+      const { workflowVersionId } = card.ticket
       if (seen.has(key) || card.workspaceId !== data.workspaceId || card.processor !== lane.processor ||
-        card.current.visit.nodeId !== lane.nodeId || !lane.versionIds.includes(card.ticket.workflowVersionId))
+        !lane.versionIds.includes(workflowVersionId)) throw new ApiError(403)
+      if (nodeId !== lane.nodeId && (card.state !== 'completed' || card.nextSteps.length ||
+        card.allowedActions.length || card.decisionActions?.length || typeof nodeId !== 'string' ||
+        !/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(nodeId) || stages.has(workflowVersionId + ':' + nodeId)))
         throw new ApiError(403)
       const r = card.responsibility
+      if (r && card.state === 'completed') throw new ApiError(412)
       if (!r && filter === 'requires_me') throw new ApiError(412)
       if (r) {
         if (r.waitingSince !== null && !Number.isFinite(Date.parse(r.waitingSince))) throw new ApiError(412)

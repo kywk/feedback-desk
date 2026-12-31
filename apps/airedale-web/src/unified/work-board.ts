@@ -6,7 +6,8 @@ import { ApiError } from './api.ts'
 import { button, select, time } from './controls.ts'
 import { icon } from './icons.ts'
 import { iconButton, searchDraft, viewSwitch } from './layout.ts'
-import { actions, failure, readBoard, readCard, type Board, type BoardCard, type Item } from './work-data.ts'
+import { actions, failure, readBoard, readCard, sameTicket, sameVersion, type Board, type BoardCard, type Item } from './work-data.ts'
+import { healthClock, healthSummary } from './node-health.ts'
 import { groupBoard, type GroupMode } from './work-groups.ts'
 import { alerts, dependencies, editor, evidence, state } from './work-content.ts'
 import type { PageContext } from './views.ts'
@@ -16,7 +17,7 @@ const densities = ['onDemand', 'compact', 'summary'] as const
 const filters = () => (['all', 'requires_me', 'mine', 'exception'] as const).map(key => ({ key, label: copy[key] }))
 const modes = () => (['details', 'panel', 'page'] as const).map(key => ({ key, label: copy[key] }))
 const number = numbers()
-type Entry = { dirty?: boolean; controller: AbortController; item?: Item; edit?: ReturnType<typeof editor> }
+type Entry = { source?: Item; dirty?: boolean; controller: AbortController; item?: Item; edit?: ReturnType<typeof editor> }
 type Lane = Board['columns'][number]
 
 export const WorkBoard = defineComponent({
@@ -43,6 +44,29 @@ export const WorkBoard = defineComponent({
       return index
     })
     const now = ref(Date.now())
+    const observed = healthClock(() => board.value?.columns.flatMap(c => c.health ?? []) ?? [], async () => {
+      const signal = AbortSignal.any([ctx.signal, cycle.signal])
+      try {
+        const data = await readBoard(ctx, filter.value, applied.value, signal)
+        signal.throwIfAborted()
+        if (expanded.size || detail.value) {
+          const cards = new Map(data.columns.flatMap(c => c.cards.map(item => [item.current.workItemId, item] as const)))
+          for (const entry of [...expanded.values(), detail.value]) {
+            const item = entry?.item ?? entry?.source
+            if (!item) continue
+            const fresh = cards.get(item.current.workItemId)
+            if (!fresh || !sameTicket(fresh.ticket, item.ticket) || !sameVersion(fresh.current, item.current))
+              throw new ApiError(412)
+          }
+        }
+        board.value = data
+        error.value = ''
+      } catch (e) {
+        if (signal.aborted) return
+        if (e instanceof ApiError && e.status < 500) failed(e)
+        else error.value = () => hub.failed
+      }
+    })
     const expanded = shallowReactive(new Map<string, Entry>())
     const detail = shallowRef<Entry>()
     const mode = ref(ctx.workItemId ? 'page' : 'details')
@@ -113,7 +137,7 @@ export const WorkBoard = defineComponent({
       previous?.controller.abort()
       expanded.delete(key)
       if (inline && previous) return
-      set({ controller })
+      set({ controller, source: card })
       try {
         const snapshot = await readCard(ctx, key, signal, card)
         signal.throwIfAborted()
@@ -254,6 +278,14 @@ export const WorkBoard = defineComponent({
         entry.edit?.controls(), button(copy.ticket, () => editorContext.go('tickets', undefined, item.ticket.ticketId)),
       ])
     }
+    function health(lane: Lane, version?: string) {
+      return lane.health?.filter(row => !version || row.workflowVersionId === version).map(row =>
+        healthSummary(row, observed.value, () => {
+          if (canDiscard([...expanded.values()])) ctx.traceNode?.({
+            workspaceId: ctx.workspace.workspaceId, nodeId: lane.nodeId, workflowVersionId: row.workflowVersionId,
+          })
+        }))
+    }
     function listRow(card: BoardCard) {
       const key = card.current.workItemId
       const column = lanes.value.get(key)!
@@ -272,6 +304,7 @@ export const WorkBoard = defineComponent({
           h('small', { class: 'work-id' }, column.nodeId),
           h('small', { title: item.ticket.workflowVersionId }, column.legacy
             ? copy.legacy(item.ticket.workflowVersionId) : copy.workflowVersion(item.ticket.workflowVersionId.slice(-8))),
+          grouping.value !== 'node' && health(column, item.ticket.workflowVersionId),
         ],
         h('div', { class: 'row' }, [state(item), ...alerts(item)]),
         item.assignee || copy.unassigned,
@@ -300,6 +333,7 @@ export const WorkBoard = defineComponent({
             lane?.legacy && h('small', copy.legacy(list(lane.versionIds))),
           ]),
         ]),
+        lane && health(lane),
         !folded && (items.length ? h('table', [
           h('thead', [h('tr', copy.columns.map(name => h('th', { scope: 'col' }, name)))]),
           ...items.map(listRow),
@@ -312,7 +346,7 @@ export const WorkBoard = defineComponent({
         && item.nextSteps.some(s => s.targetNodeId === column.nodeId)
       return h('section', {
         key: JSON.stringify([column.nodeId, column.versionIds]),
-        class: ['ds-lane', { 'work-empty': !column.legacy && !column.count && (filter.value !== 'all' || applied.value) }],
+        class: ['ds-lane', { 'work-empty': !column.health && !column.legacy && !column.count && (filter.value !== 'all' || applied.value) }],
         'aria-label': column.name, 'data-ink': column.processor === 'ai' ? 'blue' : 'amber',
         ...drop && { 'data-drop': '', onDragover: (e: DragEvent) => e.preventDefault(), onDrop(e: DragEvent) {
           e.preventDefault()
@@ -325,6 +359,7 @@ export const WorkBoard = defineComponent({
           h('small', { class: 'row' }, [icon(column.processor === 'ai' ? 'spark' : 'person'),
             (column.processor === 'ai' ? copy.ai : copy.human) + ' · ' + column.processorName]),
           column.legacy && h('small', copy.legacy(list(column.versionIds))),
+          health(column),
         ]),
         column.count ? h('ul', { class: 'ds-cards' }, column.cards.map(card)) : h('p', { class: 'ds-empty' }, copy.empty),
       ])

@@ -86,3 +86,16 @@
   .work-group td { padding: 4px 16px }
   .work-label { display: block; color: var(--ds-muted); margin-bottom: 4px }
 }
+
+.node-health {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.node-health svg { width: 16px; height: 16px; vertical-align: middle; margin-inline-end: 4px }
+.node-health button { height: auto; max-width: 100%; white-space: normal }
+.work-group > .node-health { padding-inline: 12px }

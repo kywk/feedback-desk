@@ -36,14 +36,14 @@ const lane = { nodeId: 'work', name: '處理', processor: 'human', processorName
   versionIds: [workflowVersionId], count: 2, cards: [first, second] }
 const board = { workspaceId, activeVersionId: workflowVersionId, columns: [lane,
   { ...lane, name: '驗收', nodeId: 'done', count: 0, cards: [] }] }
-const context = request => ({ request, signal, workspace: { workspaceId, roles: ['developer'] }, principal: { userId: uuid() } })
+const context = request => ({ request, signal, workspace: { workspaceId, roles: ['developer'] }, principal: { kind: 'human', userId: uuid() } })
 const key = first.current.workItemId
 const input = (el, value) => el.props.onInput({ target: { value } })
 const click = async (ui, text) => { await ui.click(text); await settle() }
 
 test('D02 看板交集篩選與角色限制，跨工作區、錯欄或失效計數拒讀', async () => {
   const ctx = context(async path => {
-    assert.equal(path, '/board?filter=mine&include=responsibility&search=A%2BB')
+    assert.equal(path, '/board?filter=mine&include=responsibility%2Chealth&search=A%2BB')
     return { data: board }
   })
   assert.equal(await readBoard(ctx, 'mine', ' A+B ', signal), board)
@@ -279,4 +279,36 @@ test('D02 限單求助僅查本單回傳的操作收據，拒絕列舉和重送'
   assert.throws(() => send('/operations/' + uuid()), { status: 403 })
   assert.throws(() => send(path, { method: 'POST' }), { status: 403 })
   assert.deepEqual(calls, ['POST', 'GET'])
+})
+
+test('WA07 版本分列、平鋪只取本版，健康到期先撤數字，失權丟棄晚到結果', async t => {
+  const now = Date.now(), old = uuid(), cycle = new AbortController()
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
+  const busy = { workflowVersionId, status: 'busy', shared: true, online: 1, total: 1, reserved: 1,
+    capacity: 1, available: 0, queued: 2, observedAt: new Date(now).toISOString(), expiresAt: new Date(now + 1000).toISOString() }
+  const health = [busy, { ...busy, workflowVersionId: old, status: 'offline', online: 0, total: 2 }]
+  const data = { ...board, columns: [{ ...lane, processor: 'ai', versionIds: [workflowVersionId, old], health,
+    cards: [{ ...first, processor: 'ai' }], count: 1 }] }
+  const late = Promise.withResolvers()
+  let reads = 0
+  const ui = mount(t, WorkBoard, { ctx: { ...context(async () => ++reads === 1 ? { data } : late.promise), signal: cycle.signal } })
+  await settle()
+  assert.match(ui.text(), /忙碌.*共用池.*在線 1\/1.*占用 1\/1.*排隊 2.*離線.*在線 0\/2/)
+  assert.equal(ui.nodes('button').filter(b => b.text === '查看執行監控').length, 1)
+  ui.nodes('button').find(b => b.children.some(c => c.text === '清單')).props.onClick()
+  await settle()
+  assert.match(ui.text(), /忙碌.*離線/)
+  ui.node('select').props.onChange({ target: { value: 'flat' } })
+  await settle()
+  assert.match(ui.text(), /忙碌/)
+  assert.doesNotMatch(ui.text(), /離線/)
+  t.mock.timers.tick(1000)
+  await settle()
+  assert.equal(reads, 2)
+  assert.match(ui.text(), /未知.*未取得.*最後觀測/)
+  assert.doesNotMatch(ui.text(), /排隊 2|1\/1/)
+  cycle.abort()
+  late.resolve({ data })
+  await settle()
+  assert.doesNotMatch(ui.text(), /最後觀測|合成工作/)
 })

@@ -210,7 +210,7 @@ suite('WA03～04 本人責任跨欄平鋪、保留分組與投票後重算', asy
     legacy: false, versionIds: [activeVersionId], count: cards.length, cards })
   responses[root + '/board'] = req => {
     const params = new URL(req.url()).searchParams
-    assert.equal(params.get('include'), 'responsibility')
+    assert.equal(params.get('include'), 'responsibility,health')
     const responsibility = { target: 'decision', kind: 'required_vote', decisionId: pending[0].ref.decisionId,
       decisionCount: pending.length, waitingSince: summary.openedAt }
     assert.ok(['mine', 'requires_me'].includes(params.get('filter')))

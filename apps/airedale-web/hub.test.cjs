@@ -187,3 +187,55 @@ suite('WA06 決策重讀造訪、返回重驗、服務失敗及撤權清空', as
   await button('重新讀取').click()
   await page.locator('[name=login]').waitFor()
 })
+
+suite('WA08 零卡異常換證後重驗版本、排隊及監控權', async ctx => {
+  const { page, responses, button } = ctx
+  const { me, ids, summary, exchanges } = await start(ctx)
+  const workspaceId = ids[3], workflowVersionId = id(), nodeId = 'test'
+  const root = '/workspaces/' + workspaceId
+  const alert = { workspaceId, workflowVersionId, nodeId, status: 'offline', queued: 2 }
+  responses[me + '/overview'] = req => ({ json: new URL(req.url()).searchParams.get('include') === 'alerts'
+    ? { ...summary, alerts: [alert] } : summary })
+  const lane = { nodeId, name: '測試池', processor: 'ai', processorName: 'QA', legacy: false,
+    versionIds: [workflowVersionId], count: 0, cards: [], health: [{ workflowVersionId, status: 'partial_offline',
+      observedAt: new Date().toISOString(), expiresAt: new Date(Date.now() + 60000).toISOString(),
+      shared: false, online: 1, total: 2, reserved: 0, capacity: 2, available: 1, queued: 1 }] }
+  responses[root + '/board'] = req => {
+    assert.equal(req.headers().authorization, 'Bearer ' + workspaceId)
+    assert.match(new URL(req.url()).searchParams.get('include'), /health/)
+    return { json: { workspaceId, activeVersionId: workflowVersionId, columns: [lane] } }
+  }
+  const queued = [workflowVersionId, id()].map(version => ({ ticket: { workflowVersionId: version },
+    current: { workItemId: id(), visit: { nodeId, visitId: id() } } }))
+  const { run } = require('./run-fixture.mjs').sample(workspaceId)
+  run.context.ticket.workflowVersionId = workflowVersionId
+  run.context.current.visit.nodeId = nodeId
+  run.incident = { code: 'QA', reason: 'no_progress' }
+  let reads = 0
+  responses[root + '/runs'] = () => {
+    reads++
+    return { json: { instances: [], runs: [run], queued } }
+  }
+  await button('重新讀取').click()
+  await button('查看執行監控').click()
+  await page.getByText(new RegExp(queued[0].current.workItemId)).waitFor()
+  assert.equal(exchanges.at(-1), workspaceId)
+  assert.equal(await page.getByText(new RegExp(queued[1].current.workItemId)).count(), 0)
+  await page.getByText(/服務 · 部分離線/).waitFor()
+  assert.match(await page.locator('.run-list').textContent(), /無新進展.*最後心跳.*有效進展/)
+  await page.goBack()
+  await button('查看執行監控').waitFor()
+  await page.evaluate(id => { location.hash = '#/' + id + '/board' }, workspaceId)
+  await page.locator('.ds-lane-head .node-health').waitFor()
+  run.context.current.visit.nodeId = 'other'
+  queued.length = 0
+  await button('查看執行監控').click()
+  await page.getByText('沒有相符的執行或排隊項目。').waitFor()
+  await page.getByText(/服務 · 部分離線/).waitFor()
+  await page.goBack()
+  await page.locator('.ds-lane-head .node-health').waitFor()
+  delete lane.health
+  await button('查看執行監控').click()
+  await page.locator('.run-center [role=alert]').waitFor()
+  assert.equal(reads, 2)
+})

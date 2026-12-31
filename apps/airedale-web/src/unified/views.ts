@@ -1,3 +1,4 @@
+import type { NodeTarget } from './node-health.ts'
 import { defineAsyncComponent, defineComponent, h, ref, type PropType } from 'vue'
 import { button, field, select } from './controls.ts'
 import { defaultKey, homeSections, pages, partitions, landing, sectionsFor, type Page, type Partition, type Destination } from './routes.ts'
@@ -44,6 +45,8 @@ export type PageContext = Destination & {
   signal: AbortSignal
   desk: DeskMemory
   setDirty?: (value: boolean) => void
+  nodeTarget?: NodeTarget
+  traceNode?: (node: NodeTarget) => void
   origin?: { ticketId: string; visitId: string; decisionId?: string; back: () => void }
 }
 

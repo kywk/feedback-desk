@@ -73,7 +73,8 @@ export async function readCard(ctx: PageContext, key: string, signal: AbortSigna
 
 export async function readBoard(ctx: PageContext, filter: string, search: string, signal: AbortSignal) {
   signal.throwIfAborted()
-  const query = new URLSearchParams({ filter, include: 'responsibility' })
+  const monitor = ctx.principal.kind === 'human' && ctx.workspace.roles.includes('developer')
+  const query = new URLSearchParams({ filter, include: monitor ? 'responsibility,health' : 'responsibility' })
   if (search.trim()) query.set('search', search.trim())
   const { data } = await ctx.request<Board>('/board?' + query, { signal })
   signal.throwIfAborted()
@@ -82,6 +83,11 @@ export async function readBoard(ctx: PageContext, filter: string, search: string
   const stages = new Set(data.columns.flatMap(lane => lane.versionIds.map(version => version + ':' + lane.nodeId)))
   const seen = new Set<string>()
   for (const lane of data.columns) {
+    if (lane.health) {
+      if (lane.processor !== 'ai' || !monitor) delete lane.health
+      else if (lane.health.some(row => !lane.versionIds.includes(row.workflowVersionId)) ||
+        new Set(lane.health.map(row => row.workflowVersionId)).size !== lane.health.length) throw new ApiError(403)
+    }
     if (lane.count !== lane.cards.length) throw new ApiError(403)
     for (const card of lane.cards) {
       const key = id(card.current.workItemId)

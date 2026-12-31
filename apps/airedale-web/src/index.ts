@@ -9,6 +9,7 @@ import { Sidebar } from './unified/navigation.ts'
 import { DisplayButton } from './unified/preferences.ts'
 import { defaultKey, pages, permitted, landing, publicRoute, resolve, taskMenu, type Page } from './unified/routes.ts'
 import type { AdminContext, SetupContext } from './unified/views.ts'
+import type { NodeTarget } from './unified/node-health.ts'
 import type { createHub, HubMemory } from './unified/hub.ts'
 import { hub as labels } from './locales/hub.ts'
 import { copy } from './locales/shell.ts'
@@ -72,6 +73,7 @@ const Shell = defineComponent({
     type Choice = {
       space: string
       initial: boolean
+      node?: NodeTarget
       item?: { ticketId: string; workItemId: string; visitId: string; decisionId?: string }
     }
     const switching = shallowRef<Choice>()
@@ -250,9 +252,9 @@ const Shell = defineComponent({
     }
     // A sent exchange owns the credential until its response arrives. Later choices
     // replace only the destination, never the in-flight request.
-    function enter(space: string, item?: Schema['OverviewItem']) {
+    function enter(space: string, item?: Schema['OverviewItem'], node?: NodeTarget) {
       if (!spaces.value.some(row => row.workspaceId === space) || !canLeave()) return
-      const choice: Choice = { space, initial: phase.value === 'choose', item: item && {
+      const choice: Choice = { space, node, initial: phase.value === 'choose', item: item && {
         ticketId: item.ticketId, workItemId: item.workItemId, visitId: item.visitId,
         decisionId: item.responsibility.target === 'decision' ? id(item.responsibility.decisionId) : undefined,
       } }
@@ -289,7 +291,7 @@ const Shell = defineComponent({
             throw e
           }
           if (target !== switching.value) continue
-          const hash = target.initial ? link : '#/' + target.space + '/board' +
+          const hash = target.initial ? link : target.node ? '#/' + target.space + '/tasks' : '#/' + target.space + '/board' +
             (target.item ? '/' + id(target.item.workItemId) : '')
           try {
             await open(signal, target.space, hash, target)
@@ -313,7 +315,7 @@ const Shell = defineComponent({
       history.pushState(null, '', hash)
       route()
     }
-    async function open(signal: AbortSignal, space: string, hash: string, target?: Choice) {
+    async function open(signal: AbortSignal, space: string, hash: string, target?: Choice, node = target?.node) {
       const current = session!
       const { principal, workspace, orgAdmin } = await verify(signal, current, org.value, space)
       signal.throwIfAborted()
@@ -328,11 +330,11 @@ const Shell = defineComponent({
       let destination = resolve(hash, space, allowed, orgAdmin)
       if (!destination) {
         const preferred = localStorage.getItem(defaultKey(current.userId, space))
-        const page = target?.item ? 'overview' : target && !target.initial ? 'home' : landing(allowed, preferred)
+        const page = target?.item || node ? 'overview' : target && !target.initial ? 'home' : landing(allowed, preferred)
         const fallback = '#/' + space + '/' + page
         destination = resolve(fallback, space, allowed, orgAdmin)!
         replace(fallback)
-      } else if (target?.item) {
+      } else if (target?.item || target?.node) {
         // Browser Back re-enters the overview under the verified credential.
         replace('#/' + space + '/overview')
         history.pushState(null, '', hash)
@@ -351,6 +353,12 @@ const Shell = defineComponent({
         },
       } : undefined
       context.value = { ...destination, origin, ...common, organization: common.organization, desk, workspace, allowed,
+        nodeTarget: destination.page === 'tasks' ? node : undefined,
+        traceNode: target => {
+          if (signal.aborted || !allowed.has('tasks') || target.workspaceId !== space) return
+          history.pushState(null, '', '#/' + space + '/tasks')
+          route(target)
+        },
         workspaceAdmin: workspace.roles.includes('workspace_admin'),
         reload: () => { if (!signal.aborted) route() },
         go: (...args) => { if (!signal.aborted) go(...args) },
@@ -373,7 +381,7 @@ const Shell = defineComponent({
           !canLeave()) return replace(new URL(event.oldURL).hash)
       route()
     }
-    function route() {
+    function route(node?: NodeTarget) {
       const hash = location.hash
       const external = publicRoute(hash)
       if (switching.value && !external && hash !== '#/login') return
@@ -391,7 +399,7 @@ const Shell = defineComponent({
       } else {
         const at = frame.value
         const space = at.workspace.workspaceId
-        workspaceTransition(signal => open(signal, space, hash), 'frame')
+        workspaceTransition(signal => open(signal, space, hash, undefined, node), 'frame')
         frame.value = { ...at, page: resolve(hash, space, at.allowed, at.orgAdmin)?.page ?? at.page }
       }
     }

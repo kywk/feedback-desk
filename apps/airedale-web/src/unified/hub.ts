@@ -1,3 +1,6 @@
+import { node } from '../locales/node-health.ts'
+import { queueLabel, type NodeTarget } from './node-health.ts'
+import { icon } from './icons.ts'
 import { computed, h, nextTick, ref, shallowRef, type VNodeChild } from 'vue'
 import { list, note, numbers } from '../locale.ts'
 import { hub as copy } from '../locales/hub.ts'
@@ -24,7 +27,7 @@ function committed(r: Receipt) {
 
 export function createHub(signal: AbortSignal, send: WorkspaceRequest, current: Schema['Workspace'],
   memory: HubMemory, page: string, readSpace: WorkspaceRequest,
-  enter: (space: string, item?: Item) => void, update: (rows: Space[]) => void) {
+  enter: (space: string, item?: Item, node?: NodeTarget) => void, update: (rows: Space[]) => void) {
   const overview = page === 'overview'
   const result = shallowRef<Overview>()
   const spaces = shallowRef(new Map<string, Space>())
@@ -66,6 +69,7 @@ export function createHub(signal: AbortSignal, send: WorkspaceRequest, current: 
   }
   async function read(cursor = '') {
     const params = new URLSearchParams({ limit: overview ? '50' : '1' })
+    if (overview) params.set('include', 'alerts')
     if (kind.value) params.set('kind', kind.value)
     if (cursor) params.set('cursor', cursor)
     return (await send<Overview>('/me/overview?' + params, { signal: cycle.signal })).data
@@ -75,6 +79,8 @@ export function createHub(signal: AbortSignal, send: WorkspaceRequest, current: 
     if (data.organizationId !== current.organizationId || counts.size !== data.workspaces.length ||
       !counts.has(current.workspaceId) || data.total !== data.workspaces.reduce((n, w) => n + (w.pendingCount ?? 0), 0) ||
       data.workspaces.some(w => !directory.has(w.workspaceId)) ||
+      data.alerts?.some(a => !counts.has(a.workspaceId) || !uuid.test(a.workflowVersionId) ||
+        !['offline', 'partial_offline'].includes(a.status)) ||
       data.items.some(i => !counts.get(i.workspaceId) || !uuid.test(i.ticketId) || !uuid.test(i.visitId) ||
         !uuid.test(i.workItemId) || (kind.value && i.responsibility.kind !== kind.value) ||
         (i.responsibility.target === 'decision' && !uuid.test(i.responsibility.decisionId)))) throw new ApiError(403)
@@ -222,6 +228,25 @@ export function createHub(signal: AbortSignal, send: WorkspaceRequest, current: 
     message.value = ''
     void load()
   }
+  function alerts(rows: Overview['alerts']) {
+    if (rows === undefined) return
+    return h('section', { class: 'ds-panel stack' }, [
+      h('h2', node.alerts),
+      rows === null ? h('p', { role: 'status' }, node.missing) : !rows.length ? h('p', node.none) :
+        rows.map(({ workspaceId, workflowVersionId, nodeId, status, queued }) => {
+          const key = [workspaceId, workflowVersionId, nodeId].join('/')
+          return h('div', { class: 'row', key }, [
+            icon('alert'), h('strong', spaces.value.get(workspaceId)!.name + ' · ' + nodeId),
+            h('small', { title: workflowVersionId }, work.workflowVersion(workflowVersionId.slice(-8))),
+            node[status], queueLabel(queued), link(node.trace, () => {
+              memory.focus = key
+              memory.depth = 1
+              enter(workspaceId, undefined, { workspaceId, workflowVersionId, nodeId })
+            }, key),
+          ])
+        }),
+    ])
+  }
   function tasks(data: Overview) {
     return [
       h('div', { class: 'ds-toolbar' }, [
@@ -244,6 +269,7 @@ export function createHub(signal: AbortSignal, send: WorkspaceRequest, current: 
         ] }
       }), kind.value ? () => filter('') : undefined),
       data.nextCursor && button(copy.more, () => load(true), false, loading.value),
+      alerts(data.alerts),
     ]
   }
   function directory() {

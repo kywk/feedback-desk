@@ -1,5 +1,9 @@
 # Airedale 重建規格
 
+## 已核定待實作
+
+[W 系列](docs/requirements/workspace-hub.md) 擴充個人總覽、流程雙檢視、節點健康與 RBAC。依[分批計畫](docs/tracking/tasks/workspace-hub.md)逐批落地。W3 的個人工作與工作區排列更新 U Q22 的側欄順序，W2 更新 S V7 的本人篩選。其餘沿用現行基準，未通過驗收前不列為現有能力。
+
 ## 現行基準
 
 重建一個 Web、一個 CLI 與同一組公開 API。以[產品決策 S Q1～Q77](docs/requirements/ai-sdlc.md)與[視覺決策 S V1～V29](docs/requirements/ai-sdlc-visual.md)為準，未變更處沿用 U 系列。S0 當時允許的破壞性整併已結束。維護時保留公開契約、收據、事件與既有使用端行為。

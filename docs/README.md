@@ -5,6 +5,10 @@
 - 工程依[模組與資料](architecture/unified.md)、[流程與競態](workflows/unified.md)、[交付 ADR](adr/0023-unified-release.md)。
 - 執行依[分波計畫](tracking/roadmap.md)、[任務卡](tracking/tasks/U.md)、[驗收與指標](tracking/acceptance-u.md)、[U9 候選與復原](tracking/tasks/U.md#u9-候選與復原)。
 
+## W 系列待開發
+
+[規格](requirements/workspace-hub.md) · [八張核定稿](requirements/workspace-hub-visual.md) · [架構](architecture/workspace-hub.md) · [RBAC](architecture/workspace-rbac.md) · [流程圖](workflows/workspace-hub.md) · [分工](tracking/tasks/workspace-hub.md) · [驗收](tracking/acceptance-w.md)
+
 ## AI SDLC 現行規格
 
 [77 項需求](requirements/ai-sdlc.md) · [29 項視覺決策與樣稿](requirements/ai-sdlc-visual.md) · [技術與 API 設計](architecture/ai-sdlc.md) · [流程圖與競態](workflows/ai-sdlc.md) · [開發順序與驗收](tracking/tasks/ai-sdlc.md)

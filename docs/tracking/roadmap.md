@@ -1,5 +1,11 @@
 # Airedale 交付路線圖
 
+## W 系列｜跨工作區工作台
+
+[Issue #1](https://github.com/kywk/airedale/issues/1) · [工作分解](tasks/workspace-hub.md) · [驗收矩陣](acceptance-w.md) · [交接](handoff/current.md)
+
+W0 規格完成，W1 單區雙檢視 → W2 本人責任 → W3 跨區總覽 → W4 節點健康 → W5 工作區角色 → W6 組織矩陣與群組。每批獨立 QA 通過才進下一批。
+
 ## AI SDLC
 
 [分工與驗收](tasks/ai-sdlc.md) · [目前交接](handoff/current.md) · [流程圖](../workflows/ai-sdlc.md)

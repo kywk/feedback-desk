@@ -83,8 +83,9 @@ export const Members = defineComponent({
           pending.value = undefined
         }
         if (status === 401) ctx.invalidate()
+        const blocker = scope.value === 'organization' && error instanceof ApiError ? error.blockingWorkspaceId : undefined
         message.value = [401, 403, 404].includes(status) ? () => copy.denied
-          : status === 409 ? () => copy.conflict
+          : status === 409 ? () => blocker ? copy.blocked(blocker) : copy.conflict
           : [412, 428].includes(status) ? () => copy.changed
           : status === 422 ? () => copy.invalid
           : () => copy.uncertain
@@ -177,7 +178,10 @@ export const Members = defineComponent({
         const receiptQuery: Lookup = { operation, target, idempotencyKey: crypto.randomUUID() }
         memory.set(key, receiptQuery)
         try {
-          const { data } = await send<Account | Schema['Receipt']>(url, { ...options, method, key: receiptQuery.idempotencyKey })
+          const checkWorkspaceBlocker = !workspace && (!change || ('state' in change && change.state === 'disabled'))
+          const { data } = await send<Account | Schema['Receipt']>(url, {
+            ...options, method, key: receiptQuery.idempotencyKey, checkWorkspaceBlocker,
+          })
           signal.throwIfAborted()
           if (confirmed(data, target, change)) memory.set(key, change ? 'updated' : 'revoked')
         } catch (error) {

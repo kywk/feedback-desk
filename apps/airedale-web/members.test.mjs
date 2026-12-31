@@ -4,7 +4,7 @@ import { registerHooks } from 'node:module'
 import { setImmediate as settle } from 'node:timers/promises'
 import { createRenderer, h } from 'vue'
 import { locale } from './src/locale.ts'
-import { ApiError } from './src/unified/api.ts'
+import { ApiError, request } from './src/unified/api.ts'
 
 const css = registerHooks({
   load(url, ctx, next) {
@@ -276,4 +276,42 @@ test('組織移除結果不明時只查原範圍，失權清空並停止', async
   })
   assert.match(ui.text(), /無權存取/)
   assert.doesNotMatch(ui.text(), /測試員|查核收據|確認撤銷/)
+})
+
+test('組織撤員只揭露已辨識的阻擋區，切換語言後仍提示接任者', async t => {
+  t.after(() => { locale.value = 'zh-TW' })
+  const blocker = id()
+  const message = 'Last human workspace administrator: ' + blocker
+  const valid = { code: 'conflict', message }
+  let reply
+  t.mock.method(globalThis, 'fetch', async () => new Response(reply, { status: 409 }))
+  for (const [route, problem] of [
+    ['system', valid],
+    ['system', { ...valid, code: 'other' }],
+    ['system', { ...valid, message: message + '\nprivate' }],
+    ['system', { ...valid, message: 'private' }],
+    ['system', { ...valid, message: 'Last human workspace administrator: invalid' }],
+    ['system', null],
+    ['settings', valid],
+  ]) {
+    reply = problem ? JSON.stringify(problem) : 'private'
+    const row = route === 'system' ? human : member
+    const ui = await mount(t, route, (url, opts) => {
+      if (opts.method) return request(opts.signal, url, opts)
+      return url === '/members' ? page(row) : result(row)
+    })
+    await ui.click('管理 測試員')
+    await ui.click('撤銷成員資格')
+    await ui.click('確認撤銷成員資格')
+    const recognized = route === 'system' && problem === valid
+    assert.equal(ui.text().includes(blocker), recognized)
+    assert.doesNotMatch(ui.text(), /Last human|private|invalid|測試員/)
+    assert.match(ui.text(), recognized ? /最後一位.*指定接任者/ : /冪等鍵/)
+    locale.value = 'en'
+    await settle()
+    assert.equal(ui.text().includes(blocker), recognized)
+    assert.match(ui.text(), recognized ? /last active human administrator.*Assign a successor/ : /idempotency key/)
+    locale.value = 'zh-TW'
+    ui.controller.abort()
+  }
 })

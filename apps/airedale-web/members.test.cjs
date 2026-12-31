@@ -59,3 +59,31 @@ suite('成員角色預覽、取消與斷線後原鍵對帳', async ({ open, work
   await manage.waitFor()
   assert.deepEqual(calls, ['GET', 'GET', 'PUT', 'GET', 'POST', 'GET', 'POST', 'GET', 'POST'])
 })
+
+suite('組織停用受阻時只提示阻擋區與接任方式', async ({ open, workspace, responses, session, page, button }) => {
+  const root = '/organizations/' + workspace.organizationId + '/members'
+  const admin = { userId: session.userId, displayName: '甲', kind: 'human', role: 'organization_admin', state: 'active' }
+  const target = { ...admin, userId: crypto.randomUUID(), displayName: '乙區管理員', role: 'member' }
+  const blocker = crypto.randomUUID()
+  responses[root + '/' + admin.userId] = admin
+  responses[root] = { items: [admin, target] }
+  let writes = 0
+  responses[root + '/' + target.userId] = req => {
+    if (req.method() === 'GET') return { json: target, headers: { ETag: '"member"' } }
+    assert.equal(req.method(), 'PUT')
+    assert.deepEqual(req.postDataJSON(), { role: 'member', state: 'disabled' })
+    writes++
+    return { status: 409, json: { code: 'conflict', message: 'Last human workspace administrator: ' + blocker } }
+  }
+  await open(workspace.workspaceId + '/system?filter=members')
+  await page.locator('[name=login]').fill('qa')
+  await page.locator('[name=password]').fill('synthetic')
+  await button('登入').click()
+  await button('測試 · qa').click()
+  await button('管理 乙區管理員').click()
+  await button('停用').click()
+  await button('確認停用').click()
+  await page.getByText(new RegExp(blocker + '.*指定接任者')).waitFor()
+  assert.doesNotMatch(await page.locator('body').innerText(), /Last human|冪等鍵|乙區管理員/)
+  assert.equal(writes, 1)
+})

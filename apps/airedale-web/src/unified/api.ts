@@ -4,6 +4,7 @@ export type Schema = components['schemas']
 export const uuid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i
 
 export class ApiError extends Error {
+  blockingWorkspaceId?: string
   status: number
   constructor(status: number) {
     super('Airedale')
@@ -26,6 +27,7 @@ export type Options = {
   signal?: AbortSignal
   download?: boolean
   expected?: number
+  checkWorkspaceBlocker?: boolean
 }
 
 function isWrite(method: Options['method'], path: string) {
@@ -55,7 +57,19 @@ export async function request<T>(signal: AbortSignal, path: string, options: Opt
     signal,
   })
   signal.throwIfAborted()
-  if (response.status !== expected) throw new ApiError(response.status)
+  if (response.status !== expected) {
+    const error = new ApiError(response.status)
+    // Only organization member deactivation can disclose a cross-workspace blocker.
+    if (response.status === 409 && options.checkWorkspaceBlocker) {
+      const problem = await response.json().catch(() => null)
+      const prefix = 'Last human workspace administrator: '
+      if (problem?.code === 'conflict' && typeof problem.message === 'string' && problem.message.startsWith(prefix)) {
+        const workspaceId = problem.message.slice(prefix.length)
+        if (uuid.test(workspaceId)) error.blockingWorkspaceId = workspaceId
+      }
+    }
+    throw error
+  }
   const data: T = expected === 204 ? undefined as T : options.download ? await response.blob() as T : await response.json()
   signal.throwIfAborted()
   return { data, etag: response.headers.get('ETag') ?? '' }

@@ -1,12 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { acceptanceSender, ApiError, directory, organizationAdmin, scopedRequest, publicDetail, readAll, reportSender, request, ticketRequest, verify } from './src/unified/api.ts'
-import { homeSections, permitted, preferredPage, publicRoute, resolve } from './src/unified/routes.ts'
+import { homeSections, permitted, preferredPage, publicRoute, resolve, taskMenu, pages } from './src/unified/routes.ts'
 
 const space = crypto.randomUUID()
 const org = crypto.randomUUID()
 const userId = crypto.randomUUID()
-const session = { userId, accessToken: crypto.randomUUID() }
+const session = { userId, expiresAt: new Date(Date.now() + 120000).toISOString(), accessToken: crypto.randomUUID() }
 const signal = new AbortController().signal
 
 test('E01/E05 直接網址、上一頁及預設頁共用角色與選區限制', () => {
@@ -410,4 +410,43 @@ test('完整清單依序讀完，循環游標或中途離開不交付部分內�
     leaving.abort()
     return { data: { items: [1] } }
   }, '/items', leaving.signal), { name: 'AbortError' })
+})
+
+test('V25 任務導覽、預設頁與直連共用角色限制，卡片識別與工單分開', () => {
+  const card = crypto.randomUUID()
+  const root = '#/' + space + '/'
+  for (const role of ['reporter', 'developer', 'viewer', 'reviewer', 'workspace_admin']) {
+    const allowed = permitted([role], true, true)
+    const menu = taskMenu(allowed)
+    assert.deepEqual(Object.keys(menu), ['', '報案中心', '日常工作', '開發與驗證', '工作區管理', '設定'])
+    assert.deepEqual(Object.values(menu).flat().sort(), [...allowed].map(key => pages[key]).sort())
+    assert.ok(menu.日常工作.includes('工作看板'))
+    assert.equal(menu.工作區管理.includes('工作流程'), role === 'workspace_admin')
+    assert.equal(!!resolve(root + 'workflow', space, allowed), role === 'workspace_admin')
+    assert.equal(preferredPage(allowed, 'workflow'), role === 'workspace_admin' ? 'workflow' : 'home')
+    assert.deepEqual(resolve(root + 'board/' + card + '?filter=mine', space, allowed),
+      { page: 'board', workItemId: card, filter: 'mine' })
+    assert.equal(resolve(root + 'board/' + card, org, allowed), undefined)
+    for (const path of ['board/bad', 'board/' + card + '/extra', 'board?filter=urgent',
+      'board?filter=mine&filter=all', 'workflow/' + card, 'workflow?filter=members'])
+      assert.equal(resolve(root + path, space, allowed), undefined)
+  }
+  assert.equal(resolve(root + 'board', space, permitted([], true, true)), undefined)
+})
+
+test('D01 工作階段在解析回應期間到期，拒收晚到內容與後續寫入', async t => {
+  const scope = new AbortController()
+  const current = { ...session }
+  const denied = []
+  const send = scopedRequest(scope.signal, current, '/workspaces/' + space, e => denied.push(e.status))
+  const fetch = t.mock.method(globalThis, 'fetch', async () => ({
+    status: 200, headers: new Headers(), json: async () => {
+      current.expiresAt = new Date(0).toISOString()
+      return { items: ['expired'] }
+    },
+  }))
+  await assert.rejects(send('/tickets'), { status: 401 })
+  await assert.rejects(send('/tickets', { method: 'POST' }), { status: 401 })
+  assert.deepEqual(denied, [401, 401])
+  assert.equal(fetch.mock.callCount(), 1)
 })

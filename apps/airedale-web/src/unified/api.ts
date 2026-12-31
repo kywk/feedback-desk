@@ -29,7 +29,7 @@ export type Options = {
 }
 
 export async function request<T>(signal: AbortSignal, path: string, options: Options = {}) {
-  if (options.signal) signal = AbortSignal.any([signal, options.signal])
+  signal = AbortSignal.any([signal, ...(options.signal ? [options.signal] : []), AbortSignal.timeout(30000)])
   const { method = 'GET', body, token, match, key, expected = 200 } = options
   signal.throwIfAborted()
   const headers = new Headers()
@@ -45,7 +45,7 @@ export async function request<T>(signal: AbortSignal, path: string, options: Opt
     method, headers, body: body instanceof Blob ? body : JSON.stringify(body),
     mode: 'same-origin', cache: 'no-store', redirect: 'error',
     credentials: path.startsWith('/auth/oidc/') ? 'same-origin' : 'omit',
-    signal: AbortSignal.any([signal, AbortSignal.timeout(30000)]),
+    signal,
   })
   signal.throwIfAborted()
   if (response.status !== expected) throw new ApiError(response.status)
@@ -80,19 +80,28 @@ export async function directory<T extends { state: string }>(signal: AbortSignal
   return rows.filter(item => item.state === 'active')
 }
 
+// Background tabs may resume before the shell expiry timer fires.
+function requireLiveSession(session: Schema['Session']) {
+  if (!(Date.parse(session.expiresAt) > Date.now())) throw new ApiError(401)
+}
+
 export async function identity(signal: AbortSignal, session: Schema['Session']) {
+  requireLiveSession(session)
   const { data, etag } = await request<Schema['Principal']>(signal, '/auth/session', { token: session.accessToken })
+  requireLiveSession(session)
   if (data.kind !== 'human' || data.userId !== session.userId || !etag) throw new ApiError(403)
   return { principal: data, match: etag }
 }
 
 export async function verify(signal: AbortSignal, session: Schema['Session'], org: string, space: string) {
+  requireLiveSession(session)
   // Independent live checks. Nothing is shown until all of them pass.
   const [account, { data }, orgAdmin] = await Promise.all([
     identity(signal, session),
     request<Schema['Workspace']>(signal, '/workspaces/' + id(space), { token: session.accessToken }),
     organizationAdmin(signal, session, org),
   ])
+  requireLiveSession(session)
   if (account.principal.organizationId !== org || account.principal.workspaceId !== space) throw new ApiError(403)
   if (data.state !== 'active' || data.organizationId !== org || data.workspaceId !== space || !data.roles.length)
     throw new ApiError(403)
@@ -118,14 +127,18 @@ export async function organizationAdmin(signal: AbortSignal, session: Schema['Se
 
 export function scopedRequest(signal: AbortSignal, session: Schema['Session'], root: string,
   onDenied: (error: ApiError) => void): WorkspaceRequest {
-  return async (path, options) => {
+  return async <T>(path: string, options?: Options) => {
     signal.throwIfAborted()
     const resource = path.split('?')[0]
     const unsafe = (resource !== '' && !resource.startsWith('/')) || /[\\#%\s]|(?:^|\/)\.{1,2}(?:\/|$)/.test(resource)
     if (unsafe || (!root && !['/organizations', '/master-key', '/master-key/rotate'].includes(resource)))
       throw new ApiError(400)
     try {
-      return await request(signal, root + path, { ...options, token: session.accessToken })
+      requireLiveSession(session)
+      const result = await request<T>(signal, root + path, { ...options, token: session.accessToken })
+      signal.throwIfAborted()
+      requireLiveSession(session)
+      return result
     } catch (e) {
       if (!signal.aborted && e instanceof ApiError && [401, 403, 404].includes(e.status)) onDenied(e)
       throw e

@@ -65,3 +65,8 @@
 - `1c4a379` 本機 make generate test-contracts check-generated 通過，181 項 HTTP 均已掛載。Web 正式建置與 workflow.test.mjs 9 項通過。合成 API 搭配 Chromium、WebKit 三寬度，workflow.test.cjs、shell.test.cjs 各 18 組通過。
 - 整合編譯發現移轉呼叫已移除的失效函式。`980019b042bf07185e2e6bca2fd06739e68453f7` 改用共用邏輯。make test-airedale、test-dbcheck、check-boundaries 通過。獨立 QA 以 sh internal/api/test.sh 在隔離 PostgreSQL 驗 TestSDLCWorkflowPostgres、TestSDLCJoinPostgres、TestSDLCManualPostgres。撤銷技能後發布 409、舊寫入 412。三卡並行同輪只匯合一次，模擬 DBA 阻擋及局部失效通過。
 - 工作樹、子終端及測試容器已回收。去敏摘要見 ~/workspace/tests/airedale/s3-qa-*。S4 接續實作求助與票決。未外送、未驗實站。
+
+## S4 人工決策
+
+- S4-01 自 `1c4029e` 接續，`c33f2fe` 定義決策明細、票決、接手及停止查核。合成範例、make generate test-contracts check-generated 與型別檢查通過。新增兩項尚未掛載。S4-02 分工為 API 與主庫、發布時政策檢驗。S4-03 負責 Web。
+- 同一基準分派 `sdlc/s4-api`、`sdlc/s4-policy`、`sdlc/s4-web`。主代理同步掛載及產生碼。整合與實站待驗。

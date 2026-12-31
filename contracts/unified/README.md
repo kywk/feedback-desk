@@ -4,7 +4,7 @@
 
 ## S4-01 人工決策與停止查核
 
-依[需求 Q36～43、Q53～55、Q77](../../docs/requirements/ai-sdlc.md)、[V12、V14、V15](../../docs/requirements/ai-sdlc-visual.md)及[D04、D05](../../docs/tracking/tasks/ai-sdlc.md)。基準 1c4029e。本波沒有移除操作或必填化既有回應欄位。下列 S4 行為待後端與 Web 實作。新增兩項 `planned`，路徑相對於 `/api/v1/workspaces/{workspaceId}`。
+依[需求 Q36～43、Q53～55、Q77](../../docs/requirements/ai-sdlc.md)、[V12、V14、V15](../../docs/requirements/ai-sdlc-visual.md)及[D04、D05](../../docs/tracking/tasks/ai-sdlc.md)。基準 1c4029e。本波沒有移除操作或必填化既有回應欄位。新增兩項已在本機掛載，路徑相對於 `/api/v1/workspaces/{workspaceId}`。
 
 | 入口 | 使用方式 |
 | --- | --- |
@@ -28,7 +28,7 @@ Web 並排與清單共用投影。先顯示問題、建議與影響，再查證�
 
 ### 合成驗證
 
-執行 `make generate test-contracts check-generated`。[正反例](examples.cjs)涵蓋 D04 的 DBA 求助、相依後端等待與獨立前端續行，以及 D05 的雙人票決、缺證、重票、自批、逾時、舊版本與停止收據。合成案例以固定資格和版本比對，無法由單份 JSON 判定實際授權、動態票數或交易順序。S4-QA 另驗撤權、同輪只匯合一次、變更只失效相關成果及票決、通知時鐘、接手後晚到結果拒寫與可信回收。實站待驗。
+執行 `make generate test-contracts check-generated`。[正反例](examples.cjs)涵蓋 D04 的 DBA 求助、相依後端等待與獨立前端續行，以及 D05 的雙人票決、缺證、重票、自批、逾時、舊版本與停止收據。合成案例以固定資格和版本比對，無法由單份 JSON 判定實際授權、動態票數或交易順序。S4-QA 驗證撤權、同輪只匯合一次、變更只失效相關成果及票決、通知時鐘、接手後晚到結果拒寫與可信回收。實站待驗。
 
 ## S3-01 流程編輯、發布與在途移轉
 
@@ -114,13 +114,14 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 後續波次在 [新增操作表](sdlc-new.tsv) 追加 operationId、方法、使用端、定義波次及案例，並同步 OpenAPI 和正反例。驗證器依表核對新增操作與事件，保留 S1、S2 的路徑、權限和讀取版本檢查。掛載後再改 x-status 及下表。
 
-## S3-02 本機掛載狀態
+## S4-02 本機掛載狀態
 
-183 個 HTTP 操作中有 181 個標為 `local`，其餘 2 個標為 `planned`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 169 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+183 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 171 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
 | 流程編輯與整單移轉 | `readWorkflowDraft`、`saveWorkflowDraft`、`validateWorkflowDraft`、`publishWorkflowVersion`、`previewWorkflowTransfer`、`transferTicketWorkflow` |
+| 人工決策 | `readDecision`、`voteDecision` |
 | 登入與工作階段 | `loginLocal`、`readSession`、`logout`、`switchWorkspace`、`readPrincipal`、`startOidc`、`finishOidc` |
 | 組織 | `listOrganizations`、`createOrganization`、`readOrganization`、`updateOrganization` |
 | 本機使用者與組織成員 | `createLocalUser`、`listOrganizationMembers`、`readOrganizationMember`、`putOrganizationMember`、`removeOrganizationMember` |

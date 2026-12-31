@@ -11545,7 +11545,7 @@ paths:
       operationId: readDecision
       summary: 重驗可見性並讀取單筆決策與停止證據
       description: 強 ETag 涵蓋決策、票況、相依版本及停止查核。只回傳獲授權內容。
-      x-status: planned
+      x-status: local
       x-wave: S4
       x-acceptance: [D04, D05]
       x-access: engineer-or-human-reviewer
@@ -11806,7 +11806,7 @@ paths:
       operationId: voteDecision
       summary: 依當輪決策版本投票
       description: 逐票驗真人、角色、授權、版本、順序、獨立性及證據。不同鍵重複投票或順序不符回 409，禁止自批回 403，失效版本回 412。逾時不得自動計票。
-      x-status: planned
+      x-status: local
       x-wave: S4
       x-acceptance: [D04, D05]
       x-access: human-decision-voter

@@ -1,3 +1,4 @@
+import { useClaim } from './agent-claim.ts'
 import { decisionPanel, stopEvidence } from './decision-panel.ts'
 import { kinds } from './decision-data.ts'
 import { computed, h, reactive, ref } from 'vue'
@@ -83,6 +84,7 @@ export function identifiers(text: string) {
 export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal,
   done: () => void, failed: (e: unknown) => void, target?: string) {
   const { item } = snapshot
+  const claim = useClaim(ctx, snapshot, signal, failed)
   const tab = ref('work')
   const allowed = actions(item, ctx.workspace.roles)
   const choice = ref<typeof allowed[number]>()
@@ -114,8 +116,10 @@ export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal
     } catch (e) { if (!signal.aborted) failed(e) }
   }
   function controls() {
+    if (claim.active.value) return claim.render()
     const a = choice.value
     if (!a) return h('div', { class: 'stack' }, [
+      !panel.selected.value && claim.render(),
       !panel.selected.value && stopEvidence(item.detail?.stops ?? []),
       ctx.workspace.roles.some(r => r === 'developer' || r === 'reviewer') && item.detail?.pendingDecisions?.map(d =>
         button(kinds[d.kind] + ' · ' + d.ref.decisionId, () => panel.open(item.ticket.ticketId, d), false, panel.saving.value)),
@@ -166,5 +170,5 @@ export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal
       ]), controls(),
     ]
   }
-  return { busy: computed(() => busy.value || panel.saving.value), controls, content }
+  return { busy: computed(() => busy.value || claim.busy.value || panel.saving.value), controls, content }
 }

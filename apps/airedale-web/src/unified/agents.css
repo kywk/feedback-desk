@@ -1,0 +1,32 @@
+.agent-resources, .agent-claim {
+  overflow-wrap: anywhere;
+}
+.agent-resources :is(fieldset, select, label, input, textarea, button),
+.agent-directory > *, .agent-claim select {
+  min-width: 0;
+  max-width: 100%;
+}
+.agent-resources pre {
+  white-space: pre-wrap;
+}
+.agent-resources textarea {
+  min-height: 12rem;
+  font-family: monospace;
+}
+.agent-directory {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 16px;
+}
+.agent-directory button[aria-pressed] {
+  display: block;
+  height: auto;
+  white-space: normal;
+  text-align: start;
+}
+.agent-directory small {
+  display: block;
+}
+@media (max-width: 900px) {
+  .agent-directory { grid-template-columns: minmax(0, 1fr); }
+}

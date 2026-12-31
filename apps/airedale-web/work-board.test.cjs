@@ -49,7 +49,7 @@ suite('D02 無 AI 看板開卡、提交成果與原單互連', async ({ page, lo
   await login('tickets', path => {
     if (!path) return { json: { items: [tickets[0]] } }
     if (path === '/' + ticketId) return { json: original }
-    if (path.endsWith('/resolution')) return { json: { ticketId, inputRevision, cases: [] } }
+    if (path.endsWith('/resolution')) return { json: { ticketId, inputRevision, cases: [], deliveries: [], checks: [] } }
     assert.ok(!path.endsWith('/analysis'), '人工流程不讀 AI 初判')
     return { json: { items: [] } }
   })

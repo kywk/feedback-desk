@@ -27,3 +27,60 @@
   .delivery-overview tr { border-bottom: 1px solid var(--ds-line) }
   .delivery-label { display: block; margin-bottom: 4px }
 }
+
+.work-id, .work-wait { display: block; color: var(--ds-muted) }
+.work-id { font: 400 var(--ds-text-meta)/1.5 var(--ds-mono) }
+.work-list { container-type: inline-size }
+.work-group {
+  border: 1px solid var(--ds-line);
+  border-radius: var(--ds-radius-panel);
+  background: var(--ds-surface);
+  overflow: clip;
+}
+.work-group h2 { margin: 0 }
+.work-group h2 button {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  height: auto;
+  padding: 8px 16px;
+  border: none;
+  border-radius: 0;
+  background: var(--ds-lane);
+  color: var(--ds-text);
+  font-size: var(--ds-text-body);
+  white-space: normal;
+}
+.work-group h2 button:focus-visible { outline-offset: -4px }
+.work-group table { width: 100%; table-layout: fixed; border-collapse: collapse }
+.work-group th, .work-group td { padding: 12px; text-align: start; vertical-align: middle }
+.work-group th { background: var(--ds-lane); font-size: var(--ds-text-small); color: var(--ds-muted) }
+.work-group th:first-child { width: 24% }
+.work-group th:nth-child(3), .work-group th:nth-child(5) { width: 16% }
+.work-group tbody { border-top: 1px solid var(--ds-line) }
+.work-group tbody:hover { background: var(--ds-ground) }
+.work-group .work-actions { margin: 0 }
+.work-group .work-title {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  padding: 4px 0;
+  text-align: start;
+  white-space: normal;
+  background: none;
+  border: none;
+  color: var(--color-brand-primary);
+  font-weight: 600;
+}
+.work-group .work-title:hover { text-decoration: underline }
+.work-label { display: none }
+@container (max-width: 1040px) {
+  .work-group :is(table, tbody, tr, td) { display: block }
+  .work-group thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden }
+  .work-group tbody { padding: 8px 0 }
+  .work-group td { padding: 4px 16px }
+  .work-label { display: block; color: var(--ds-muted); margin-bottom: 4px }
+}

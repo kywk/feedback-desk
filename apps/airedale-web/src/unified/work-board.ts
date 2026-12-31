@@ -1,11 +1,12 @@
 import { list, note, numbers, type Text } from '../locale.ts'
 import { copy } from '../locales/sdlc-work.ts'
-import { defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, type PropType } from 'vue'
+import { type VNodeChild, computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, type PropType } from 'vue'
 import { ApiError } from './api.ts'
 import { button, select, time } from './controls.ts'
 import { icon } from './icons.ts'
 import { iconButton, searchDraft, viewSwitch } from './layout.ts'
 import { actions, failure, readBoard, readCard, type Board, type Item } from './work-data.ts'
+import { groupBoard, type GroupMode } from './work-groups.ts'
 import { alerts, dependencies, editor, evidence, state } from './work-content.ts'
 import type { PageContext } from './views.ts'
 import './work.css'
@@ -14,7 +15,7 @@ const densities = ['onDemand', 'compact', 'summary'] as const
 const filters = () => (['all', 'mine', 'exception'] as const).map(key => ({ key, label: copy[key] }))
 const modes = () => (['details', 'panel', 'page'] as const).map(key => ({ key, label: copy[key] }))
 const number = numbers()
-type Entry = { controller: AbortController; item?: Item; edit?: ReturnType<typeof editor> }
+type Entry = { dirty?: boolean; controller: AbortController; item?: Item; edit?: ReturnType<typeof editor> }
 type Lane = Board['columns'][number]
 
 export const WorkBoard = defineComponent({
@@ -28,6 +29,17 @@ export const WorkBoard = defineComponent({
     } catch { /* Storage is optional. */ }
     const filter = ref(ctx.filter || 'all'), search = searchDraft(), applied = ref('')
     const board = shallowRef<Board>()
+    const view = ref<'board' | 'list'>('board')
+    const grouping = ref<GroupMode>('node')
+    const collapsed = shallowReactive(new Set<string>())
+    const groups = computed(() => board.value ? groupBoard(board.value, grouping.value) : [])
+    const lanes = computed(() => {
+      const index = new Map<string, Lane>()
+      for (const lane of board.value?.columns ?? [])
+        for (const item of lane.cards) index.set(item.current.workItemId, lane)
+      return index
+    })
+    const now = ref(Date.now())
     const expanded = shallowReactive(new Map<string, Entry>())
     const detail = shallowRef<Entry>()
     const mode = ref(ctx.workItemId ? 'page' : 'details')
@@ -42,17 +54,37 @@ export const WorkBoard = defineComponent({
       cycle.abort()
       board.value = detail.value = drag.value = undefined
       expanded.clear()
+      collapsed.clear()
+      trigger = null
       loading.value = false
       receiptTicket.value = ''
       notice.value = ''
     }
-    function failed(e: unknown) {
+    function revoke() {
+      search.clear()
+      applied.value = ''
       clear()
+    }
+    function failed(e: unknown) {
+      if (e instanceof ApiError && [401, 403, 404].includes(e.status)) revoke()
+      else clear()
       error.value = () => failure(e)
       nextTick(() => heading.value?.focus())
     }
+    function canDiscard(entries: Entry[]) {
+      return !entries.some(entry => entry.edit?.busy.value) &&
+        (!entries.some(entry => entry.dirty) || window.confirm(copy.discard))
+    }
+    const editorContext: PageContext = {
+      ...ctx,
+      go(...args) {
+        const entries = [...expanded.values()]
+        if (detail.value) entries.push(detail.value)
+        if (canDiscard(entries)) ctx.go(...args)
+      },
+    }
     function close() {
-      if (detail.value?.edit?.busy.value) return
+      if (detail.value && !canDiscard([detail.value])) return
       if (ctx.workItemId) return ctx.go('board', filter.value)
       detail.value?.controller.abort()
       detail.value = undefined
@@ -60,7 +92,8 @@ export const WorkBoard = defineComponent({
     }
     async function open(key: string, inline = false, card?: Item, target?: string) {
       if (ctx.signal.aborted || cycle.signal.aborted) return
-      if (expanded.get(key)?.edit?.busy.value) return
+      const previous = expanded.get(key)
+      if (previous && !canDiscard([previous])) return
       const controller = new AbortController()
       const signal = AbortSignal.any([ctx.signal, cycle.signal, controller.signal])
       const set = (entry: Entry) => { if (inline) expanded.set(key, entry); else detail.value = entry }
@@ -69,7 +102,6 @@ export const WorkBoard = defineComponent({
         trigger = globalThis.document?.activeElement as HTMLElement
         if (!ctx.workItemId) mode.value = 'details'
       }
-      const previous = expanded.get(key)
       previous?.controller.abort()
       expanded.delete(key)
       if (inline && previous) return
@@ -77,12 +109,19 @@ export const WorkBoard = defineComponent({
       try {
         const snapshot = await readCard(ctx, key, signal, card)
         signal.throwIfAborted()
-        const edit = editor(ctx, snapshot, signal, () => load(() => copy.recorded), e => {
+        const edit = editor(editorContext, snapshot, signal, () => load(() => copy.recorded), e => {
           failed(e)
           if (!(e instanceof ApiError) || e.status >= 500) receiptTicket.value = snapshot.item.ticket.ticketId
         }, target)
         set({ controller, edit, item: snapshot.item })
       } catch (e) { if (!signal.aborted) failed(e) }
+    }
+    function query(scope = filter.value, reset = false) {
+      if (!canDiscard([...expanded.values()])) return
+      filter.value = scope
+      if (reset) search.clear()
+      applied.value = search.value.trim()
+      return load()
     }
     async function load(message: Text = '') {
       clear()
@@ -91,40 +130,56 @@ export const WorkBoard = defineComponent({
       const signal = AbortSignal.any([ctx.signal, cycle.signal])
       error.value = ''
       loading.value = true
-      applied.value = search.value.trim()
       try {
         if (ctx.workItemId) await open(ctx.workItemId)
         else {
           const data = await readBoard(ctx, filter.value, applied.value, signal)
           signal.throwIfAborted()
+          now.value = Date.now()
           board.value = data
         }
         if (!signal.aborted) notice.value = message
       } catch (e) { if (!signal.aborted) failed(e) }
       finally { if (!signal.aborted) loading.value = false }
     }
-    ctx.signal.addEventListener('abort', clear, { once: true })
-    onMounted(() => load())
-    onBeforeUnmount(() => { ctx.signal.removeEventListener('abort', clear); clear() })
+    ctx.signal.addEventListener('abort', revoke, { once: true })
+    let clock: ReturnType<typeof setInterval>
+    onMounted(() => {
+      if (!ctx.workItemId) clock = setInterval(() => { now.value = Date.now() }, 60_000)
+      return load()
+    })
+    onBeforeUnmount(() => { clearInterval(clock); ctx.signal.removeEventListener('abort', revoke); clear() })
 
     function toolbar() {
-      return h('form', { class: 'ds-toolbar', onSubmit(e: Event) { e.preventDefault(); load() } }, [
-        viewSwitch(copy.filters, filters(), filter.value, value => { filter.value = value; load() }),
+      return h('form', { class: 'ds-toolbar', onSubmit(e: Event) { e.preventDefault(); query() } }, [
+        viewSwitch<'board' | 'list'>(copy.view, [
+          { key: 'board', label: copy.board, icon: 'board' }, { key: 'list', label: copy.list, icon: 'list' },
+        ], view.value, value => { view.value = value; drag.value = undefined }),
+        viewSwitch(copy.filters, filters(), filter.value, value => query(value)),
         h('div', { class: 'ds-toolbar-end' }, [
+          view.value === 'list' && select(copy.group, grouping.value,
+            Object.entries(copy.grouping).map(([value, label]) => ({ value, label })),
+            value => { grouping.value = value as GroupMode }),
           select(copy.density, density.value, densities.map(value => ({ value, label: copy[value] })), value => {
             density.value = value
             try { window.localStorage.setItem(pref, value) } catch { /* Only keep this session. */ }
-            expanded.forEach(entry => entry.controller.abort())
-            expanded.clear()
           }),
           search.input(copy.searchHint),
-          h('button', { type: 'submit' }, copy.search), iconButton('refresh', copy.refresh, () => load()),
+          h('button', { type: 'submit' }, copy.search), iconButton('refresh', copy.refresh, () => query()),
         ]),
       ])
     }
     function next(item: Item) {
       return [h('p', copy.waiting(item.waitingFor || item.waitingReason || item.assignee || copy.unspecified)),
         item.waitingFor && item.waitingReason && h('p', item.waitingReason), h('p', copy.next(item.nextStep))]
+    }
+    function dwell(item: Item) {
+      const at = item.current.visit.enteredAt
+      const minutes = Math.floor((now.value - Date.parse(at)) / 60_000)
+      return h('time', { datetime: at, title: time(at) }, minutes >= 0 ? copy.dwell(minutes) : copy.unknownDwell)
+    }
+    function identity(item: Item) {
+      return h('small', { class: 'work-id', title: item.current.workItemId }, item.current.workItemId)
     }
     function card(item: Item) {
       const key = item.current.workItemId
@@ -143,30 +198,96 @@ export const WorkBoard = defineComponent({
           h('span', { class: 'ds-card-key' }, item.displayKey + ' · ' + item.priority),
           h('div', { class: 'ds-card-actions' }, [iconButton('more', copy.openDetails(item.displayKey), show, false, 'ds-icon-button')]),
         ]),
+        identity(item),
         h('small', { title: item.ticket.workflowVersionId }, copy.workflowVersion(item.ticket.workflowVersionId.slice(-8))),
         h('button', { class: 'ds-card-title', onClick: show }, item.title),
         density.value === 'summary' || entry ? [h('p', item.summary), ...next(item)]
-          : h('p', { class: 'ds-card-note' }, [h('span', item.waitingReason || item.summary)]),
+          : h('p', { class: 'ds-card-note', title: copy.next(item.nextStep) }, [h('span', copy.next(item.nextStep))]),
+        density.value !== 'summary' && !entry && (item.waitingReason || item.waitingFor) &&
+          h('small', copy.waiting(item.waitingFor || item.waitingReason || copy.unspecified)),
         h('footer', { class: 'ds-card-meta' }, [
           h('div', { class: 'ds-card-status' }, [state(item), ...alerts(item)]),
-          h('span', item.assignee || copy.unassigned), h('time', { datetime: item.updatedAt }, time(item.updatedAt)),
+          h('span', item.assignee || copy.unassigned), dwell(item),
         ]),
-        h('div', { class: 'row work-actions' }, [
-          density.value === 'onDemand' && h('button', { 'aria-expanded': !!entry,
-            onClick: () => open(key, true, item) }, entry ? copy.collapse : copy.expand),
-          movable && button(copy.transition, () => open(key, false, item, item.nextSteps[0].targetNodeId)),
+        itemActions(item, entry, movable), inlineContent(entry),
+      ])
+    }
+    function itemActions(item: Item, entry: Entry | undefined, movable: boolean) {
+      const key = item.current.workItemId
+      return h('div', { class: 'row work-actions' }, [
+        (density.value === 'onDemand' || !!entry) && h('button', { 'aria-expanded': !!entry,
+          onClick: () => open(key, true, item) }, entry ? copy.collapse : copy.expand),
+        movable && button(copy.transition, () => open(key, false, item, item.nextSteps[0].targetNodeId)),
+      ])
+    }
+    function inlineContent(entry?: Entry) {
+      if (!entry) return
+      if (!entry.item) return h('p', { role: 'status' }, copy.reading)
+      const item = entry.item
+      return h('div', { class: 'stack', onInput: () => { entry.dirty = true } }, [
+        dependencies(editorContext, item), ...evidence(item, 'runs'), ...evidence(item, 'results'),
+        entry.edit?.controls(), button(copy.ticket, () => editorContext.go('tickets', undefined, item.ticket.ticketId)),
+      ])
+    }
+    function listRow(card: Item) {
+      const key = card.current.workItemId
+      const column = lanes.value.get(key)!
+      const entry = expanded.get(key)
+      const item = entry?.item ?? card
+      const waiting = item.waitingFor || item.waitingReason
+      const cells: VNodeChild[] = [
+        [
+          h('small', item.displayKey + ' · ' + item.priority),
+          h('button', { type: 'button', class: 'work-title', onClick: () => open(key, false, item) }, item.title),
+          identity(item),
+          (density.value === 'summary' || entry) && h('p', item.summary),
+        ],
+        [
+          column.name,
+          h('small', { class: 'work-id' }, column.nodeId),
+          h('small', { title: item.ticket.workflowVersionId }, column.legacy
+            ? copy.legacy(item.ticket.workflowVersionId) : copy.workflowVersion(item.ticket.workflowVersionId.slice(-8))),
+        ],
+        h('div', { class: 'row' }, [state(item), ...alerts(item)]),
+        item.assignee || copy.unassigned,
+        [item.nextStep, waiting && h('small', { class: 'work-wait' }, copy.waiting(waiting))],
+        dwell(item),
+        itemActions(item, entry, !entry && actions(item, ctx.workspace.roles).includes('transition')),
+      ]
+      return h('tbody', { key }, [
+        h('tr', cells.map((cell, i) => h('td', [
+          h('small', { class: 'work-label', 'aria-hidden': true }, copy.columns[i]), cell,
+        ]))),
+        entry && h('tr', [h('td', { colspan: cells.length }, [inlineContent(entry)])]),
+      ])
+    }
+    function groupSection(group: ReturnType<typeof groupBoard>[number]) {
+      const { items, value, lane } = group
+      const key = grouping.value + ':' + group.key
+      const folded = collapsed.has(key)
+      const label = grouping.value === 'state' && items.length ? state(items[0]) : value || copy.unassigned
+      return h('section', { key, class: 'work-group' }, [
+        grouping.value !== 'flat' && h('h2', [
+          h('button', { type: 'button', 'aria-expanded': !folded,
+            onClick: () => { if (folded) collapsed.delete(key); else collapsed.add(key) } }, [
+            h('span', { 'aria-hidden': true }, folded ? '▸' : '▾'), label, h('small', copy.groupSize(items.length)),
+            lane && h('small', lane.processorName + ' · ' + lane.nodeId),
+            lane?.legacy && h('small', copy.legacy(list(lane.versionIds))),
+          ]),
         ]),
-        entry && (entry.item ? h('div', { class: 'stack' }, [
-          dependencies(ctx, entry.item), ...evidence(entry.item, 'runs'), ...evidence(entry.item, 'results'),
-          entry.edit?.controls(), button(copy.ticket, () => ctx.go('tickets', undefined, item.ticket.ticketId)),
-        ]) : h('p', { role: 'status' }, copy.reading)),
+        !folded && (items.length ? h('table', [
+          h('thead', [h('tr', copy.columns.map(name => h('th', { scope: 'col' }, name)))]),
+          ...items.map(listRow),
+        ]) : h('p', { class: 'ds-empty' }, copy.empty)),
       ])
     }
     function lane(column: Lane) {
       const item = drag.value
       const drop = item && column.versionIds.includes(item.ticket.workflowVersionId)
         && item.nextSteps.some(s => s.targetNodeId === column.nodeId)
-      return h('section', { class: ['ds-lane', { 'work-empty': !column.legacy && !column.count && (filter.value !== 'all' || applied.value) }],
+      return h('section', {
+        key: JSON.stringify([column.nodeId, column.versionIds]),
+        class: ['ds-lane', { 'work-empty': !column.legacy && !column.count && (filter.value !== 'all' || applied.value) }],
         'aria-label': column.name, 'data-ink': column.processor === 'ai' ? 'blue' : 'amber',
         ...drop && { 'data-drop': '', onDragover: (e: DragEvent) => e.preventDefault(), onDrop(e: DragEvent) {
           e.preventDefault()
@@ -193,15 +314,15 @@ export const WorkBoard = defineComponent({
         },
         onCancel(e: Event) { e.preventDefault(); close() },
         onKeydown(e: KeyboardEvent) { if (single && e.key === 'Escape') close() },
-      }, [h('div', { class: 'stack' }, [
+      }, [h('div', { class: 'stack', onInput: () => { entry.dirty = true } }, [
         h('div', { class: 'ds-toolbar' }, [
-          button(copy.back, close, false, entry.edit?.busy.value),
+          button(view.value === 'list' ? copy.backList : copy.back, close, false, entry.edit?.busy.value),
           viewSwitch(copy.view, modes(), mode.value, v => { mode.value = v }),
         ]),
         item ? [
           h('h2', item.displayKey + ' · ' + item.title),
           h('div', { class: 'row' }, [state(item), ...alerts(item), item.assignee || copy.unassigned,
-            button(copy.ticket, () => ctx.go('tickets', undefined, item.ticket.ticketId))]),
+            button(copy.ticket, () => editorContext.go('tickets', undefined, item.ticket.ticketId))]),
           h('small', copy.visitInfo(item.ticket.workflowVersionId, item.current.visit.nodeId, item.current.visit.sequence)),
           ...next(item), entry.edit?.content(),
         ] : h('p', { role: 'status' }, copy.reading),
@@ -217,8 +338,11 @@ export const WorkBoard = defineComponent({
       !ctx.workItemId && h('div', { class: 'stack', hidden: !!detail.value && mode.value === 'page' }, [
         toolbar(), loading.value && h('p', { role: 'status' }, copy.loading),
         board.value && [
-          !board.value.columns.some(c => c.count) && h('p', { class: 'ds-empty' }, copy.noMatches),
-          h('div', { class: 'ds-board' }, board.value.columns.map(lane)),
+          !board.value.columns.some(c => c.count) && h('div', { class: 'ds-empty', role: 'status' }, [
+            h('p', copy.noMatches), (filter.value !== 'all' || applied.value) && button(copy.clearFilters, () => query('all', true)),
+          ]),
+          view.value === 'board' ? h('div', { class: 'ds-board' }, board.value.columns.map(lane))
+            : h('div', { class: 'stack work-list' }, groups.value.map(groupSection)),
         ],
       ]),
       detail.value && dialog(detail.value),

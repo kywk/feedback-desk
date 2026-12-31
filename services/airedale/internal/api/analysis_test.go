@@ -131,7 +131,25 @@ func testPMDrafts(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, admin
 	act(404, retry)
 	// Feed synthetic worker output through the real PM decision and read paths.
 	for _, risk := range []string{"R4", ""} {
-		ticket := call(202, "POST", ws+"/tickets", reporter, "", "", object{"summary": "risk", "description": "synthetic"})["ticketId"].(string)
+		key := id()
+		body := object{"summary": "risk-" + key, "description": "synthetic"}
+		first := call(202, "POST", ws+"/tickets", reporter, key, "", body)
+		ticket := first["ticketId"].(string)
+		replay := call(202, "POST", ws+"/tickets", reporter, key, "", body)
+		if replay["ticketId"] != ticket || first["receiptId"] == nil || replay["receiptId"] != first["receiptId"] {
+			t.Fatal("E01: createTicket replay did not return the original ticket and receipt")
+		}
+		// Match the input so a duplicate with a different ticket ID also counts.
+		fixture(func() {
+			var tickets, tasks int
+			check(q.row(`SELECT count(DISTINCT t.id), count(a.id)
+ FROM reports r JOIN tickets t USING (organization_id, workspace_id, id)
+ LEFT JOIN tasks a ON a.organization_id=t.organization_id AND a.workspace_id=t.workspace_id AND a.ticket_id=t.id
+ WHERE r.organization_id=$1 AND r.workspace_id=$2 AND r.title=$3`, q.org, q.ws, body["summary"]).Scan(&tickets, &tasks))
+			if tickets != 1 || tasks != 1 {
+				t.Fatalf("E01: createTicket replay left %d tickets and %d tasks, want one each", tickets, tasks)
+			}
+		})
 		path := ws + "/tickets/" + ticket
 		task := get(path, team)["tasks"].([]any)[0].(object)["taskId"].(string)
 		raw := fmt.Sprintf(`{"kind":"defect","severity":"S4","priority":"P3","confidence":0.9,"impact":"個人","rationale":"合成","summary":"摘要","evidenceRefs":["report:%s:1"],"gaps":[],"missingTools":[],"risk":"%s","questions":[]}`, ticket, risk)

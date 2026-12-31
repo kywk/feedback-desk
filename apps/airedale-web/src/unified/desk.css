@@ -149,3 +149,16 @@ dialog.floating {
 @media (pointer: coarse) {
   .ds-card-meta .card-control { min-height: 44px }
 }
+
+.decision-split { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); align-items: start }
+.decision .ticket-link { min-height: 36px; font-size: 15px }
+@media (pointer: coarse) {
+  .decision .ticket-link { min-height: 44px }
+}
+.decision .ticket-link[aria-pressed=true] { text-decoration: underline; text-underline-offset: 4px }
+.decision .ds-facts dd { min-width: 0; overflow-wrap: anywhere }
+.decision-run { margin: 0 0 0 auto; height: 100dvh; max-height: 100dvh; width: min(100%, 560px); overflow-wrap: anywhere }
+@media (max-width: 960px) {
+  .decision-split { grid-template-columns: minmax(0, 1fr) }
+  .decision-run { margin: auto; height: auto; max-height: 90dvh }
+}

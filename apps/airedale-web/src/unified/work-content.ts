@@ -1,4 +1,6 @@
-import { h, reactive, ref } from 'vue'
+import { decisionPanel, stopEvidence } from './decision-panel.ts'
+import { kinds } from './decision-data.ts'
+import { computed, h, reactive, ref } from 'vue'
 import { badge, button, field, mark, select, time } from './controls.ts'
 import { tabList, tabPanel, type Tab } from './layout.ts'
 import { actions, writeCard, type Item, type Snapshot } from './work-data.ts'
@@ -17,7 +19,7 @@ const warnings = { stop_unconfirmed: '停止未確認', result_unknown: '結果�
 export const state = (item: Item) => badge(states[item.state])
 export const alerts = (item: Item) => item.warnings.map(w => badge(mark('alert', warnings[w], 'warning')))
 const events = { complete: '完成', return: '退回', skip: '跳關', resume: '恢復', help: '求助' }
-const labels = { answer: '回答', submit: '提交成果', pause: '暫停', takeover: '接手本卡', terminate: '終止',
+const labels = { help: '求助', return_ai: '交回 AI', answer: '回答', submit: '提交成果', pause: '暫停', takeover: '接手本卡', terminate: '終止',
   resume: '恢復', reconcile: '查核對帳', review: '檢視審查證據', transition: '移轉' }
 const decisions = { ...labels, ...events, approve: '核准', reject: '拒絕' }
 const tabs: Tab<string>[] = [
@@ -83,7 +85,9 @@ export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal
   const { item } = snapshot
   const tab = ref('work')
   const allowed = actions(item, ctx.workspace.roles)
-  const choice = ref<Item['allowedActions'][number]>()
+  const choice = ref<typeof allowed[number]>()
+  const panel = decisionPanel(ctx, signal, failed, done)
+  const help = reactive({ background: '', suggestion: '', impact: '', options: '', waiting: '' })
   const busy = ref(false)
   const form = reactive({ text: '', changes: '', tests: '', evidence: '', step: '' })
   const steps = item.nextSteps.map((s, i) => ({ value: String(i), label: events[s.event] + ' → ' + s.targetNodeId }))
@@ -99,6 +103,9 @@ export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal
     const base = { ticket: item.ticket, expected: item.current }
     try {
       const body = action === 'transition' ? { ...base, transition: item.nextSteps[Number(form.step)], reason: text }
+        : action === 'help' ? { ...base, action: 'help' as const, help: { question: text, background: help.background.trim(),
+          suggestion: help.suggestion.trim(), impact: help.impact.trim(), waitingItemIds: identifiers(help.waiting),
+          options: [...new Set(help.options.split('\n').map(x => x.trim()).filter(Boolean))], evidenceIds: identifiers(form.evidence) } }
         : action === 'submit' ? { ...base, action, result: { summary: text, changes: form.changes.trim() || undefined,
           tests: form.tests.trim() || undefined, evidenceIds: identifiers(form.evidence) } } as const
         : action === 'answer' ? { ...base, action, answer: text } as const : { ...base, action, reason: text } as const
@@ -108,17 +115,32 @@ export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal
   }
   function controls() {
     const a = choice.value
-    if (!a) return h('div', { class: 'row' }, allowed.map(action => button(labels[action], () => {
-      if (action === 'review') ctx.go('reviews', undefined, item.ticket.ticketId)
-      else choice.value = action
-    })))
+    if (!a) return h('div', { class: 'stack' }, [
+      !panel.selected.value && stopEvidence(item.detail?.stops ?? []),
+      ctx.workspace.roles.some(r => r === 'developer' || r === 'reviewer') && item.detail?.pendingDecisions?.map(d =>
+        button(kinds[d.kind] + ' · ' + d.ref.decisionId, () => panel.open(item.ticket.ticketId, d), false, panel.saving.value)),
+      panel.render(),
+      !panel.selected.value && h('div', { class: 'row' }, allowed.map(action => button(labels[action], () => {
+        if (action === 'review') ctx.go('reviews', undefined, item.ticket.ticketId)
+        else choice.value = action
+      }))),
+    ])
     return h('fieldset', { class: 'stack', disabled: busy.value }, [
       h('strong', labels[a]),
       a === 'transition' && select('移轉事件與目標', form.step, [{ value: '', label: '選擇合法下一步' }, ...steps], v => { form.step = v }),
       a === 'takeover' && h('p', '接手本卡並阻擋受影響的相依項目。整單接手請至原單。'),
       a === 'transition' && item.nextSteps[Number(form.step)]?.event === 'skip' && form.step !== '' &&
         h('p', '跳關須額外授權並保留紀錄，不能略過必要人工核准。'),
-      field(a === 'submit' ? '內部成果摘要' : a === 'answer' ? '回答內容' : '操作理由（必填）', form.text, v => { form.text = v }, true),
+      a === 'help' && [
+        field('求助背景', help.background, v => { help.background = v }, true),
+        field('可選方案（每行一項）', help.options, v => { help.options = v }, true),
+        field('建議', help.suggestion, v => { help.suggestion = v }),
+        field('影響', help.impact, v => { help.impact = v }),
+        field('證據 ID（逗號分隔）', form.evidence, v => { form.evidence = v }),
+        field('等待項目 ID（逗號分隔）', help.waiting, v => { help.waiting = v }),
+      ],
+      a === 'return_ai' && h('p', '確認停止、容量釋放與副作用對帳後，依最新輸入交回 AI。'),
+      field(a === 'help' ? '求助問題' : a === 'submit' ? '內部成果摘要' : a === 'answer' ? '回答內容' : '操作理由（必填）', form.text, v => { form.text = v }, true),
       a === 'submit' && [
         field('修改內容', form.changes, v => { form.changes = v }, true),
         field('測試結果', form.tests, v => { form.tests = v }, true),
@@ -127,8 +149,10 @@ export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal
       ],
       h('div', { class: 'row' }, [button('取消', () => {
         choice.value = undefined
+        help.background = help.suggestion = help.impact = help.options = help.waiting = ''
         form.text = form.changes = form.tests = form.evidence = form.step = ''
-      }), button('確認' + labels[a], confirm, true, !form.text.trim() || (a === 'transition' && !form.step))]),
+      }), button('確認' + labels[a], confirm, true, !form.text.trim() ||
+        a === 'help' && (!help.background.trim() || !help.suggestion.trim() || !help.impact.trim()) || (a === 'transition' && !form.step))]),
     ])
   }
   function content() {
@@ -142,5 +166,5 @@ export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal
       ]), controls(),
     ]
   }
-  return { busy, controls, content }
+  return { busy: computed(() => busy.value || panel.saving.value), controls, content }
 }

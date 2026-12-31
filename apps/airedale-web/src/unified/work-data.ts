@@ -6,7 +6,7 @@ export type Board = Schema['WorkItemBoard']
 export type Snapshot = { item: Item; etag: string }
 type Binding = Schema['TicketWorkflow']
 type Ticket = Schema['TicketDetail']
-type Command = Schema['WorkItemAction'] | Schema['TransitionWorkItem']
+type Command = Schema['WorkItemDecisionAction'] | Schema['WorkItemAction'] | Schema['TransitionWorkItem']
 
 export function workflow(t: Ticket): Binding {
   const { ticketId, workflowVersionId, round, inputRevision, sourceRevision, controlVersion } = t
@@ -19,18 +19,29 @@ export function sameTicket(a: Binding, b: Binding) {
     && a.inputRevision === b.inputRevision && a.sourceRevision === b.sourceRevision && a.controlVersion === b.controlVersion
 }
 
-function sameCard(a: Item, b: Item) {
-  const x = a.current, y = b.current
-  return sameTicket(a.ticket, b.ticket) && x.workItemId === y.workItemId && x.visit.visitId === y.visit.visitId
-    && x.visit.nodeId === y.visit.nodeId && x.visit.sequence === y.visit.sequence
+export function sameVersion(x: Item['current'], y: Item['current']) {
+  return x.workItemId === y.workItemId && x.visit.visitId === y.visit.visitId
+    && x.visit.nodeId === y.visit.nodeId && x.visit.sequence === y.visit.sequence && x.visit.enteredAt === y.visit.enteredAt
     && x.controlVersion === y.controlVersion && x.inputRevision === y.inputRevision
 }
 
-export function actions(item: Item, roles: Schema['Workspace']['roles']) {
-  const uncertain = ['stopping', 'reconciliation_required'].includes(item.state)
+export function incomplete(s: Schema['StopCheck']) {
+  return s.state !== 'stopped' || !s.stopReceiptId || !s.releaseReceiptId || !s.reconciliationId
+}
+
+export function uncertain(item: Item) {
+  return ['stopping', 'reconciliation_required'].includes(item.state)
     || item.warnings.some(w => w === 'stop_unconfirmed' || w === 'result_unknown')
-  return item.allowedActions.filter(a => {
-    if (uncertain && a !== 'reconcile') return false
+    || !!item.detail?.stops?.some(incomplete) || !!item.detail?.pendingDecisions?.some(d => d.state === 'checking')
+}
+
+export function actions(item: Item, roles: Schema['Workspace']['roles']) {
+  const blocked = uncertain(item)
+  const allowed: (Item['allowedActions'][number] | 'help' | 'return_ai')[] = [...item.allowedActions]
+  for (const a of item.decisionActions ?? []) if (a === 'help' || a === 'return_ai') allowed.push(a)
+  return allowed.filter(a => {
+    if (item.detail?.pendingDecisions?.length && ['answer', 'takeover', 'resume', 'return_ai', 'reconcile'].includes(a)) return false
+    if (blocked && a !== 'reconcile') return false
     if (a === 'review') return roles.includes('reviewer')
     if (!roles.includes('developer')) return false
     if (a === 'transition') return item.state !== 'agent_running' && item.nextSteps.length > 0
@@ -45,7 +56,10 @@ export async function readCard(ctx: PageContext, key: string, signal: AbortSigna
   signal.throwIfAborted()
   if (item.workspaceId !== ctx.workspace.workspaceId || item.current.workItemId !== key ||
       (card && item.ticket.ticketId !== card.ticket.ticketId)) throw new ApiError(403)
-  if (card && !sameCard(item, card)) throw new ApiError(412)
+  if (card && (!sameTicket(item.ticket, card.ticket) || !sameVersion(item.current, card.current))) throw new ApiError(412)
+  for (const d of item.detail?.pendingDecisions ?? []) {
+    if (d.workspaceId !== item.workspaceId || d.current.workItemId !== key) throw new ApiError(403)
+  }
   for (const join of item.detail?.joins ?? []) {
     if (join.completedIds.some(key => !join.memberIds.includes(key))) throw new ApiError(403)
   }
@@ -100,7 +114,7 @@ export async function writeCard(ctx: PageContext, snapshot: Snapshot, body: Comm
   if (etag !== snapshot.etag) throw new ApiError(412)
   const allowed = actions(item, ctx.workspace.roles)
   const move = 'transition' in body
-  if (!allowed.includes(move ? 'transition' : body.action)) throw new ApiError(403)
+  if (!allowed.some(a => a === (move ? 'transition' : body.action))) throw new ApiError(403)
   if (move && (!body.reason.trim() || !item.nextSteps.some(s =>
     s.event === body.transition.event && s.targetNodeId === body.transition.targetNodeId))) throw new ApiError(409)
   const path = '/work-items/' + key + (move ? '/transitions' : '/actions')

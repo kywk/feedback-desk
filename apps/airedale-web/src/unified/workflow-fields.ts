@@ -1,3 +1,4 @@
+import { policyFields } from './decision-fields.ts'
 import { h, type VNodeChild } from 'vue'
 import { button, field, select } from './controls.ts'
 import { tabList, tabPanel, type Tab } from './layout.ts'
@@ -85,7 +86,7 @@ function stageFields(node: Extract<Node, { kind: 'stage' }>, tab: string, humans
     }),
     p.type === 'human' ? [
       field('人工角色', p.role, v => { p.role = v }),
-      toggle('需人工核准', p.approvalRequired, v => { p.approvalRequired = v }),
+      ...policyFields(p),
     ] : [
       lines('AI 角色', p.roles, v => { p.roles = v }),
       lines('技能版本 ID', p.skillVersionIds, v => { p.skillVersionIds = v }),

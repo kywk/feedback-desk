@@ -1,3 +1,4 @@
+import { copy } from '../locales/sdlc-work.ts'
 import { ApiError, id, type Schema, type WorkspaceRequest } from './api.ts'
 import type { PageContext } from './views.ts'
 
@@ -137,9 +138,9 @@ export function currentResults(cards: Snapshot[], binding: Binding) {
 
 export function failure(error: unknown) {
   if (error instanceof ApiError) {
-    if ([401, 403, 404].includes(error.status)) return '權限已變更或資料無法存取，已清除內容。'
-    if ([409, 412, 428].includes(error.status)) return '版本或狀態已變更，請重新讀取後再確認。'
-    if ([400, 422].includes(error.status)) return '請核對欄位及識別碼後再操作。'
+    if ([401, 403, 404].includes(error.status)) return copy.accessChanged
+    if ([409, 412, 428].includes(error.status)) return copy.versionChanged
+    if ([400, 422].includes(error.status)) return copy.checkFields
   }
-  return '無法確認結果，請先核對最新狀態及操作收據，勿重複送出。'
+  return copy.uncertain
 }

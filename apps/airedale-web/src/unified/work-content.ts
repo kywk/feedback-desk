@@ -1,3 +1,5 @@
+import { list, numbers } from '../locale.ts'
+import { copy, workEvents as events, warnings, actions as labels } from '../locales/sdlc-work.ts'
 import { useClaim } from './agent-claim.ts'
 import { decisionPanel, stopEvidence } from './decision-panel.ts'
 import { kinds } from './decision-data.ts'
@@ -8,70 +10,67 @@ import { actions, writeCard, type Item, type Snapshot } from './work-data.ts'
 import { id, type Schema } from './api.ts'
 import type { PageContext } from './views.ts'
 
+const number = numbers()
 const states = {
-  waiting_agent: mark('clock', '等待 Agent'), agent_running: mark('spark', 'Agent 執行中', 'info'),
-  waiting_human: mark('person', '等待人工處理'), human_running: mark('person', '人工處理中', 'info'),
-  waiting_approval: mark('review', '等待核准', 'warning'), waiting_dependency: mark('link', '等待相依任務'),
-  paused: mark('clock', '已暫停'), failed: mark('alert', '失敗', 'danger'), completed: mark('check', '已完成', 'success'),
-  stopping: mark('clock', '停止中', 'warning'), reconciliation_required: mark('alert', '待對帳', 'warning'),
-  needs_help: mark('alert', '有問題待確認', 'warning'),
+  waiting_agent: mark('clock', () => copy.waitingAgent), agent_running: mark('spark', () => copy.agentRunning, 'info'),
+  waiting_human: mark('person', () => copy.waitingHuman), human_running: mark('person', () => copy.humanRunning, 'info'),
+  waiting_approval: mark('review', () => copy.waitingApproval, 'warning'), waiting_dependency: mark('link', () => copy.waitingDependency),
+  paused: mark('clock', () => copy.paused), failed: mark('alert', () => copy.failed, 'danger'), completed: mark('check', () => copy.completed, 'success'),
+  stopping: mark('clock', () => copy.stopping, 'warning'), reconciliation_required: mark('alert', () => copy.reconciling, 'warning'),
+  needs_help: mark('alert', () => copy.question, 'warning'),
 }
-const warnings = { stop_unconfirmed: '停止未確認', result_unknown: '結果待查', overdue: '逾期', blocked: '已封鎖', needs_help: '需要協助' }
 export const state = (item: Item) => badge(states[item.state])
 export const alerts = (item: Item) => item.warnings.map(w => badge(mark('alert', warnings[w], 'warning')))
-const events = { complete: '完成', return: '退回', skip: '跳關', resume: '恢復', help: '求助' }
-const labels = { help: '求助', return_ai: '交回 AI', answer: '回答', submit: '提交成果', pause: '暫停', takeover: '接手本卡', terminate: '終止',
-  resume: '恢復', reconcile: '查核對帳', review: '檢視審查證據', transition: '移轉' }
-const decisions = { ...labels, ...events, approve: '核准', reject: '拒絕' }
-const tabs: Tab<string>[] = [
-  { key: 'work', label: '工作內容', icon: 'list' }, { key: 'results', label: '成果與決策', icon: 'review' },
-  { key: 'runs', label: '執行紀錄', icon: 'clock' }, { key: 'delivery', label: '開發與交付', icon: 'check' },
+const decisions = () => ({ ...labels, ...events, approve: copy.approve, reject: copy.reject })
+const tabs = (): Tab<string>[] => [
+  { key: 'work', label: copy.work, icon: 'list' }, { key: 'results', label: copy.results, icon: 'review' },
+  { key: 'runs', label: copy.runs, icon: 'clock' }, { key: 'delivery', label: copy.delivery, icon: 'check' },
   { key: 'context', label: 'Context', icon: 'link' },
 ]
-function version(v: Schema['ResultVersion']) { return v.resultId + ' · v' + v.revision }
+function version(v: Schema['ResultVersion']) { return v.resultId + ' · v' + number(v.revision) }
 
 export function evidence(item: Item, section: string) {
   const d = item.detail
-  if (!d) return [h('p', '目前無可見的詳細證據。')]
+  if (!d) return [h('p', copy.noEvidence)]
   const entries = () => {
     switch (section) {
-      case 'work': return [h('h3', '需求'), h('p', d.requirements), h('h3', '驗收條件'), h('p', d.acceptanceCriteria)]
+      case 'work': return [h('h3', copy.requirements), h('p', d.requirements), h('h3', copy.criteria), h('p', d.acceptanceCriteria)]
       case 'results': return [
         ...d.results.map(r => h('div', { class: 'ds-group' }, [
-          h('strong', (r.valid ? '有效成果 ' : '已失效 ') + version(r.version)),
-          h('p', r.result.summary), h('small', '作者 ' + r.authorId + ' · ' + time(r.submittedAt)),
-          h('p', '執行 ' + r.runId + ' · 造訪 ' + r.current.visit.visitId),
-          !!r.result.evidenceIds?.length && h('p', '證據 ' + r.result.evidenceIds.join('、')),
+          h('strong', (r.valid ? copy.validResult : copy.invalidResult)(version(r.version))),
+          h('p', r.result.summary), h('small', copy.author(r.authorId) + ' · ' + time(r.submittedAt)),
+          h('p', copy.run(r.runId, r.current.visit.visitId)),
+          !!r.result.evidenceIds?.length && h('p', copy.evidence(list(r.result.evidenceIds))),
         ])),
         ...d.decisions.map(x => h('div', { class: 'ds-group' }, [
-          h('strong', decisions[x.action] + ' · ' + time(x.at)), h('p', x.reason),
-          h('small', '造訪 ' + x.visitId + (x.version ? ' · ' + version(x.version) : '')),
+          h('strong', decisions()[x.action] + ' · ' + time(x.at)), h('p', x.reason),
+          h('small', copy.visit(x.visitId) + (x.version ? ' · ' + version(x.version) : '')),
         ])),
       ]
       case 'delivery': return d.results.map(r => h('div', { class: 'ds-group' }, [
-        h('strong', version(r.version)), h('p', '修改 · ' + (r.result.changes || '未提供')),
-        h('p', '測試 · ' + (r.result.tests || '未提供')),
+        h('strong', version(r.version)), h('p', copy.modifications(r.result.changes || copy.missing)),
+        h('p', copy.testing(r.result.tests || copy.missing)),
       ]))
       case 'context': return d.runs.flatMap(r => r.contextSummary ? [h('strong', r.runId), h('p', r.contextSummary)] : [])
       default: return d.runs.map(r => h('div', { class: 'ds-group' }, [
-        h('strong', (r.processor === 'ai' ? 'AI' : '人工') + ' · ' + (r.actor || r.processor)),
-        h('p', '執行 ' + r.runId + ' · 造訪 ' + r.visitId),
-        h('small', time(r.startedAt) + (r.endedAt ? ' 至 ' + time(r.endedAt) : ' · 尚無結束時間')),
-        !!r.evidenceIds?.length && h('p', '證據 ' + r.evidenceIds.join('、')),
+        h('strong', (r.processor === 'ai' ? 'AI' : copy.human) + ' · ' + (r.actor || r.processor)),
+        h('p', copy.run(r.runId, r.visitId)),
+        h('small', r.endedAt ? copy.range(time(r.startedAt), time(r.endedAt)) : copy.noEnd(time(r.startedAt))),
+        !!r.evidenceIds?.length && h('p', copy.evidence(list(r.evidenceIds))),
       ]))
     }
   }
   const rows = entries()
-  return rows.length ? rows : [h('p', { class: 'ds-empty' }, '目前沒有可見紀錄。')]
+  return rows.length ? rows : [h('p', { class: 'ds-empty' }, copy.noRecords)]
 }
 
 export function dependencies(ctx: PageContext, item: Item) {
   const { mode, itemIds } = item.dependencies
   return h('div', { class: 'row' }, [
-    h('strong', !itemIds.length ? '無相依項目' : mode === 'all' ? '須全部完成' : '任一完成即可'),
+    h('strong', !itemIds.length ? copy.noDependencies : mode === 'all' ? copy.requireAll : copy.requireAny),
     ...item.detail?.joins?.map(j => h('span', [
-      (j.mode === 'all' ? '全部匯合' : '任一匯合') + ' · ' + j.joinNodeId + ' · 第 ' + j.round + ' 輪 · ' +
-        j.completedIds.length + '/' + j.memberIds.length + (j.joined ? ' 已匯合' : ' 等待匯合') + ' · ' + j.groupId,
+      (j.mode === 'all' ? copy.joinAll : copy.joinAny) + ' · ' + j.joinNodeId + ' · ' + copy.round(j.round) + ' · ' +
+        number(j.completedIds.length) + '/' + number(j.memberIds.length) + ' ' + (j.joined ? copy.joined : copy.joining) + ' · ' + j.groupId,
     ])) ?? [],
     ...itemIds.map(key => button(key, () => ctx.go('board', ctx.filter, key))),
   ])
@@ -92,9 +91,9 @@ export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal
   const help = reactive({ background: '', suggestion: '', impact: '', options: '', waiting: '' })
   const busy = ref(false)
   const form = reactive({ text: '', changes: '', tests: '', evidence: '', step: '' })
-  const steps = item.nextSteps.map((s, i) => ({ value: String(i), label: events[s.event] + ' → ' + s.targetNodeId }))
+  const steps = () => item.nextSteps.map((s, i) => ({ value: String(i), label: events[s.event] + ' → ' + s.targetNodeId }))
   if (target && allowed.includes('transition')) {
-    const matches = steps.filter(s => item.nextSteps[Number(s.value)].targetNodeId === target)
+    const matches = steps().filter(s => item.nextSteps[Number(s.value)].targetNodeId === target)
     if (matches.length) choice.value = 'transition'
     if (matches.length === 1) form.step = matches[0].value
   }
@@ -131,42 +130,42 @@ export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal
     ])
     return h('fieldset', { class: 'stack', disabled: busy.value }, [
       h('strong', labels[a]),
-      a === 'transition' && select('移轉事件與目標', form.step, [{ value: '', label: '選擇合法下一步' }, ...steps], v => { form.step = v }),
-      a === 'takeover' && h('p', '接手本卡並阻擋受影響的相依項目。整單接手請至原單。'),
+      a === 'transition' && select(copy.target, form.step, [{ value: '', label: copy.chooseStep }, ...steps()], v => { form.step = v }),
+      a === 'takeover' && h('p', copy.takeoverHint),
       a === 'transition' && item.nextSteps[Number(form.step)]?.event === 'skip' && form.step !== '' &&
-        h('p', '跳關須額外授權並保留紀錄，不能略過必要人工核准。'),
+        h('p', copy.skipHint),
       a === 'help' && [
-        field('求助背景', help.background, v => { help.background = v }, true),
-        field('可選方案（每行一項）', help.options, v => { help.options = v }, true),
-        field('建議', help.suggestion, v => { help.suggestion = v }),
-        field('影響', help.impact, v => { help.impact = v }),
-        field('證據 ID（逗號分隔）', form.evidence, v => { form.evidence = v }),
-        field('等待項目 ID（逗號分隔）', help.waiting, v => { help.waiting = v }),
+        field(copy.background, help.background, v => { help.background = v }, true),
+        field(copy.options, help.options, v => { help.options = v }, true),
+        field(copy.suggestion, help.suggestion, v => { help.suggestion = v }),
+        field(copy.impact, help.impact, v => { help.impact = v }),
+        field(copy.evidenceIds, form.evidence, v => { form.evidence = v }),
+        field(copy.waitingIds, help.waiting, v => { help.waiting = v }),
       ],
-      a === 'return_ai' && h('p', '確認停止、容量釋放與副作用對帳後，依最新輸入交回 AI。'),
-      field(a === 'help' ? '求助問題' : a === 'submit' ? '內部成果摘要' : a === 'answer' ? '回答內容' : '操作理由（必填）', form.text, v => { form.text = v }, true),
+      a === 'return_ai' && h('p', copy.returnHint),
+      field(a === 'help' ? copy.helpQuestion : a === 'submit' ? copy.internalSummary : a === 'answer' ? copy.response : copy.reason, form.text, v => { form.text = v }, true),
       a === 'submit' && [
-        field('修改內容', form.changes, v => { form.changes = v }, true),
-        field('測試結果', form.tests, v => { form.tests = v }, true),
-        field('證據 ID（逗號分隔）', form.evidence, v => { form.evidence = v }),
-        h('small', '提交後仍須另行移轉，不會自動公開或結案。'),
+        field(copy.changes, form.changes, v => { form.changes = v }, true),
+        field(copy.tests, form.tests, v => { form.tests = v }, true),
+        field(copy.evidenceIds, form.evidence, v => { form.evidence = v }),
+        h('small', copy.submitHint),
       ],
-      h('div', { class: 'row' }, [button('取消', () => {
+      h('div', { class: 'row' }, [button(copy.cancel, () => {
         choice.value = undefined
         help.background = help.suggestion = help.impact = help.options = help.waiting = ''
         form.text = form.changes = form.tests = form.evidence = form.step = ''
-      }), button('確認' + labels[a], confirm, true, !form.text.trim() ||
+      }), button(copy.confirm[a], confirm, true, !form.text.trim() ||
         a === 'help' && (!help.background.trim() || !help.suggestion.trim() || !help.impact.trim()) || (a === 'transition' && !form.step))]),
     ])
   }
   function content() {
     const key = 'item-' + item.current.workItemId
     return [
-      tabList(key, '工作項目詳情', tabs, tab.value, v => { tab.value = v }),
+      tabList(key, copy.itemDetails, tabs(), tab.value, v => { tab.value = v }),
       tabPanel(key, tab.value, [
         tab.value === 'work' && [h('p', item.summary), dependencies(ctx, item)],
         ...evidence(item, tab.value),
-        tab.value === 'delivery' && button('查看原單交付進度', () => ctx.go('tickets', undefined, item.ticket.ticketId)),
+        tab.value === 'delivery' && button(copy.ticketProgress, () => ctx.go('tickets', undefined, item.ticket.ticketId)),
       ]), controls(),
     ]
   }

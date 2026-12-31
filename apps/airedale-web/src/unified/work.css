@@ -8,3 +8,22 @@
 @media (max-width: 752px) {
   .work-empty { display: none }
 }
+
+.delivery-overview { container-type: inline-size }
+.delivery-overview table { width: 100%; table-layout: fixed; border-collapse: collapse }
+.delivery-overview :is(th, td) {
+  padding: 8px;
+  text-align: start;
+  vertical-align: top;
+  border-bottom: 1px solid var(--ds-line);
+}
+.delivery-overview button { white-space: normal; height: auto; overflow-wrap: anywhere; max-width: 100% }
+.delivery-overview tr:has([aria-pressed=true]) { background: var(--color-brand-subtle) }
+.delivery-label { display: none }
+@container (max-width: 760px) {
+  .delivery-overview :is(table, tbody, tr, td) { display: block }
+  .delivery-overview thead { position: absolute; clip-path: inset(50%); width: 1px; overflow: hidden }
+  .delivery-overview td { border: 0 }
+  .delivery-overview tr { border-bottom: 1px solid var(--ds-line) }
+  .delivery-label { display: block; margin-bottom: 4px }
+}

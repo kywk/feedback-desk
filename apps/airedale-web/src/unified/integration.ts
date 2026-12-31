@@ -6,6 +6,7 @@ import { list } from './sources-data.ts'
 import { actions, connectionForm, grantForm, kinds, modes, repositoryForm, repoModes } from './integration-forms.ts'
 import './integration.css'
 import { checks, copy, reasons, results } from '../locales/integration.ts'
+import { text as engineering } from '../locales/delivery.ts'
 import { common } from '../locales/common.ts'
 import { list as words, note } from '../locale.ts'
 
@@ -210,6 +211,9 @@ export const Integration = defineComponent({
           ...repos.map(r => h('article', { key: r.repositoryId }, [
             h('strong', r.config.name + ' · ' + repoModes[r.config.mode]),
             h('p', copy.base(r.config.baseBranch, r.ruleVersion)),
+            h('p', engineering.repositoryId + ' · ' + r.repositoryId),
+            h('p', engineering.policy + ' · ' + (r.config.engineering ?
+              words(r.config.engineering.environments.map(e => engineering[e.tier] + ' · ' + engineering[e.gate])) : common.disabled)),
             r.config.mode === 'remote' && !access.some(g => g.grantId === r.config.grantId && !g.revokedAt) &&
               h('p', { class: 'notice' }, copy.grantLost),
             h('p', r.config.purpose), button(copy.editRepository, () => repository(r.repositoryId)),

@@ -11148,6 +11148,540 @@ paths:
       x-idempotency: operation-key
       x-callers:
         - receiver-admin
+  /api/v1/workspaces/{workspaceId}/workflow/draft:
+    get:
+      operationId: readWorkflowDraft
+      summary: 讀取工作區草稿與生效版本
+      description: 未編輯時提供可儲存的空草稿及初始 ETag。
+      x-status: planned
+      x-wave: S3
+      x-acceptance: [D01, D03]
+      x-access: human-workspace-admin
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowDraft"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+    put:
+      operationId: saveWorkflowDraft
+      summary: 儲存正規化草稿
+      description: 圖形與 YAML 共用定義。遞增草稿修訂並使舊驗證失效，回傳新草稿 ETag。
+      x-status: planned
+      x-wave: S3
+      x-acceptance: [D01, D03]
+      x-access: human-workspace-admin
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readWorkflowDraft
+      x-event: workflow.draft_saved
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SaveWorkflowDraft"
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SavedWorkflowDraft"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/workflow/validation:
+    post:
+      operationId: validateWorkflowDraft
+      summary: 驗證指定草稿
+      description: 核對入口、可達性、合法終點、有界退修、優先序、條件、技能與規範資格、人工替代與例外出口。純人工不要求 Agent。失敗只回診斷與收據，不發驗證識別。
+      x-status: planned
+      x-wave: S3
+      x-acceptance: [D01, D03]
+      x-access: human-workspace-admin
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readWorkflowDraft
+      x-event: workflow.validated
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ValidateWorkflowDraft"
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowValidation"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/workflow/versions:
+    post:
+      operationId: publishWorkflowVersion
+      summary: 發布已驗證的同版草稿
+      description: 核對驗證識別、草稿修訂與內容，重驗資格。建立不可變快照並原子切換唯一生效指標，僅新單採用。
+      x-status: planned
+      x-wave: S3
+      x-acceptance: [D01, D03]
+      x-access: human-workspace-admin
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readWorkflowDraft
+      x-event: workflow.published
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishWorkflowVersion"
+      responses:
+        "201":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PublishedWorkflowVersion"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/workflow-preview:
+    post:
+      operationId: previewWorkflowTransfer
+      summary: 預覽工單移轉影響
+      description: 管理員另須原單操作權。預覽綁主體、原單、來源及目標流程、所有受影響造訪和版本，不更動工作項目。
+      x-status: planned
+      x-wave: S3
+      x-acceptance: [D01, D03]
+      x-access: human-workspace-admin-and-ticket-operator
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readTicket
+      x-event: workflow.transfer_previewed
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PreviewWorkflowTransfer"
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowTransferPreview"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/workflow-transfer:
+    post:
+      operationId: transferTicketWorkflow
+      summary: 套用工單移轉預覽
+      description: 管理員另須原單操作權。核對預覽識別、版本、期限與完整影響範圍，過期回 412。未完成停止對帳回 409。原子更新綁定、失效核准並建立新造訪。
+      x-status: planned
+      x-wave: S3
+      x-acceptance: [D01, D03]
+      x-access: human-workspace-admin-and-ticket-operator
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readTicket
+      x-event: workflow.transferred
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransferTicketWorkflow"
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkflowTransferResult"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/board:
+    get:
+      operationId: readBoard
+      summary: 讀取授權看板
+      description: 逐單重驗來源後才篩選及計數。相同節點及處理者類型可共欄，舊欄保留至清空。控制節點不占欄。
+      x-status: planned
+      x-wave: S2
+      x-acceptance: [D01, D02, D03]
+      x-access: workspace-member-filtered
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - name: filter
+          in: query
+          schema: { type: string, enum: [all, mine, exception], default: all }
+        - name: search
+          in: query
+          schema: { type: string, pattern: '\S', maxLength: 200 }
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkItemBoard"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/work-items/{id}:
+    get:
+      operationId: readWorkItem
+      summary: 讀取工作項目與造訪
+      description: 重驗原單與相依資源後裁切內容及動作。ETag 綁本卡及工單控制與輸入，不因無關卡異動失效。
+      x-status: planned
+      x-wave: S2
+      x-acceptance: [D01, D02]
+      x-access: workspace-member-filtered
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/workItemId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkItem"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/work-items:
+    post:
+      operationId: createWorkItem
+      summary: 建立工作項目與首次造訪
+      description: 須具原單操作權。沿用工單固定版本與合法入口，核對同單前置項目並拒絕循環。同單同階段可有多卡。
+      x-status: planned
+      x-wave: S2
+      x-acceptance: [D01, D02]
+      x-access: human-developer
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readTicket
+      x-event: work_item.created
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/ticketId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateWorkItem"
+      responses:
+        "201":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkItemResult"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/work-items/{id}/transitions:
+    post:
+      operationId: transitionWorkItem
+      summary: 移轉工作項目
+      description: 須具原單及卡片操作權。重驗雙層版本、造訪、合法目標、相依、成果及核准，跳關另驗權限並留痕。不得跳過必要人工核准。在途先停止對帳，非法移轉回 409。退回另建造訪。
+      x-status: planned
+      x-wave: S2
+      x-acceptance: [D01, D02]
+      x-access: human-developer
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readWorkItem
+      x-event: work_item.transitioned
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/workItemId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TransitionWorkItem"
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WorkItemResult"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
 components:
   securitySchemes:
     receiverMaintenance:
@@ -11169,6 +11703,11 @@ components:
       in: header
       name: X-Signature
   parameters:
+    workItemId:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/SdlcId' }
     providerId:
       name: providerId
       in: path
@@ -11660,6 +12199,468 @@ components:
           schema:
             $ref: "#/components/schemas/AnalysisPolicyView"
   schemas:
+    SdlcId:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-7[0-9a-fA-F]{3}-[89aAbB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$'
+    SdlcRevision:
+      type: integer
+      minimum: 1
+    WorkflowNodeId:
+      type: string
+      pattern: '^[A-Za-z][A-Za-z0-9_-]{0,63}$'
+    WorkflowCondition:
+      description: 僅允許具型別比較、集合、成果檢查與邏輯組合，禁止執行程式。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [field, operator, value]
+          properties:
+            field: { type: string, enum: [priority, result, sourceKind, reason] }
+            operator: { const: equals }
+            value: { type: string, pattern: '\S' }
+        - type: object
+          additionalProperties: false
+          required: [field, operator, values]
+          properties:
+            field: { type: string, enum: [priority, result, sourceKind, reason] }
+            operator: { const: in }
+            values: { type: array, minItems: 1, uniqueItems: true, items: { type: string, pattern: '\S' } }
+        - type: object
+          additionalProperties: false
+          required: [artifact]
+          properties:
+            artifact: { type: string, pattern: '\S' }
+        - type: object
+          additionalProperties: false
+          required: [operator, conditions]
+          properties:
+            operator: { type: string, enum: [and, or] }
+            conditions:
+              type: array
+              minItems: 1
+              items: { $ref: '#/components/schemas/WorkflowCondition' }
+    WorkflowProcessor:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, role, approvalRequired]
+          properties:
+            type: { const: human }
+            role: { type: string, pattern: '\S' }
+            approvalRequired: { type: boolean }
+        - type: object
+          additionalProperties: false
+          required: [type, roles, skillVersionIds, manualNodeId, exceptionNodeId]
+          properties:
+            type: { const: ai }
+            roles: { type: array, minItems: 1, uniqueItems: true, items: { type: string, pattern: '\S' } }
+            skillVersionIds: { $ref: '#/components/schemas/SdlcIds' }
+            manualNodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+            exceptionNodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+    SdlcIds:
+      type: array
+      uniqueItems: true
+      items: { $ref: '#/components/schemas/SdlcId' }
+    WorkflowNode:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [nodeId, name, kind, processor, inputs, outputs, ruleVersionIds]
+          properties:
+            nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+            name: { type: string, pattern: '\S' }
+            kind: { const: stage }
+            processor: { $ref: '#/components/schemas/WorkflowProcessor' }
+            inputs: { type: array, uniqueItems: true, items: { type: string, pattern: '\S' } }
+            outputs: { type: array, uniqueItems: true, items: { type: string, pattern: '\S' } }
+            completion: { $ref: '#/components/schemas/WorkflowCondition' }
+            ruleVersionIds: { $ref: '#/components/schemas/SdlcIds' }
+        - type: object
+          additionalProperties: false
+          required: [nodeId, kind]
+          properties:
+            nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+            kind: { type: string, enum: [branch, fork, join_all, join_any, end] }
+    WorkflowEdge:
+      type: object
+      additionalProperties: false
+      required: [from, to, event, priority]
+      properties:
+        from: { $ref: '#/components/schemas/WorkflowNodeId' }
+        to: { $ref: '#/components/schemas/WorkflowNodeId' }
+        event: { type: string, enum: [complete, approve, return, skip, help, failure, timeout, resume] }
+        priority: { type: integer, minimum: 0 }
+        condition: { $ref: '#/components/schemas/WorkflowCondition' }
+        maxVisits: { $ref: '#/components/schemas/SdlcRevision' }
+      if:
+        properties: { event: { const: return } }
+      then:
+        required: [maxVisits]
+    WorkflowDefinition:
+      type: object
+      additionalProperties: false
+      required: [nodes, edges]
+      properties:
+        entryNodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+        nodes:
+          description: 陣列順序決定業務列表順序。空白草稿可缺入口，發布前必須通過圖形檢查。
+          type: array
+          items: { $ref: '#/components/schemas/WorkflowNode' }
+        edges:
+          type: array
+          items: { $ref: '#/components/schemas/WorkflowEdge' }
+    WorkflowDraft:
+      type: object
+      additionalProperties: false
+      required: [workspaceId, workflowId, draftRevision, definition]
+      properties:
+        workspaceId: { $ref: '#/components/schemas/SdlcId' }
+        workflowId: { $ref: '#/components/schemas/SdlcId' }
+        activeVersionId: { $ref: '#/components/schemas/SdlcId' }
+        draftRevision: { $ref: '#/components/schemas/SdlcRevision' }
+        definition: { $ref: '#/components/schemas/WorkflowDefinition' }
+    SaveWorkflowDraft:
+      type: object
+      additionalProperties: false
+      required: [draftRevision, definition]
+      properties:
+        draftRevision: { $ref: '#/components/schemas/SdlcRevision' }
+        definition: { $ref: '#/components/schemas/WorkflowDefinition' }
+    SdlcReceipt:
+      description: 同一交易提交狀態、稽核、收據及內部事件。重驗授權後，依主體、工作區、操作與目標查鍵。同內容及預期版本重播原收據，不再發事件。異內容回 409，缺前置條件回 428，版本過期回 412。結果不明先對帳。
+      type: object
+      additionalProperties: false
+      required: [operationId, receiptId, eventId, state]
+      properties:
+        operationId: { $ref: '#/components/schemas/SdlcId' }
+        receiptId: { $ref: '#/components/schemas/SdlcId' }
+        eventId: { $ref: '#/components/schemas/SdlcId' }
+        state: { const: recorded }
+    SavedWorkflowDraft:
+      type: object
+      additionalProperties: false
+      required: [draft, receipt]
+      properties:
+        draft: { $ref: '#/components/schemas/WorkflowDraft' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    ValidateWorkflowDraft:
+      type: object
+      additionalProperties: false
+      required: [draftRevision]
+      properties:
+        draftRevision: { $ref: '#/components/schemas/SdlcRevision' }
+    WorkflowValidation:
+      type: object
+      additionalProperties: false
+      required: [draftRevision, valid, diagnostics, receipt]
+      properties:
+        draftRevision: { $ref: '#/components/schemas/SdlcRevision' }
+        validationId: { $ref: '#/components/schemas/SdlcId' }
+        valid: { type: boolean }
+        diagnostics:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, pointer, message]
+            properties:
+              code: { type: string, enum: [entry, unreachable, unbounded, terminal, conflict, condition, missing_agent, missing_skill, revoked_rule, missing_manual, missing_exception] }
+              pointer: { type: string, format: json-pointer }
+              message: { type: string, pattern: '\S' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+      if:
+        properties: { valid: { const: true } }
+      then:
+        required: [validationId]
+        properties: { diagnostics: { maxItems: 0 } }
+      else:
+        not: { required: [validationId] }
+        properties: { diagnostics: { minItems: 1 } }
+    PublishWorkflowVersion:
+      type: object
+      additionalProperties: false
+      required: [draftRevision, validationId]
+      properties:
+        draftRevision: { $ref: '#/components/schemas/SdlcRevision' }
+        validationId: { $ref: '#/components/schemas/SdlcId' }
+    PublishedWorkflowVersion:
+      type: object
+      additionalProperties: false
+      required: [workspaceId, workflowId, workflowVersionId, version, draftRevision, validationId, definition, publishedAt, receipt]
+      properties:
+        workspaceId: { $ref: '#/components/schemas/SdlcId' }
+        workflowId: { $ref: '#/components/schemas/SdlcId' }
+        workflowVersionId: { $ref: '#/components/schemas/SdlcId' }
+        version: { $ref: '#/components/schemas/SdlcRevision' }
+        draftRevision: { $ref: '#/components/schemas/SdlcRevision' }
+        validationId: { $ref: '#/components/schemas/SdlcId' }
+        definition:
+          allOf:
+            - $ref: '#/components/schemas/WorkflowDefinition'
+            - type: object
+              required: [entryNodeId, nodes]
+              properties:
+                entryNodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+                nodes: { type: array, minItems: 1, items: { $ref: '#/components/schemas/WorkflowNode' } }
+        publishedAt: { type: string, format: date-time }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    TicketWorkflow:
+      description: 工單固定的流程與原單版本。權限及來源授權仍逐次重驗。
+      type: object
+      additionalProperties: false
+      required: [ticketId, workflowVersionId, sourceRevision, inputRevision, controlVersion, round]
+      properties:
+        ticketId: { $ref: '#/components/schemas/SdlcId' }
+        workflowVersionId: { $ref: '#/components/schemas/SdlcId' }
+        sourceRevision: { type: string, pattern: '\S' }
+        inputRevision: { type: string, pattern: '^i[1-9][0-9]*$' }
+        controlVersion: { $ref: '#/components/schemas/SdlcRevision' }
+        round: { $ref: '#/components/schemas/SdlcRevision' }
+    StageVisit:
+      description: 同一工作項目及節點的序號遞增，重入不可沿用造訪識別。
+      type: object
+      additionalProperties: false
+      required: [visitId, nodeId, sequence, enteredAt]
+      properties:
+        visitId: { $ref: '#/components/schemas/SdlcId' }
+        nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+        sequence: { $ref: '#/components/schemas/SdlcRevision' }
+        enteredAt: { type: string, format: date-time }
+    WorkItemVersion:
+      type: object
+      additionalProperties: false
+      required: [workItemId, inputRevision, controlVersion, visit]
+      properties:
+        workItemId: { $ref: '#/components/schemas/SdlcId' }
+        inputRevision: { type: string, pattern: '^i[1-9][0-9]*$' }
+        controlVersion: { $ref: '#/components/schemas/SdlcRevision' }
+        visit: { $ref: '#/components/schemas/StageVisit' }
+    PreviewWorkflowTransfer:
+      type: object
+      additionalProperties: false
+      required: [ticket, targetVersionId]
+      properties:
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        targetVersionId: { $ref: '#/components/schemas/SdlcId' }
+    WorkflowTransferPreview:
+      type: object
+      additionalProperties: false
+      required: [previewId, previewRevision, expiresAt, ticket, targetVersionId, impacts, receipt]
+      properties:
+        previewId: { $ref: '#/components/schemas/SdlcId' }
+        previewRevision: { $ref: '#/components/schemas/SdlcRevision' }
+        expiresAt: { type: string, format: date-time }
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        targetVersionId: { $ref: '#/components/schemas/SdlcId' }
+        impacts:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [current, targetNodeId, pendingTaskIds, invalidatedApprovalIds, reconciliationRequired]
+            properties:
+              current: { $ref: '#/components/schemas/WorkItemVersion' }
+              targetNodeId:
+                description: 無法映射時回 null，禁止套用。
+                oneOf:
+                  - $ref: '#/components/schemas/WorkflowNodeId'
+                  - type: 'null'
+              pendingTaskIds: { $ref: '#/components/schemas/SdlcIds' }
+              invalidatedApprovalIds: { $ref: '#/components/schemas/SdlcIds' }
+              reconciliationRequired: { type: boolean }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    TransferTicketWorkflow:
+      type: object
+      additionalProperties: false
+      required: [ticket, targetVersionId, previewId, previewRevision, reason]
+      properties:
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        targetVersionId: { $ref: '#/components/schemas/SdlcId' }
+        previewId: { $ref: '#/components/schemas/SdlcId' }
+        previewRevision: { $ref: '#/components/schemas/SdlcRevision' }
+        reason: { type: string, pattern: '\S' }
+    WorkflowTransferResult:
+      type: object
+      additionalProperties: false
+      required: [previewId, ticket, items, receipt]
+      properties:
+        previewId: { $ref: '#/components/schemas/SdlcId' }
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        items:
+          type: array
+          items: { $ref: '#/components/schemas/WorkItemVersion' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    WorkItemDependencies:
+      type: object
+      additionalProperties: false
+      required: [mode, itemIds]
+      properties:
+        mode: { type: string, enum: [all, any] }
+        itemIds: { $ref: '#/components/schemas/SdlcIds' }
+      if:
+        properties: { mode: { const: any } }
+      then:
+        properties: { itemIds: { minItems: 1 } }
+    CreateWorkItem:
+      type: object
+      additionalProperties: false
+      required: [ticket, title, dependencies]
+      properties:
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        title: { type: string, pattern: '\S', maxLength: 300 }
+        dependencies: { $ref: '#/components/schemas/WorkItemDependencies' }
+        assigneeId: { $ref: '#/components/schemas/SdlcId' }
+        repositoryIds: { $ref: '#/components/schemas/SdlcIds' }
+    WorkItemTransition:
+      type: object
+      additionalProperties: false
+      required: [event, targetNodeId]
+      properties:
+        event: { type: string, enum: [complete, return, skip, resume, help] }
+        targetNodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+    TransitionWorkItem:
+      type: object
+      additionalProperties: false
+      required: [ticket, expected, transition, reason]
+      properties:
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        expected: { $ref: '#/components/schemas/WorkItemVersion' }
+        transition: { $ref: '#/components/schemas/WorkItemTransition' }
+        reason: { type: string, pattern: '\S', maxLength: 2000 }
+    WorkItem:
+      type: object
+      additionalProperties: false
+      required: [workspaceId, ticket, current, displayKey, title, priority, processor, state, dependencies, nextSteps, allowedActions, updatedAt]
+      properties:
+        workspaceId: { $ref: '#/components/schemas/SdlcId' }
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        current: { $ref: '#/components/schemas/WorkItemVersion' }
+        displayKey: { type: string, pattern: '\S' }
+        title: { type: string, pattern: '\S' }
+        priority: { type: string, pattern: '\S' }
+        processor: { type: string, enum: [human, ai] }
+        assignee: { type: string, pattern: '\S' }
+        state:
+          type: string
+          enum: [waiting_agent, agent_running, waiting_human, human_running, waiting_approval, waiting_dependency, paused, failed, completed, stopping, reconciliation_required, needs_help]
+        waitingReason: { type: string, pattern: '\S' }
+        dependencies: { $ref: '#/components/schemas/WorkItemDependencies' }
+        nextSteps:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/WorkItemTransition' }
+        allowedActions:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [transition, pause, takeover, terminate, reconcile, resume, review, submit] }
+        updatedAt: { type: string, format: date-time }
+      allOf:
+        - if:
+            properties: { state: { enum: [waiting_agent, agent_running] } }
+          then:
+            properties: { processor: { const: ai } }
+        - if:
+            properties: { state: { enum: [waiting_human, human_running, waiting_approval] } }
+          then:
+            properties: { processor: { const: human } }
+        - if:
+            properties: { state: { enum: [waiting_agent, waiting_human, waiting_approval, waiting_dependency, stopping, reconciliation_required, needs_help] } }
+          then:
+            required: [waitingReason]
+        - if:
+            properties: { state: { enum: [stopping, reconciliation_required] } }
+          then:
+            properties:
+              nextSteps: { maxItems: 0 }
+              allowedActions: { items: { const: reconcile } }
+    WorkItemResult:
+      type: object
+      additionalProperties: false
+      required: [item, receipt]
+      properties:
+        item: { $ref: '#/components/schemas/WorkItem' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    WorkItemBoard:
+      type: object
+      additionalProperties: false
+      required: [workspaceId, activeVersionId, columns]
+      properties:
+        workspaceId: { $ref: '#/components/schemas/SdlcId' }
+        activeVersionId: { $ref: '#/components/schemas/SdlcId' }
+        columns:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [nodeId, name, processor, legacy, versionIds, count, cards]
+            properties:
+              nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+              name: { type: string, pattern: '\S' }
+              processor: { type: string, enum: [human, ai] }
+              legacy: { type: boolean }
+              versionIds:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items: { $ref: '#/components/schemas/SdlcId' }
+              count: { type: integer, minimum: 0 }
+              cards:
+                type: array
+                items: { $ref: '#/components/schemas/WorkItem' }
+    SdlcEvent:
+      description: 僅供內部 outbox 使用，依 eventId 去重，不含工單內容或憑證。
+      type: object
+      unevaluatedProperties: false
+      required: [schemaVersion, eventId, organizationId, workspaceId, occurredAt, operationId, receiptId]
+      properties:
+        schemaVersion: { const: '1.0' }
+        eventId: { $ref: '#/components/schemas/SdlcId' }
+        organizationId: { $ref: '#/components/schemas/SdlcId' }
+        workspaceId: { $ref: '#/components/schemas/SdlcId' }
+        occurredAt: { type: string, format: date-time }
+        operationId: { $ref: '#/components/schemas/SdlcId' }
+        receiptId: { $ref: '#/components/schemas/SdlcId' }
+      oneOf:
+        - type: object
+          required: [kind, workflowId, draftRevision]
+          properties:
+            kind: { type: string, enum: [workflow.draft_saved] }
+            workflowId: { $ref: '#/components/schemas/SdlcId' }
+            draftRevision: { $ref: '#/components/schemas/SdlcRevision' }
+        - type: object
+          required: [kind, workflowId, draftRevision, valid]
+          properties:
+            kind: { type: string, enum: [workflow.validated] }
+            workflowId: { $ref: '#/components/schemas/SdlcId' }
+            draftRevision: { $ref: '#/components/schemas/SdlcRevision' }
+            valid: { type: boolean }
+        - type: object
+          required: [kind, workflowId, draftRevision, workflowVersionId]
+          properties:
+            kind: { type: string, enum: [workflow.published] }
+            workflowId: { $ref: '#/components/schemas/SdlcId' }
+            draftRevision: { $ref: '#/components/schemas/SdlcRevision' }
+            workflowVersionId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          required: [kind, ticket, previewId, targetVersionId]
+          properties:
+            kind: { type: string, enum: [workflow.transfer_previewed] }
+            ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+            previewId: { $ref: '#/components/schemas/SdlcId' }
+            targetVersionId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          required: [kind, ticket, previewId]
+          properties:
+            kind: { type: string, enum: [workflow.transferred] }
+            ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+            previewId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          required: [kind, ticket, current]
+          properties:
+            kind: { type: string, enum: [work_item.created, work_item.transitioned] }
+            ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+            current: { $ref: '#/components/schemas/WorkItemVersion' }
     LocalLogin:
       type: object
       additionalProperties: false
@@ -18065,6 +19066,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        workflowVersionId:
+          description: 已綁定流程且有內部工作項目讀權時提供，外部投影省略。
+          $ref: '#/components/schemas/SdlcId'
         review:
           $ref: "#/components/schemas/PendingReview"
         ticketId:
@@ -19865,6 +20869,8 @@ webhooks:
         - E04
       x-status: local
 x-events:
+  sdlc:
+    $ref: "#/components/schemas/SdlcEvent"
   source:
     $ref: "#/components/schemas/SourceEvent"
   workflow:

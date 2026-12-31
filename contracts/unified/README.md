@@ -2,6 +2,29 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
+## W3-C 本人工作總覽與收藏
+
+基準 `d1bd5f396914a08354aff83581a087ace2bc3b02`。[WA05、WA06](../../docs/tracking/acceptance-w.md) 新增下列四項 [操作](sdlc-new.tsv)，路徑相對於 `/api/v1/organizations/{organizationId}/me`。共 220 項 HTTP 操作，216 項已掛載、4 項 planned。B 掛載後由契約負責人同步 x-status、下方掛載清單、操作數與產生碼。保留既有 1 個外送 Webhook。
+
+| 方法及路徑 | operationId | 輸入與結果 |
+| --- | --- | --- |
+| GET /overview | `readOverview` | 選填 kind、limit（1～100，預設 50）、cursor。回 WorkspaceOverview 及強 ETag |
+| GET /favorites | `readFavorites` | 回有序 workspaceIds 與收藏集合強 ETag，無收藏回空陣列 |
+| PUT /favorites | `replaceFavorites` | If-Match 只取自 readFavorites，另帶 Idempotency-Key。本文為 workspaceIds，最多 1000 筆，去重保留第一次，空陣列清空。成功回 FavoritesReceipt |
+| POST /favorites/receipt-lookup | `lookupFavoritesReceipt` | 唯讀。本文為 `{"operation":"replaceFavorites","target":"me/favorites","idempotencyKey":"synthetic-1"}`，成功回同一收據。禁止將鍵放 URL 或新增寫入鍵 |
+
+### B 授權與一致性
+
+- 依 [R02、R06、R07、R11](../../docs/architecture/workspace-rbac.md) 限有效人員工作階段、已選組織與 active 成員本人。拒絕服務身分、指定他人、未知或重複參數。不可放寬 enter 或改選區。每頁在一致讀取交易內逐區隔離 RLS、角色與來源，舊憑證早於成員變動的區須換證。管理權和收藏不授予案件權。逐庫及原單拒絕列先排除，必要查詢失敗回 503，禁止部分成功。回應 no-store。
+- 同一 asOf 下每個有效加入區只列一次。無案件權省略 pendingCount，具權無待辦回 0。total 等於所有 pendingCount 之和。kind 取 W2 首要責任六種值之一，只改 filteredTotal 與 items。沿用下方 W2 去重與排序規則。游標不透明且防竄改，綁本人、組織、授權版本、kind、limit 及末排序鍵。無效游標回 400，失權優先拒絕。末頁省略 nextCursor。W4 再加選填 include=alerts 與獨立 alerts，無監控權省略，異常不計入待辦。
+- 收藏強版本含本人、組織、成員版本與獨立集合修訂。鎖內重驗所有目標，跨組織或失權全拒。撤員同步清收藏並升版，復權不還原。沿用組織收據機制，先驗權再比對原鍵、內容及版本，相同回原收據，不同回 409，新鍵缺前置條件回 428、過期回 412。偏好、修訂、稽核與收據同交易，偏好異動不撤角色憑證。
+
+### F 導覽與對帳
+
+- listWorkspaces 取得名稱與角色，依收藏順序及未收藏有待辦區組側欄，零待辦仍能搜尋。依 workspaceId、workItemId、visitId 去重，換條件或游標失效清空重讀。頁間資料有變提示重新整理。waitingSince 為 null 顯示未知。
+- 先處理草稿，取消留原頁。確認後清舊內容、丟棄晚到回應，readSession 取強版本，序列化 switchWorkspace，只進最後有效目的地。換證結果遺失回登入。核對本人、組織、工作區及角色後依 responsibility.target 重讀決策或工作項目，重驗造訪。返回只在記憶體保留定位與篩選。401 登出，403／404 清資料，412 重讀，服務失敗不可顯示零。
+- 收藏成功重讀集合及總覽。結果不明先讀現況再查原鍵，只用 receiptId、operation、target、status=committed 歸因。404 或失權維持待查，不自動重送，不持久保存鍵或收據。
+
 ## W2-C 本區等我處理
 
 基準 `e78adc245b686f508e4eb73cb375dde287f464dc`。[WA03、WA04](../../docs/tracking/acceptance-w.md) 只擴充 [readBoard](sdlc-new.tsv)，仍為 216 項 HTTP 操作及 1 個外送 Webhook。沿用 S 系列 Q36～43、[責任投影](../../docs/architecture/workspace-hub.md)與 [RBAC](../../docs/architecture/workspace-rbac.md)。以下為契約，服務與 Web 待整合。
@@ -316,7 +339,7 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 後續波次在 [新增操作表](sdlc-new.tsv) 追加 operationId、方法、使用端、定義波次及案例，並同步 OpenAPI 和正反例。驗證器依表核對新增操作與事件，保留 S1、S2 的路徑、權限和讀取版本檢查。掛載後再改 x-status 及下表。
 
-## S9-02 本機掛載狀態
+## 本機掛載狀態
 
 216 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 204 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 

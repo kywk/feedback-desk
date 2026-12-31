@@ -6,6 +6,8 @@
 
 發行識別與 `dbcheck verify airedale <manifest>` 的參數固定為 `airedale`。沿用原版 V1、manifest、`airedale_app`、`airedale_migrator` 和獨立維運身分。庫名設定不改變權限檢查，也不建立或更名資料庫。
 
+在 `AIREDALE_GATEWAY_CONFIG` 的 Corgi 授權中，`Endpoint` 可使用 HTTPS 根網址或 `/corgi` 前綴，不含 `/v1`。內網服務可為該筆授權設定 `PrivateIP`，只接受單一私有 IP。Rudy 會固定連往該位址，並依原網址驗證 TLS 主機名稱。未提供時沿用預設網路限制。位址異動時須同步更新 API 與對應工作區 Worker 的授權，重啟後重新探索並確認子專案對應。
+
 - `go run ./cmd/airedale bootstrap` 只收標準輸入 JSON。必填 organization、project、slug、keyPrefix、admin。admin 含 login、displayName、password（至少 12 位元組）。可選 publicReporting 與 members 陣列，成員格式同 admin，服務成員只填 displayName 與 service=true。已有帳號或組織即拒絕。只輸出組織、工作區與組織成員 ID，順序為管理員再接 members。
 - `go run ./cmd/airedale` 預設監聽 127.0.0.1:8080，可設 AIREDALE_ADDR。GET /readyz 驗庫。外層須保護傳輸及停用憑證和本文記錄。
 - `sh internal/api/test.sh [測試名…]` 在斷網容器逐組建立空庫，驗證 API、自動化、資料範圍、來源同步與初判寫入，共 16 組。`bench` 改量測 5,000 張工單的清單。成功後移除容器與資料，失敗則保留現場。預設映像為 `postgres:16.16-alpine` 與 `flyway/flyway:13.15.0`，可用 `AIREDALE_TEST_PG`、`AIREDALE_TEST_FLYWAY` 改用已快取的版本，並在證據註明。

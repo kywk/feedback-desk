@@ -14,6 +14,35 @@ import (
 
 const answer = `{"kind":"operation","summary":"設定"}`
 
+func TestCorgiProxyPrefix(t *testing.T) {
+	c := Connection{OrganizationID: "org", WorkspaceID: "ws", GrantID: "grant", Kind: "corgi",
+		Protocol: "a2a_1.0", ParentRef: "parent", AuthType: "bearer", Secret: "fixture", Version: 1, Approved: true}
+	for _, path := range []string{"", "/", "/corgi", "/corgi/"} {
+		c.Endpoint = "https://gateway.invalid" + path
+		if !c.valid() || c.source("alias").Endpoint != strings.TrimSuffix(c.Endpoint, "/") {
+			t.Fatal(path)
+		}
+	}
+	c.PrivateIP = "10.20.30.40"
+	network := c.source("alias").Network
+	if !c.valid() || network.PinnedAddress != c.PrivateIP || len(network.Allowlist) != 1 || network.Allowlist[0] != c.PrivateIP {
+		t.Fatal("expected a single pinned gateway")
+	}
+	for _, address := range []string{"127.0.0.1", "10.0.0.0/8", "gateway.invalid", "169.254.169.254"} {
+		c.PrivateIP = address
+		if c.valid() {
+			t.Fatal(address)
+		}
+	}
+	c.PrivateIP = ""
+	for _, path := range []string{"/corgi/v1", "/corgi/..", "/%63orgi", "/corgi?query", "/corgi//"} {
+		c.Endpoint = "https://gateway.invalid" + path
+		if c.valid() {
+			t.Fatal(path)
+		}
+	}
+}
+
 func request(s rudy.Source, kind string) Request {
 	key, _ := s.Runtime.Credentials.Resolve(context.Background(), s.CredentialRef)
 	c := Connection{OrganizationID: "org", WorkspaceID: "ws", GrantID: "grant", ProviderID: "provider", Kind: kind, Protocol: "a2a_1.0", Version: 1, Approved: true, AuthType: "bearer", Secret: key, Endpoint: s.Endpoint}

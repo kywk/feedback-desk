@@ -21,6 +21,7 @@ type Connection struct {
 	OrganizationID, WorkspaceID, ProviderID, GrantID string
 	Kind, Protocol, ParentRef, SubprojectRef         string
 	Endpoint, AuthType, CardDigest                   string
+	PrivateIP                                        string
 	Secret                                           string `json:"-"`
 	Version, TrialTokens                             int64
 	Approved                                         bool
@@ -97,6 +98,9 @@ func Resolve(c Connection) (Connection, error) {
 
 func (c Connection) valid() bool {
 	u, e := url.Parse(c.Endpoint)
+	if c.PrivateIP != "" && (c.Kind != "corgi" || !strings.HasPrefix(c.Endpoint, "https://") || !net.ParseIP(c.PrivateIP).IsPrivate()) {
+		return false
+	}
 	if !c.Approved || c.Version < 1 || c.TrialTokens < 0 || c.OrganizationID == "" || c.WorkspaceID == "" || c.GrantID == "" ||
 		c.Secret == "" || strings.ContainsAny(c.Secret, " \t\r\n") || e != nil || u.Hostname() == "" || u.User != nil || strings.ContainsAny(c.Endpoint, "?#") ||
 		u.Scheme != "https" && !(u.Scheme == "http" && net.ParseIP(u.Hostname()).IsLoopback()) ||
@@ -109,7 +113,10 @@ func (c Connection) valid() bool {
 	case "external":
 		return c.Protocol == "a2a_1.0" || c.Protocol == "mcp" || c.Protocol == "bridge"
 	case "corgi":
-		return c.Protocol == "a2a_1.0" && segment.MatchString(c.ParentRef) && (u.Path == "" || u.Path == "/") && (len(c.PublicKey) == 0 || len(c.PublicKey) == 32)
+		// Keep the trusted reverse proxy prefix for discovery, cards and dispatch.
+		base := strings.TrimSuffix(u.EscapedPath(), "/")
+		return c.Protocol == "a2a_1.0" && segment.MatchString(c.ParentRef) &&
+			(base == "" || base == "/corgi") && (len(c.PublicKey) == 0 || len(c.PublicKey) == 32)
 	}
 	return false
 }

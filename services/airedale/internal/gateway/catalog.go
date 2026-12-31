@@ -38,6 +38,10 @@ func (c Connection) source(alias string) rudy.Source {
 		}
 	case "corgi":
 		s.Kind = rudy.SourceCorgi
+		if c.PrivateIP != "" {
+			s.Network.Allowlist = []string{c.PrivateIP}
+			s.Network.PinnedAddress = c.PrivateIP
+		}
 		s.Endpoint = strings.TrimSuffix(c.Endpoint, "/")
 		// Stable across activation retries, key rotation and disabled bindings.
 		key := fmt.Sprintf("%x", sha256.Sum256([]byte(c.OrganizationID+"\x00"+c.WorkspaceID+"\x00"+c.ParentRef)))

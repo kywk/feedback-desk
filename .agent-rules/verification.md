@@ -25,6 +25,10 @@
 
 各 `make` 目標可平行執行，`build` 與 `verify` 除外。新畫面依[介面回歸](../docs/requirements/acceptance.md#介面回歸)驗收。
 
+## 相容性與升版
+
+修改公開介面時驗證現有用戶端與既有資料仍可用。兩庫 V1 的固定雜湊由 `node --test scripts/build/flyway-baseline.test.mjs` 檢查，納入 `make verify`。不得為通過檢查更新基準。結構異動只新增版本，依 [ADR 0029](../docs/adr/0029-migration-baseline.md) 驗空庫、前版帶資料升級、同版重啟、非法歷史拒絕及復原。
+
 ## 發行驗收
 
 - 依[建置手冊](../scripts/release/BUILD.md)與[發行清單](../deploy/v1/layout.json)核對完整 SHA、依賴、映像、契約、兩庫各自的 V1 與指紋。輸入檢查、交叉編譯及本機測試均不能代替[候選凍結與獨立重驗](../deploy/release/README.md)。

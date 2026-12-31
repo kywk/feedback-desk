@@ -2,13 +2,8 @@ import { ApiError, id, type Schema } from './api.ts'
 import { checkResult, incomplete, post, readCard, sameTicket, sameVersion, uncertain, type Snapshot } from './work-data.ts'
 import type { PageContext } from './views.ts'
 
+export { modes, targets, labels } from '../locales/sdlc-ctx.ts'
 export { kinds } from '../locales/desk.ts'
-export const modes = { single: '指定一人', any: '任一人', all: '全員', quorum: '至少指定人數', sequential: '依序' }
-export const targets = { person: '指定人員', group: '群組', role: '角色', repository_maintainer: '程式庫維護者',
-  ticket_owner: '工單負責人', item_owner: '工作項目負責人', agent_owner: 'Agent 所屬工程師', reporter: '提單人', workspace_admin: '工作區管理員' }
-export const labels = { help: '求助', assign: '指派', choose: '選擇方案', answer: '自訂答覆', supplement: '補件',
-  request_evidence: '要求更多證據', takeover: '接手本卡', return_ai: '交回 AI', resume: '重啟暫停項目',
-  reconcile: '查核對帳', approve: '核准', reject: '拒絕', return: '退回修正' }
 export type Detail = Schema['DecisionDetail']
 export type Summary = Detail['summary']
 export type Action = Detail['allowedActions'][number]

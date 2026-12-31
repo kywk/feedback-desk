@@ -16,7 +16,7 @@ import { Knowledge } from './knowledge.ts'
 import { ApiError, externalSources, id, type Schema } from './api.ts'
 import { Monitor } from './monitor.ts'
 import { Workspace } from './workspace.ts'
-import { Members } from './members.ts'
+import { Members, type MembershipMemory } from './members.ts'
 import { Integration } from './integration.ts'
 import { Providers } from './providers.ts'
 import { Identity } from './identity.ts'
@@ -63,6 +63,7 @@ export type SetupContext = {
 
 export type AdminContext = PageContext & SetupContext & {
   organization: Schema['Organization']
+  memberships: MembershipMemory
   workspaceAdmin: boolean
   reload: () => void
 }

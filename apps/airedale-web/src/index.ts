@@ -69,6 +69,7 @@ const Shell = defineComponent({
     let checking = 0
     const hub = shallowRef<ReturnType<typeof createHub>>()
     let memory: HubMemory = {}
+    const memberships: AdminContext['memberships'] = new Map()
     let dirty = false
     type Choice = {
       space: string
@@ -118,6 +119,7 @@ const Shell = defineComponent({
       clearTimeout(expiry)
       if (session) account = ''
       memory = {}
+      memberships.clear()
       session = undefined
       orgs.value = []
       spaces.value = []
@@ -181,7 +183,10 @@ const Shell = defineComponent({
           session!.accessToken).then(rows => ({ rows, failure: undefined }), (failure: unknown) => ({ rows: [], failure })) : undefined,
       ])
       signal.throwIfAborted()
-      if (org.value !== organizationId) memory = {}
+      if (org.value !== organizationId) {
+        memory = {}
+        memberships.clear()
+      }
       org.value = organizationId
       spaces.value = listed?.rows.filter(row => row.organizationId === organizationId && uuid.test(row.workspaceId)) ?? []
       if (listed?.failure) {
@@ -359,10 +364,13 @@ const Shell = defineComponent({
           history.pushState(null, '', '#/' + space + '/tasks')
           route(target)
         },
+        memberships,
         workspaceAdmin: workspace.roles.includes('workspace_admin'),
         reload: () => { if (!signal.aborted) route() },
         go: (...args) => { if (!signal.aborted) go(...args) },
-        request: scopedRequest(signal, current, '/workspaces/' + id(space), denied, () => void hub.value?.refresh()),
+        // Members re-enter through verify before refreshing the hub, including after self-demotion.
+        request: scopedRequest(signal, current, '/workspaces/' + id(space), denied,
+          destination.page === 'settings' && destination.filter === 'members' ? undefined : () => void hub.value?.refresh()),
         setDirty: value => { if (!signal.aborted) dirty = value },
       }
       frame.value = { page: destination.page, workspace, allowed, orgAdmin, platformAdmin: principal.platformAdmin }

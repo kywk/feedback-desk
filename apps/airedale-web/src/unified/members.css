@@ -25,3 +25,6 @@
   min-height: 20px;
   accent-color: var(--color-brand-primary);
 }
+.members-editor {
+  overflow-wrap: anywhere;
+}

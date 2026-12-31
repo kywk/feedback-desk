@@ -28,13 +28,18 @@ export type Options = {
   expected?: number
 }
 
+function isWrite(method: Options['method'], path: string) {
+  return !!method && method !== 'GET' && !(method === 'POST' &&
+    (path.endsWith('/me/favorites/receipt-lookup') || path.endsWith('/membership-receipt-lookup')))
+}
+
 export async function request<T>(signal: AbortSignal, path: string, options: Options = {}) {
   signal = AbortSignal.any([signal, ...(options.signal ? [options.signal] : []), AbortSignal.timeout(30000)])
   const { method = 'GET', body, token, match, key, expected = 200 } = options
   signal.throwIfAborted()
   const headers = new Headers()
   if (token) headers.set('Authorization', 'Bearer ' + token)
-  if (method !== 'GET' && !(method === 'POST' && path.endsWith('/me/favorites/receipt-lookup')))
+  if (isWrite(method, path))
     headers.set('Idempotency-Key', key ?? crypto.randomUUID())
   if (match !== undefined) {
     if (!/^"[^"\s]+"$/.test(match)) throw new ApiError(428)
@@ -140,7 +145,7 @@ export function scopedRequest(signal: AbortSignal, session: Schema['Session'], r
       const result = await request<T>(signal, root + path, { ...options, token: session.accessToken })
       signal.throwIfAborted()
       requireLiveSession(session)
-      if (options?.method && options.method !== 'GET') onWrite?.()
+      if (isWrite(options?.method, path)) onWrite?.()
       return result
     } catch (e) {
       if (!signal.aborted && !options?.signal?.aborted && e instanceof ApiError && [401, 403, 404].includes(e.status)) onDenied(e)

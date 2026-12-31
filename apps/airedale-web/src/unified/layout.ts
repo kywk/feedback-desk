@@ -56,3 +56,15 @@ export const iconButton = (name: Icon, label: string, onClick: (event: MouseEven
 
 export const facts = (rows: [string, VNodeChild][]) =>
   h('dl', { class: 'ds-facts' }, rows.flatMap(([name, value]) => [h('dt', name), h('dd', [value])]))
+
+// The input owns unsubmitted text. Typing should not render every card.
+export function searchDraft(value = '') {
+  return {
+    get value() { return value },
+    clear() { value = '' },
+    input(placeholder: string, label = placeholder) {
+      return h('input', { type: 'search', placeholder, 'aria-label': label, value,
+        onInput: (e: Event) => { value = (e.target as HTMLInputElement).value } })
+    },
+  }
+}

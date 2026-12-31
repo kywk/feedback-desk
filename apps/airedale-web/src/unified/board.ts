@@ -33,7 +33,8 @@ function moves(ctx: PageContext, row: Row): Move[] {
   const options: Move[] = row.sourceState === 'closed'
     ? [{ action: 'reopen', to: row.control === 'active' ? 0 : 1 }]
     : [{ action: 'takeover', to: 1 }, { action: 'request_confirmation', to: 2 }, { action: 'close', to: 3 }]
-  return options.filter(m => !(m.action === 'request_confirmation' && row.delivery) && m.to !== column(row) && row.allowedActions.includes(m.action))
+  const current = column(row)
+  return options.filter(m => !(m.action === 'request_confirmation' && row.delivery) && m.to !== current && row.allowedActions.includes(m.action))
 }
 
 const lane = (index: number) => Object.values(columns)[index]

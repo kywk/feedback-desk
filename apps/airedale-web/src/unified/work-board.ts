@@ -4,7 +4,7 @@ import { defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowR
 import { ApiError } from './api.ts'
 import { button, select, time } from './controls.ts'
 import { icon } from './icons.ts'
-import { iconButton, viewSwitch } from './layout.ts'
+import { iconButton, searchDraft, viewSwitch } from './layout.ts'
 import { actions, failure, readBoard, readCard, type Board, type Item } from './work-data.ts'
 import { alerts, dependencies, editor, evidence, state } from './work-content.ts'
 import type { PageContext } from './views.ts'
@@ -26,7 +26,7 @@ export const WorkBoard = defineComponent({
       const saved = window.localStorage.getItem(pref)
       density.value = densities.find(key => key === saved || copy.matchesDensity(key, saved)) ?? densities[0]
     } catch { /* Storage is optional. */ }
-    const filter = ref(ctx.filter || 'all'), search = ref(''), applied = ref('')
+    const filter = ref(ctx.filter || 'all'), search = searchDraft(), applied = ref('')
     const board = shallowRef<Board>()
     const expanded = shallowReactive(new Map<string, Entry>())
     const detail = shallowRef<Entry>()
@@ -117,8 +117,7 @@ export const WorkBoard = defineComponent({
             expanded.forEach(entry => entry.controller.abort())
             expanded.clear()
           }),
-          h('input', { type: 'search', placeholder: copy.searchHint, 'aria-label': copy.searchHint,
-            value: search.value, onInput: (e: Event) => { search.value = (e.target as HTMLInputElement).value } }),
+          search.input(copy.searchHint),
           h('button', { type: 'submit' }, copy.search), iconButton('refresh', copy.refresh, () => load()),
         ]),
       ])

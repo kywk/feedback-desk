@@ -63,8 +63,11 @@ export function ticketCard(t: Row, { open, disabled, note, extra, attrs, control
   ])
 }
 export function ticketBoard<T extends DeskRow>(rows: T[], card: (row: T) => VNodeChild, lane?: (index: number) => Record<string, unknown> | undefined) {
-  return h('div', { class: 'ds-board' }, Object.values(columns).map((label, i) => {
-    const items = rows.filter(row => column(row) === i)
+  const labels = Object.values(columns)
+  const groups = labels.map(() => [] as T[])
+  for (const row of rows) groups[column(row)]?.push(row)
+  return h('div', { class: 'ds-board' }, labels.map((label, i) => {
+    const items = groups[i]
     return h('section', { class: 'ds-lane', 'data-ink': inks[i], 'aria-label': label, ...lane?.(i) }, [
       h('header', { class: 'ds-lane-head' }, [h('div', { class: 'ds-lane-title' }, [
         h('h2', label), h('span', { class: 'ds-lane-count' }, String(items.length)),

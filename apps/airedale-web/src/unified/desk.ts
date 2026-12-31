@@ -11,7 +11,7 @@ import { badge, button, mark, select, status } from './controls.ts'
 import { decisions, type Decision, initialFilters, tickets, type Filters, type DeskRow, type Row } from './desk-data.ts'
 import { queues } from './routes.ts'
 import { Detail } from './detail.ts'
-import { iconButton, viewSwitch } from './layout.ts'
+import { iconButton, searchDraft, viewSwitch } from './layout.ts'
 import { layoutSwitch, publicRow, sources, ticketBoard, ticketCard, ticketList, ticketRow } from './ticket-view.ts'
 import type { PageContext } from './views.ts'
 import './desk.css'
@@ -41,8 +41,10 @@ export const Desk = defineComponent({
     const result = ref<HTMLElement>()
     const summary = ref<HTMLElement>()
     const alert = ref<HTMLElement>()
-    const filters = reactive(restore?.filters ?? initialFilters(ctx.filter))
-    let applied = { ...filters }
+    let applied = restore?.filters ?? initialFilters(ctx.filter)
+    const { keyword: initialKeyword, ...initialOptions } = applied
+    const keyword = searchDraft(initialKeyword)
+    const filters = reactive(initialOptions)
     let trigger: HTMLElement | undefined
     let y = 0
     const list = useTicketPages<DeskRow>(cursor => tickets(ctx, applied, cursor))
@@ -120,9 +122,23 @@ export const Desk = defineComponent({
     }
     function search() {
       if (busy.value) return
-      applied = { ...filters }
+      applied = { ...filters, keyword: keyword.value }
       pages.value.clear()
       load(pages.value.first)
+    }
+    function clearFilters() {
+      keyword.clear()
+      const { keyword: _, ...defaults } = initialFilters()
+      Object.assign(filters, defaults)
+      search()
+    }
+    function emptyResults() {
+      if (busy.value || error.value) return
+      const filtered = !queue.value && Object.values(applied).some(Boolean)
+      return h('div', { class: 'row' }, [
+        h('p', { class: 'ds-empty', role: 'status' }, copy.empty),
+        filtered && button(copy.clearFilters, clearFilters),
+      ])
     }
     function open(ticketId: string, from: HTMLElement) {
       panel.clear()
@@ -176,8 +192,7 @@ export const Desk = defineComponent({
       return h('form', { class: 'ds-toolbar', onSubmit(e: Event) { e.preventDefault(); search() } }, [
         layoutSwitch(board.value, value => { board.value = value }),
         h('div', { class: 'ds-toolbar-end' }, [
-          h('input', { type: 'search', 'aria-label': common.search, placeholder: copy.searchHint, value: filters.keyword,
-            onInput: (e: Event) => { filters.keyword = (e.target as HTMLInputElement).value } }),
+          keyword.input(copy.searchHint, common.search),
           select(common.source, filters.source, [{ value: '', label: copy.allSources },
             ...Object.entries(sources).map(([value, label]) => ({ value, label }))],
             v => { filters.source = v as Filters['source']; search() }),
@@ -269,7 +284,7 @@ export const Desk = defineComponent({
         h('section', { ref: result, class: 'stack results', tabindex: -1, 'aria-label': copy.results, 'aria-busy': busy.value }, [
           pagination(true),
           busy.value && h('span', { role: 'status' }, copy.loading),
-          !pages.value.rows.value.length ? !busy.value && !error.value && h('p', { class: 'ds-empty' }, copy.empty)
+          !pages.value.rows.value.length ? emptyResults()
             : queue.value ? h('div', { class: layout.value === 'split' && panel.selected.value ? 'ds-grid decision-split' : '' }, [
               h('div', { class: 'stack' }, pending.rows.value.map(decision)),
               layout.value === 'split' && panel.selected.value && h('aside', { class: 'ds-panel' }, [panel.render()]),

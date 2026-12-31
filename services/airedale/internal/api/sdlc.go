@@ -1,10 +1,12 @@
 package api
 
 import (
+	"errors"
 	"slices"
 	"time"
 
 	"airedale/internal/repository"
+	"github.com/jackc/pgx/v5"
 )
 
 func registerSDLC(add routes) {
@@ -71,7 +73,12 @@ func (q *request) loadItemTicket(tid string) itemTicket {
 func (q *request) itemRepositories(ids []string) {
 	for _, rid := range ids {
 		var config object
-		check(q.row("SELECT config FROM repositories WHERE id=$1 FOR SHARE", rid).Scan(&config))
+		if q.board != nil {
+			config = q.board.repoConfigs[rid]
+			require(config != nil, 404)
+		} else {
+			check(q.row("SELECT config FROM repositories WHERE id=$1 FOR SHARE", rid).Scan(&config))
+		}
 		c, ok := repository.Decode(config)
 		require(ok, 404)
 		allowed := false
@@ -84,6 +91,9 @@ func (q *request) itemRepositories(ids []string) {
 		}
 		require(allowed, 404)
 		_, err := repository.LockSource(q.ctx, q.tx, q.org, q.ws, c, "")
+		if q.op == "readOverview" && err != nil && !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, repository.ErrDenied) {
+			require(false, 503)
+		}
 		require(err == nil, 404)
 	}
 }

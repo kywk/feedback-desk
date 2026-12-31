@@ -92,6 +92,7 @@ SQL
         { printf '%s\n' "$out" >&2; exit 1; }
     case "$out" in *"--- SKIP: $test"*) echo "$test skipped" >&2; exit 1 ;; *"--- PASS: $test "*) echo "PASS $test" ;;
         *) echo "$test did not run" >&2; exit 1 ;; esac
+    if [ "$test" = TestHubScalePostgres ]; then printf '%s\n' "$out" | grep 'overview workspaces='; fi
     # The schema check refuses any other reachable database, so drop it now.
     sql -c "DROP DATABASE $db WITH (FORCE)"
 }
@@ -105,11 +106,11 @@ fi
 socket=/var/run/postgresql
 pg_env="-e PGHOST=$socket -e PGDATABASE=airedale -e PGUSER=postgres"
 worker_env="-e AIREDALE_SYNTHETIC=1 -e WORKER_TEST_SOCKET=$socket"
-for test in ${*:-TestBoardResponsibilityPostgres TestBoardVotesPostgres TestUnifiedPostgres TestSDLCD12Postgres TestSDLCD12MeteringPostgres TestSDLCD11RunPostgres TestSDLCD11Postgres TestSDLCD10Postgres TestSDLCD06Postgres TestSDLCD08Postgres TestSDLCD09Postgres TestRunDeadlinePostgres TestRunControlPostgres TestRunResultPostgres TestRunTakeoverPostgres TestRunPolicyPostgres TestSDLCStopPostgres TestSDLCD04Postgres TestSDLCD05Postgres TestSDLCD01Postgres TestSDLCWorkflowPostgres TestSDLCJoinPostgres TestSDLCD02Postgres TestSDLCManualPostgres TestSDLCHelpPostgres TestConversationPostgres TestReportPostgres TestUploadPostgres \
+for test in ${*:-TestHubPostgres TestHubScalePostgres TestBoardResponsibilityPostgres TestBoardVotesPostgres TestUnifiedPostgres TestSDLCD12Postgres TestSDLCD12MeteringPostgres TestSDLCD11RunPostgres TestSDLCD11Postgres TestSDLCD10Postgres TestSDLCD06Postgres TestSDLCD08Postgres TestSDLCD09Postgres TestRunDeadlinePostgres TestRunControlPostgres TestRunResultPostgres TestRunTakeoverPostgres TestRunPolicyPostgres TestSDLCStopPostgres TestSDLCD04Postgres TestSDLCD05Postgres TestSDLCD01Postgres TestSDLCWorkflowPostgres TestSDLCJoinPostgres TestSDLCD02Postgres TestSDLCManualPostgres TestSDLCHelpPostgres TestConversationPostgres TestReportPostgres TestUploadPostgres \
     TestNotificationPostgres TestPairingPostgres TestProviderPostgres TestRoutingPostgres TestVaultAPI TestTicketListPostgres \
     TestResumeExpiredPM TestRecovery TestPM TestApply TestSourceSyncStorage TestConfiguredReadiness}; do
     case "$test" in
-        TestBoardResponsibilityPostgres | TestBoardVotesPostgres | TestSDLCD12Postgres | TestSDLCD12MeteringPostgres | TestSDLCD11RunPostgres | TestSDLCD11Postgres | TestSDLCD10Postgres | TestSDLCD06Postgres | TestSDLCD08Postgres | TestSDLCD09Postgres | TestRunDeadlinePostgres | TestRunControlPostgres | TestRunResultPostgres | TestRunTakeoverPostgres | TestRunPolicyPostgres | TestSDLCStopPostgres | TestSDLCD04Postgres | TestSDLCD05Postgres | TestSDLCD01Postgres | TestSDLCWorkflowPostgres | TestSDLCJoinPostgres | TestSDLCD02Postgres | TestSDLCManualPostgres | TestSDLCHelpPostgres) api "$test" -e TMPDIR=/fixtures -e AIREDALE_SDLC_EMPTY_DB=1 ;;
+        TestHubPostgres | TestHubScalePostgres | TestBoardResponsibilityPostgres | TestBoardVotesPostgres | TestSDLCD12Postgres | TestSDLCD12MeteringPostgres | TestSDLCD11RunPostgres | TestSDLCD11Postgres | TestSDLCD10Postgres | TestSDLCD06Postgres | TestSDLCD08Postgres | TestSDLCD09Postgres | TestRunDeadlinePostgres | TestRunControlPostgres | TestRunResultPostgres | TestRunTakeoverPostgres | TestRunPolicyPostgres | TestSDLCStopPostgres | TestSDLCD04Postgres | TestSDLCD05Postgres | TestSDLCD01Postgres | TestSDLCWorkflowPostgres | TestSDLCJoinPostgres | TestSDLCD02Postgres | TestSDLCManualPostgres | TestSDLCHelpPostgres) api "$test" -e TMPDIR=/fixtures -e AIREDALE_SDLC_EMPTY_DB=1 ;;
         TestUnifiedPostgres) api "$test" -e "AIREDALE_U103_EMPTY_DATABASE_URL=host=127.0.0.1 dbname=airedale user=airedale_app" ;;
         TestConversationPostgres) api "$test" -e "AIREDALE_U301_DIALOG_EMPTY_DATABASE_URL=$app" ;;
         TestReportPostgres) api "$test" -e "AIREDALE_REPORT_EMPTY_DATABASE_URL=$app" ;;

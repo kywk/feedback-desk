@@ -9,6 +9,67 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const reject = (check, value) => assert(!check(value), 'Unexpectedly valid: ' + JSON.stringify(value))
   const id = n => '01900000-0000-7000-8000-' + String(n).padStart(12, '0')
   const at = '2026-12-27T01:00:00Z'
+  {
+    const overview = response('readOverview')
+    const params = ops.get('readOverview').parameters.map(resolve)
+    const query = name => params.find(p => p.in === 'query' && p.name === name && !p.required).schema
+    assert.equal(query('limit').default, 50)
+    for (const n of [1, 50, 100]) valid(compile(query('limit')), n)
+    for (const n of [0, 101, 1.5]) reject(compile(query('limit')), n)
+    valid(compile(query('kind')), 'required_vote')
+    reject(compile(query('kind')), 'mine')
+    reject(compile(query('cursor')), ' ')
+    const item = {
+      workspaceId: id(1), ticketId: id(5), workItemId: id(6), visitId: id(7),
+      displayKey: 'AD-1', title: '測試訂單', nodeId: 'review', nodeName: '審查',
+      state: 'waiting_approval', priority: 'P1', nextStep: '核對結果',
+      responsibility: { kind: 'required_vote', target: 'decision', decisionId: id(8), decisionCount: 2, waitingSince: null },
+    }
+    const page = {
+      organizationId: id(9), asOf: at, total: 5, filteredTotal: 3, items: [item], nextCursor: 'page-2',
+      workspaces: [2, 2, 1, 0].map((pendingCount, i) => ({ workspaceId: id(i + 1), favorite: i < 2, pendingCount })),
+    }
+    valid(overview, page)
+    valid(overview, { ...page, total: 0, filteredTotal: 0, items: [], nextCursor: undefined,
+      workspaces: [{ workspaceId: id(4), favorite: true }] })
+    const manual = { kind: 'review', target: 'work_item', decisionCount: 0, waitingSince: at }
+    valid(overview, { ...page, items: [{ ...item, state: 'waiting_human', responsibility: manual }] })
+    for (const change of [{ comments: [] }, { attachments: [] }, { token: 'forbidden' }, { state: 'completed' },
+      { visitId: undefined }, { responsibility: undefined }, { responsibility: { ...manual, decisionId: id(8) } },
+      { responsibility: { ...item.responsibility, decisionId: undefined } }]) {
+      reject(overview, { ...page, items: [{ ...item, ...change }] })
+    }
+    reject(overview, { ...page, nextCursor: '' })
+    reject(overview, { ...page, total: -1 })
+    reject(overview, { ...page, alerts: [] })
+    reject(overview, { ...page, workspaces: [{ ...page.workspaces[0], roles: [] }] })
+    const replace = request('replaceFavorites')
+    const favorites = response('readFavorites')
+    for (const check of [replace, favorites]) {
+      valid(check, { workspaceIds: [] })
+      valid(check, { workspaceIds: [id(2), id(1)] })
+      reject(check, { workspaceIds: [id(1)], userId: id(2) })
+      reject(check, { workspaceIds: ['invalid'] })
+    }
+    valid(replace, { workspaceIds: [id(1), id(1)] })
+    reject(favorites, { workspaceIds: [id(1), id(1)] })
+    const match = compile(doc.components.parameters['If-Match'].schema)
+    valid(match, '"collection-1"')
+    for (const tag of ['*', 'W/"old"', '"a","b"']) reject(match, tag)
+    const target = { operation: 'replaceFavorites', target: 'me/favorites' }
+    const lookup = request('lookupFavoritesReceipt')
+    valid(lookup, { ...target, idempotencyKey: 'synthetic-1' })
+    for (const change of [{ userId: id(1) }, { operation: 'switchWorkspace' }, { target: id(1) },
+      { idempotencyKey: '' }, { idempotencyKey: undefined }]) {
+      reject(lookup, { ...target, idempotencyKey: 'synthetic-1', ...change })
+    }
+    for (const name of ['replaceFavorites', 'lookupFavoritesReceipt']) {
+      const receipt = { ...target, receiptId: id(3), status: 'committed' }
+      valid(response(name), receipt)
+      reject(response(name), { ...receipt, idempotencyKey: 'synthetic-1' })
+      reject(response(name), { ...receipt, workspaceIds: [] })
+    }
+  }
   for (const name of ['setRetention', 'setOrganizationRetention', 'setRetentionForReceiver']) {
     const policy = request(name)
     valid(policy, { days: 1 })

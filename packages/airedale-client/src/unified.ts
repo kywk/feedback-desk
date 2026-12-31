@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 511d1568c4b6de9a88a0db29a4f81c22b3ebae51e6b3c04b6a03c8e039642a07
+// SHA-256: 0a71c5654a4b5d7ece573f717b39f5079fe32cdb8624518b6e87a3ca23fe17f2
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -593,6 +593,79 @@ export interface paths {
         /** 組織管理員啟停服務帳號，停用立即撤權 */
         put: operations["updateServiceAccount"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/me/overview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 讀取本人跨區待辦
+         * @description 限有效人員工作階段及目前所選組織的 active 成員本人。拒絕服務身分、過期憑證及額外參數。
+         *     同一快照逐區重驗有效成員、角色、來源與逐庫權限，先過濾再計數。必要查詢失敗整份失敗。不得改選區。
+         *     每個工作區、工作項目、最新造訪一件。依 W2 優先度、waitingSince 升冪（未知最後）、workspaceId、workItemId 升冪。
+         *     每頁重驗。游標綁本人、組織、授權修訂、條件與末排序鍵，竄改或不符拒絕並從首頁重讀。
+         *     僅接受列出的單值參數。W4 預留 include=alerts，W3 不接受。
+         */
+        get: operations["readOverview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/me/favorites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 讀取本人有序收藏
+         * @description 限有效人員工作階段及目前所選組織的 active 成員本人。拒絕服務身分、過期憑證及額外參數。
+         *     只回同組織本人有效加入的工作區。強 ETag 綁本人、組織、成員版本與專屬收藏修訂，空集合亦有版本。
+         */
+        get: operations["readFavorites"];
+        /**
+         * 整份替換本人收藏
+         * @description 限有效人員工作階段及目前所選組織的 active 成員本人。拒絕服務身分、過期憑證及額外參數。
+         *     依 readFavorites 強版本寫入。按 UUID 去重保留首次順序，空陣列清空。鎖內重驗所有目標有效成員資格，任一不合法整份拒絕。
+         *     重驗後按本人、組織、操作、目標及鍵查收據，同內容及版本回原收據，異內容或版本回 409。新鍵缺版本 428、過期 412。
+         *     收藏修訂、稽核與收據同交易提交，不變更角色修訂。結果不明先讀現況再查收據，禁止盲目重送。
+         */
+        put: operations["replaceFavorites"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/me/favorites/receipt-lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 唯讀查核本人收藏收據
+         * @description 限有效人員工作階段及目前所選組織的 active 成員本人。拒絕服務身分、過期憑證及額外參數。
+         *     原鍵只放本文，禁止放 URL。依目前本人及組織重算索引，只回仍有權讀取的本人收據。查無回 404，失權或查無均不代表未提交。
+         */
+        post: operations["lookupFavoritesReceipt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3648,6 +3721,63 @@ export interface components {
         };
         WorkItemCard: components["schemas"]["WorkItem"] & {
             detail?: never;
+        };
+        OverviewCursor: string;
+        WorkspaceOverview: {
+            organizationId: components["schemas"]["SdlcId"];
+            /** Format: date-time */
+            asOf: string;
+            /** @description 每個有效加入區一列，無案件讀權省略 pendingCount，具讀權但無待辦回零。收藏不授權。 */
+            workspaces: {
+                workspaceId: components["schemas"]["SdlcId"];
+                favorite: boolean;
+                pendingCount?: number;
+            }[];
+            /** @description 全部 pendingCount 總和 */
+            total: number;
+            /** @description 套用 kind 後跨頁筆數 */
+            filteredTotal: number;
+            items: components["schemas"]["OverviewItem"][];
+            /** @description 末頁省略 */
+            nextCursor?: components["schemas"]["OverviewCursor"];
+        };
+        OverviewItem: {
+            workspaceId: components["schemas"]["SdlcId"];
+            ticketId: components["schemas"]["SdlcId"];
+            workItemId: components["schemas"]["SdlcId"];
+            visitId: components["schemas"]["SdlcId"];
+            displayKey: string;
+            title: string;
+            nodeId: components["schemas"]["WorkflowNodeId"];
+            nodeName: string;
+            /** @enum {string} */
+            state: "waiting_human" | "human_running" | "waiting_approval" | "needs_help";
+            priority: string;
+            /** @description work_item 目標使用本列 workItemId */
+            responsibility: components["schemas"]["BoardResponsibility"];
+            nextStep: components["schemas"]["WorkText"];
+        };
+        ReplaceFavoritesInput: {
+            workspaceIds: components["schemas"]["SdlcId"][];
+        };
+        WorkspaceFavorites: {
+            workspaceIds: components["schemas"]["SdlcId"][];
+        };
+        FavoritesReceiptLookup: {
+            /** @constant */
+            operation: "replaceFavorites";
+            /** @constant */
+            target: "me/favorites";
+            idempotencyKey: string;
+        };
+        FavoritesReceipt: {
+            receiptId: components["schemas"]["SdlcId"];
+            /** @constant */
+            operation: "replaceFavorites";
+            /** @constant */
+            target: "me/favorites";
+            /** @constant */
+            status: "committed";
         };
         /**
          * @description 限目前可回答且綁本次造訪的有效決策。指定本人、已生效指定本人升級或必投優先於人工直接受派。
@@ -9935,6 +10065,150 @@ export interface operations {
             413: components["responses"]["Error413"];
             422: components["responses"]["Error422"];
             428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readOverview: {
+        parameters: {
+            query?: {
+                /** @description 省略取全部，依首要責任篩選，不改側欄或總數 */
+                kind?: "direct" | "escalated" | "required_vote" | "reply" | "execute" | "review";
+                limit?: number;
+                cursor?: components["schemas"]["OverviewCursor"];
+            };
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOverview"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readFavorites: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceFavorites"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    replaceFavorites: {
+        parameters: {
+            query?: never;
+            header: {
+                "If-Match": components["parameters"]["If-Match"];
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceFavoritesInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoritesReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    lookupFavoritesReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FavoritesReceiptLookup"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FavoritesReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
             429: components["responses"]["Error429"];
             503: components["responses"]["Error503"];
         };

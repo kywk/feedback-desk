@@ -45,3 +45,7 @@ reportDeliveryEvidence	POST	合成本機轉接器	S8	D11	受信任本機轉接�
 readNotificationPreferences	GET	通知偏好	S9	D12	重驗成員並分列工作區預設、本人訂閱與生效設定
 setNotificationPreferences	PUT	通知偏好	S9	D12	依本人或管理權限更新，核對強版本與原收據，禁止正式外送
 listInbox	GET	站內通知	S9	D12	依目前授權逐單重驗，合併去重、追溯原事件與逾時升級
+readOverview	GET	本人工作總覽	W3	WA05,WA06	逐區重驗來源及角色後統計本人責任，游標綁範圍
+readFavorites	GET	工作區側欄	W3	WA05,WA06	本人有序集合與含成員版本的強 ETag
+replaceFavorites	PUT	工作區側欄	W3	WA05,WA06	重驗全體目標，核對集合強版本及原鍵，原子替換
+lookupFavoritesReceipt	POST	工作區側欄	W3	WA05,WA06	唯讀查本人收藏收據，原鍵僅入本文

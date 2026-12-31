@@ -18,11 +18,14 @@ function table(file, header) {
     const id = row.operationId
     assert.match(id, /^[a-z][a-zA-Z0-9]*$/, where)
     assert(!rows.has(id), where + ' 重複 ' + id)
-    assert.match(row.wave, /^S[1-9]$/, id)
+    const hub = file === 'sdlc-new.tsv' && row.wave === 'W3'
+    if (!hub) assert.match(row.wave, /^S[1-9]$/, id)
     const tests = row.tests.split(',')
     assert.equal(new Set(tests).size, tests.length, id)
-    assert(tests.some(test => test.startsWith('D')), id)
+    if (hub) assert.deepEqual(tests, ['WA05', 'WA06'], id)
+    else assert(tests.some(test => test.startsWith('D')), id)
     for (const test of tests) {
+      if (hub) continue
       if (id === 'readBoard' && ['WA03', 'WA04'].includes(test)) continue
       assert.match(test, /^(E(0[1-9]|1[0-2])|D(0[1-9]|1[0-3]))$/, id)
     }
@@ -71,6 +74,11 @@ module.exports = function checkMap(doc) {
     seen.add(id)
     assert.equal(row.method, method.toUpperCase(), id)
     if (added.has(id)) {
+      if (row.wave === 'W3') {
+        assert.equal(op['x-wave'], row.wave, id)
+        assert.deepEqual(op['x-acceptance'], row.tests.split(','), id)
+        return
+      }
       assert.match(op['x-wave'], /^S[1-9]$/, id)
       assert(row.wave <= op['x-wave'], id)
       assert.deepEqual(row.tests.split(','), op['x-acceptance'], id)

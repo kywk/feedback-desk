@@ -170,6 +170,9 @@ func apply(ctx context.Context, tx pgx.Tx, org, ws string, b source.Binding, i t
 		next.Fence = controlVersion + 1
 	}
 	changes := differences(prev, next, i.Closed, closed)
+	if history {
+		changes = []change{{kind: "ticket.imported"}}
+	}
 	if fresh {
 		tid, ref = id(), id()
 		rid, err := receipt(ctx, tx, org, ws, b.ID, "syncTicket", tid, digest(i.ID), next.Input)
@@ -209,7 +212,13 @@ func apply(ctx context.Context, tx pgx.Tx, org, ws string, b source.Binding, i t
 		}
 	}
 	if !history && !blocked && cfg.triggers(i, changes) {
-		changes = append(changes, change{"analysis.requested", ""})
+		var agent bool
+		if err := tx.QueryRow(ctx, "SELECT EXISTS(SELECT FROM tickets t "+intake.FirstAgentItem+" WHERE t.id=$1)", tid).Scan(&agent); err != nil {
+			return "", err
+		}
+		if agent {
+			changes = append(changes, change{"analysis.requested", ""})
+		}
 	}
 	for _, c := range changes {
 		event := id()

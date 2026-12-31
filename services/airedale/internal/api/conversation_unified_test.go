@@ -3,7 +3,6 @@ package api
 import (
 	"bytes"
 	"encoding/json"
-	"maps"
 	"net/http/httptest"
 	"os"
 	"slices"
@@ -84,7 +83,7 @@ func TestServiceExpiryObjection(t *testing.T) {
 			if tc.status == "expired" || tc.status == "closed" {
 				current["sourceState"], current["completedAt"], current["progress"] = "closed", "now", "completed"
 			}
-			actions := q.present(maps.Clone(current), false)["allowedActions"].([]string)
+			actions := q.allowedActions(current, false)
 			if slices.Contains(actions, tc.action) != tc.allowed {
 				t.Fatalf("unexpected actions %v", actions)
 			}
@@ -220,9 +219,10 @@ func TestConversationPostgres(t *testing.T) {
 	comment := call(202, "POST", other+"/messages", single, "", tag, object{"body": "detail", "visibility": "public"})
 	get(other, single)
 	call(200, "PATCH", other+"/messages/"+comment["resourceId"].(string), single, "", tag, object{"body": "corrected"})
+	manualConfirmation(t, ws, other, team, &tag, call)
 	get(other, single)
 	call(202, "POST", other+"/acceptance", single, "", tag, object{"outcome": "resolved"})
-	if get(other, single)["progress"] != "completed" {
+	if get(other, single)["publicProgress"].(object)["stage"] != "accepted" {
 		t.Fatal("single ticket closure")
 	}
 	write := func(want int, method, suffix, a string, body object) object {
@@ -305,14 +305,13 @@ func TestConversationPostgres(t *testing.T) {
 	if rows := items("/handoffs", team); len(rows) != 1 || rows[0].(object)["assigneeId"] != devID {
 		t.Fatal("handoff")
 	}
-	confirm := object{"action": "request_confirmation", "body": "verify"}
+
 	// The timer loses to a newer input. If expiry commits first, an
 	// objection requires the new ETag and opens a fresh round on the same ID.
 	overdue := call(202, "POST", ws+"/tickets", reporter, "", "", report)
 	expiredPath := ws + "/tickets/" + overdue["ticketId"].(string)
 	answer := func() {
-		get(expiredPath, team)
-		call(202, "POST", expiredPath+"/actions", team, "", tag, confirm)
+		manualConfirmation(t, ws, expiredPath, team, &tag, call)
 		get(expiredPath, reporter)
 	}
 	sweep := func() {
@@ -323,13 +322,13 @@ func TestConversationPostgres(t *testing.T) {
 	answer()
 	call(202, "POST", expiredPath+"/supplements", reporter, "", tag, object{"body": "new input"})
 	sweep()
-	if get(expiredPath, reporter)["sourceState"] == "closed" {
+	if get(expiredPath, reporter)["publicProgress"].(object)["stage"] == "closed" {
 		t.Fatal("stale expiry")
 	}
 	answer()
 	call(202, "POST", expiredPath+"/messages", reporter, "", tag, object{"body": "reply", "visibility": "public"})
 	sweep()
-	if get(expiredPath, reporter)["sourceState"] == "closed" {
+	if get(expiredPath, reporter)["publicProgress"].(object)["stage"] == "closed" {
 		t.Fatal("expired after reply")
 	}
 	answer()
@@ -337,7 +336,7 @@ func TestConversationPostgres(t *testing.T) {
 	sweep()
 	objection := object{"outcome": "unresolved"}
 	call(412, "POST", expiredPath+"/acceptance", reporter, "", beforeExpiry, objection)
-	if get(expiredPath, reporter)["closureReason"] != "expired" {
+	if get(expiredPath, team)["closureReason"] != "expired" || get(expiredPath, reporter)["publicProgress"].(object)["stage"] != "closed" {
 		t.Fatal("expiry")
 	}
 	assertExpiredNotKnowledge(t, pool, fixture, devID, overdue["ticketId"].(string))
@@ -345,8 +344,8 @@ func TestConversationPostgres(t *testing.T) {
 	if reopened["round"] != float64(2) || reopened["inputRevision"] != "i3" || reopened["control"] != "paused" {
 		t.Fatal("expired objection")
 	}
-	for _, outcome := range []string{"unresolved", "help", "resolved"} {
-		write(202, "POST", "/actions", team, confirm)
+	for _, outcome := range []string{"unresolved", "help"} {
+		manualConfirmation(t, ws, path, team, &tag, call)
 		if outcome == "help" {
 			// Simulate a claim that arrived before the reporter requested assistance.
 			q := fixture
@@ -378,7 +377,7 @@ func TestConversationPostgres(t *testing.T) {
 			t.Fatal("help")
 		}
 		if outcome == "help" {
-			if tasks := get(path, reporter)["tasks"].([]any); len(tasks) != 1 || tasks[0].(object)["state"] != "stopping" {
+			if tasks := get(path, team)["tasks"].([]any); len(tasks) != 1 || tasks[0].(object)["state"] != "stopping" {
 				t.Fatal("in-flight attempt")
 			}
 			assigned := write(202, "POST", "/actions", team, object{"action": "assign", "assigneeId": devID})
@@ -387,18 +386,18 @@ func TestConversationPostgres(t *testing.T) {
 				t.Fatal("takeover fence")
 			}
 		}
-		if outcome == "resolved" && first["control"] != "paused" {
-			t.Fatal("close")
-		}
 	}
-	if len(items("/acceptance", reporter)) != 3 {
+	if len(items("/acceptance", reporter)) != 2 {
 		t.Fatal("acceptance history")
 	}
+	// A takeover with an unconfirmed stop must not be accepted as verified.
+	write(409, "POST", "/acceptance", reporter, object{"outcome": "resolved"})
+	write(202, "POST", "/actions", team, object{"action": "close"})
 	write(409, "POST", "/messages", reporter, object{"body": "late", "visibility": "public"})
 	write(409, "POST", "/drafts", team, draft)
 	write(202, "POST", "/actions", team, object{"action": "reopen"})
 	write(202, "POST", "/actions", team, object{"action": "close"})
-	if row := get(path, reporter); row["closureReason"] != "manual" || len(row["timeline"].([]any)) < 10 {
+	if row := get(path, team); row["closureReason"] != "manual" || len(row["timeline"].([]any)) < 10 {
 		t.Fatal("manual history")
 	}
 	testPMDrafts(t, pool, fixture, devID, ws, manager, reporter, team, &tag, call)

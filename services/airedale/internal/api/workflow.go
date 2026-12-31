@@ -20,7 +20,9 @@ func history(q *request) {
 	q.authorize("tickets:read")
 	tid := q.r.PathValue("ticketId")
 	q.requireReporter(q.readTicket(tid))
-	items := collect[object](q, `SELECT jsonb_strip_nulls(jsonb_build_object('id',id,'outcome',outcome,'reporterRef',reporter_ref,'revision',revision::text,'comment',comment,'occurredAt',created_at))
+	items := collect[object](q, `SELECT jsonb_strip_nulls(jsonb_build_object('id',id,'outcome',outcome,'reporterRef',reporter_ref,'revision',revision::text,'comment',comment,'occurredAt',created_at,
+ 'publicResultIds',(SELECT e.payload->'publicResultIds' FROM report_events e WHERE e.report_id=report_acceptances.report_id
+ AND e.revision=report_acceptances.revision AND e.payload->>'action'='unresolved' LIMIT 1)))
  FROM report_acceptances WHERE report_id=$1 AND id::text>$2 ORDER BY id LIMIT $3`, tid, q.cursor(), q.limit+1)
 	q.page(items, "id")
 	for _, m := range items {
@@ -56,10 +58,7 @@ func (q *request) workflowAction(current object) string {
 	switch q.op {
 	case "acceptTicket":
 		q.requireReporter(current)
-		fields(q.input, "outcome", "comment")
-		action := q.input["outcome"].(string)
-		choices([]string{action}, "resolved unresolved help")
-		return action
+		return acceptanceInput(q.input)
 	case "supplementTicket":
 		if !q.editor() {
 			q.requireReporter(current)
@@ -89,7 +88,7 @@ func (q *request) workflowAction(current object) string {
 		case "share":
 			fields(q.input, "action shared", "")
 		case "request_confirmation":
-			fields(q.input, "action body", "preventAutoClose")
+			confirmationInput(q.input)
 		case "classify":
 			fields(q.input, "action severity priority reason", "")
 			choices([]string{q.input["severity"].(string)}, "S1 S2 S3 S4")
@@ -198,6 +197,10 @@ func workflow(q *request) {
 	q.precondition()
 	q.requireWorkflowState(current, action)
 	switch action {
+	case "request_confirmation":
+		q.requestDelivery(tid, current)
+	case "resolved", "unresolved":
+		q.acceptDelivery(tid, current, action)
 	case "approve", "reject", "request_changes":
 		q.reviewControl(tid, action, current)
 		return
@@ -235,7 +238,11 @@ func workflow(q *request) {
 		q.exec(`INSERT INTO report_acceptances(id,organization_id,workspace_id,report_id,revision,reporter_ref,outcome,comment,receipt_id)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9)`, id(), q.org, q.ws, tid, rev, current["reporterRef"], action, q.input["comment"], q.receipt)
 	}
-	q.event(tid, rev, event, nil, object{"action": action, "previousStatus": current["status"], "status": status, "progress": progress, "receiptId": q.receipt})
+	payload := object{"action": action, "previousStatus": current["status"], "status": status, "progress": progress, "receiptId": q.receipt}
+	if ids := q.input["publicResultIds"]; ids != nil {
+		payload["publicResultIds"] = ids
+	}
+	q.event(tid, rev, event, nil, payload)
 	if auto && (action == "supplement" || action == "unresolved" || action == "reopen") {
 		q.enqueuePM(tid)
 	}
@@ -279,6 +286,9 @@ func confirmationState(current object, action string) (status, progress, event s
 func (q *request) confirmationControl(tid, action, progress string) bool {
 	// Fence dispatch before requesting cancellation. Reopening never implicitly
 	// returns a paused or manually controlled ticket to automation.
+	if action == "supplement" || action == "reopen" {
+		q.invalidateDelivery(tid)
+	}
 	block := action == "resolved" || action == "close" || action == "help" || action == "takeover"
 	round := action == "unresolved" || action == "reopen"
 	q.exec(`UPDATE tickets SET progress=$2,

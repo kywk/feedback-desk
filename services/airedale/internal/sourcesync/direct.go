@@ -51,18 +51,6 @@ func Direct(ctx context.Context, db platform.Database, vault *secrets.Vault, bin
 			return err
 		}
 		proof := fmt.Sprintf("%x", sha256.Sum256(raw))
-		var saved string
-		err = tx.QueryRow(ctx, `SELECT r.id,r.request_digest FROM source_deliveries d JOIN operation_receipts r
- ON (r.organization_id,r.workspace_id,r.id)=(d.organization_id,d.workspace_id,d.receipt_id)
- WHERE d.organization_id=$1 AND d.workspace_id=$2 AND d.connection_id=$3 AND d.event_id=$4`, w.org, w.ws, b.ConnectionID, event).Scan(&rid, &saved)
-		if err == nil {
-			if saved != proof {
-				return tracker.ErrConflict
-			}
-		} else if !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-
 		var issue tracker.Issue
 		err = w.authorized(ctx, tx, b, func(c tracker.Config) error {
 			i, err := tracker.Read(ctx, c, h.ExternalID)
@@ -86,8 +74,23 @@ func Direct(ctx context.Context, db platform.Database, vault *secrets.Vault, bin
 			denied = true
 			return w.fence(ctx, tx, b.ID, h.ExternalID)
 		}
-		if err != nil || rid != "" {
+		if err != nil {
 			return err
+		}
+		var saved string
+		err = tx.QueryRow(ctx, `SELECT r.id,r.request_digest FROM source_deliveries d JOIN operation_receipts r
+ ON (r.organization_id,r.workspace_id,r.id)=(d.organization_id,d.workspace_id,d.receipt_id)
+ WHERE d.organization_id=$1 AND d.workspace_id=$2 AND d.connection_id=$3 AND d.event_id=$4`, w.org, w.ws, b.ConnectionID, event).Scan(&rid, &saved)
+		if err == nil {
+			if saved != proof {
+				return tracker.ErrConflict
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+
+		if rid != "" {
+			return nil
 		}
 		if _, err = Apply(ctx, tx, w.org, w.ws, b, issue); err != nil {
 			return err

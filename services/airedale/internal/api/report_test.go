@@ -122,7 +122,7 @@ func TestReportPostgres(t *testing.T) {
 	call(404, "GET", path, b, "", "", nil)
 	call(403, "GET", path+"/analysis", single, "", "", nil)
 	m := call(200, "GET", path, single, "", "", nil)
-	if m["sourceKind"] != "builtin" || m["productId"] != product || m["progress"] != "received" || len(m["tasks"].([]any)) != 0 {
+	if len(m) != 4 || m["publicProgress"].(object)["stage"] != "received" || m["ticketId"] != receipt["ticketId"] {
 		t.Fatal("unexpected detail")
 	}
 	edit := object{"summary": "edited", "description": "synthetic"}
@@ -132,14 +132,12 @@ func TestReportPostgres(t *testing.T) {
 	call(200, "PATCH", path, single, "edit", old, edit)
 	call(412, "PATCH", path, single, "stale", old, edit)
 	m = call(200, "GET", path, single, "", "", nil)
-	if m["original"].(object)["summary"] != "original" || m["currentReport"].(object)["summary"] != "edited" || m["summary"] != "edited" || m["inputRevision"] != "i2" {
-		t.Fatal("lost original")
+	if len(m) != 4 || m["publicProgress"] == nil || tag == old {
+		t.Fatal("unsafe edit projection")
 	}
 	call(202, "POST", path+"/messages", single, "", tag, object{"body": "hello", "visibility": "public"})
 	call(200, "GET", path, single, "", "", nil)
-	call(202, "POST", path+"/acceptance", single, "", tag, object{"outcome": "resolved"})
-	call(200, "GET", path, single, "", "", nil)
-	call(409, "PATCH", path, single, "", tag, report)
+	call(409, "POST", path+"/acceptance", single, "", tag, object{"outcome": "resolved"})
 	for _, key := range []string{"a", "b", "a"} {
 		call(202, "POST", ws+"/tickets", b, key, "", report)
 	}
@@ -168,6 +166,9 @@ func TestReportPostgres(t *testing.T) {
 	created := tool("create_ticket", object{"report": report, "idempotencyKey": "mcp"})
 	ticketID := created["ticketId"]
 	current := tool("read_ticket", object{"ticketId": ticketID})
+	if len(current) != 5 || current["publicProgress"] == nil || current["etag"] == nil {
+		t.Fatal("reporting MCP projection")
+	}
 	tool("post_message", object{"ticketId": ticketID, "body": "test", "ifMatch": current["etag"], "idempotencyKey": "message"})
 	if len(tool("list_messages", object{"ticketId": ticketID})["items"].([]any)) != 1 {
 		t.Fatal("missing message")
@@ -175,6 +176,17 @@ func TestReportPostgres(t *testing.T) {
 	// A closed source cannot be used to replay a prior success. Filters
 	// run before pagination, even when several predicates match one row.
 	fixture := &request{ctx: t.Context(), org: init["organizationId"].(string), ws: wsID}
+	// Verify source ownership and retained text inside the synthetic fixture.
+	if err := transaction(fixture, p, func() {
+		fixture.scope(user.(string))
+		detail := fixture.one(ticketDetail, "", false, true, receipt["ticketId"])
+		if detail["sourceKind"] != "builtin" || detail["productId"] != product || len(detail["tasks"].([]any)) != 0 ||
+			detail["original"].(object)["summary"] != "original" || detail["latest"].(object)["summary"] != "edited" || detail["inputRevision"] != "i2" {
+			t.Error("lost original or unexpected dispatch")
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
 	change := func(sql string, args ...any) {
 		t.Helper()
 		if err := transaction(fixture, p, func() { fixture.scope(user.(string)); fixture.exec(sql, args...) }); err != nil {

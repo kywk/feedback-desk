@@ -148,19 +148,7 @@ func (w worker) ingest(ctx context.Context, tx pgx.Tx, t target, d delivery) (st
 	if b.Grant.ConnectionID != t.Connection || b.Kind != d.Provider || json.Unmarshal(b.Config, &cfg) != nil || cfg.Native.Ingress != "receiver" || cfg.Mode == "api" {
 		return "", tracker.ErrDenied
 	}
-	proof := digest(b.ID, b.Kind, d.Payload)
-	var rid, saved string
-	err = tx.QueryRow(ctx, `SELECT r.id,r.request_digest FROM source_deliveries d JOIN operation_receipts r ON r.id=d.receipt_id
- WHERE d.connection_id=$1 AND d.event_id=$2`, t.Connection, d.EventID).Scan(&rid, &saved)
-	if err == nil {
-		if saved != proof {
-			return "", tracker.ErrConflict
-		}
-		return rid, nil
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return "", err
-	}
+	var issue tracker.Issue
 	h := d.Payload
 	if h.ExternalID == "" || h.OccurredAt.IsZero() {
 		return "", tracker.ErrDenied
@@ -178,24 +166,40 @@ func (w worker) ingest(ctx context.Context, tx pgx.Tx, t target, d delivery) (st
 			return err
 		}
 		if !ok {
-			return w.fence(ctx, tx, b.ID, i.ID)
+			return tracker.ErrDenied
 		}
-		_, err = Apply(ctx, tx, w.org, w.ws, b, i)
-		return err
+		issue = i
+		return nil
 	})
+	if errors.Is(err, tracker.ErrDenied) {
+		return "", w.fence(ctx, tx, b.ID, h.ExternalID)
+	}
 	if err != nil {
-		if errors.Is(err, tracker.ErrDenied) {
-			// A missing issue may be a revoked grant. Never infer deletion or ACK.
-			return "", w.fence(ctx, tx, b.ID, h.ExternalID)
-		}
 		return "", err
 	}
-	rid, err = receipt(ctx, tx, w.org, w.ws, b.ID, "receiveDelivery", t.Connection, digest(d.EventID), proof)
+	event := digest(b.ID, b.Kind, d.EventID)
+	proof := digest(b.ID, b.Kind, d.Payload)
+	var rid, saved string
+	err = tx.QueryRow(ctx, `SELECT r.id,r.request_digest FROM source_deliveries d JOIN operation_receipts r ON r.id=d.receipt_id
+ WHERE d.connection_id=$1 AND d.event_id=$2`, t.Connection, event).Scan(&rid, &saved)
+	if err == nil {
+		if saved != proof {
+			return "", tracker.ErrConflict
+		}
+		return rid, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	if _, err = Apply(ctx, tx, w.org, w.ws, b, issue); err != nil {
+		return "", err
+	}
+	rid, err = receipt(ctx, tx, w.org, w.ws, b.ID, "receiveDelivery", t.Connection, event, proof)
 	if err != nil {
 		return "", err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO source_deliveries(organization_id,workspace_id,connection_id,event_id,receipt_id)
- VALUES($1,$2,$3,$4,$5)`, w.org, w.ws, t.Connection, d.EventID, rid)
+ VALUES($1,$2,$3,$4,$5)`, w.org, w.ws, t.Connection, event, rid)
 	return rid, err
 }
 

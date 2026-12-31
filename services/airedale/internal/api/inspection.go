@@ -36,6 +36,7 @@ func inspectTickets(q *request) {
 	q.page(rows, "ticketId")
 	for _, row := range q.output["items"].([]object) {
 		row["etag"] = q.inspectionTag(row)
+		row["publicProgress"] = q.publicProgress(row["ticketId"].(string), nil)
 		delete(row, "version")
 		delete(row, "blocked")
 	}
@@ -80,6 +81,9 @@ func inspectTicketAction(q *request) {
 	requireOpenReport(current)
 	require(current["blocked"] == false, 409)
 	confirm := action == "request_confirmation"
+	if confirm {
+		q.requestDelivery(tid, current)
+	}
 	// Editing or withdrawing the current answer cancels its expiry timer.
 	reset := false
 	if mid != "" && current["status"] == "waiting" {

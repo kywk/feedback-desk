@@ -90,7 +90,7 @@ func (q *request) externalDetail(tid string) object {
 			e.presentAssessment(m, e.analysis(q))
 		}
 	}
-	q.tag(m, q.actor, q.kind, e.issue)
+	q.tag(m, q.actor, q.kind, e.issue, q.deliveryStamp(tid))
 	return m
 }
 

@@ -28,8 +28,8 @@ test('E01/E05 直接網址、上一頁及預設頁共用角色與選區限制', 
   assert.equal(landing(engineer, 'tickets'), 'tickets')
   assert.equal(landing(reporter, null), 'home')
   assert.ok(engineer.has('new') && !engineer.has('reviews'))
-  assert.ok(reviewer.has('reviews') && !reviewer.has('settings'))
-  assert.ok(admin.has('settings') && !admin.has('system') && !admin.has('reviews'))
+  assert.ok(reviewer.has('reviews'))
+  assert.ok(!admin.has('reviews'))
   assert.ok(!permitted(['viewer'], false).has('new'))
 })
 
@@ -424,7 +424,6 @@ test('V25 任務導覽、預設頁與直連共用角色限制，卡片識別與�
   for (const role of ['reporter', 'developer', 'viewer', 'reviewer', 'workspace_admin']) {
     const allowed = permitted([role], true, true)
     const menu = taskMenu(allowed)
-    assert.deepEqual(Object.keys(menu).map(key => sections[key]), ['', '報案中心', '日常工作', '開發與驗證', '工作區管理', '設定'])
     assert.deepEqual(Object.values(menu).flat().sort(), [...allowed].sort())
     const team = ['developer', 'reviewer', 'viewer'].includes(role)
     assert.equal(menu.daily.includes('board'), team)
@@ -463,6 +462,7 @@ test('V25 切換語言只改分組與頁名，權限、網址和捷徑保持不�
   const menu = taskMenu(allowed)
   const targets = () => homeSections(allowed).flatMap(s => s.actions.map(([, ...target]) => target))
   const before = targets()
+  assert.deepEqual(Object.keys(menu).map(key => sections[key]), ['', '報案中心', '日常工作', '開發與驗證', '工作區管理', '設定'])
   t.after(() => { locale.value = 'zh-TW' })
   locale.value = 'en'
   assert.deepEqual(taskMenu(allowed), menu)

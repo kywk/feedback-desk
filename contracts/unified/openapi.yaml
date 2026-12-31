@@ -2297,6 +2297,43 @@ paths:
       x-callers:
         - web
         - api
+  /api/v1/organizations/{organizationId}/membership-receipt-lookup:
+    post:
+      operationId: lookupOrganizationMembershipReceipt
+      summary: 唯讀查核本人執行的組織成員異動
+      description: |
+        限有效人員工作階段，已選組織且具 organization_admin。重驗目前權限，拒絕服務身分及額外參數。
+        target 為原路徑 userId。依本人、組織、原操作、目標及本文原鍵查已提交收據。禁止將鍵放 URL。
+        查無或不可揭露回 404。失權或查無均不能推定未提交，不得自動重送。
+      parameters:
+        - $ref: '#/components/parameters/organizationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrganizationMembershipReceiptLookup' }
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control: { required: true, schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizationMembershipReceipt' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+      x-access: organization-admin
+      x-callers: [web]
+      x-wave: W5
+      x-status: planned
+      x-acceptance: [WA09, WA10]
+      x-idempotency: read
   /api/v1/organizations/{organizationId}/members:
     get:
       operationId: listOrganizationMembers
@@ -2504,6 +2541,43 @@ paths:
       x-callers:
         - web
         - api
+  /api/v1/workspaces/{workspaceId}/membership-receipt-lookup:
+    post:
+      operationId: lookupWorkspaceMembershipReceipt
+      summary: 唯讀查核本人執行的工作區成員異動
+      description: |
+        限有效人員工作階段，選區一致且具 workspace_admin。重驗目前權限，拒絕服務身分及額外參數。
+        target 為原路徑 userId。依本人、工作區、原操作、目標及本文原鍵查已提交收據。禁止將鍵放 URL。
+        查無或不可揭露回 404。失權或查無均不能推定未提交，不得自動重送。
+      parameters:
+        - $ref: '#/components/parameters/workspaceId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/WorkspaceMembershipReceiptLookup' }
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control: { required: true, schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/WorkspaceMembershipReceipt' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+      x-access: workspace-admin
+      x-callers: [web]
+      x-wave: W5
+      x-status: planned
+      x-acceptance: [WA09, WA10]
+      x-idempotency: read
   /api/v1/workspaces/{workspaceId}/members:
     get:
       operationId: listWorkspaceMembers
@@ -14938,6 +15012,46 @@ components:
           maxItems: 1000
           uniqueItems: true
           items: { $ref: '#/components/schemas/SdlcId' }
+    WorkspaceMembershipOperation:
+      type: string
+      enum: [putWorkspaceMember, removeWorkspaceMember]
+    WorkspaceMembershipReceiptLookup:
+      type: object
+      additionalProperties: false
+      required: [operation, target, idempotencyKey]
+      properties:
+        operation: { $ref: '#/components/schemas/WorkspaceMembershipOperation' }
+        target: { $ref: '#/components/schemas/SdlcId' }
+        idempotencyKey: { type: string, pattern: '^[!-~]{1,128}$' }
+    WorkspaceMembershipReceipt:
+      type: object
+      additionalProperties: false
+      required: [receiptId, operation, target, status]
+      properties:
+        receiptId: { $ref: '#/components/schemas/SdlcId' }
+        operation: { $ref: '#/components/schemas/WorkspaceMembershipOperation' }
+        target: { $ref: '#/components/schemas/SdlcId' }
+        status: { const: committed }
+    OrganizationMembershipOperation:
+      type: string
+      enum: [putOrganizationMember, removeOrganizationMember]
+    OrganizationMembershipReceiptLookup:
+      type: object
+      additionalProperties: false
+      required: [operation, target, idempotencyKey]
+      properties:
+        operation: { $ref: '#/components/schemas/OrganizationMembershipOperation' }
+        target: { $ref: '#/components/schemas/SdlcId' }
+        idempotencyKey: { type: string, pattern: '^[!-~]{1,128}$' }
+    OrganizationMembershipReceipt:
+      type: object
+      additionalProperties: false
+      required: [receiptId, operation, target, status]
+      properties:
+        receiptId: { $ref: '#/components/schemas/SdlcId' }
+        operation: { $ref: '#/components/schemas/OrganizationMembershipOperation' }
+        target: { $ref: '#/components/schemas/SdlcId' }
+        status: { const: committed }
     FavoritesReceiptLookup:
       type: object
       additionalProperties: false

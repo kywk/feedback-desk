@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 311774a71170052f049a3f86f57e163e4e97e625de9ce9a12cf08fca36d35d30
+// SHA-256: bdb674446469bb076b610add2b613057791a101e2cd6127027b016628b446689
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -491,6 +491,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/organizations/{organizationId}/membership-receipt-lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 唯讀查核本人執行的組織成員異動
+         * @description 限有效人員工作階段，已選組織且具 organization_admin。重驗目前權限，拒絕服務身分及額外參數。
+         *     target 為原路徑 userId。依本人、組織、原操作、目標及本文原鍵查已提交收據。禁止將鍵放 URL。
+         *     查無或不可揭露回 404。失權或查無均不能推定未提交，不得自動重送。
+         */
+        post: operations["lookupOrganizationMembershipReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/organizations/{organizationId}/members": {
         parameters: {
             query?: never;
@@ -522,6 +544,28 @@ export interface paths {
         post?: never;
         /** 組織管理員移除成員，保留最後一位管理員 */
         delete: operations["removeOrganizationMember"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/membership-receipt-lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 唯讀查核本人執行的工作區成員異動
+         * @description 限有效人員工作階段，選區一致且具 workspace_admin。重驗目前權限，拒絕服務身分及額外參數。
+         *     target 為原路徑 userId。依本人、工作區、原操作、目標及本文原鍵查已提交收據。禁止將鍵放 URL。
+         *     查無或不可揭露回 404。失權或查無均不能推定未提交，不得自動重送。
+         */
+        post: operations["lookupWorkspaceMembershipReceipt"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3778,6 +3822,34 @@ export interface components {
         };
         WorkspaceFavorites: {
             workspaceIds: components["schemas"]["SdlcId"][];
+        };
+        /** @enum {string} */
+        WorkspaceMembershipOperation: "putWorkspaceMember" | "removeWorkspaceMember";
+        WorkspaceMembershipReceiptLookup: {
+            operation: components["schemas"]["WorkspaceMembershipOperation"];
+            target: components["schemas"]["SdlcId"];
+            idempotencyKey: string;
+        };
+        WorkspaceMembershipReceipt: {
+            receiptId: components["schemas"]["SdlcId"];
+            operation: components["schemas"]["WorkspaceMembershipOperation"];
+            target: components["schemas"]["SdlcId"];
+            /** @constant */
+            status: "committed";
+        };
+        /** @enum {string} */
+        OrganizationMembershipOperation: "putOrganizationMember" | "removeOrganizationMember";
+        OrganizationMembershipReceiptLookup: {
+            operation: components["schemas"]["OrganizationMembershipOperation"];
+            target: components["schemas"]["SdlcId"];
+            idempotencyKey: string;
+        };
+        OrganizationMembershipReceipt: {
+            receiptId: components["schemas"]["SdlcId"];
+            operation: components["schemas"]["OrganizationMembershipOperation"];
+            target: components["schemas"]["SdlcId"];
+            /** @constant */
+            status: "committed";
         };
         FavoritesReceiptLookup: {
             /** @constant */
@@ -9677,6 +9749,41 @@ export interface operations {
             503: components["responses"]["Error503"];
         };
     };
+    lookupOrganizationMembershipReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationMembershipReceiptLookup"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationMembershipReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
     listOrganizationMembers: {
         parameters: {
             query?: {
@@ -9821,6 +9928,41 @@ export interface operations {
             413: components["responses"]["Error413"];
             422: components["responses"]["Error422"];
             428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    lookupWorkspaceMembershipReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceMembershipReceiptLookup"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceMembershipReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
             429: components["responses"]["Error429"];
             503: components["responses"]["Error503"];
         };

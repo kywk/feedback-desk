@@ -10,6 +10,39 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const id = n => '01900000-0000-7000-8000-' + String(n).padStart(12, '0')
   const at = '2026-12-27T01:00:00Z'
   {
+    const person = { userId: id(1), displayName: '測試人員' }
+    const view = response('readWorkspaceMember')
+    valid(view, { ...person, state: 'eligible' })
+    valid(view, { ...person, roles: ['developer', 'reviewer'] })
+    reject(view, { ...person, state: 'eligible', roles: ['viewer'] })
+    const put = request('putWorkspaceMember')
+    valid(put, { roles: ['workspace_admin', 'developer', 'reviewer', 'viewer', 'reporter'] })
+    for (const roles of [[], ['viewer', 'viewer'], ['organization_admin']]) reject(put, { roles })
+
+    for (const scope of ['Workspace', 'Organization']) {
+      const lookup = 'lookup' + scope + 'MembershipReceipt'
+      const input = request(lookup)
+      const output = response(lookup)
+      const other = scope === 'Workspace' ? 'putOrganizationMember' : 'removeWorkspaceMember'
+      for (const verb of ['put', 'remove']) {
+        const pair = { operation: verb + scope + 'Member', target: person.userId }
+        const query = { ...pair, idempotencyKey: 'synthetic-1' }
+        const receipt = { ...pair, receiptId: id(2), status: 'committed' }
+        valid(input, query)
+        valid(output, receipt)
+        for (const change of [{ operation: other }, { operation: 'replaceFavorites' }, { target: 'me' },
+          { target: undefined }, { actor: id(3) }, { roles: ['viewer'] }]) {
+          reject(input, { ...query, ...change })
+          reject(output, { ...receipt, ...change })
+        }
+        for (const idempotencyKey of [undefined, '', 'a b', 'x'.repeat(129)]) reject(input, { ...pair, idempotencyKey })
+        reject(output, { ...receipt, status: 'pending' })
+        reject(output, { ...receipt, receiptId: undefined })
+        reject(output, { ...receipt, idempotencyKey: query.idempotencyKey })
+      }
+    }
+  }
+  {
     const overview = response('readOverview')
     const params = ops.get('readOverview').parameters.map(resolve)
     const query = name => params.find(p => p.in === 'query' && p.name === name && !p.required).schema

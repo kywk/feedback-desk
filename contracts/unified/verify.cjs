@@ -271,6 +271,28 @@ function checkHub(path, method, op, params, header) {
   assert.deepEqual(headers['Cache-Control'], { required: true, schema: { const: 'no-store' } }, id)
   if (method === 'get') assert.deepEqual(headers.ETag.schema, doc.components.parameters['If-Match'].schema, id)
 }
+const membershipLookups = new Set()
+for (const scope of ['workspace', 'organization']) {
+  const name = scope === 'workspace' ? 'Workspace' : 'Organization'
+  const id = 'lookup' + name + 'MembershipReceipt'
+  membershipLookups.add(id)
+  const basePath = '/api/v1/' + scope + 's/{' + scope + 'Id}/'
+  const op = doc.paths[basePath + 'membership-receipt-lookup'].post
+  assert.equal(op.operationId, id)
+  assert.equal(op['x-wave'], 'W5', id)
+  assert.deepEqual(op['x-callers'], ['web'], id)
+  assert.deepEqual(op.parameters, [{ $ref: '#/components/parameters/' + scope + 'Id' }], id)
+  assert.equal(op.requestBody.required, true, id)
+  const members = doc.paths[basePath + 'members']
+  const member = doc.paths[basePath + 'members/{userId}']
+  for (const action of [op, members.get, member.get, member.put, member.delete]) {
+    assert.equal(action['x-access'], scope + '-admin', action.operationId)
+    assert.deepEqual(action.security ?? doc.security, [{ bearer: [] }], action.operationId)
+    assert.deepEqual(action.responses[200].headers['Cache-Control'],
+      { required: true, schema: { const: 'no-store' } }, action.operationId)
+  }
+  assert.deepEqual(member.get.responses[200].headers.ETag.schema, doc.components.parameters['If-Match'].schema)
+}
 const added = require('./sdlc-map.cjs')(doc)
 const mounted = mountedOperations()
 const localTable = read('README.md').split('| 範圍 | 已掛載的 operationId |')[1]?.split('\n\n')[0]
@@ -323,7 +345,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
       assert(header('If-Match'), id)
       assert(op['x-if-match-source'] && op['x-event'], id)
     }
-    const policy = method === 'get' || id === 'lookupFavoritesReceipt' ? 'read' : ['reportMcp', 'claimMcp'].includes(id) ? 'tool-arguments'
+    const policy = method === 'get' || id === 'lookupFavoritesReceipt' || membershipLookups.has(id) ? 'read' : ['reportMcp', 'claimMcp'].includes(id) ? 'tool-arguments'
       : ['receivejira', 'receivegitlab'].includes(id) ? 'binding-event' : 'operation-key'
     assert.equal(op['x-idempotency'], policy, id)
     assert.equal(header('Idempotency-Key'), policy === 'operation-key', id)
@@ -344,10 +366,10 @@ for (const [path, methods] of Object.entries(doc.paths)) {
 }
 for (const [id, route] of mounted) assert.deepEqual(byTarget.get(id), route, 'Mounted route: ' + id)
 assert.equal(ops.size, 170 + added.size, 'U9, SDLC and workspace routes')
-assert.deepEqual(new Set([...sdlc.keys(), ...hub.keys()]), new Set(added.keys()))
+assert.deepEqual(new Set([...sdlc.keys(), ...hub.keys(), ...membershipLookups]), new Set(added.keys()))
 const declaredEvents = []
 for (const [id, row] of added) {
-  if (row.method === 'GET' || hub.has(id)) continue
+  if (row.method === 'GET' || hub.has(id) || membershipLookups.has(id)) continue
   const op = ops.get(id)
   const source = op['x-if-match-source']
   assert.equal(byTarget.get(source)?.method, 'GET', id)

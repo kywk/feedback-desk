@@ -2,6 +2,26 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
+## W5-C 成員與對帳凍結
+
+基準 `2bcc6ad2576f4ad82da1266f791848897f92379e`。[WA09、WA10](../../docs/tracking/acceptance-w.md) 沿用兩個範圍的八項成員操作，補兩項[唯讀查詢](sdlc-new.tsv)。共 222 項 HTTP 操作及 1 個外送 Webhook。新查詢為 `planned`，整合掛載時同步改為 `local`、更新下方清單與數量並重新產生用戶端。
+
+| 範圍與必要人員資格 | 既有操作 | 新增 POST（路徑接在範圍後） | 本文 operation |
+| --- | --- | --- | --- |
+| `/api/v1/workspaces/{workspaceId}` 選區一致的 workspace_admin | listWorkspaceMembers、readWorkspaceMember、putWorkspaceMember、removeWorkspaceMember | `/membership-receipt-lookup` → `lookupWorkspaceMembershipReceipt` | putWorkspaceMember 或 removeWorkspaceMember |
+| `/api/v1/organizations/{organizationId}` 已選組織的 organization_admin | listOrganizationMembers、readOrganizationMember、putOrganizationMember、removeOrganizationMember | `/membership-receipt-lookup` → `lookupOrganizationMembershipReceipt` | putOrganizationMember 或 removeOrganizationMember |
+
+### 候選與編輯
+
+- GET `/members` 只列本範圍成員。工作區管理員以精確 userId 查 GET `/members/{userId}`，既有 MemberView 已回同組織有效候選的 userId、displayName、state=eligible 或現有直接角色。沿用此入口，不另開 member-candidates 或放寬組織名冊。授予管理權限人類。平台或組織管理權均不代替本區資格。
+- F 用單筆 GET 的強 ETag，含 eligible 加入情境。確認前列範圍、人員、增減角色、撤銷權杖及交接風險。取消或無差異不寫。確認後帶 If-Match 與一次 Idempotency-Key，PUT 完整非空、無重複的五種角色子集，清空用 DELETE。409 核對管理員下限或鍵衝突，412 重讀再確認。寫後清舊快照、重驗本人並丟棄晚到回應。
+
+### 收據與授權
+
+- readOperation 依 operationId 查特定資源，無法用原鍵還原兩種成員收據。新查詢以 Bearer 人員工作階段重驗目前管理權，拒絕服務身分、跨區及額外參數。不帶寫入標頭或 URL 鍵。本文例如 `{"operation":"putWorkspaceMember","target":"01900000-0000-7000-8000-000000000001","idempotencyKey":"synthetic-1"}`，target 固定為原路徑 userId。200 僅回 receiptId、operation、target、status=committed，no-store。401 未登入，403 無權，404 查無或不可揭露。
+- B 依 [RBAC R08～R11](../../docs/architecture/workspace-rbac.md) 沿用 replay／finish 與 onceGlobal／saveGlobal 的原操作者、範圍、操作、目標及原鍵索引。只查已提交紀錄，禁止建立新收據或回傳儲存的結果本文。寫入鎖內重驗，先判重播再驗版本，同鍵異體 409。撤權、版本、最後人類管理員保護、差異稽核與收據同交易，跨區停用任一失敗全回滾。
+- F 斷線先重讀單筆現況，再按原範圍查本人收據並比對操作與目標。現況相同不能證明本次已提交。失權清除資料，查無或無法歸因保留待對帳，不自動重送、不持久化鍵或收據。
+
 ## W4-C 節點健康及異常
 
 基準 `82e65691a75494ceb22eef36bf150a532a957b1a`。[WA07、WA08](../../docs/tracking/acceptance-w.md) 沿用兩項 GET，仍為 220 項 HTTP 操作及 1 個外送 Webhook。未選用維持舊回應。以下增量待 B、F 整合。
@@ -365,7 +385,7 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 ## 本機掛載狀態
 
-220 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 208 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+222 個 HTTP 操作中，W5 兩項為 `planned`，其餘 220 項為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 208 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |

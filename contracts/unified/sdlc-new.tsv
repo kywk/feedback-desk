@@ -49,3 +49,5 @@ readOverview	GET	本人工作總覽	W3	WA05,WA06,WA07,WA08	逐區重驗來源及
 readFavorites	GET	工作區側欄	W3	WA05,WA06	本人有序集合與含成員版本的強 ETag
 replaceFavorites	PUT	工作區側欄	W3	WA05,WA06	重驗全體目標，核對集合強版本及原鍵，原子替換
 lookupFavoritesReceipt	POST	工作區側欄	W3	WA05,WA06	唯讀查本人收藏收據，原鍵僅入本文
+lookupWorkspaceMembershipReceipt	POST	工作區成員	W5	WA09,WA10	本區管理員查本人對指定人員的異動收據
+lookupOrganizationMembershipReceipt	POST	組織成員	W5	WA09,WA10	組織管理員查本人對指定人員的異動收據

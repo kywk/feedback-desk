@@ -16,7 +16,7 @@
 
 ## 公開介面設計
 
-以下為擬議增量，非已掛載路由。相對於 /api/v1，O 代表 organizations/{organizationId}，W 代表 workspaces/{workspaceId}。實作先凍結 [OpenAPI](../../contracts/unified/openapi.yaml)，再 make generate，核對掛載、範例、權限表與既有消費者。只接受經登入的人員工作階段。每個新集合限制欄位、頁量與篩選白名單。
+以下列出各批增量，實際參數及掛載狀態見[整併契約](../../contracts/unified/README.md)。相對於 /api/v1，O 代表 organizations/{organizationId}，W 代表 workspaces/{workspaceId}。實作先凍結 [OpenAPI](../../contracts/unified/openapi.yaml)，再 make generate，核對掛載、範例、權限表與既有消費者。只接受經登入的人員工作階段。每個新集合限制欄位、頁量與篩選白名單。
 
 | 批次 | 操作 | 契約要點 |
 |---|---|---|
@@ -25,9 +25,9 @@
 | W3 | GET O/me/overview | 回 organizationId、asOf、各授權區 ID／待辦數／收藏、總數、items、nextCursor。每列限工作區、原單與工作項目識別、造訪、單號、標題、節點、狀態、優先度、責任、等待起點、下一步及目標識別。無留言、憑證或附件 |
 | W3 | GET、PUT O/me/favorites | 僅本人可列出及整份替換有序 workspaceIds。去重、驗同組織有效成員，空陣列清空，讀回 ETag 含成員版本。名稱及角色由既有 listWorkspaces 取得 |
 | W4 | GET W/board 選用 include=health，總覽選用 alerts | include 可與 responsibility 合用。按欄回狀態、觀測與到期時間、在線／總台數、占用／總名額、排隊數與節點異常。總覽只回異常區、版本、節點、異常類型與可見排隊數。無監控權省略整段 |
-| W5 | list/read/put/removeWorkspaceMember、組織成員既有操作 | 由單筆 GET 取 eligible 或現況及強 ETag，PUT 完整非空角色集，最後一角用明確 DELETE。若工作區管理員無可選名單，新增 GET W/member-candidates，按精確識別查詢，僅回同組織可加入人員 ID、顯示名 |
+| W5 | list/read/put/removeWorkspaceMember、組織成員既有操作 | 由單筆 GET 取 eligible 或現況及強 ETag，PUT 完整非空角色集，最後一角用明確 DELETE。沿用既有候選查詢，新增工作區與組織成員異動的收據查核 |
 | W6 | GET O/access-matrix | 組織管理員專用。人員游標分頁，工作區 ID 視窗最多 20 欄。回人員狀態、組織角色、群組、各區直接角色與可管理提示。明確區分無授權、停用、未載入 |
-| W6 | GET、POST O/groups，GET、PUT、DELETE O/groups/{groupId} | 組織管理員維護名稱與組內人員 ID 集合。支援列表搜尋、成員檢視與異動預覽。刪除群組只移除名冊關聯 |
+| W6 | GET、POST O/groups，GET、PUT、DELETE O/groups/{groupId}，POST O/group-receipt-lookup | 組織管理員維護名稱與組內人員 ID 集合。支援列表搜尋、成員檢視與異動預覽。刪除群組只移除名冊關聯 |
 
 ### 本人責任與排序
 

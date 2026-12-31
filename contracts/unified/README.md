@@ -51,7 +51,7 @@
 
 ## W4-C 節點健康及異常
 
-基準 `82e65691a75494ceb22eef36bf150a532a957b1a`。[WA07、WA08](../../docs/tracking/acceptance-w.md) 沿用兩項 GET，仍為 220 項 HTTP 操作及 1 個外送 Webhook。未選用維持舊回應。以下增量待 B、F 整合。
+基準 `82e65691a75494ceb22eef36bf150a532a957b1a`。[WA07、WA08](../../docs/tracking/acceptance-w.md) 沿用兩項 GET，仍為 220 項 HTTP 操作及 1 個外送 Webhook。未選用維持舊回應。服務與 Web 已整合，實站健康觀測來源待驗。
 
 | 操作 | 選用查詢 | 回應 |
 | --- | --- | --- |
@@ -98,7 +98,7 @@
 
 ## W2-C 本區等我處理
 
-基準 `e78adc245b686f508e4eb73cb375dde287f464dc`。[WA03、WA04](../../docs/tracking/acceptance-w.md) 只擴充 [readBoard](sdlc-new.tsv)，仍為 216 項 HTTP 操作及 1 個外送 Webhook。沿用 S 系列 Q36～43、[責任投影](../../docs/architecture/workspace-hub.md)與 [RBAC](../../docs/architecture/workspace-rbac.md)。以下為契約，服務與 Web 待整合。
+基準 `e78adc245b686f508e4eb73cb375dde287f464dc`。[WA03、WA04](../../docs/tracking/acceptance-w.md) 只擴充 [readBoard](sdlc-new.tsv)，仍為 216 項 HTTP 操作及 1 個外送 Webhook。沿用 S 系列 Q36～43、[責任投影](../../docs/architecture/workspace-hub.md)與 [RBAC](../../docs/architecture/workspace-rbac.md)。服務與 Web 已整合。
 
 ### 查詢與相容性
 

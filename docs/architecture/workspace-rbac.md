@@ -1,6 +1,6 @@
 # W 系列｜RBAC 判定與異動實作規格
 
-[架構](workspace-hub.md) · [交易圖](../workflows/workspace-hub.md) · [測試](../tracking/acceptance-w.md)。下列 R01～R12 為 W 系列的判定案例，與歷史發行編號無關。狀態為待實作與回歸。
+[架構](workspace-hub.md) · [交易圖](../workflows/workspace-hub.md) · [測試](../tracking/acceptance-w.md)。下列 R01～R12 為 W 系列的判定案例，與歷史發行編號無關。本機驗證範圍見驗收矩陣與分批紀錄。
 
 ## 判定輸入與規則
 

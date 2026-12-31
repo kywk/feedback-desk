@@ -1,6 +1,6 @@
 # W 系列｜跨工作區工作台、流程與人員授權
 
-已核定第二版方向，待實作。W1～W6 分批驗收。工作區沿用 Workspace，組織是租戶隔離邊界。
+第二版已分六批實作。[W 系列驗收](../tracking/acceptance-w.md)記錄各批範圍與限制。工作區沿用 Workspace，組織是租戶隔離邊界。
 
 ## Problem Statement
 

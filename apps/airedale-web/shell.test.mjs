@@ -337,7 +337,7 @@ test('U8 管理分區禁止跨權限直連，平台權限不授予組織或工�
   assert.equal(route('system?filter=vault', platform).filter, 'vault')
   assert.equal(route('settings?filter=policy', manager, true), undefined)
   assert.equal(route('settings?filter=vault', admin), undefined)
-  assert.equal(route('settings', admin).filter, 'workspace')
+  assert.equal(route('settings', admin).filter, 'agents')
   assert.equal(route('metrics?filter=usage', platform).filter, 'usage')
 })
 

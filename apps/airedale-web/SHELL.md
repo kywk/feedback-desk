@@ -58,7 +58,7 @@
 
 - 選區時可依身分建立組織與首個工作區。組織管理權以目前組織的 `/members/{userId}` 查詢本人，須為啟用中的人員且具有 organization_admin。平台管理員可管理組織與主金鑰，無法由平台或工作區角色推定組織管理權。
 - `metrics` 限 developer、reviewer、viewer。AI 任務 `tasks` 限 developer。執行紀錄 `runs` 的來源健康、稽核與用量限 workspace_admin。個人設定保留來源帳號、個人權杖和預設首頁。首頁捷徑、側欄、網址與登入後的預設頁依同一組權限篩選，偏好失效時回首頁。
-- 工作區管理員可進入 `settings?filter=workspace|members|integration|providers|policy|identity|retention`。原有來源管理保留在 `sources`。組織管理員可進入 `system?filter=workspace|members|integration|vault|retention`。只有平台管理權時系統管理僅開放 workspace 與 vault 分區，分區內依實際身分限制操作。未指定分區時顯示概況與範本。
+- 工作區管理員可進入 `settings?filter=agents|workspace|members|integration|providers|policy|identity|retention`。原有來源管理保留在 `sources`。組織管理員可進入 `system?filter=workspace|members|integration|vault|retention`。只有平台管理權時系統管理僅開放 workspace 與 vault 分區，分區內依實際身分限制操作。未指定分區時，工作區設定顯示資源總覽，系統管理顯示概況與範本。
 - `ctx.orgRequest` 固定目前組織，`ctx.request` 固定目前工作區，空字串指向該資源本身。`ctx.platformRequest` 限組織集合與主金鑰操作。權限或目錄異動可用 `ctx.refreshDirectory()` 返回選區重讀，`ctx.reload()` 重驗本頁，`ctx.invalidate()` 清除登入狀態。
 - 在 Web 目錄以 Node 26 執行 `node --test shell.test.mjs`，涵蓋 31 種非空工作區角色組合、分區直連、組管辨識、失權通知與路徑限制。
 
@@ -76,3 +76,10 @@
 - 展開單筆後核對問題、影響、阻擋範圍及證據。草稿只留在本頁記憶體。從執行視窗返回時重讀決策與單卡，版本相同才還原草稿。執行證據取自單卡的 runs 與停止收據。
 - 送出前重讀並比對決策與單卡。投票攜帶完整 binding，回答、指派、接手與交回使用單卡版本及決策參照。指定整單接手須在原單確認。停止不明只能查核，查核不重派。
 - 看板可依單卡授權求助。人工節點的「Agent 與 Skills」分頁與 YAML 共用 decisionPolicy。工作分鐘、票數及通知以伺服器為準。
+
+## S5-03 代理、技能與合成領件
+
+- 工作區管理員從資源總覽的缺口、工作流程的 AI 節點或診斷進入單一階段。直連格式為 `settings?filter=agents:work`，其中 work 是節點代號。階段配置以目前儲存的草稿修訂為準，套用後須回工作流程重新驗證與發布。試跑只檢查已儲存的綁定。
+- 資源管理可切換代理目錄、角色與綁定、技能目錄及派工政策。組織額度唯讀。編輯技能會建立待審新版。技能審查、啟用與撤銷分次預覽。SKILL.md 以安全文字預覽，參考文件與腳本只顯示受控參照。工程師從個人設定登記本人代理，待工作區核准。
+- 工程師在 AI 單卡查核合成領件。人工指定只送 manual，須有可見綁定及合格候選。領件後重讀，預留、受理不明、已受理分開顯示。受理確認限受信轉接器。結果不明先查核，沒有自動重送。
+- 單元測試執行 `node --test agents.test.mjs`。建置後的合成回歸執行 `node --test agents.test.cjs`，沿用 desk-browser.cjs 的離線雙引擎與三種寬度。

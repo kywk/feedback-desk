@@ -191,10 +191,13 @@ export const Workflow = defineComponent({
       return validation.value.diagnostics.map(d => h('div', { class: 'row', role: 'alert' }, [
         d.code + ' · ' + d.message, ...[d.pointer, ...d.relatedPointers ?? []].map(pointer => {
           const { start, end, line, col } = parsed.locate(pointer)
-          return button((pointer || '/') + ' · 第 ' + line + ' 行第 ' + col + ' 欄', () => {
+          const at = /^\/nodes\/(\d+)(?:\/|$)/.exec(pointer)
+          const node = at && draft.value.nodes[Number(at[1])]
+          return [button((pointer || '/') + ' · 第 ' + line + ' 行第 ' + col + ' 欄', () => {
             switchMode('YAML')
             nextTick(() => { input.value?.focus(); input.value?.setSelectionRange(start, end) })
-          })
+          }), node && node.kind === 'stage' && node.processor.type === 'ai' &&
+            button('配置階段 ' + node.nodeId, () => ctx.go('settings', 'agents:' + node.nodeId), false, dirty.value)]
         }),
       ]))
     }
@@ -228,6 +231,10 @@ export const Workflow = defineComponent({
           !n ? h('p', { class: 'ds-empty' }, '請新增節點或套用範本。') : diagram(d, at, focus, mode.value === '看板'),
         ]),
         panel.value && n && h('aside', { class: 'wf-properties stack' }, [
+          n.kind === 'stage' && n.processor.type === 'ai' && [
+            button('配置階段代理與技能', () => ctx.go('settings', 'agents:' + n.nodeId), false, dirty.value || !!problem.value),
+            dirty.value && h('small', '請先儲存草稿再配置。'),
+          ],
           h('h2', '節點屬性 · ' + title(n)), ...properties(d, n, tab.value, v => { tab.value = v }),
         ]),
       ])

@@ -61,12 +61,12 @@ export function pageFor(label: string) {
 }
 
 export const partitions = {
-  workspace: '概況與範本', members: '成員與角色', integration: '連線與授權',
+  agents: '資源總覽', workspace: '概況與範本', members: '成員與角色', integration: '連線與授權',
   providers: 'AI 服務與 Agent', policy: 'AI 政策與預算', retention: '保存與清理', identity: '權杖與通知', vault: '秘密與主金鑰',
 }
 export type Partition = keyof typeof partitions
 export function sectionsFor(page: 'settings' | 'system', orgAdmin: boolean): Partition[] {
-  if (page === 'settings') return ['workspace', 'members', 'integration', 'providers', 'policy', 'identity', 'retention']
+  if (page === 'settings') return ['agents', 'workspace', 'members', 'integration', 'providers', 'policy', 'identity', 'retention']
   return orgAdmin ? ['workspace', 'members', 'integration', 'vault', 'retention'] : ['workspace', 'vault']
 }
 
@@ -90,7 +90,9 @@ export function resolve(hash: string, space: string, allowed: Set<Page>, orgAdmi
   if (ticketId !== undefined && (!uuid.test(ticketId) || !deskPages.includes(key))) return
   if (key === 'workflow' && params.size) return
   if (key === 'settings' || key === 'system') {
-    const section = filter ?? 'workspace'
+    if (key === 'settings' && filter && /^agents:[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(filter))
+      return { page: key, filter }
+    const section = filter ?? (key === 'settings' ? 'agents' : 'workspace')
     if (!sectionsFor(key, orgAdmin).includes(section as Partition)) return
     return { page: key, filter: section }
   }
@@ -111,7 +113,7 @@ export function homeSections(allowed: Set<Page>) {
     ['待補件', 'reports', 'waiting_input'], ['待驗收', 'reports', 'waiting_confirmation'], ['最近報案', 'reports'],
   ] })
   if (allowed.has('settings') || allowed.has('metrics') || allowed.has('system')) sections.push({ title: '工作區管理', actions: [
-    ['工作流程', 'workflow'], ['工作區概況', 'settings'], ['處理效率', 'metrics'], ['AI 用量與成本', 'metrics', 'usage'], ['來源健康', 'runs'],
+    ['工作流程', 'workflow'], ['工作區概況', 'settings', 'workspace'], ['處理效率', 'metrics'], ['AI 用量與成本', 'metrics', 'usage'], ['來源健康', 'runs'],
     ['系統管理', 'system'],
   ] })
   for (const section of sections) section.actions = section.actions.filter(([, page]) => allowed.has(page))

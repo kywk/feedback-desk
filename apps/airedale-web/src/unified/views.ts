@@ -3,6 +3,8 @@ import { button, field, select } from './controls.ts'
 import { defaultKey, homeSections, pages, pageFor, partitions, preferredPage, sectionsFor, type Page, type Partition, type Destination } from './routes.ts'
 import type { Icon } from './icons.ts'
 import { tabLinks } from './layout.ts'
+import { Agents } from './agents.ts'
+import './agents.css'
 import { Workflow } from './workflow.ts'
 import './workflow.css'
 import { WorkBoard } from './work-board.ts'
@@ -51,12 +53,12 @@ export type AdminContext = PageContext & SetupContext & {
 }
 
 const panels = {
-  workspace: Workspace, members: Members, integration: Integration, providers: Providers,
+  agents: Agents, workspace: Workspace, members: Members, integration: Integration, providers: Providers,
   policy: Policy, retention: Retention, identity: Identity, vault: Vault,
 }
 
 const partitionIcons: Record<Partition, Icon> = {
-  workspace: '工作區設定', members: 'person', integration: 'link', providers: 'spark',
+  agents: 'spark', workspace: '工作區設定', members: 'person', integration: 'link', providers: 'spark',
   policy: 'review', retention: 'clock', identity: 'key', vault: 'lock',
 }
 
@@ -68,7 +70,7 @@ export function content(ctx: AdminContext) {
   if (page === 'tasks' || page === 'runs') return h(Monitor, { ctx })
   if (page === 'settings' || page === 'system') {
     const options = sectionsFor(page, ctx.orgAdmin)
-    const current = options.find(key => key === ctx.filter) ?? 'workspace'
+    const current = options.find(key => key === ctx.filter) ?? options[0]
     return [
       tabLinks(pages[page] + '分區', options.map(key => ({
         key, label: partitions[key], icon: partitionIcons[key],
@@ -90,6 +92,7 @@ export function content(ctx: AdminContext) {
         h('strong', principal.displayName), h('span', workspace.name), h('div', { class: 'grow' }),
         allowed.has('new') && button('我要報案', () => go('new'), true),
       ]),
+      page === 'profile' && !!workspace.roles?.includes('developer') && h(Agents, { ctx }),
       page === 'profile' && h(SourceProfile, { ctx }),
       page === 'profile' && h(Identity, { ctx }),
       page === 'home' && homeSections(allowed).map(section =>

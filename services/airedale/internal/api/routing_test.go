@@ -12,6 +12,7 @@ import (
 
 	"airedale/internal/automation"
 	"airedale/internal/routing"
+	"airedale/internal/testfixture"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -119,6 +120,7 @@ func TestRoutingPostgres(t *testing.T) {
 		var member string
 		check(q.row("select id from workspace_members").Scan(&member))
 		q.addRole(member, "developer")
+		testfixture.PublishPM(q.exec, org, ws)
 	}))
 	tid := call("POST", base+"/tickets", object{"summary": "synthetic", "description": "test"}, 202)["resourceId"].(string)
 	path := base + "/tickets/" + tid + "/agent-selection"

@@ -22,6 +22,27 @@ func Workflow(exec Exec, org, ws string) {
 	exec("UPDATE workflows SET active_version_id=$3 WHERE organization_id=$1 AND workspace_id=$2", org, ws, version)
 }
 
+// PublishPM publishes a synthetic PM entry for subsequent reports only. Existing tickets
+// stay pinned to the manual workflow, even after the policy is enabled.
+func PublishPM(exec Exec, org, ws string) {
+	const flow = `{"entryNodeId":"pm","nodes":[
+ {"nodeId":"pm","kind":"stage","name":"PM","processor":{"type":"ai","roles":["pm"],"skillVersionIds":[],"manualNodeId":"work","exceptionNodeId":"work"},"inputs":[],"outputs":[],"ruleVersionIds":[]},
+ {"nodeId":"work","kind":"stage","name":"Manual","processor":{"type":"human","role":"developer","approvalRequired":false},"inputs":[],"outputs":[],"ruleVersionIds":[]},
+ {"nodeId":"end","kind":"end"}],"edges":[
+ {"from":"pm","to":"work","event":"complete","priority":0},
+ {"from":"work","to":"end","event":"complete","priority":0}]}`
+	version, receipt := id(), id()
+	exec(`UPDATE workflows SET definition=$1,draft_revision=draft_revision+1
+ WHERE organization_id=$2 AND workspace_id=$3`, flow, org, ws)
+	exec(`INSERT INTO operation_receipts(organization_id,workspace_id,id,operation_id,actor_ref,operation_key,action,target_ref,request_digest,state,result)
+ SELECT organization_id,workspace_id,$3,$3,'fixture','pm','publishWorkflowVersion',id::text,encode(sha256(convert_to($4,'UTF8')),'hex'),'recorded','{}'
+ FROM workflows WHERE organization_id=$1 AND workspace_id=$2`, org, ws, receipt, flow)
+	exec(`INSERT INTO workflow_versions(organization_id,workspace_id,id,workflow_id,version,draft_revision,validation_id,definition,receipt_id)
+ SELECT organization_id,workspace_id,$3,id,2,draft_revision,$4,definition,$5 FROM workflows
+ WHERE organization_id=$1 AND workspace_id=$2`, org, ws, version, id(), receipt)
+	exec("UPDATE workflows SET active_version_id=$3 WHERE organization_id=$1 AND workspace_id=$2", org, ws, version)
+}
+
 // Ticket must run inside one transaction because the item points to its first visit.
 func Ticket(exec Exec, org, ws, ticket, ref, receipt, key, revision string) {
 	exec(`INSERT INTO tickets(organization_id,workspace_id,id,workflow_version_id,source_ref_id,receipt_id,display_key,source_revision,input_revision)

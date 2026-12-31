@@ -148,6 +148,7 @@ func TestSourceSyncStorage(t *testing.T) {
 		if err := tx.QueryRow(ctx, "SELECT row_version FROM source_bindings WHERE id=$1", b.ID).Scan(&b.Version); err != nil {
 			return err
 		}
+		testfixture.PublishPM(exec, org, ws)
 		i.ID = "43"
 		if _, err := apply(ctx, tx, org, ws, b, i, true); err != nil {
 			return err
@@ -174,7 +175,10 @@ func TestSourceSyncStorage(t *testing.T) {
  AND (SELECT count(*) FROM tasks WHERE target LIKE 'external:%')=1
  AND EXISTS(SELECT FROM tasks k JOIN source_changes e ON e.id=k.id
  JOIN tickets t ON t.id=e.ticket_id JOIN source_refs r ON r.id=t.source_ref_id
- WHERE r.external_id='44' AND t.progress='manual' AND e.kind='analysis.requested')`).Scan(nil)
+ JOIN work_items wi ON wi.ticket_id=t.id AND wi.id=k.work_item_id AND wi.current_visit_id=k.visit_id
+ JOIN stage_visits v ON v.id=k.visit_id AND v.work_item_id=wi.id
+ WHERE r.external_id='44' AND t.progress='manual' AND e.kind='analysis.requested'
+ AND k.ticket_id=t.id AND k.stage='pm' AND v.node_id='pm' AND wi.processor='ai' AND wi.state='waiting_agent')`).Scan(nil)
 	})
 	conn, err := pgx.ConnectConfig(ctx, cfg)
 	if err != nil {

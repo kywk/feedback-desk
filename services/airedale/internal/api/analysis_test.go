@@ -47,6 +47,27 @@ func TestAnalysisPolicyInput(t *testing.T) {
 	}
 }
 
+// Publish a synthetic PM entry for subsequent reports only. Existing tickets
+// stay pinned to the manual workflow, even after the policy is enabled.
+func publishPMFixture(q *request) {
+	const flow = `{"entryNodeId":"pm","nodes":[
+ {"nodeId":"pm","kind":"stage","name":"PM","processor":{"type":"ai","roles":["pm"],"skillVersionIds":[],"manualNodeId":"work","exceptionNodeId":"work"},"inputs":[],"outputs":[],"ruleVersionIds":[]},
+ {"nodeId":"work","kind":"stage","name":"Manual","processor":{"type":"human","role":"developer","approvalRequired":false},"inputs":[],"outputs":[],"ruleVersionIds":[]},
+ {"nodeId":"end","kind":"end"}],"edges":[
+ {"from":"pm","to":"work","event":"complete","priority":0},
+ {"from":"work","to":"end","event":"complete","priority":0}]}`
+	version, receipt := id(), id()
+	var workflow string
+	check(q.row(`UPDATE workflows SET definition=$1,draft_revision=draft_revision+1
+ WHERE organization_id=$2 AND workspace_id=$3 RETURNING id`, flow, q.org, q.ws).Scan(&workflow))
+	q.exec(`INSERT INTO operation_receipts(organization_id,workspace_id,id,operation_id,actor_ref,operation_key,action,target_ref,request_digest,state,result)
+ VALUES($1,$2,$3,$3,'fixture','pm','publishWorkflowVersion',$4,$5,'recorded','{}')`, q.org, q.ws, receipt, workflow, hash(flow))
+	q.exec(`INSERT INTO workflow_versions(organization_id,workspace_id,id,workflow_id,version,draft_revision,validation_id,definition,receipt_id)
+ SELECT organization_id,workspace_id,$4,id,2,draft_revision,$5,definition,$6 FROM workflows
+ WHERE organization_id=$1 AND workspace_id=$2 AND id=$3`, q.org, q.ws, workflow, version, id(), receipt)
+	q.exec("UPDATE workflows SET active_version_id=$3 WHERE organization_id=$1 AND workspace_id=$2", q.org, q.ws, version)
+}
+
 // Exercise actual intake, policy and draft endpoints. Simulate PM results and
 // drafts. No worker, provider connection or outbound call.
 func testPMDrafts(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, admin, reporter, team string, tag *string, call func(int, string, string, string, string, string, object) object) {
@@ -88,6 +109,7 @@ func testPMDrafts(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, admin
 	}
 	act(409, object{"action": "retry", "operationId": id()})
 	act(409, object{"action": "analyze"})
+	fixture(func() { publishPMFixture(q) })
 	// Configure a synthetic local catalog after a ticket was received.
 	tid = call(202, "POST", ws+"/tickets", reporter, "", "", object{"summary": "late policy", "description": "synthetic"})["ticketId"].(string)
 	path = ws + "/tickets/" + tid

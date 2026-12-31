@@ -112,7 +112,7 @@ func newSDLCFixture(t *testing.T) *sdlcFixture {
 		return p
 	}
 	p := open("airedale_app")
-	f := &sdlcFixture{t: t, h: handler(p), owner: open("postgres"), ws2: id()}
+	f := &sdlcFixture{t: t, h: handler(p), owner: open("postgres")}
 	dev := Account{Login: "dev", DisplayName: "Developer", Password: token()}
 	viewer := Account{Login: "viewer", DisplayName: "Viewer", Password: token()}
 	reporter := Account{Login: "reporter", DisplayName: "Reporter", Password: token()}
@@ -126,20 +126,21 @@ func newSDLCFixture(t *testing.T) *sdlcFixture {
 	if err := f.owner.QueryRow(ctx, "SELECT id FROM users WHERE login='dev'").Scan(&f.user); err != nil {
 		t.Fatal(err)
 	}
-	f.sql(`INSERT INTO workspaces(id,organization_id,name,slug,key_prefix,next_number,public_reporting,state)
- VALUES($1,$2,'Two','two','S',1,false,'active')`, f.ws2, org)
-	f.sql("INSERT INTO workspace_members(id,organization_id,workspace_id,member_id,state) VALUES($1,$2,$3,$4,'active')", id(), org, f.ws2, init["memberIds"].([]string)[0])
-	f.sql(`INSERT INTO member_roles(id,organization_id,workspace_id,member_id,role)
- SELECT overlay(gen_random_uuid()::text placing '7' from 15)::uuid,w.organization_id,w.workspace_id,w.id,
- CASE WHEN u.login='dev' THEN 'developer' ELSE 'viewer' END
- FROM workspace_members w JOIN organization_members o ON o.id=w.member_id JOIN users u ON u.id=o.user_id WHERE u.login IN ('dev','viewer')`)
-	f.sql("UPDATE workspaces SET auto_triage=false")
 	login := func(a Account, ws string) string {
 		auth := f.call(200, "", "/auth/local", "", "", object{"login": a.Login, "password": a.Password})["accessToken"].(string)
 		f.call(200, auth, "/auth/session", "", "", nil)
 		return f.call(200, auth, "/auth/session/workspace", "", f.tag, object{"workspaceId": ws})["accessToken"].(string)
 	}
 	f.dev = login(dev, f.ws)
+	// Use workspace creation to publish the initial workflow. Slug "s"
+	// gives both workspaces the same display key prefix.
+	other := f.call(200, f.dev, "/organizations/"+org+"/workspaces", "", "", object{"name": "Two", "slug": "s", "autoTriage": false})
+	f.ws2 = other["workspaceId"].(string)
+	f.sql(`INSERT INTO member_roles(id,organization_id,workspace_id,member_id,role)
+ SELECT overlay(gen_random_uuid()::text placing '7' from 15)::uuid,w.organization_id,w.workspace_id,w.id,
+ CASE WHEN u.login='dev' THEN 'developer' ELSE 'viewer' END
+ FROM workspace_members w JOIN organization_members o ON o.id=w.member_id JOIN users u ON u.id=o.user_id WHERE u.login IN ('dev','viewer')`)
+	f.sql("UPDATE workspaces SET auto_triage=false")
 	f.other = login(dev, f.ws2)
 	f.viewer = login(viewer, f.ws)
 	f.reporter = login(reporter, f.ws)
@@ -181,6 +182,29 @@ func (f *sdlcFixture) counts() [5]int {
 	return n
 }
 
+func (f *sdlcFixture) checkOperation(result object, action string) string {
+	f.t.Helper()
+	receipt := result["receipt"].(object)
+	path := f.path + "/operations/" + receipt["operationId"].(string)
+	got := f.call(200, f.dev, path, "", "", nil)
+	if got["operationId"] != receipt["operationId"] || got["receiptId"] != receipt["receiptId"] ||
+		got["resourceId"] != result["item"].(object)["current"].(object)["workItemId"] ||
+		got["ticketId"] != f.tid || got["action"] != action || got["state"] != "recorded" ||
+		got["item"] != nil || f.tag == "" {
+		f.t.Fatal("unexpected work item receipt")
+	}
+	return path
+}
+
+func (f *sdlcFixture) interruptOutbox() {
+	f.sql(`CREATE FUNCTION break_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'interrupt'; END $$;
+ CREATE TRIGGER interrupt BEFORE INSERT ON outbox_events FOR EACH ROW EXECUTE FUNCTION break_event()`)
+}
+
+func (f *sdlcFixture) revokeDeveloper() {
+	f.sql("UPDATE member_roles SET role='viewer' WHERE workspace_id=$1 AND role='developer'", f.ws)
+}
+
 func TestSDLCD01Postgres(t *testing.T) {
 	f := newSDLCFixture(t)
 	path, tag := f.path+"/tickets/"+f.tid+"/work-items", f.tag
@@ -208,8 +232,7 @@ func TestSDLCD01Postgres(t *testing.T) {
 	f.call(412, f.dev, path, "", `"stale"`, body)
 	f.call(403, f.viewer, path, "", tag, body)
 	before := f.counts()
-	f.sql(`CREATE FUNCTION break_event() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'interrupt'; END $$;
- CREATE TRIGGER interrupt BEFORE INSERT ON outbox_events FOR EACH ROW EXECUTE FUNCTION break_event()`)
+	f.interruptOutbox()
 	f.call(503, f.dev, path, "create", tag, body)
 	f.sql("DROP TRIGGER interrupt ON outbox_events")
 	if f.counts() != before {
@@ -235,23 +258,43 @@ func TestSDLCD01Postgres(t *testing.T) {
 		t.Fatal("developer projection")
 	}
 	assignedTag := f.tag
+	// A second developer can see the card but cannot act for its assignee.
+	f.sql("UPDATE member_roles SET role='developer' WHERE workspace_id=$1 AND role='viewer'", f.ws)
+	unassigned := f.call(200, f.viewer, card, "", "", nil)
+	if unassigned["assignee"] != f.user || len(unassigned["allowedActions"].([]any)) != 0 {
+		t.Fatal("non-assignee permissions")
+	}
+	f.call(403, f.viewer, card+"/transitions", "assigned", f.tag, completeItem(unassigned))
+	createOp := f.checkOperation(created, "createWorkItem")
+	f.call(404, f.viewer, createOp, "", "", nil)
 	second := "/workspaces/" + f.ws2 + "/tickets/" + f.tid2
 	alt := f.create("internal")
 	alt["ticket"] = f.parent(f.other, second)
 	alt["repositoryIds"] = []string{otherRepo}
 	f.call(201, f.other, second+"/work-items", "create", f.tag, alt)
-	f.call(200, f.dev, card+"/transitions", "assigned", assignedTag, completeItem(view))
+	transitioned := f.call(200, f.dev, card+"/transitions", "assigned", assignedTag, completeItem(view))
+	transitionOp := f.checkOperation(transitioned, "transitionWorkItem")
+	f.call(404, f.viewer, transitionOp, "", "", nil)
 	replay := f.call(201, f.dev, path, "create", tag, body)
 	if hash(created["receipt"]) != hash(replay["receipt"]) || replay["item"].(object)["state"] != "completed" {
 		t.Fatal("replay returned stale projection")
 	}
 	f.sql("UPDATE repositories SET config=jsonb_set(config,'{rules,0,effect}',to_jsonb('deny'::text)) WHERE id=$1", repo)
+	f.call(404, f.dev, createOp, "", "", nil)
+	f.call(404, f.dev, transitionOp, "", "", nil)
 	f.call(404, f.dev, card, "", "", nil)
 	f.call(404, f.dev, path, "create", tag, body)
 	f.sql("UPDATE repositories SET config=$2 WHERE id=$1", repo, config)
+	f.checkOperation(created, "createWorkItem")
 	f.sql("UPDATE source_bindings SET enabled=false WHERE workspace_id=$1", f.ws)
+	f.call(404, f.dev, createOp, "", "", nil)
+	f.call(404, f.dev, transitionOp, "", "", nil)
 	f.call(404, f.dev, card, "", "", nil)
 	f.call(404, f.dev, path, "create", tag, body)
+	f.sql("UPDATE source_bindings SET enabled=true WHERE workspace_id=$1", f.ws)
+	f.revokeDeveloper()
+	f.call(403, f.dev, path, "create", tag, body)
+	f.call(404, f.dev, createOp, "", "", nil)
 }
 
 func TestSDLCD02Postgres(t *testing.T) {
@@ -275,7 +318,15 @@ func TestSDLCD02Postgres(t *testing.T) {
 	step["transition"].(object)["event"] = "skip"
 	f.call(409, f.dev, tr, "", at, step)
 	step = completeItem(av)
+	before := f.counts()
+	f.interruptOutbox()
+	f.call(503, f.dev, tr, "finish", at, step)
+	f.sql("DROP TRIGGER interrupt ON outbox_events")
+	if f.counts() != before || hash(f.call(200, f.dev, a, "", "", nil)) != hash(av) || f.tag != at {
+		t.Fatal("partial transition")
+	}
 	result := f.call(200, f.dev, tr, "finish", at, step)
+	transitionOp := f.checkOperation(result, "transitionWorkItem")
 	if result["item"].(object)["state"] != "completed" || hash(result) != hash(f.call(200, f.dev, tr, "finish", at, step)) {
 		t.Fatal("transition replay")
 	}
@@ -311,6 +362,9 @@ func TestSDLCD02Postgres(t *testing.T) {
 	f.call(412, f.dev, d+"/transitions", "", dt, completeItem(dv))
 	blocked := f.call(200, f.dev, d, "", "", nil)
 	f.call(409, f.dev, d+"/transitions", "", f.tag, completeItem(blocked))
+	f.revokeDeveloper()
+	f.call(403, f.dev, tr, "finish", at, step)
+	f.call(404, f.dev, transitionOp, "", "", nil)
 }
 
 func TestSDLCInput(t *testing.T) {

@@ -20,13 +20,17 @@ type itemTicket struct {
 	writable          bool
 }
 
-// Resolve the parent under RLS before looking up the live source. Lock the
-// ticket before the item. Its pointer pins the immutable visit through commit.
 func (q *request) itemTicket(item string) itemTicket {
 	q.authenticate()
 	q.enter()
 	q.actor = q.member
 	require(q.team() && (q.op == "readWorkItem" || q.editor()), 403)
+	return q.scopedItemTicket(item)
+}
+
+// Resolve the parent under RLS after authenticating the workspace member.
+// Lock the ticket before the item for both direct access and receipt lookup.
+func (q *request) scopedItemTicket(item string) itemTicket {
 	t := itemTicket{id: q.r.PathValue("ticketId")}
 	if item != "" {
 		check(q.row("SELECT ticket_id FROM work_items WHERE id=$1", item).Scan(&t.id))
@@ -45,7 +49,7 @@ func (q *request) itemTicket(item string) itemTicket {
 		q.readTicket(t.id)
 	}
 	lock := " FOR UPDATE OF t"
-	if q.op == "readWorkItem" {
+	if q.r.Method == "GET" {
 		lock = " FOR SHARE OF t"
 	}
 	check(q.row(`SELECT jsonb_build_object('ticketId',t.id,'workflowVersionId',v.id,
@@ -91,7 +95,7 @@ func (q *request) dependenciesReady(tid, mode string, ids []string) bool {
 
 func (q *request) itemView(t itemTicket, item string) object {
 	lock := " FOR UPDATE OF i"
-	if q.op == "readWorkItem" {
+	if q.r.Method == "GET" {
 		lock = " FOR SHARE OF i"
 	}
 	var view object
@@ -141,6 +145,22 @@ func (q *request) itemView(t itemTicket, item string) object {
 func readWorkItem(q *request) {
 	item := q.r.PathValue("id")
 	q.output = q.itemView(q.itemTicket(item), item)
+}
+
+// Authorize against the live card and its repositories, never the projection
+// saved at write time. Only the receipt is returned and tagged.
+func (q *request) itemReceipt(action, target string) {
+	item, _ := q.output["resourceId"].(string)
+	require(q.kind == "session" && q.editor() && uuid7.MatchString(item), 404)
+	t := q.scopedItemTicket(item)
+	view := q.itemView(t, item)
+	if action == "transitionWorkItem" {
+		require(target == item && (view["assignee"] == nil || view["assignee"] == q.user), 404)
+	} else {
+		require(target == t.id, 404)
+	}
+	q.output["ticketId"] = t.id
+	q.etag = ""
 }
 
 func (q *request) enterItem(t itemTicket, item, visit, node string) {

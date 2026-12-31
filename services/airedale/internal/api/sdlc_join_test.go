@@ -218,9 +218,16 @@ func (f *sdlcFixture) checkEngineFallback() {
 // unrelated same-ticket result and its validator untouched.
 func (f *sdlcFixture) checkResultImpact() {
 	a, b, c, d := f.add("A"), f.add("B"), f.add("C"), f.add("D")
+	validResult := func(path string, v object) object {
+		results := v["detail"].(object)["results"].([]any)
+		if len(results) != 1 || results[0].(object)["valid"] != true {
+			f.t.Fatalf("%s: expected one valid submission", path)
+		}
+		return results[0].(object)
+	}
 	link := func(path string, upstream any) any {
 		v := f.submit(path)
-		r := v["detail"].(object)["results"].([]any)[0].(object)
+		r := validResult(path, v)
 		if upstream != nil {
 			decision := object{"visitId": v["current"].(object)["visit"].(object)["visitId"], "version": r["version"], "action": "approve", "reason": "合成核准", "at": r["submittedAt"]}
 			f.sql("UPDATE work_items SET manual_detail=jsonb_set(manual_detail,'{decisions}',$2::jsonb) WHERE id=$1", v["current"].(object)["workItemId"], []object{decision})
@@ -229,18 +236,43 @@ func (f *sdlcFixture) checkResultImpact() {
 		}
 		return r["version"]
 	}
-	link(c, link(b, link(a, nil)))
+	bVersion := link(b, link(a, nil))
+	cVersion := link(c, bVersion)
+	dependents := []struct {
+		path    string
+		version any
+	}{{b, bVersion}, {c, cVersion}}
+	for _, dep := range dependents {
+		validResult(dep.path, f.call(200, f.dev, dep.path, "", "", nil))
+	}
 	f.submit(d)
 	tag := f.tag
 	f.submit(a)
-	for _, path := range []string{b, c} {
+	for _, dep := range dependents {
+		path, version := dep.path, dep.version
 		v := f.call(200, f.dev, path, "", "", nil)
-		if v["detail"].(object)["results"].([]any)[0].(object)["valid"] != false || v["current"].(object)["visit"].(object)["sequence"] != float64(2) {
-			f.t.Fatal("stale dependent")
-		}
+		current := v["current"].(object)
+		visit := current["visit"].(object)
 		detail := v["detail"].(object)
-		if len(asList(detail["decisions"])) != 1 || asList(detail["results"])[0].(object)["valid"] != false {
-			f.t.Fatal("invalidated approval remained effective")
+		// The API hides results whose upstream version is no longer valid.
+		if visit["sequence"] != float64(2) || len(detail["results"].([]any)) != 0 {
+			f.t.Fatalf("%s: expected a new visit with no visible stale result", path)
+		}
+		var results []object
+		if err := f.owner.QueryRow(f.t.Context(), "SELECT manual_detail->'results' FROM work_items WHERE id=$1", current["workItemId"]).Scan(&results); err != nil {
+			f.t.Fatal(err)
+		}
+		if len(results) != 1 || results[0]["valid"] != false || hash(results[0]["version"]) != hash(version) {
+			f.t.Fatalf("%s: original result not retained as invalid", path)
+		}
+		decisions := detail["decisions"].([]any)
+		if len(decisions) != 1 {
+			f.t.Fatalf("%s: expected one historical approval", path)
+		}
+		approval := decisions[0].(object)
+		oldVisit := results[0]["current"].(object)["visit"].(object)
+		if approval["action"] != "approve" || hash(approval["version"]) != hash(version) || approval["visitId"] != oldVisit["visitId"] || approval["visitId"] == visit["visitId"] {
+			f.t.Fatalf("%s: approval must remain bound to the invalidated visit and version", path)
 		}
 	}
 	f.call(200, f.dev, d, "", "", nil)

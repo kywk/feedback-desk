@@ -37,14 +37,16 @@ test('切換語言保留代理設定分頁與未送出的角色代號', async t 
   const { ui, pick, calls } = setup(t)
   await settle()
   await pick('資源管理', '角色與綁定')
-  ui.node('input').props.onInput({ target: { value: 'qa_role' } })
+  const input = ui.node('input')
+  input.props.onInput({ target: { value: 'qa_role' } })
   const requests = calls.length
   try {
     locale.value = 'en'
     await settle()
     assert.equal(ui.node('select').props.value, 'bindings')
     assert.match(ui.text(), /Workspace roles/)
-    assert.equal(ui.node('input').props.value, 'qa_role')
+    assert.equal(ui.node('input'), input)
+    assert.equal(input.props.value, 'qa_role')
   } finally {
     locale.value = 'zh-TW'
     await settle()

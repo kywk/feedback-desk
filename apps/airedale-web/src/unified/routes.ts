@@ -3,7 +3,7 @@ import { uuid, type Schema } from './api.ts'
 
 export const pages = {
   home: '首頁', new: '我要報案', reports: '我的報案',
-  board: '工作看板', workflow: '工作流程',
+  board: '工作看板', workflow: '工作流程', context: '規範與記憶',
   todo: '我的待辦', tickets: '全部工單', handoffs: '待人工介入', cases: '問題案例',
   tasks: 'AI 任務', reviews: '待審查', runs: '執行紀錄',
   knowledge: '問題知識', documents: '文件與規格', metrics: '工作區營運與 AI 成效',
@@ -26,7 +26,7 @@ const tasks = {
   報案中心: ['new', 'reports'],
   日常工作: ['board', 'todo', 'tickets', 'handoffs', 'reviews'],
   開發與驗證: ['tasks', 'runs', 'cases', 'documents'],
-  工作區管理: ['workflow', 'knowledge', 'metrics'],
+  工作區管理: ['workflow', 'context', 'knowledge', 'metrics'],
   設定: ['settings', 'sources', 'system', 'profile'],
 } satisfies Record<string, Page[]>
 
@@ -52,6 +52,7 @@ export function permitted(roles: Schema['Workspace']['roles'], platformAdmin: bo
   if (roles.includes('developer')) add('todo', 'handoffs', 'tasks', 'cases')
   if (roles.includes('reviewer')) add('reviews')
   if (roles.includes('workspace_admin')) add('settings', 'sources', 'runs', 'workflow')
+  if (orgAdmin || roles.some(r => ['workspace_admin', 'developer', 'reviewer'].includes(r))) add('context')
   if (platformAdmin || orgAdmin) add('system')
   return allowed
 }
@@ -88,7 +89,7 @@ export function resolve(hash: string, space: string, allowed: Set<Page>, orgAdmi
   }
   const ticketId = resourceId
   if (ticketId !== undefined && (!uuid.test(ticketId) || !deskPages.includes(key))) return
-  if (key === 'workflow' && params.size) return
+  if ((key === 'workflow' || key === 'context') && params.size) return
   if (key === 'settings' || key === 'system') {
     if (key === 'settings' && filter && /^agents:[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(filter))
       return { page: key, filter }

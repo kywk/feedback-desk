@@ -19,17 +19,21 @@ export function verify(ctx: PageContext, signal: AbortSignal) {
   const { principal: p, workspace: w } = ctx
   if (p.kind !== 'human' || w.state !== 'active' || p.workspaceId !== w.workspaceId ||
     p.organizationId !== w.organizationId || !ctx.allowed.has(ctx.page) ||
-    !w.roles.some(role => role === 'developer' || role === 'reviewer')) throw new ApiError(403)
+    !w.roles.some(role => role === 'developer' || role === 'reviewer' ||
+      role === 'workspace_admin' && (ctx.page === 'runs' || ctx.page === 'context'))) throw new ApiError(403)
 }
 
 export function validate(r: Run, origin?: Origin) {
   const a = r.reservation, b = origin?.reservation
-  if (r.synthetic !== true || !uuid.test(a.runId) || r.stop && (r.stop.runId !== a.runId || r.stop.attemptId !== a.attemptId))
+  if (!!a.contextVersionId !== !!a.ruleVersionIds || r.synthetic !== true || !uuid.test(a.runId) ||
+    r.stop && (r.stop.runId !== a.runId || r.stop.attemptId !== a.attemptId))
     throw new ApiError(403)
   if (origin && (a.runId !== origin.runId || origin.attemptId && origin.attemptId !== a.attemptId ||
     b && (b.attemptId !== a.attemptId || b.reservationId !== a.reservationId || b.instanceId !== a.instanceId ||
       b.key.connectionId !== a.key.connectionId || b.key.bindingVersion !== a.key.bindingVersion ||
-      b.skillVersionIds.length !== a.skillVersionIds.length || b.skillVersionIds.some(k => !a.skillVersionIds.includes(k))) ||
+      b.contextVersionId !== a.contextVersionId || b.ruleVersionIds?.length !== a.ruleVersionIds?.length ||
+      b.ruleVersionIds?.some(k => !a.ruleVersionIds?.includes(k)) || b.skillVersionIds.length !== a.skillVersionIds.length ||
+      b.skillVersionIds.some(k => !a.skillVersionIds.includes(k))) ||
     origin.context.ticket.ticketId !== r.context.ticket.ticketId ||
     origin.context.current.workItemId !== r.context.current.workItemId ||
     origin.context.current.visit.visitId !== r.context.current.visit.visitId)) throw new ApiError(403)
@@ -68,6 +72,16 @@ export async function control(ctx: PageContext, before: Snapshot, action: Action
   if (before.etag !== fresh.etag || r.revision !== latest.revision || !sameTicket(r.context.ticket, latest.context.ticket) ||
     !sameVersion(r.context.current, latest.context.current)) throw new ApiError(412)
   if (!actions(latest).includes(action)) throw new ApiError(403)
+  if (action === 'reassign' && latest.reservation.contextVersionId) {
+    const { runId, attemptId, reservationId, contextVersionId } = latest.reservation
+    const { data } = await ctx.request<Schema['RunContextHistory']>('/runs/' + id(runId) + '/context', { signal })
+    verify(ctx, signal)
+    const input = [...data.versions].sort((a, b) => b.revision - a.revision)[0]
+    if (data.runId !== runId || !data.versions.some(v => v.versionId === contextVersionId) ||
+      data.versions.some(v => v.attemptId !== attemptId || v.reservationId !== reservationId) ||
+      input?.state !== 'ready' || input.blockers.length || !sameTicket(input.expected.ticket, latest.context.ticket) ||
+      !sameVersion(input.expected.current, latest.context.current)) throw new ApiError(412)
+  }
   const body: Schema['ControlRun'] = { synthetic: true, expected: latest.context, attemptId: latest.reservation.attemptId, action }
   const outcome = await post<Schema['RunOutcome']>(ctx.request, '/runs/' + id(r.reservation.runId) + '/actions',
     fresh.etag, body, 200, signal)

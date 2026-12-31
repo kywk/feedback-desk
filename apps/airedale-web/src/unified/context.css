@@ -1,0 +1,17 @@
+.context-panel { overflow-wrap: anywhere; min-width: 0; }
+.context-panel :is(input, textarea, select, button, .stack) { min-width: 0; max-width: 100%; }
+.context-panel button:not(.ds-tab) { white-space: normal; height: auto; }
+.context-panel :is(pre, .context-text, .context-diff) { white-space: pre-wrap; overflow-wrap: anywhere; }
+.context-panel summary { cursor: pointer; font-weight: 600; padding-block: 8px; }
+.context-panel meter { display: block; width: 100%; }
+.context-panel textarea { min-height: 100px; }
+.context-rules, .context-diff { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 16px; }
+.context-rules { grid-template-columns: minmax(180px, 26%) minmax(0, 1fr); gap: 24px; }
+.context-rules aside button { text-align: start; }
+.context-rules textarea { min-height: 240px; font-family: monospace; }
+.context-full { position: fixed; inset: 0; z-index: 50; overflow: auto; padding: 24px; background: var(--ds-surface); }
+@media (max-width: 960px) {
+  .context-rules { grid-template-columns: minmax(0, 1fr); }
+  .context-rules aside { max-height: 28vh; overflow: auto; }
+  .context-full { padding: 12px; }
+}

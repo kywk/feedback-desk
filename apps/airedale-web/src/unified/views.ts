@@ -3,6 +3,8 @@ import { button, field, select } from './controls.ts'
 import { defaultKey, homeSections, pages, pageFor, partitions, preferredPage, sectionsFor, type Page, type Partition, type Destination } from './routes.ts'
 import type { Icon } from './icons.ts'
 import { tabLinks } from './layout.ts'
+import { ContextCenter } from './context.ts'
+import './context.css'
 import { Agents } from './agents.ts'
 import './agents.css'
 import { Workflow } from './workflow.ts'
@@ -65,6 +67,7 @@ const partitionIcons: Record<Partition, Icon> = {
 export function content(ctx: AdminContext) {
   const { page, workspace, principal, allowed, go } = ctx
   if (page === 'board') return allowed.has('board') && allowed.has('tickets') ? h(WorkBoard, { ctx }) : null
+  if (page === 'context') return allowed.has('context') ? h(ContextCenter, { ctx }) : null
   if (page === 'workflow') return allowed.has('workflow') && ctx.workspaceAdmin ? h(Workflow, { ctx }) : null
   if (page === 'metrics') return h(Metrics, { ctx })
   if (page === 'tasks' || page === 'runs') return h(Monitor, { ctx })

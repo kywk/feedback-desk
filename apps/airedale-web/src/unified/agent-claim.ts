@@ -1,3 +1,4 @@
+import { blocked } from './context-shared.ts'
 import { useRunDialog } from './run-dialog.ts'
 import { h, nextTick, ref, shallowRef } from 'vue'
 import { ApiError, id, type Schema } from './api.ts'
@@ -14,6 +15,8 @@ export function validateClaim(view: View, { item }: Snapshot) {
   if (view.synthetic !== true || !sameTicket(item.ticket, ticket) || !sameVersion(item.current, current) ||
     view.candidates.some(c => c.nodeId !== current.visit.nodeId)) throw new ApiError(412)
   const a = view.acceptance, reservation = view.decision?.reservation
+  if (view.contextBlockers?.length && (a || view.decision && view.decision.state !== 'manual')) throw new ApiError(412)
+  if (reservation && !!reservation.contextVersionId !== !!reservation.ruleVersionIds) throw new ApiError(412)
   if (a?.state === 'accepted' && (!a.externalWorkId?.trim() || !a.acceptanceVersion)) throw new ApiError(412)
   if (a && (!reservation || a.attemptId !== reservation.attemptId || a.reservationId !== reservation.reservationId ||
     a.instanceId !== reservation.instanceId || binding(a.key) !== binding(reservation.key))) throw new ApiError(412)
@@ -25,6 +28,7 @@ function status(d: Decision, a?: View['acceptance']) {
   return [
     h('p', '已預留容量 · ' + r.instanceId + ' · ' + r.reservationId),
     h('p', '執行 ' + r.runId + ' · 嘗試 ' + r.attemptId + ' · 技能版本 ' + list(r.skillVersionIds)),
+    r.contextVersionId && h('p', '當次輸入 ' + r.contextVersionId + ' · 規範版本 ' + list(r.ruleVersionIds ?? [])),
     h('strong', !a ? '等候受理，尚未確認執行' : a.state === 'sent_unknown' ? '受理不明，保留預留。請對帳或人工查核，禁止重派。' :
       '已受理 · ' + a.externalWorkId + ' · v' + a.acceptanceVersion),
   ]
@@ -71,14 +75,14 @@ export function useClaim(ctx: PageContext, snapshot: Snapshot, signal: AbortSign
     if (outcome?.decision.reservation && view.decision?.reservation?.reservationId !== outcome.decision.reservation.reservationId)
       throw new ApiError(412)
     const decision = view.decision ?? outcome?.decision
-    const resources = waiting() && !decision && view.candidates.length ?
+    const resources = waiting() && !view.contextBlockers?.length && !decision && view.candidates.length ?
       checkResources((await ctx.request<Resources>('/agent-resources', { signal })).data) : undefined
     signal.throwIfAborted()
     state.value = { view: { ...view, decision }, match: etag, resources }
   }
   async function claim() {
     const current = state.value
-    if (!current || !current.resources || current.view.decision || !waiting()) return
+    if (!current || !current.resources || current.view.contextBlockers?.length || current.view.decision || !waiting()) return
     const instanceId = selected.value
     const instance = current.resources.instances.find(i => i.instanceId === instanceId)
     if (!instance || !current.view.candidates.some(c => c.instanceId === instanceId && c.eligible)) return
@@ -98,6 +102,8 @@ export function useClaim(ctx: PageContext, snapshot: Snapshot, signal: AbortSign
     const reservation = view?.decision?.reservation
     return h('fieldset', { class: 'agent-claim stack', disabled: busy.value }, [
       h('legend', '合成領件'), busy.value && h('p', { role: 'status' }, '查核中…'),
+      !!view?.contextBlockers?.length && h('strong', { role: 'alert' },
+        '禁止新預留 · ' + list(view.contextBlockers.map(x => blocked[x]))),
       view?.decision && h('div', { role: 'status' }, [status(view.decision, view.acceptance)]),
       view && reservation && h('button', { type: 'button', ref: trigger, onClick: () =>
         monitor.open({ runId: reservation.runId, context: view.context, reservation }) }, '查核執行與停損政策'),

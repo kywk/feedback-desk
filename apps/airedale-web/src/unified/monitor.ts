@@ -10,7 +10,7 @@ import {
 } from './monitor-data.ts'
 import './monitor.css'
 
-const runs = ['來源健康', '工作區稽核', 'AI 稽核', 'AI 用量'] as const
+const runs = ['來源健康', '執行監控中心', '工作區稽核', 'AI 稽核', 'AI 用量'] as const
 const tasks = ['執行監控中心', '全部任務', '排隊中', '失敗或停滯'] as const
 const history = ['執行事件', '工單佇列', '工單收據'] as const
 type Tab = (typeof runs | typeof tasks | typeof history)[number]

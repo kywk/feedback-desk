@@ -9,6 +9,7 @@ const spark = 'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'
 const board = 'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v12h-4z'
 const paths = {
   工作看板: board,
+  規範與記憶: 'M4 4h16v16H4zM9 4v16M12 9h5M12 13h5',
   工作流程: 'M3 3h7v6H3zM14 15h7v6h-7zM10 6h7v9',
   首頁: 'M3 10l9-7 9 7v11h-6v-7H9v7H3z',
   我要報案: 'M12 4v16M4 12h16',

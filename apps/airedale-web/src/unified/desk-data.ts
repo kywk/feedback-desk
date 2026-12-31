@@ -14,16 +14,21 @@ export type Filters = { urgency: '' | 'criticalOrOverdue' | 'overdue' | 'P0' | '
 type DecisionPage = operations['listDecisions']['responses'][200]['content']['application/json']
 export type Decision = DecisionPage['items'][number]
 
-export async function decisions(ctx: PageContext, cursor: string | null) {
+export async function decisions(ctx: PageContext, cursor: string | null, sort = '', decisionKind = '', all = false) {
   const kind = queues[ctx.page as keyof typeof queues]
   if (!kind || !ctx.allowed.has(ctx.page)) throw new ApiError(403)
   const query = new URLSearchParams({ kind, limit: '50' })
+  if (all) query.delete('kind')
+  if (sort) query.set('sort', sort)
+  if (decisionKind) query.set('decisionKind', decisionKind)
   if (cursor) query.set('cursor', cursor)
   const { data } = await ctx.request<DecisionPage>('/decisions?' + query)
   ctx.signal.throwIfAborted()
   for (const row of data.items) {
     id(row.ticketId)
-    if (kind !== 'todo' && row.kind !== kind) throw new ApiError(503)
+    if (row.decision && (row.decision.workspaceId !== ctx.workspace.workspaceId ||
+      decisionKind && row.decision.kind !== decisionKind)) throw new ApiError(403)
+    if (!all && kind !== 'todo' && row.kind !== kind) throw new ApiError(503)
   }
   return data
 }

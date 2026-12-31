@@ -1,3 +1,7 @@
+import { decisionPanel, summaryLine } from './decision-panel.ts'
+import { kinds } from './decision-data.ts'
+import { options } from './decision-fields.ts'
+import { failure } from './work-data.ts'
 import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, reactive, ref, type PropType } from 'vue'
 import { useTicketPages } from '../ticket-pages.ts'
 import { useBoard } from './board.ts'
@@ -7,7 +11,7 @@ import { badge, button, mark, select, status } from './controls.ts'
 import { decisions, type Decision, initialFilters, tickets, type Filters, type DeskRow, type Row } from './desk-data.ts'
 import { queues } from './routes.ts'
 import { Detail } from './detail.ts'
-import { iconButton } from './layout.ts'
+import { iconButton, viewSwitch } from './layout.ts'
 import { layoutSwitch, publicRow, sources, ticketBoard, ticketCard, ticketList, ticketRow } from './ticket-view.ts'
 import type { PageContext } from './views.ts'
 import './desk.css'
@@ -39,7 +43,17 @@ export const Desk = defineComponent({
     let trigger: HTMLElement | undefined
     let y = 0
     const list = useTicketPages<DeskRow>(cursor => tickets(ctx, applied, cursor))
-    const pending = useTicketPages(cursor => decisions(ctx, cursor))
+    const all = ref(false), sort = ref('urgency'), category = ref(''), layout = ref('split')
+    const pending = useTicketPages(cursor => decisions(ctx, cursor, sort.value, category.value, all.value))
+    const panel = decisionPanel(ctx, ctx.signal, e => {
+      clearPages()
+      error.value = failure(e)
+      nextTick(() => alert.value?.focus())
+    }, message => {
+      movement.notice.value = message
+      pending.clear()
+      load(pending.first, false, undefined, true)
+    })
     const pages = computed(() => queue.value ? pending : list)
     const { rows } = list
     const locked = ref(false)
@@ -52,13 +66,18 @@ export const Desk = defineComponent({
       await load(() => pages.value.load(path), !!ticketId, ticketId)
     }
 
-    async function load(action: () => Promise<void>, initial = false, focusId?: string) {
-      if (busy.value) return
-      if (!focusId) movement.notice.value = ''
+    async function load(action: () => Promise<void>, initial = false, focusId?: string, recorded = false) {
+      if (busy.value || panel.saving.value && !recorded) return
+      panel.clear()
+      if (!focusId && !recorded) movement.notice.value = ''
       busy.value = true
       error.value = ''
       try {
         await action()
+        if (queue.value && !ctx.signal.aborted) {
+          const first = pending.rows.value.find(row => row.decision)
+          if (first?.decision && layout.value === 'split') panel.open(first.ticketId, first.decision, false)
+        }
       } catch (e) {
         if (e instanceof ApiError && [401, 403, 404].includes(e.status)) revoked()
         else error.value = '無法載入案件，請重試。'
@@ -76,6 +95,7 @@ export const Desk = defineComponent({
       } else if (!initial) (summary.value ?? result.value)?.focus()
     }
     function clearPages() {
+      panel.clear()
       ctx.desk.position = undefined
       ctx.desk.comments?.clear()
       movement.notice.value = ''
@@ -102,6 +122,7 @@ export const Desk = defineComponent({
       load(pages.value.first)
     }
     function open(ticketId: string, from: HTMLElement) {
+      panel.clear()
       movement.notice.value = ''
       trigger = from
       y = window.scrollY
@@ -146,7 +167,7 @@ export const Desk = defineComponent({
       if (!ctx.ticketId) load(() => pages.value.load(restore?.path ?? []), true)
       window.addEventListener('keydown', escape)
     })
-    onUnmounted(() => window.removeEventListener('keydown', escape))
+    onUnmounted(() => { panel.clear(); window.removeEventListener('keydown', escape) })
 
     function toolbar() {
       return h('form', { class: 'ds-toolbar', onSubmit(e: Event) { e.preventDefault(); search() } }, [
@@ -184,12 +205,25 @@ export const Desk = defineComponent({
       return ticketCard(t, { open: from => open(t.ticketId, from), disabled: busy.value, extra: album(t), attrs: drag, control })
     }
     function decision(d: Decision) {
+      const s = d.decision
+      if (s) {
+        const active = panel.selected.value === s.ref.decisionId
+        return h('article', { class: 'ds-panel stack decision', key: s.ref.decisionId }, [
+          h('button', { type: 'button', class: 'ticket-link', 'data-ticket': d.ticketId, 'aria-pressed': active, disabled: busy.value || panel.saving.value,
+            onClick: () => panel.open(d.ticketId, s) }, d.reason),
+          h('p', d.background), h('p', '建議 · ' + d.suggestion), h('p', '影響 · ' + d.impact),
+          h('p', '風險 · ' + d.risk), ...summaryLine(s),
+          active && panel.canOpenTicket() && h('button', { type: 'button', disabled: panel.saving.value,
+            onClick: (e: MouseEvent) => open(d.ticketId, e.currentTarget as HTMLElement) }, '查看原單'),
+          active && layout.value === 'list' && panel.render(),
+        ])
+      }
       return h('article', { class: 'ds-panel stack decision', key: d.ticketId }, [
         h('div', { class: 'row' }, [
           badge({ todo: mark('clock', '追蹤'), handover: mark('person', '人工介入', 'warning'), review: mark('review', '審查', 'accent') }[d.kind]),
           h('strong', d.reason),
         ]),
-        h('button', { class: 'ticket-link', 'data-ticket': d.ticketId, disabled: busy.value,
+        h('button', { class: 'ticket-link', 'data-ticket': d.ticketId, disabled: busy.value || panel.saving.value,
           onClick: (e: MouseEvent) => open(d.ticketId, e.currentTarget as HTMLElement) }, [h('strong', d.background)]),
         h('p', 'AI 建議 · ' + d.suggestion),
         h('p', '風險 · ' + d.risk),
@@ -211,8 +245,17 @@ export const Desk = defineComponent({
         hasQueue && h('div', { class: 'ds-toolbar' }, [
           ctx.page !== 'reviews' && button(queue.value
             ? ctx.page === 'todo' ? '篩選指派給我的工單' : '篩選等待接手的工單'
-            : '返回決策佇列', toggleQueue, false, busy.value),
-          queue.value && h('div', { class: 'ds-toolbar-end' }, [
+            : '返回決策佇列', toggleQueue, false, busy.value || panel.saving.value),
+          queue.value && h('fieldset', { class: 'ds-toolbar-end', disabled: busy.value || panel.saving.value }, [
+            h('strong', '人工決策中心 · ' + ctx.workspace.name),
+            viewSwitch('決策檢視', [{ key: 'split', label: '並排', icon: 'review' }, { key: 'list', label: '清單', icon: 'list' }],
+              layout.value, v => { layout.value = v }),
+            select('決策範圍', all.value ? 'all' : 'queue', options({ queue: '目前佇列', all: '本區全部授權決策' }),
+              v => { all.value = v === 'all'; pending.clear(); load(pending.first) }),
+            select('決策類別', category.value, [{ value: '', label: '全部決策' }, ...options(kinds)],
+              v => { category.value = v; pending.clear(); load(pending.first) }),
+            select('決策排序', sort.value, options({ workspace: '工作區', urgency: '急迫度', waiting: '等待時間', blocked: '受阻項目數' }),
+              v => { sort.value = v; pending.clear(); load(pending.first) }),
             iconButton('refresh', '重新整理', () => load(pending.first), busy.value),
           ]),
         ]),
@@ -224,7 +267,10 @@ export const Desk = defineComponent({
           pagination(true),
           busy.value && h('span', { role: 'status' }, '載入中…'),
           !pages.value.rows.value.length ? !busy.value && !error.value && h('p', { class: 'ds-empty' }, '本頁沒有符合條件的案件。')
-            : queue.value ? pending.rows.value.map(decision)
+            : queue.value ? h('div', { class: layout.value === 'split' && panel.selected.value ? 'ds-grid decision-split' : '' }, [
+              h('div', { class: 'stack' }, pending.rows.value.map(decision)),
+              layout.value === 'split' && panel.selected.value && h('aside', { class: 'ds-panel' }, [panel.render()]),
+            ])
             : board.value ? ticketBoard(rows.value, card, i => movement.target(i, busy.value))
             : ticketList(rows.value.map(row)),
           !!pages.value.rows.value.length && pagination(false),

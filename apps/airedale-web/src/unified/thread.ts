@@ -322,6 +322,10 @@ export const Thread = defineComponent({
         h('h2', [icon('lock'), '內部交接紀錄']),
         ...notes.value.map(note => h('article', { key: note.handoffId }, [
           h('strong', note.authorName + ' · ' + time(note.occurredAt)), h('p', note.body),
+          note.scope && h('p', note.scope === 'item' ? '單卡與相依項目' : '整單'),
+          note.current && h('p', '工作項目 ' + note.current.workItemId + ' · 造訪 ' + note.current.visit.visitId),
+          note.decision && h('p', '決策 ' + note.decision.decisionId + ' · 第 ' + note.decision.round + ' 輪 · v' + note.decision.revision),
+          note.runId && h('p', '執行 ' + note.runId),
           note.assigneeId && h('small', '交接給 ' + note.assigneeId),
         ])),
       ]),

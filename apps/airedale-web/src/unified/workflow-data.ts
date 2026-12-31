@@ -1,4 +1,5 @@
 import { isMap, isScalar, LineCounter, parseDocument, stringify, visit } from 'yaml'
+import { kinds as decisionKinds, modes, targets } from './decision-data.ts'
 import type { Schema } from './api.ts'
 
 export type Definition = Schema['WorkflowDefinition']
@@ -56,18 +57,47 @@ const one = (options: readonly string[]): Check => (v, p) => { if (typeof v !== 
 const number = (min: number): Check => (v, p) => { if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < min) fail(p) }
 const bool: Check = (v, p) => { if (typeof v !== 'boolean') fail(p) }
 const text = pattern(/\S/), nodeId = pattern(/^[A-Za-z][A-Za-z0-9_-]{0,63}$/)
-const ids = list(pattern(/^[a-f\d]{8}-[a-f\d]{4}-7[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i))
+const identifier = pattern(/^[a-f\d]{8}-[a-f\d]{4}-7[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12}$/i)
+const ids = list(identifier)
 const condition: Check = (v, p) => {
   if (v && typeof v === 'object' && Object.hasOwn(v, 'artifact')) return record({ artifact: nodeId })(v, p)
   const operator = text, field = one(fields), logic = record({ operator, conditions: list(condition, 1, false) })
   choice('operator', { and: logic, or: logic, equals: record({ operator, field, value: text }),
     in: record({ operator, field, values: list(text, 1) }) })(v, p)
 }
+const target: Check = (v, path) => {
+  const type = (v as Schema['DecisionTarget'] | null)?.type
+  const kind = one(Object.keys(targets))
+  if (type === 'role') record({ type: kind, role: text })(v, path)
+  else if (type && ['person', 'group', 'repository_maintainer'].includes(type)) record({ type: kind, id: identifier })(v, path)
+  else record({ type: kind })(v, path)
+}
+const approval: Check = (v, path) => {
+  const rule = v as Schema['ApprovalRule']
+  record({ mode: one(Object.keys(modes)), targets: list(target, 1), prohibitSelfApproval: bool,
+    independentReview: bool, requiredEvidence: list(text), ...rule?.mode === 'quorum' && { minimum: number(1) } })(v, path)
+  if (rule.mode === 'single' && (rule.targets.length !== 1 || rule.targets[0].type !== 'person')) fail(path, '須指定一人')
+  if (rule.mode === 'quorum' && rule.targets.every(t => t.type === 'person') && rule.minimum! > rule.targets.length)
+    fail(path, '核准門檻超過指定人數')
+}
+const human: Check = (v, path) => {
+  record({ type: text, role: text, approvalRequired: bool }, {
+    decisionPolicy: record({ kind: one(Object.keys(decisionKinds)), owner: target, fallbackGroupId: identifier,
+      calendarId: identifier, dueMinutes: number(1), reminderMinutes: list(number(1)),
+      escalations: list(record({ afterMinutes: number(1), target })) }, { approval }),
+  })(v, path)
+  const { approvalRequired, decisionPolicy: policy } = v as Extract<Schema['WorkflowProcessor'], { type: 'human' }>
+  if (!policy) return
+  if (!!policy.approval !== approvalRequired || policy.kind === 'approval' && !approvalRequired)
+    fail(path + '/decisionPolicy', '核准設定不一致')
+  if (policy.escalations.some((e, i, all) => i && e.afterMinutes <= all[i - 1].afterMinutes))
+    fail(path + '/decisionPolicy/escalations', '通知時間須遞增')
+}
 const base = { nodeId, kind: text }
 const stage = record({
   ...base, name: text, inputs: list(text), ruleVersionIds: ids,
   processor: choice('type', {
-    human: record({ type: text, role: text, approvalRequired: bool }),
+    human,
     ai: record({ type: text, roles: list(text, 1), skillVersionIds: ids, manualNodeId: nodeId, exceptionNodeId: nodeId }),
   }),
   outputs: list(record({ key: nodeId, required: bool, format: one(formats), verification: one(checks), source: one(sources) })),

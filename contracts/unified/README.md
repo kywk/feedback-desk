@@ -2,6 +2,52 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
+## S3-01 流程編輯、發布與在途移轉
+
+依 [S3 與 D03、D04](../../docs/tracking/tasks/ai-sdlc.md)、[產品決策](../../docs/requirements/ai-sdlc.md)、[V1～V4](../../docs/requirements/ai-sdlc-visual.md)及[架構](../../docs/architecture/ai-sdlc.md)。沿用下方 S1 表的六項流程操作，均為 `planned`。S2 已掛載的看板與單卡操作仍需驗證 S3 行為。[新增操作對照](sdlc-new.tsv)保留首次定義波次。組織政策範本沿用 [U9 對照](sdlc.tsv)，與流程範本分開。
+
+### 編輯與比較
+
+`readWorkflowDraft` 回應由裸草稿改為 `WorkflowEditor`。Web 從 draft 讀取修訂、定義與 activeVersionId，從 versions 取得同區歷史清單。指定 compareVersionId 時，comparison 帶該版快照及相對本次 draft 的差異。比對兩個歷史版本可分別取回快照。不得用晚到的比較回應覆蓋本地編輯。寫入使用未帶比較參數的草稿 GET 強 ETag。儲存後以新修訂及 ETag 重新驗證。
+
+| templates 鍵 | 範本 | 預設起點 |
+| --- | --- | --- |
+| manual | 純人工看板 | 人工處理，全程不要求 Agent |
+| bugfix | 修錯 | AI 初判，停用時轉人工替代 |
+| feature | 功能開發 | 需求確認 |
+| ai_sdlc | 完整 AI SDLC | 訪談 |
+| code_review | 程式審查 | 確認審查範圍 |
+| research | 研究 | 確認研究問題 |
+| maintenance | 維護 | 確認維護範圍 |
+| blank | 空白 | nodes、edges 為空陣列，無入口，只可存草稿 |
+
+- 套用範本或複製版本時只取 `WorkflowDefinition`。YAML 使用單一文件、JSON 相容資料，拒絕重複鍵、錨點、別名、自訂標籤與未知欄位。不得輸出憑證、資源授權或收據。匯入須重驗每個版本參照。圖形及 YAML 共用同一物件，保留陣列順序，不保證註解與排版。送 `saveWorkflowDraft` 只帶 draftRevision、definition。
+- 差異方向由舊版到草稿。新增用 after，刪除用 before，內容修改與排序移動分別用 changed、moved，兩者都帶 before 和 after。JSON Pointer 相對各自的 definition。按 nodeId 及邊的 from、event、to、priority 辨識，索引僅供定位。移動其他節點造成的索引位移不算內容修改。
+
+### 節點與發布檢查
+
+| 屬性分頁 | 對應欄位與判定 |
+| --- | --- |
+| 基本設定 | nodeId 穩定且唯一，name 為顯示名稱。只為 stage 建欄，按 nodes 順序排列。 |
+| Agent 與 Skills | processor 只能是單一人工角色或一組 AI 角色。AI 必填 skillVersionIds、manualNodeId 及 exceptionNodeId。helpRole 指求助對象，省略時依例外人工階段。 |
+| AGENTS.md 與 Context | ruleVersionIds 固定階段規範，contextSources 只選來源類別，未指定時沿用工作區政策。讀取仍須逐次授權。 |
+| 輸入及成果 | inputs 引用 ticket 或上游成果鍵。outputs 從字串改為 WorkflowOutput，鍵在階段內唯一。source 對應 ManualResult 欄位，另指定必備性、格式與驗證方式。completion 是額外條件，不能代替必要成果、審查與版本檢查。 |
+| 路徑與條件 | edges 依事件、優先序、條件選路。條件只用字串 equals、in、有效成果鍵 artifact 及遞迴 and、or。不得求值腳本。 |
+| 心跳及停損 | limits 覆寫工作區預設。檢查警告、無進展停損與總期限順序。心跳不重設進度，人工等待另計。 |
+
+`validateWorkflowDraft` 對指定修訂檢查唯一入口、可達性、合法終點、無出口循環、條件可滿足性、同優先序歧義、分合配對、成果格式及技能與規範資格。AI 必須有可用的例外路徑及能交付同等成果、保留審查的全人工路徑。缺合格 Agent 的 AI 設定須修正，純人工流程不查 Agent。結構不符在儲存時拒絕，圖形語意錯誤回 valid=false，附非空 diagnostics，不發 validationId。pointer 與 relatedPointers 相對受驗 definition，Web 用 YAML 語法樹定位。驗證通過才以同一 draftRevision、validationId 及強 ETag 呼叫 `publishWorkflowVersion`。核對內容、重新驗權及資格後建立不可變快照。執行時遇撤銷或強制規範衝突立即停止，換版須重新預覽及驗證。
+
+### 分合、退修與移轉
+
+1. branch 依同事件 priority 由小到大取首條符合的邊，同級可能同時命中即拒絕發布。fork 以 joinNodeId 指向匯合點，選入所有符合的分支，固定本輪成員。無條件邊可作分支預設出口。工作項目 dependencies 的 all、any 只決定前置項目是否滿足，禁止相依成環。
+2. 單卡 detail.joins 回傳已授權的群組、輪次與進度。completedIds 必須是 memberIds 子集。join_all 等全部，join_any 取首次符合者，剩餘成員按 remaining 停止或獨立完成。伺服器按同區、同單、groupId、round 鎖定，只推進一次。客戶端不能指定 joined。停止未確認先封鎖寫入並對帳。
+3. return 必填 maxVisits、maxSeconds、maxCostMicros 與人工 escalationNodeId。按同卡同輪累計，超限、反覆同錯或無進展轉人工。重新進入建立新造訪。依 upstreamResults 的成果版追溯，封鎖過期寫入，失效相關成果與票決，保留無關工作與歷史。
+4. 新單採生效版，舊單留原版。看板以 nodeId 及處理者類型共欄，卡片保留 workflowVersionId。已刪除或換類型的階段顯示 legacy 欄，最後一張離開才移除，搜尋無結果不代表清空。
+5. 管理員另須原單操作權。`previewWorkflowTransfer` 可附 mappings，逐個舊階段指定新階段，未指定者以穩定識別對應。檢查目標為合法業務階段，禁止重複來源。impacts 逐卡列出造訪、目標、待辦、失效成果版本及核准。targetNodeId 為 null 或 reconciliationRequired 為真時不可套用，修正或對帳後重新預覽。
+6. 明確確認後以原單強 ETag、原 ticket、targetVersionId、previewId、previewRevision 及理由呼叫 `transferTicketWorkflow`。禁止在套用時改映射。預覽逾期或受影響版本變動回 412，未映射或停止待查回 409。重驗來源、權限、資格與所有在途項目後，同交易切換版本、提高控制版本、建立新造訪、記錄失效範圍與收據。
+
+[合成正反例](examples.cjs)驗資料形狀、八範本及 YAML 語意往返。範本內容、診斷正確性、授權、並行只匯合一次、失效範圍、舊欄生命週期與移轉原子性由 S3-02、S3-03 及獨立 QA 驗證。
+
 ## S1-01 流程與工作項目
 
 [既有操作對照](sdlc.tsv) 以 U9 的 operationId 為單位，分列主服務 158 項、中繼 7 項、維運 5 項及外送 1 項。每列記錄預定變更、替代項、使用端、首個負責波次和驗收案例。沿用或修改時保留 operationId。歷史來源仍見 [U 系列對照](migration.tsv)。[新增操作](sdlc-new.tsv) 另列，驗收欄描述預期行為，實測結果見[分波紀錄](../../docs/tracking/devlog/ai-sdlc.md)。

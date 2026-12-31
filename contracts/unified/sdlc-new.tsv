@@ -1,12 +1,12 @@
 operationId	method	consumer	wave	tests	check
-readWorkflowDraft	GET	流程編輯器	S1	D01,D03	依工作區讀取草稿及強 ETag
-saveWorkflowDraft	PUT	流程編輯器	S1	D01,D03	拒絕過期修訂與同鍵異內容
-validateWorkflowDraft	POST	流程編輯器	S1	D01,D03	診斷綁定受驗草稿，檢查人工替代及循環出口
-publishWorkflowVersion	POST	流程編輯器	S1	D01,D03	僅發布通過驗證的同一草稿版本
-previewWorkflowTransfer	POST	流程管理	S1	D01,D03	預覽節點映射及失效核准，不改在途項目
-transferTicketWorkflow	POST	流程管理	S1	D01,D03	核對預覽版本、原單修訂與停止證據
-readBoard	GET	工作區看板	S1	D01,D02,D03	只計可見卡片，搜尋與待我處理或異常取交集，保留空欄及角色
-readWorkItem	GET	卡片詳情	S1	D01,D02	連回原單，依角色裁切造訪、執行、成果及合法動作，停止不明只供查核
-createWorkItem	POST	工作區看板	S1	D01,D02	同單同階段可有獨立項目，重播不重建
-transitionWorkItem	POST	工作區看板	S1	D01,D02	重驗造訪及移轉權限，單卡異動不阻塞無關卡
-actOnWorkItem	POST	人工卡片	S2	D01,D02	單卡回答、提交版本成果或接手，封鎖相依寫入，不影響無關卡片
+readWorkflowDraft	GET	流程編輯器	S1	D01,D03,D04	讀取草稿、八範本與歷史差異，依穩定識別比較分合設定
+saveWorkflowDraft	PUT	流程編輯器	S1	D01,D03,D04	圖形與 YAML 共用定義，保存分合及退修上限，拒絕過期修訂與同鍵異內容
+validateWorkflowDraft	POST	流程編輯器	S1	D01,D03,D04	診斷綁定受驗草稿，定位衝突、分合、人工替代、撤銷技能及循環出口
+publishWorkflowVersion	POST	流程編輯器	S1	D01,D03,D04	僅發布驗證通過的同版草稿，鎖定技能、規範及分合路徑，舊單不換版
+previewWorkflowTransfer	POST	流程管理	S1	D01,D03,D04	預覽節點映射、待辦、失效成果及核准，不改在途項目
+transferTicketWorkflow	POST	流程管理	S1	D01,D03,D04	核對預覽、相依項目、原單修訂與停止證據，拒絕未映射階段
+readBoard	GET	工作區看板	S1	D01,D02,D03	只計可見卡片，搜尋與待我處理或異常取交集，同階段同處理者類型共欄，舊欄清空才收起
+readWorkItem	GET	卡片詳情	S1	D01,D02,D04	依角色裁切造訪、執行、成果引用及分支群組，停止不明只供查核
+createWorkItem	POST	工作區看板	S1	D01,D02,D04	同單同階段可有獨立項目，前置相依不得成環，重播不重建
+transitionWorkItem	POST	工作區看板	S1	D01,D02,D04	重驗造訪及移轉權限，同輪只匯合一次，退回建立新造訪
+actOnWorkItem	POST	人工卡片	S2	D01,D02,D04	單卡回答、提交版本成果或接手，沿引用封鎖過期寫入，不影響無關卡片

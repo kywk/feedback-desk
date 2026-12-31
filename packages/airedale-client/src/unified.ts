@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: a74514a9558522d98e2ece4d27d1e8fbbbc30ebcd2448b112938106a52dc15e9
+// SHA-256: 1d2f9e33589f8ef26b735d556cce0d0281a583b61590f385c059eefe6c8157c7
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -2290,7 +2290,7 @@ export interface paths {
         };
         /**
          * 讀取工作區草稿與生效版本
-         * @description 未編輯時提供可儲存的空草稿及初始 ETag。
+         * @description 初始空草稿亦有強 ETag。指定 compareVersionId 時另回傳同區歷史快照與相對草稿的差異。
          */
         get: operations["readWorkflowDraft"];
         /**
@@ -2376,7 +2376,7 @@ export interface paths {
         put?: never;
         /**
          * 套用工單移轉預覽
-         * @description 管理員另須原單操作權。核對預覽識別、版本、期限與完整影響範圍，過期回 412。未完成停止對帳回 409。原子更新綁定、失效核准並建立新造訪。
+         * @description 管理員另須原單操作權。核對預覽識別、版本、期限與完整影響範圍，過期回 412。未映射或未完成停止對帳回 409。原子更新綁定、失效相關成果及核准並建立新造訪。
          */
         post: operations["transferTicketWorkflow"];
         delete?: never;
@@ -2528,7 +2528,7 @@ export interface components {
             operator: "in";
             values: string[];
         } | {
-            artifact: string;
+            artifact: components["schemas"]["WorkflowNodeId"];
         } | {
             /** @enum {string} */
             operator: "and" | "or";
@@ -2548,6 +2548,31 @@ export interface components {
             exceptionNodeId: components["schemas"]["WorkflowNodeId"];
         };
         SdlcIds: components["schemas"]["SdlcId"][];
+        WorkflowOutput: {
+            key: components["schemas"]["WorkflowNodeId"];
+            /**
+             * @description 對應人工替代時的 ManualResult 欄位
+             * @enum {string}
+             */
+            source: "summary" | "changes" | "tests" | "evidenceIds";
+            required: boolean;
+            /** @enum {string} */
+            format: "text" | "markdown" | "diff" | "test_report" | "version" | "deployment" | "evidence";
+            /** @enum {string} */
+            verification: "nonempty" | "evidence" | "human_review";
+        };
+        /** @description 省略項目沿用工作區政策，費用採工作區幣別的百萬分之一。不得放寬強制上限。 */
+        WorkflowLimits: {
+            heartbeatSeconds?: components["schemas"]["SdlcRevision"];
+            missedHeartbeats?: components["schemas"]["SdlcRevision"];
+            warnAfterSeconds?: components["schemas"]["SdlcRevision"];
+            stallSeconds?: components["schemas"]["SdlcRevision"];
+            totalSeconds?: components["schemas"]["SdlcRevision"];
+            maxRetries?: number;
+            maxRepeatedErrors?: components["schemas"]["SdlcRevision"];
+            maxTokens?: components["schemas"]["SdlcRevision"];
+            maxCostMicros?: number;
+        };
         WorkflowNode: {
             nodeId: components["schemas"]["WorkflowNodeId"];
             name: string;
@@ -2555,28 +2580,107 @@ export interface components {
             kind: "stage";
             processor: components["schemas"]["WorkflowProcessor"];
             inputs: string[];
-            outputs: string[];
+            outputs: components["schemas"]["WorkflowOutput"][];
+            helpRole?: components["schemas"]["WorkflowNodeId"];
+            contextSources?: ("ticket" | "upstream" | "agents_md" | "knowledge")[];
+            limits?: components["schemas"]["WorkflowLimits"];
             completion?: components["schemas"]["WorkflowCondition"];
             ruleVersionIds: components["schemas"]["SdlcIds"];
         } | {
             nodeId: components["schemas"]["WorkflowNodeId"];
             /** @enum {string} */
-            kind: "branch" | "fork" | "join_all" | "join_any" | "end";
+            kind: "branch" | "end";
+        } | {
+            nodeId: components["schemas"]["WorkflowNodeId"];
+            /** @constant */
+            kind: "fork";
+            joinNodeId: components["schemas"]["WorkflowNodeId"];
+        } | {
+            nodeId: components["schemas"]["WorkflowNodeId"];
+            /** @constant */
+            kind: "join_all";
+        } | {
+            nodeId: components["schemas"]["WorkflowNodeId"];
+            /** @constant */
+            kind: "join_any";
+            /** @enum {string} */
+            remaining: "stop" | "independent";
         };
+        /** @description 同來源與事件以小優先序先行，分支取首個符合者，平行分出所有符合者。退修累計次數、秒數或費用達限轉指定人工階段。 */
         WorkflowEdge: {
             from: components["schemas"]["WorkflowNodeId"];
             to: components["schemas"]["WorkflowNodeId"];
-            /** @enum {string} */
-            event: "complete" | "approve" | "return" | "skip" | "help" | "failure" | "timeout" | "resume";
             priority: number;
             condition?: components["schemas"]["WorkflowCondition"];
-            maxVisits?: components["schemas"]["SdlcRevision"];
-        };
+        } & ({
+            /** @enum {string} */
+            event: "complete" | "approve" | "skip" | "help" | "failure" | "timeout" | "resume";
+        } | {
+            /** @constant */
+            event: "return";
+            maxVisits: components["schemas"]["SdlcRevision"];
+            maxSeconds: components["schemas"]["SdlcRevision"];
+            maxCostMicros: number;
+            escalationNodeId: components["schemas"]["WorkflowNodeId"];
+        });
+        /** @description 圖形與 YAML 唯一交換格式。節點識別唯一，引用限本圖。只接受資料，拒絕重複鍵、自訂標籤、錨點及別名。 */
         WorkflowDefinition: {
             entryNodeId?: components["schemas"]["WorkflowNodeId"];
             /** @description 陣列順序決定業務列表順序。空白草稿可缺入口，發布前必須通過圖形檢查。 */
             nodes: components["schemas"]["WorkflowNode"][];
             edges: components["schemas"]["WorkflowEdge"][];
+        };
+        /** @description 只複製定義。不得夾帶憑證、授權或執行狀態。空白範本尚不可發布。 */
+        WorkflowTemplates: {
+            manual: components["schemas"]["WorkflowSnapshot"] & {
+                nodes?: unknown;
+            };
+            bugfix: components["schemas"]["WorkflowSnapshot"];
+            feature: components["schemas"]["WorkflowSnapshot"];
+            ai_sdlc: components["schemas"]["WorkflowSnapshot"];
+            code_review: components["schemas"]["WorkflowSnapshot"];
+            research: components["schemas"]["WorkflowSnapshot"];
+            maintenance: components["schemas"]["WorkflowSnapshot"];
+            /** @constant */
+            blank: {
+                nodes: never[];
+                edges: never[];
+            };
+        };
+        /** @description 從指定版本到本次回傳的草稿。依穩定節點識別及邊的起點、事件、終點、優先序比對。指標相對於各自的定義。 */
+        WorkflowComparison: {
+            workflowVersionId: components["schemas"]["SdlcId"];
+            definition: components["schemas"]["WorkflowSnapshot"];
+            changes: ({
+                /** @constant */
+                kind: "added";
+                /** Format: json-pointer */
+                after: string;
+            } | {
+                /** @constant */
+                kind: "removed";
+                /** Format: json-pointer */
+                before: string;
+            } | {
+                /** @enum {string} */
+                kind: "changed" | "moved";
+                /** Format: json-pointer */
+                before: string;
+                /** Format: json-pointer */
+                after: string;
+            })[];
+        };
+        WorkflowEditor: {
+            draft: components["schemas"]["WorkflowDraft"];
+            templates: components["schemas"]["WorkflowTemplates"];
+            versions: {
+                workflowVersionId: components["schemas"]["SdlcId"];
+                version: components["schemas"]["SdlcRevision"];
+                /** Format: date-time */
+                publishedAt: string;
+            }[];
+            /** @description 僅指定 compareVersionId 時回傳 */
+            comparison?: components["schemas"]["WorkflowComparison"];
         };
         WorkflowDraft: {
             workspaceId: components["schemas"]["SdlcId"];
@@ -2610,7 +2714,9 @@ export interface components {
             valid: boolean;
             diagnostics: {
                 /** @enum {string} */
-                code: "entry" | "unreachable" | "unbounded" | "terminal" | "conflict" | "condition" | "missing_agent" | "missing_skill" | "revoked_rule" | "missing_manual" | "missing_exception";
+                code: "entry" | "duplicate_node" | "unknown_node" | "unreachable" | "unbounded" | "terminal" | "conflict" | "condition" | "invalid_join" | "invalid_output" | "invalid_limits" | "missing_agent" | "missing_skill" | "revoked_skill" | "revoked_rule" | "missing_manual" | "missing_exception";
+                nodeId?: components["schemas"]["WorkflowNodeId"];
+                relatedPointers?: string[];
                 /** Format: json-pointer */
                 pointer: string;
                 message: string;
@@ -2621,6 +2727,10 @@ export interface components {
             draftRevision: components["schemas"]["SdlcRevision"];
             validationId: components["schemas"]["SdlcId"];
         };
+        WorkflowSnapshot: components["schemas"]["WorkflowDefinition"] & {
+            entryNodeId: components["schemas"]["WorkflowNodeId"];
+            nodes: components["schemas"]["WorkflowNode"][];
+        };
         PublishedWorkflowVersion: {
             workspaceId: components["schemas"]["SdlcId"];
             workflowId: components["schemas"]["SdlcId"];
@@ -2628,10 +2738,7 @@ export interface components {
             version: components["schemas"]["SdlcRevision"];
             draftRevision: components["schemas"]["SdlcRevision"];
             validationId: components["schemas"]["SdlcId"];
-            definition: components["schemas"]["WorkflowDefinition"] & {
-                entryNodeId: components["schemas"]["WorkflowNodeId"];
-                nodes: components["schemas"]["WorkflowNode"][];
-            };
+            definition: components["schemas"]["WorkflowSnapshot"];
             /** Format: date-time */
             publishedAt: string;
             receipt: components["schemas"]["SdlcReceipt"];
@@ -2662,6 +2769,11 @@ export interface components {
         PreviewWorkflowTransfer: {
             ticket: components["schemas"]["TicketWorkflow"];
             targetVersionId: components["schemas"]["SdlcId"];
+            /** @description 指定舊階段對應的新階段，未指定者按穩定識別比對。每個來源至多一筆。 */
+            mappings?: {
+                from: components["schemas"]["WorkflowNodeId"];
+                to: components["schemas"]["WorkflowNodeId"];
+            }[];
         };
         WorkflowTransferPreview: {
             previewId: components["schemas"]["SdlcId"];
@@ -2676,6 +2788,7 @@ export interface components {
                 targetNodeId: components["schemas"]["WorkflowNodeId"] | null;
                 pendingTaskIds: components["schemas"]["SdlcIds"];
                 invalidatedApprovalIds: components["schemas"]["SdlcIds"];
+                invalidatedResults: components["schemas"]["ResultVersion"][];
                 reconciliationRequired: boolean;
             }[];
             receipt: components["schemas"]["SdlcReceipt"];
@@ -2734,6 +2847,7 @@ export interface components {
             current: components["schemas"]["WorkItemVersion"];
             runId: components["schemas"]["SdlcId"];
             authorId: components["schemas"]["SdlcId"];
+            upstreamResults?: components["schemas"]["ResultVersion"][];
             /** Format: date-time */
             submittedAt: string;
             result: components["schemas"]["ManualResult"];
@@ -2755,8 +2869,20 @@ export interface components {
             action: "pause" | "takeover" | "terminate" | "reconcile" | "resume";
             reason: components["schemas"]["WorkText"];
         });
+        /** @description 只讀。本輪選入的成員在分支時固定。群組及輪次只能產生一次匯合，遲到結果不可再次推進。 */
+        WorkflowJoin: {
+            groupId: components["schemas"]["SdlcId"];
+            round: components["schemas"]["SdlcRevision"];
+            joinNodeId: components["schemas"]["WorkflowNodeId"];
+            /** @enum {string} */
+            mode: "all" | "any";
+            memberIds: components["schemas"]["SdlcIds"] & unknown;
+            completedIds: components["schemas"]["SdlcIds"];
+            joined: boolean;
+        };
         /** @description 只在單卡詳情提供。依來源、角色與保存政策裁切，執行與成果分別識別。 */
         WorkItemDetail: {
+            joins?: components["schemas"]["WorkflowJoin"][];
             requirements: components["schemas"]["WorkText"];
             acceptanceCriteria: components["schemas"]["WorkText"];
             results: components["schemas"]["WorkItemResultRecord"][];
@@ -12584,7 +12710,9 @@ export interface operations {
     };
     readWorkflowDraft: {
         parameters: {
-            query?: never;
+            query?: {
+                compareVersionId?: components["schemas"]["SdlcId"];
+            };
             header?: never;
             path: {
                 workspaceId: components["parameters"]["workspaceId"];
@@ -12601,7 +12729,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["WorkflowDraft"];
+                    "application/json": components["schemas"]["WorkflowEditor"];
                 };
             };
             400: components["responses"]["Error400"];

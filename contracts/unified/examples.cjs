@@ -206,21 +206,100 @@ module.exports = ({ doc, ops, compile, resolve }) => {
     const workflowVersionId = id(21)
     const validationId = id(22)
     const processor = { type: 'human', role: 'developer', approvalRequired: false }
+    const output = { key: 'summary', source: 'summary', required: true, format: 'text', verification: 'nonempty' }
     const stage = { nodeId: 'work', kind: 'stage', name: '處理', processor,
-      inputs: ['ticket'], outputs: ['summary'], ruleVersionIds: [] }
+      inputs: ['ticket'], outputs: [output], ruleVersionIds: [] }
     const edge = { from: 'work', to: 'end', event: 'complete', priority: 1 }
     const definition = { entryNodeId: 'work', nodes: [stage, { kind: 'end', nodeId: 'end' }], edges: [edge] }
     const draft = { ...workspace, workflowId, draftRevision, definition }
-    valid(response('readWorkflowDraft'), draft)
-    reject(response('readWorkflowDraft'), { ...draft, draftRevision: 0 })
     const ai = { type: 'ai', roles: ['engineer'], skillVersionIds: [], manualNodeId: 'work', exceptionNodeId: 'work' }
     valid(schema('WorkflowProcessor'), ai)
     for (const key of ['manualNodeId', 'exceptionNodeId']) reject(schema('WorkflowProcessor'), { ...ai, [key]: undefined })
     reject(schema('WorkflowProcessor'), { ...processor, roles: ['engineer'] })
     reject(schema('WorkflowEdge'), { ...edge, event: 'return' })
-    valid(schema('WorkflowEdge'), { ...edge, event: 'return', maxVisits: 2,
+    const retry = { ...edge, event: 'return', to: 'work', maxVisits: 2, maxSeconds: 600,
+      maxCostMicros: 50000, escalationNodeId: 'review' }
+    for (const field of ['maxVisits', 'maxSeconds', 'maxCostMicros', 'escalationNodeId']) {
+      reject(schema('WorkflowEdge'), { ...retry, [field]: undefined })
+      reject(schema('WorkflowEdge'), { ...edge, [field]: retry[field] })
+    }
+    valid(schema('WorkflowEdge'), { ...retry,
       condition: { operator: 'and', conditions: [{ artifact: 'summary' }, { field: 'result', operator: 'equals', value: 'retry' }] } })
     reject(schema('WorkflowEdge'), { ...edge, condition: { script: 'synthetic' } })
+    // S3 D03. Only the definition travels through YAML. The editor envelope stays local.
+    const { parse, stringify } = require('yaml')
+    const route = (from, to) => ({ ...edge, from, to })
+    const end = definition.nodes[1]
+    const start = (nodeId, processor) => ({
+      entryNodeId: nodeId, nodes: [{ ...stage, nodeId, name: nodeId, processor }, stage, end],
+      edges: [route(nodeId, 'work'), edge],
+    })
+    const templates = {
+      manual: definition, bugfix: start('triage', ai), feature: start('design', processor),
+      ai_sdlc: start('interview', processor), code_review: start('review', ai),
+      research: start('research', ai), maintenance: start('maintenance', processor), blank: { nodes: [], edges: [] },
+    }
+    const editor = { draft, templates, versions: [] }
+    const readDraft = response('readWorkflowDraft')
+    valid(readDraft, editor)
+    const compare = compile(ops.get('readWorkflowDraft').parameters.find(p => p.name === 'compareVersionId').schema)
+    valid(compare, workflowVersionId)
+    reject(compare, 'invalid')
+    reject(readDraft, { ...editor, templates: { ...templates, manual: templates.bugfix } })
+    reject(readDraft, { ...editor, draft: { ...draft, draftRevision: 0 } })
+    reject(readDraft, { ...editor, templates: { ...templates, blank: definition } })
+    for (const [name, value] of Object.entries(templates)) {
+      reject(readDraft, { ...editor, templates: { ...templates, [name]: undefined } })
+      assert.deepEqual(parse(stringify(value, { aliasDuplicateObjects: false })), value)
+      valid(request('saveWorkflowDraft'), { draftRevision, definition: value })
+    }
+    reject(request('saveWorkflowDraft'), { draftRevision, definition: { ...definition, credentials: 'forbidden' } })
+    reject(schema('WorkflowSnapshot'), templates.blank)
+    reject(schema('WorkflowSnapshot'), { ...definition, entryNodeId: undefined })
+    reject(schema('WorkflowSnapshot'), { ...definition, nodes: [] })
+    const comparison = { workflowVersionId, definition, changes: [
+      { kind: 'changed', before: '/entryNodeId', after: '/entryNodeId' },
+      { kind: 'added', after: '/nodes/0' }, { kind: 'added', after: '/edges/0' },
+    ] }
+    valid(readDraft, { ...editor, draft: { ...draft, activeVersionId: workflowVersionId, definition: templates.feature },
+      versions: [{ version: 1, workflowVersionId, publishedAt: at }], comparison })
+    valid(schema('WorkflowComparison'), { ...comparison, changes: [
+      { kind: 'removed', before: '/nodes/0' }, { kind: 'moved', before: '/nodes/1', after: '/nodes/0' },
+    ] })
+    for (const change of [{ kind: 'changed', before: '/nodes/0' }, { kind: 'added', after: 'invalid' },
+      { kind: 'removed', before: '/nodes/0', after: '/nodes/1' }]) {
+      reject(schema('WorkflowComparison'), { ...comparison, changes: [change] })
+    }
+    const condition = { operator: 'or', conditions: [{ field: 'sourceKind', operator: 'in', values: ['builtin'] },
+      { operator: 'and', conditions: [{ artifact: 'summary' }, { field: 'priority', operator: 'equals', value: 'normal' }] }] }
+    const review = { ...stage, nodeId: 'review', processor: { ...ai, skillVersionIds: [id(91)] },
+      completion: condition, helpRole: 'developer', ruleVersionIds: [id(92)], contextSources: ['agents_md', 'upstream'],
+      limits: { heartbeatSeconds: 30, missedHeartbeats: 3, stallSeconds: 1200, totalSeconds: 3600, maxRetries: 1 } }
+    for (const invalid of [{ limits: { totalSeconds: 0 } }, { outputs: ['summary'] },
+      { outputs: [{ ...output, verification: 'script' }] }, { contextSources: ['secret'] }]) {
+      reject(schema('WorkflowNode'), { ...review, ...invalid })
+    }
+    for (const invalid of [{ ...condition, conditions: [] }, { ...condition.conditions[0], values: [1] },
+      { ...condition, conditions: [{ script: 'forbidden' }] }]) reject(schema('WorkflowCondition'), invalid)
+    valid(schema('WorkflowNode'), { ...stage, outputs: [output,
+      { key: 'tests', source: 'tests', format: 'test_report', required: false, verification: 'human_review' }] })
+    const fork = { kind: 'fork', nodeId: 'split', joinNodeId: 'join' }
+    const any = { kind: 'join_any', nodeId: 'join', remaining: 'independent' }
+    reject(schema('WorkflowNode'), { ...fork, joinNodeId: undefined })
+    reject(schema('WorkflowNode'), { ...any, remaining: undefined })
+    reject(schema('WorkflowNode'), { ...any, kind: 'join_all' })
+    const members = ['frontend', 'backend', 'dba']
+    for (const join of [any, { ...any, remaining: 'stop' }, { nodeId: 'join', kind: 'join_all' }]) {
+      const graph = { entryNodeId: 'review',
+        nodes: [review, stage, { kind: 'branch', nodeId: 'choose' }, fork,
+          ...members.map(nodeId => ({ ...stage, nodeId })), join, end],
+        edges: [route('review', 'choose'), route('work', 'choose'),
+          { ...route('choose', 'split'), condition }, { ...route('choose', 'end'), priority: 2 },
+          ...members.flatMap(name => [route('split', name), route(name, 'join')]), route('join', 'end')] }
+      const restored = parse(stringify(graph, { aliasDuplicateObjects: false }))
+      assert.deepEqual(restored, graph)
+      valid(request('saveWorkflowDraft'), { draftRevision, definition: restored })
+    }
     const publish = { draftRevision, validationId }
     const validation = { ...publish, valid: true, diagnostics: [] }
     const published = { ...draft, ...publish, workflowVersionId, version: 1, publishedAt: at }
@@ -251,8 +330,11 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       valid(response('readWorkItem'), { ...item, state, nextSteps: [], allowedActions: ['reconcile'] })
     }
     const preview = { ticket: binding, targetVersionId }
+    const mapping = { from: 'work', to: 'review' }
+    valid(request('previewWorkflowTransfer'), { ...preview, mappings: [mapping] })
+    reject(request('previewWorkflowTransfer'), { ...preview, mappings: [mapping, mapping] })
     const ref = { previewId: id(28), previewRevision: 1 }
-    const impact = { current, targetNodeId: 'review', pendingTaskIds: [], invalidatedApprovalIds: [id(29)],
+    const impact = { current, targetNodeId: 'review', pendingTaskIds: [], invalidatedApprovalIds: [id(29)], invalidatedResults: [{ resultId: id(90), revision: 1 }],
       reconciliationRequired: false }
     const transferred = { ...binding, workflowVersionId: targetVersionId, controlVersion: 2 }
     const moved = { ...current, visit: { ...visit, nodeId: 'review', visitId: id(30) } }
@@ -275,6 +357,18 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       runs: [{ runId, visitId: visit.visitId, processor: 'human', startedAt: at }], decisions: [] } }
     const read = response('readWorkItem')
     valid(read, card)
+    const group = { groupId: id(93), round: 1, joinNodeId: 'join', mode: 'any',
+      memberIds: [current.workItemId, sibling.current.workItemId, id(94)], completedIds: [id(94)], joined: true }
+    const joinedCard = join => ({ ...card, detail: { ...card.detail, joins: [join],
+      results: [{ ...record, upstreamResults: impact.invalidatedResults, valid: false }] } })
+    valid(read, joinedCard(group))
+    valid(read, joinedCard({ ...group, mode: 'all', joined: false }))
+    valid(read, joinedCard({ ...group, mode: 'all', completedIds: group.memberIds }))
+    valid(request('createWorkItem'), { ...create, dependencies: { mode: 'any', itemIds: group.memberIds } })
+    for (const invalid of [{ round: 0 }, { memberIds: [] }, { completedIds: [] }, { memberIds: [id(94), id(94)] }]) {
+      reject(read, joinedCard({ ...group, ...invalid }))
+    }
+    reject(request('transitionWorkItem'), { ...move, joined: true })
     reject(read, { ...card, detail: { ...card.detail, results: [{ ...record, version: { ...version, revision: 0 } }] } })
     reject(read, { ...item, nextSteps: [] })
     reject(read, { ...item, allowedActions: [] })
@@ -401,8 +495,18 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       valid(schema('SdlcEvent'), event)
       reject(schema('SdlcEvent'), { ...event, [Object.keys(payload)[0]]: undefined })
       reject(schema('SdlcEvent'), { ...event, body: 'private' })
+      if (name === 'previewWorkflowTransfer') {
+        valid(success, { ...result, impacts: [{ ...impact, targetNodeId: null, reconciliationRequired: true }] })
+        reject(success, { ...result, impacts: [{ ...impact, invalidatedResults: [{ resultId: id(90), revision: 0 }] }] })
+        reject(request('transferTicketWorkflow'), { ...preview, ...ref, reason: '移轉', mappings: [mapping] })
+      }
       if (name === 'validateWorkflowDraft') {
-        const diagnostics = [{ code: 'conflict', pointer: '/edges/0', message: '相同優先序' }]
+        const diagnostics = [{ code: 'conflict', pointer: '/edges/0', relatedPointers: ['/edges/1'], message: '相同優先序' },
+          ...['missing_manual', 'unbounded', 'invalid_join', 'revoked_skill'].map(code =>
+            ({ code, nodeId: 'review', pointer: '/nodes/0', message: '合成診斷' }))]
+        reject(success, { draftRevision, valid: false, diagnostics: [], receipt })
+        reject(success, { ...result, diagnostics })
+        reject(success, { draftRevision, valid: false, diagnostics: [{ ...diagnostics[0], pointer: 'bad' }], receipt })
         valid(success, { draftRevision, valid: false, diagnostics, receipt })
         reject(success, { ...result, valid: false, diagnostics })
         reject(success, { ...result, validationId: undefined })

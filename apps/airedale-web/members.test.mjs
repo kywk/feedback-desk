@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import { setImmediate as settle } from 'node:timers/promises'
 import { createRenderer, h } from 'vue'
+import { locale } from './src/locale.ts'
 import { ApiError } from './src/unified/api.ts'
 
 const css = registerHooks({
@@ -43,9 +44,14 @@ async function mount(t, route, handler, overrides = {}) {
     return handler(url, options)
   }
   const ctx = {
-    page: route, principal: { userId: id(), kind: 'human', platformAdmin: true },
-    workspace: { organizationId, workspaceId, roles: ['workspace_admin'], state: 'active' },
-    organization: { organizationId, state: 'active' }, orgAdmin: route === 'system', workspaceAdmin: route === 'settings',
+    memberships: new Map(),
+    reload() {
+      host.render(null, root)
+      host.render(h(Members, { ctx }), root)
+    },
+    page: route, principal: { organizationId, workspaceId, userId: id(), kind: 'human', platformAdmin: true },
+    workspace: { name: '合成區', organizationId, workspaceId, roles: ['workspace_admin'], state: 'active' },
+    organization: { name: '合成組織', organizationId, state: 'active' }, orgAdmin: route === 'system', workspaceAdmin: route === 'settings',
     signal: controller.signal, orgRequest: send('org'), request: send('workspace'), ...overrides,
   }
   host.render(h(Members, { ctx }), root)
@@ -77,6 +83,10 @@ async function mount(t, route, handler, overrides = {}) {
 }
 
 test('平台或另一層管理權不能開啟名單', async t => {
+  for (const principal of [{ kind: 'service', organizationId, workspaceId }, { kind: 'human', organizationId, workspaceId: id() }]) {
+    const ui = await mount(t, 'settings', () => page(member), { principal })
+    assert.equal(ui.calls.length, 0)
+  }
   for (const route of ['settings', 'system']) {
     const ui = await mount(t, route, () => page(human), { orgAdmin: route !== 'system', workspaceAdmin: route !== 'settings' })
     assert.equal(ui.calls.length, 0)
@@ -97,7 +107,7 @@ test('工作區逐頁讀取、確認多角色寫入，過期後清除舊資料�
   ui.inputs()[1].props.onChange({ target: { checked: true } })
   await settle()
   await ui.click('更新角色')
-  assert.match(ui.text(), /撤銷.*API 權杖/)
+  assert.match(ui.text(), /合成區.*測試員.*新增角色開發者撤銷角色無.*撤銷.*API 權杖.*交接/)
   assert.equal(ui.calls.length, 3)
   await ui.click('確認更新角色')
   const write = ui.calls.at(-1)
@@ -114,7 +124,7 @@ test('工作區逐頁讀取、確認多角色寫入，過期後清除舊資料�
 test('查詢可加入資格並加入組織，停用須揭露跨工作區影響', async t => {
   const ui = await mount(t, 'system', (url, opts) => {
     if (url === '/members') return page(human)
-    if (opts.method) return result(human)
+    if (opts.method) return result({ ...human, ...opts.body })
     return result(ui.calls.length === 2 ? { userId, displayName: human.displayName, state: 'eligible' } : human)
   })
   ui.inputs()[0].props.onInput({ target: { value: userId } })
@@ -175,7 +185,7 @@ test('撤銷自身工作區資格後重新驗權，不再查詢舊名單', async
   const ui = await mount(t, 'settings', (url, opts) => opts.method
     ? result({ resourceId: userId, state: 'recorded', operationId: id() })
     : url === '/members' ? page(member) : result(member),
-  { principal: { userId, kind: 'human' }, reload() { reloaded = true } })
+  { principal: { organizationId, workspaceId, userId, kind: 'human' }, reload() { reloaded = true } })
   await ui.click('管理 測試員')
   await ui.click('撤銷成員資格')
   await ui.click('確認撤銷成員資格')
@@ -223,4 +233,47 @@ test('成員名稱篩選不擴大讀取，重複確認只送一次，最後一�
   assert.equal(ui.calls.at(-1).method, 'DELETE')
   assert.match(ui.text(), /至少一位/)
   assert.doesNotMatch(ui.text(), /測試員/)
+})
+
+test('工作區候選用單筆版本加入，切換語言保留預覽', async t => {
+  t.after(() => { locale.value = 'zh-TW' })
+  let added = false
+  const ui = await mount(t, 'settings', (url, opts) => {
+    if (url === '/members') return added ? page(member) : page()
+    if (opts.method === 'PUT') { added = true; return result(member) }
+    return { data: { userId, displayName: human.displayName, state: 'eligible' }, etag: '"candidate"' }
+  })
+  ui.inputs()[0].props.onInput({ target: { value: userId } })
+  await settle()
+  await ui.click('查詢資格')
+  assert.ok(ui.find('加入成員').props.disabled)
+  ui.inputs()[3].props.onChange({ target: { checked: true } })
+  await settle()
+  await ui.click('加入成員')
+  locale.value = 'en'
+  await settle()
+  assert.match(ui.text(), /Workspace .*Can be added.*Roles addedViewerRoles revokedNone.*API tokens.*handoff/)
+  await ui.click('Confirm: Add member')
+  const write = ui.calls[2]
+  assert.equal(write.match, '"candidate"')
+  assert.deepEqual(write.body, { roles: ['viewer'] })
+  assert.match(ui.text(), /Member updated/)
+})
+
+test('組織移除結果不明時只查原範圍，失權清空並停止', async t => {
+  const ui = await mount(t, 'system', (url, opts) => {
+    if (opts.method === 'DELETE') throw Error()
+    if (opts.method === 'POST') throw new ApiError(403)
+    return url === '/members' ? page(human) : result(human)
+  })
+  await ui.click('管理 測試員')
+  await ui.click('撤銷成員資格')
+  await ui.click('確認撤銷成員資格')
+  assert.deepEqual(ui.calls.map(c => c.method || 'GET'), ['GET', 'GET', 'DELETE', 'GET', 'POST'])
+  assert.ok(ui.calls.every(c => c.area === 'org'))
+  assert.deepEqual(ui.calls.at(-1).body, {
+    operation: 'removeOrganizationMember', target: userId, idempotencyKey: ui.calls[2].key,
+  })
+  assert.match(ui.text(), /無權存取/)
+  assert.doesNotMatch(ui.text(), /測試員|查核收據|確認撤銷/)
 })

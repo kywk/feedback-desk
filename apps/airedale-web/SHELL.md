@@ -11,6 +11,13 @@
 - 工作階段、單案憑證、送件重試與案件內容只留在記憶體。重新載入須登入並選區。瀏覽器僅保存主題與語言選擇、該分頁的側欄偏好及依使用者、工作區區分的預設頁與工作看板密度，進入時重驗頁面權限。
 - 直接開啟 `#/public/{workspaceId}/{productId}` 可指定工作區和產品，產品可省略。限單查詢用 `#/lookup/{workspaceId}`，另輸入案件 UUID 與限單憑證。公開頁無內部導覽。
 
+## W5 成員角色與對帳
+
+- W5-F 基準 `266e4638a3b16228bcd93c27ade0c753c67ac966`。本區管理員從 `#/{workspaceId}/settings?filter=members` 篩選名單或輸入完整使用者 ID。以[單筆查詢](src/unified/members.ts)取得候選資格或現有角色及強 ETag。[預覽](src/unified/members-editor.ts)不送請求。確認後帶新冪等鍵與單筆版本，全量 PUT 或明確 DELETE。
+- 同組織的 `system?filter=members` 另驗組織管理權。兩種成員異動成功或結果不明時都清除舊畫面，重驗本人再載入。409 核對接任人與鍵衝突，412 重讀後重新編輯。失權清空並丟棄晚到回應。
+- 依 [W5-C](../../contracts/unified/README.md#w5-c-成員與對帳凍結)，結果不明時先重讀目標，再以原範圍、操作、目標和鍵查詢收據。查無或不符時該範圍只提供查核。查詢資料只留在當次登入及組織的記憶體，切區分開，重整瀏覽器即失去查詢鍵。服務帳號端點不共用成員收據。
+- WA09、WA10 的合成行為驗證見 [Node](members.test.mjs) 與[正式包離線瀏覽器](members.test.cjs)。實庫交易、權杖撤銷與並行互撤待 W5-QA。
+
 ## W4 節點健康與執行監控
 
 - W4-F 基準 `cb32e02eb6bdeeae2aea12ed4fe9da3fc32bfd7d`。[看板](src/unified/work-board.ts)為人員 developer 合併查詢 responsibility 與 health，依伺服器授權顯示。搜尋只影響卡數，忙碌及排隊不觸發告警。到期立即撤下數字，保留最後觀測並以原篩選重讀。人工操作沿用單卡驗權。

@@ -3559,3 +3559,83 @@ END $$;
 CREATE TRIGGER sdlc_once BEFORE INSERT ON outbox_events FOR EACH ROW
     WHEN (NEW.payload ? 'eventId' AND NEW.payload ? 'schemaVersion') EXECUTE FUNCTION deduplicate_sdlc();
 REVOKE ALL ON FUNCTION capture_item_state(),deduplicate_sdlc() FROM PUBLIC;
+
+-- Keep the revision even when the ordered set is empty.
+CREATE TABLE favorite_sets (
+    organization_id uuid NOT NULL,
+    organization_member_id uuid NOT NULL,
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision > 0),
+    PRIMARY KEY (organization_id, organization_member_id),
+    FOREIGN KEY (organization_id, organization_member_id) REFERENCES organization_members (organization_id, id)
+);
+CREATE TABLE workspace_favorites (
+    organization_id uuid NOT NULL,
+    organization_member_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    position integer NOT NULL CHECK (position BETWEEN 1 AND 1000),
+    PRIMARY KEY (organization_id, organization_member_id, workspace_id),
+    UNIQUE (organization_id, organization_member_id, position),
+    FOREIGN KEY (organization_id, organization_member_id) REFERENCES favorite_sets,
+    FOREIGN KEY (organization_id, workspace_id, organization_member_id)
+        REFERENCES workspace_members (organization_id, workspace_id, member_id)
+);
+ALTER TABLE favorite_sets ENABLE ROW LEVEL SECURITY;
+ALTER TABLE favorite_sets FORCE ROW LEVEL SECURITY;
+ALTER TABLE workspace_favorites ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workspace_favorites FORCE ROW LEVEL SECURITY;
+CREATE FUNCTION own_favorites(org uuid, member uuid) RETURNS boolean
+LANGUAGE sql STABLE SET search_path=pg_catalog,public AS $$
+    SELECT org=scope_id('organization_id') AND EXISTS (
+        SELECT FROM auth_member_index m JOIN auth_org_index g USING (organization_id)
+        JOIN users u ON u.id=m.user_id
+        WHERE m.organization_id=org AND m.member_id=member AND m.user_id=scope_id('user_id')
+          AND u.kind='human' AND u.disabled_at IS NULL AND g.state='active' AND m.state='active')
+$$;
+CREATE POLICY owner ON favorite_sets TO airedale_app
+    USING (own_favorites(organization_id,organization_member_id))
+    WITH CHECK (own_favorites(organization_id,organization_member_id));
+CREATE POLICY owner ON workspace_favorites TO airedale_app
+    USING (own_favorites(organization_id,organization_member_id) AND EXISTS (
+        SELECT FROM auth_assignment_index a JOIN auth_workspace_index w USING (organization_id,workspace_id)
+        WHERE a.organization_id=workspace_favorites.organization_id AND a.workspace_id=workspace_favorites.workspace_id
+          AND a.member_id=organization_member_id AND w.state='active' AND a.state='active'));
+GRANT SELECT, INSERT (organization_id,organization_member_id), UPDATE (revision) ON favorite_sets TO airedale_app;
+GRANT SELECT, INSERT, DELETE ON workspace_favorites TO airedale_app;
+REVOKE ALL ON FUNCTION own_favorites(uuid,uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION own_favorites(uuid,uuid) TO airedale_app;
+
+-- Revocation may be performed by another administrator. Only the trigger
+-- may remove affected preferences and advance their independent revision.
+CREATE POLICY revoke ON workspace_favorites TO airedale_app
+    USING (pg_trigger_depth()>0 AND organization_id=scope_id('organization_id'))
+    WITH CHECK (false);
+CREATE POLICY revoke ON favorite_sets TO airedale_app
+    USING (pg_trigger_depth()>0 AND organization_id=scope_id('organization_id'))
+    WITH CHECK (pg_trigger_depth()>0 AND organization_id=scope_id('organization_id'));
+CREATE FUNCTION revoke_favorites() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+DECLARE member uuid; ws uuid;
+BEGIN
+    IF TG_TABLE_NAME='workspace_members' THEN
+        member := NEW.member_id; ws := NEW.workspace_id;
+    ELSIF TG_TABLE_NAME='organization_members' THEN
+        member := NEW.id;
+    ELSE
+        ws := NEW.id;
+    END IF;
+    WITH removed AS (
+        DELETE FROM workspace_favorites WHERE organization_id=NEW.organization_id
+            AND (member IS NULL OR organization_member_id=member)
+            AND (ws IS NULL OR workspace_id=ws)
+        RETURNING organization_id,organization_member_id
+    )
+    UPDATE favorite_sets s SET revision=revision+1 FROM removed r
+        WHERE (s.organization_id,s.organization_member_id)=(r.organization_id,r.organization_member_id);
+    RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION revoke_favorites() FROM PUBLIC;
+CREATE TRIGGER revoke_favorites AFTER UPDATE OF state ON workspace_members FOR EACH ROW
+    WHEN (NEW.state <> 'active') EXECUTE FUNCTION revoke_favorites();
+CREATE TRIGGER revoke_favorites AFTER UPDATE OF state ON organization_members FOR EACH ROW
+    WHEN (NEW.state <> 'active') EXECUTE FUNCTION revoke_favorites();
+CREATE TRIGGER revoke_favorites AFTER UPDATE OF state ON workspaces FOR EACH ROW
+    WHEN (NEW.state <> 'active') EXECUTE FUNCTION revoke_favorites();

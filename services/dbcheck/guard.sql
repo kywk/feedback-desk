@@ -142,6 +142,14 @@ SELECT current_database()=$2::text AND current_user=session_user
      AND (SELECT count(*)=2 FROM pg_attribute WHERE attrelid=to_regclass('public.task_attempts')
           AND attname IN ('deadline_at','lease_seconds') AND attnotnull AND NOT attisdropped
           AND NOT has_column_privilege(attrelid,attnum,'UPDATE'))
+     AND (SELECT count(*)=2 FROM business b WHERE relname IN ('favorite_sets','workspace_favorites')
+          AND has_table_privilege(oid,'SELECT') AND has_any_column_privilege(oid,'INSERT')
+          AND has_table_privilege(oid,'DELETE')=(relname='workspace_favorites')
+          AND has_any_column_privilege(oid,'UPDATE')=(relname='favorite_sets')
+          AND (SELECT count(*)=2 FROM pg_policy WHERE polrelid=b.oid AND polname IN ('owner','revoke')))
+     AND (SELECT count(*)=3 FROM pg_trigger t JOIN business b ON b.oid=t.tgrelid
+          WHERE tgname='revoke_favorites' AND tgenabled='O'
+          AND b.relname IN ('organization_members','workspace_members','workspaces'))
      AND (SELECT count(*)=2 FROM pg_trigger WHERE tgname='responsibility' AND tgenabled='O'
           AND NOT tgisinternal AND tgrelid IN (to_regclass('public.work_items'),to_regclass('public.decisions')))
      AND (SELECT count(*)=2 FROM business b JOIN pg_attribute a ON a.attrelid=b.oid

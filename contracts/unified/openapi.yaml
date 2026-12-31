@@ -2963,7 +2963,7 @@ paths:
       x-access: active-organization-human-self
       x-callers: [web]
       x-wave: W3
-      x-status: planned
+      x-status: local
       x-acceptance: [WA05, WA06]
       x-idempotency: read
   /api/v1/organizations/{organizationId}/me/favorites:
@@ -2995,7 +2995,7 @@ paths:
       x-access: active-organization-human-self
       x-callers: [web]
       x-wave: W3
-      x-status: planned
+      x-status: local
       x-acceptance: [WA05, WA06]
       x-idempotency: read
     put:
@@ -3036,7 +3036,7 @@ paths:
       x-access: active-organization-human-self
       x-callers: [web]
       x-wave: W3
-      x-status: planned
+      x-status: local
       x-acceptance: [WA05, WA06]
       x-idempotency: operation-key
       x-if-match-source: readFavorites
@@ -3073,7 +3073,7 @@ paths:
       x-access: active-organization-human-self
       x-callers: [web]
       x-wave: W3
-      x-status: planned
+      x-status: local
       x-acceptance: [WA05, WA06]
       x-idempotency: read
   /api/v1/organizations/{organizationId}/workspaces:

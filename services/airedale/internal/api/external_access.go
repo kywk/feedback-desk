@@ -86,10 +86,15 @@ func (q *request) lookupExternals(rows []object) []*externalTicket {
 	for id, list := range refs {
 		b, err := source.Resolve(q.ctx, q.tx, q.org, q.ws, id)
 		if err != nil {
+			if q.op == "readOverview" && !errors.Is(err, pgx.ErrNoRows) {
+				check(err)
+			}
 			continue
 		}
-		// A failed binding hides only its own tickets.
-		_ = q.withExternalConfig(b, func(cfg tracker.Config) error {
+		if q.op == "readOverview" {
+			require(q.vault != nil, 503)
+		}
+		err = q.withExternalConfig(b, func(cfg tracker.Config) error {
 			issues, err := tracker.ReadMatching(q.ctx, cfg, list, b.Config)
 			for ref, issue := range issues {
 				if q.team() || issue.ReporterID == cfg.ActorID {
@@ -98,6 +103,9 @@ func (q *request) lookupExternals(rows []object) []*externalTicket {
 			}
 			return err
 		})
+		if q.op == "readOverview" && err != nil && !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, tracker.ErrDenied) {
+			require(false, 503)
+		}
 	}
 	var tickets []*externalTicket
 	for _, r := range rows {

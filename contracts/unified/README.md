@@ -2,9 +2,9 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
-## W3-C 本人工作總覽與收藏
+## W3 本人工作總覽與收藏
 
-基準 `d1bd5f396914a08354aff83581a087ace2bc3b02`。[WA05、WA06](../../docs/tracking/acceptance-w.md) 新增下列四項 [操作](sdlc-new.tsv)，路徑相對於 `/api/v1/organizations/{organizationId}/me`。共 220 項 HTTP 操作，216 項已掛載、4 項 planned。B 掛載後由契約負責人同步 x-status、下方掛載清單、操作數與產生碼。保留既有 1 個外送 Webhook。
+基準 `d1bd5f396914a08354aff83581a087ace2bc3b02`。[WA05、WA06](../../docs/tracking/acceptance-w.md) 新增下列四項 [操作](sdlc-new.tsv)，路徑相對於 `/api/v1/organizations/{organizationId}/me`。共 220 項 HTTP 操作，均已由服務掛載，狀態為 `local`。保留既有 1 個外送 Webhook。
 
 | 方法及路徑 | operationId | 輸入與結果 |
 | --- | --- | --- |
@@ -18,6 +18,10 @@
 - 依 [R02、R06、R07、R11](../../docs/architecture/workspace-rbac.md) 限有效人員工作階段、已選組織與 active 成員本人。拒絕服務身分、指定他人、未知或重複參數。不可放寬 enter 或改選區。每頁在一致讀取交易內逐區隔離 RLS、角色與來源，舊憑證早於成員變動的區須換證。管理權和收藏不授予案件權。逐庫及原單拒絕列先排除，必要查詢失敗回 503，禁止部分成功。回應 no-store。
 - 同一 asOf 下每個有效加入區只列一次。無案件權省略 pendingCount，具權無待辦回 0。total 等於所有 pendingCount 之和。kind 取 W2 首要責任六種值之一，只改 filteredTotal 與 items。沿用下方 W2 去重與排序規則。游標不透明且防竄改，綁本人、組織、授權版本、kind、limit 及末排序鍵。無效游標回 400，失權優先拒絕。末頁省略 nextCursor。W4 再加選填 include=alerts 與獨立 alerts，無監控權省略，異常不計入待辦。
 - 收藏強版本含本人、組織、成員版本與獨立集合修訂。鎖內重驗所有目標，跨組織或失權全拒。撤員同步清收藏並升版，復權不還原。沿用組織收據機制，先驗權再比對原鍵、內容及版本，相同回原收據，不同回 409，新鍵缺前置條件回 428、過期回 412。偏好、修訂、稽核與收據同交易，偏好異動不撤角色憑證。
+
+### 服務驗證
+
+在 `services/airedale` 執行 `sh internal/api/test.sh TestHubPostgres TestHubScalePostgres`。前者驗 R02、R06、R07、R11 及收藏交易。後者用 1、10、50 個有效工作區，每區一張內建來源待辦，暖機一次後量 20 次。輸出 pgx 查詢次數（含交易及範圍設定）、回應本文位元組及處理時間 p50、p95。再於同區增卡，驗查詢次數不變與 51 件續頁。外部來源及網路延遲另驗。
 
 ### F 導覽與對帳
 
@@ -341,10 +345,11 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 ## 本機掛載狀態
 
-216 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 204 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+220 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 208 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
+| 本人工作總覽與收藏 | `readOverview`、`readFavorites`、`replaceFavorites`、`lookupFavoritesReceipt` |
 | 流程編輯與整單移轉 | `readWorkflowDraft`、`saveWorkflowDraft`、`validateWorkflowDraft`、`publishWorkflowVersion`、`previewWorkflowTransfer`、`transferTicketWorkflow` |
 | 人工決策 | `readDecision`、`voteDecision` |
 | 代理與技能 | `readAgentResources`、`previewAgentChange`、`applyAgentChange`、`listSkills`、`createSkillVersion`、`trialAgentBinding`、`readAgentClaim`、`claimWorkItem`、`confirmAgentAcceptance` |

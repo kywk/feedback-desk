@@ -292,8 +292,9 @@ func Read(ctx context.Context, c Config, id string) (Issue, error) {
 const readers = 6
 
 // ReadMatching reads the listed issues that satisfy the binding filters. The
-// account and project are verified once, then every issue is read live. An
-// issue that is denied, filtered or unavailable is left out of the result.
+// account and project are verified once, then every issue is read live. A
+// denied or filtered issue is omitted. Unavailability returns partial results
+// and an error so callers requiring a complete snapshot can fail closed.
 func ReadMatching(ctx context.Context, c Config, ids []string, binding json.RawMessage) (map[string]Issue, error) {
 	// Connections are shared within this call only.
 	c.reuse = true
@@ -304,6 +305,7 @@ func ReadMatching(ctx context.Context, c Config, ids []string, binding json.RawM
 	defer s.transport.CloseIdleConnections()
 	result := make(map[string]Issue, len(ids))
 	var mu sync.Mutex
+	var unavailable bool
 	var wg sync.WaitGroup
 	queue := make(chan string)
 	for range min(readers, len(ids)) {
@@ -312,14 +314,22 @@ func ReadMatching(ctx context.Context, c Config, ids []string, binding json.RawM
 				one := *s // the size limit applies to each issue
 				one.received = 0
 				i, e := one.read(id)
-				if e != nil || i.ID != id || i.Revision == "" {
-					continue
+				ok := false
+				if e == nil {
+					if i.ID != id || i.Revision == "" {
+						e = ErrUnavailable
+					} else {
+						ok, e = one.matches(i, binding)
+					}
 				}
-				if ok, e := one.matches(i, binding); e == nil && ok {
-					mu.Lock()
+				mu.Lock()
+				if e != nil && !errors.Is(e, ErrDenied) {
+					unavailable = true
+				}
+				if e == nil && ok {
 					result[id] = i
-					mu.Unlock()
 				}
+				mu.Unlock()
 			}
 		})
 	}
@@ -328,6 +338,9 @@ func ReadMatching(ctx context.Context, c Config, ids []string, binding json.RawM
 	}
 	close(queue)
 	wg.Wait()
+	if unavailable {
+		return result, ErrUnavailable
+	}
 	return result, nil
 }
 

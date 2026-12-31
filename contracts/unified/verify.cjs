@@ -249,6 +249,7 @@ function checkHub(path, method, op, params, header) {
   assert.equal(method, hub.get(id)[0], id)
   assert.equal(path, '/api/v1/organizations/{organizationId}/me/' + hub.get(id)[1], id)
   assert.equal(op['x-wave'], 'W3', id)
+  assert(mounted.has(id), id)
   assert.deepEqual(op.parameters[0], { $ref: '#/components/parameters/organizationId' }, id)
   if (method === 'put') {
     for (const name of ['If-Match', 'Idempotency-Key']) {

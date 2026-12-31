@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: e7f33905fef0dff2f7c82d0117f0b5079013fabd0db5f0cbd431d6571d9eeaf7
+// SHA-256: 0a71c5654a4b5d7ece573f717b39f5079fe32cdb8624518b6e87a3ca23fe17f2
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {

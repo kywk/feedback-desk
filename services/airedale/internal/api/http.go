@@ -130,6 +130,7 @@ func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Tim
 	registerConnections(route)
 	registerRepositories(route)
 	registerProjects(route)
+	registerHub(route)
 	registerMCP(route)
 	registerPairing(route)
 	registerProvider(route)
@@ -203,7 +204,7 @@ func transaction(q *request, p *pgxpool.Pool, fn func(), writer ...http.Response
 	}
 	run := func(step func()) error {
 		isolation := pgx.ReadCommitted
-		if q.op == "readBoard" {
+		if q.op == "readBoard" || q.op == "readOverview" || q.op == "readFavorites" || q.op == "lookupFavoritesReceipt" {
 			isolation = pgx.RepeatableRead
 		}
 		return pgx.BeginTxFunc(q.ctx, p, pgx.TxOptions{IsoLevel: isolation}, func(tx pgx.Tx) error {
@@ -302,11 +303,11 @@ func (q *request) parse(w http.ResponseWriter) {
 	q.match = r.Header.Get("If-Match")
 	require(q.match == "" || strongTag.MatchString(q.match), 400)
 	rpc := q.op == "reportMcp" || q.op == "claimMcp"
-	if rpc {
-		// MCP operation keys and revisions belong to the tool arguments.
+	if rpc || q.op == "lookupFavoritesReceipt" {
+		// MCP carries keys in arguments. Lookup only accepts the original key in its body.
 		require(len(r.Header.Values("Idempotency-Key")) == 0 && len(r.Header.Values("If-Match")) == 0, 400)
 	} else if r.Method != "GET" {
-		if deliveryOperation(q.op) || q.op == "setNotificationPreferences" {
+		if deliveryOperation(q.op) || q.op == "replaceFavorites" || q.op == "setNotificationPreferences" {
 			require(q.key != "", 428)
 		}
 		require(operationKey.MatchString(q.key), 400)
@@ -334,10 +335,14 @@ func (q *request) parse(w http.ResponseWriter) {
 			n, e := strconv.Atoi(v[0])
 			require(e == nil && n >= 1 && n <= 100, 400)
 			q.limit = n
-			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "searchKnowledge" || q.op == "readAudit", 400)
+			require(q.op == "readOverview" || strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "searchKnowledge" || q.op == "readAudit", 400)
 		case "cursor":
-			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges" || q.op == "searchKnowledge" || q.op == "readAudit", 400)
+			require(q.op == "readOverview" || strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges" || q.op == "searchKnowledge" || q.op == "readAudit", 400)
 		case "kind", "sort", "decisionKind":
+			if k == "kind" && q.op == "readOverview" {
+				choices(v, "direct escalated required_vote reply execute review")
+				continue
+			}
 			require(q.op == "listDecisions", 400)
 		case "role", "phase":
 			require(q.op == "readAgentRules", 400)
@@ -513,7 +518,7 @@ func fields(m object, required, optional string) {
 		case "bases", "rules":
 			a, ok := v.([]object)
 			require(ok && len(a) > 0, 400)
-		case "coverage", "actions", "stack", "dependencies", "sources", "modules", "keywords", "roles", "scopes", "labels", "publicResultIds", "attachmentIds", "ticketIds", "sourceRefs":
+		case "workspaceIds", "coverage", "actions", "stack", "dependencies", "sources", "modules", "keywords", "roles", "scopes", "labels", "publicResultIds", "attachmentIds", "ticketIds", "sourceRefs":
 			_, ok := v.([]string)
 			require(ok, 400)
 		case "days", "intervalSeconds", "size", "limit", "riskFloor":

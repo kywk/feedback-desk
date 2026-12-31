@@ -25,6 +25,7 @@ type boardBatch struct {
 	votes            map[string][]string
 	stamps           map[string]object
 	grants           map[[2]string]bool
+	repoConfigs      map[string]object
 	runs             map[string]bool
 	eligible         map[string]bool
 }
@@ -137,6 +138,19 @@ func (q *request) loadBoardBatch() *boardBatch {
 		ids = append(ids, id)
 		r = boardRow{}
 	})
+	var repos []string
+	for _, r := range b.items {
+		repos = append(repos, r.repos...)
+	}
+	if len(repos) > 0 {
+		b.repoConfigs = map[string]object{}
+		var rid string
+		var config object
+		q.boardRows("SELECT id,config FROM repositories WHERE id=ANY($1::uuid[]) ORDER BY id FOR SHARE", []any{repos}, []any{&rid, &config}, func() {
+			b.repoConfigs[rid] = config
+			config = nil
+		})
+	}
 	for _, r := range b.items {
 		var when any
 		for _, dep := range r.deps {

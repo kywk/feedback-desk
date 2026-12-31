@@ -1,12 +1,12 @@
 # Airedale 開發交接
 
-## AI SDLC 首張未完成卡 S1-03
+## AI SDLC 首張未完成卡 S2-01
 
-2026-12-31，整合工作樹為 ~/workspace/worktrees/airedale/ai-sdlc。各波在 `wave/s1` 等分支獨立驗收後併入 `feature/sdlc-waves`，S9 完整驗收後才回到 `feature/ai-sdlc`。僅授權本機提交與合併，不動 `main`、`ui/bilingual`、既有資料庫，不推送、部署或外送。依[任務與驗收](../tasks/ai-sdlc.md)及[分波紀錄](../devlog/ai-sdlc.md)接續。
+2026-12-31，在 ~/workspace/worktrees/airedale/ai-sdlc 依[分工與驗收](../tasks/ai-sdlc.md)及[分波紀錄](../devlog/ai-sdlc.md)接續。各波本機驗收後併入 `feature/sdlc-waves`，S9 完整驗收後才回到 `feature/ai-sdlc`。不動 main、ui/bilingual 或既有環境，不推送、部署、發布或外送。
 
-- `wave/s1` 的 `587b046` 已整合 S1-01、S1-02 與 S1-04。新主庫 V1 要求每張工單綁定流程版本，每筆任務綁定卡片和造訪。後端尚未接齊，禁止將這個中間版本用於部署。
-- 從 s1-core、s1-intake、s1-fixtures 三個工作樹整合 S1-03，工作項目路由掛載後同步契約。固定同一 SHA 由獨立 S1-QA 驗 E01、D01 及 D02 授權與交易部分，再進 S2。
-- 從工作樹根目錄執行 `source ~/workspace/tests/airedale/s1-preflight/local/env.sh`。依[驗證規則](../../../.agent-rules/verification.md)用隔離空庫與合成資料。正式 API 串接及實站待驗。
+- S1 本機驗收通過，程式整合 `71154cb`，補測至 `dfd6a3c`。目前 173 項 HTTP 操作已掛載，7 項 planned，另有外送 1 項。工作項目支援讀取、建立、人工移轉及對帳。看板與流程編輯尚未開放。
+- S2-01 依 [Q3、Q7、Q8、Q11、Q45、Q48、Q49、Q76、Q77](../../requirements/ai-sdlc.md) 先補原單、卡片、公開進度與人工成果契約，再並行 S2-02 和 S2-03。D02 整單人工驗收、撤權與外部重送仍待驗。
+- 根目錄載入 `source ~/workspace/tests/airedale/s1-preflight/local/env.sh`。依[驗證規則](../../../.agent-rules/verification.md)用隔離空庫與合成資料，保留工具到分波結束。正式外部服務及實站待驗。
 
 ## U 系列基準與發行現況
 

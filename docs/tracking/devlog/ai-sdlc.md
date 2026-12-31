@@ -33,3 +33,11 @@
 - 本機 `make test-dbcheck`、PostgreSQL 16.16 及 Flyway 13.15.0 空庫新裝、同版重跑、重啟復工、`services/dbcheck/testdata/airedale.sql`、跨庫與權限漂移拒絕均通過。另一空庫載入前版後遭拒，前後 pg_dump 相同。5 座專用容器已移除。摘要見 ~/workspace/tests/airedale/s1-02-db/KEEP.md。
 - Web 型別、建置、10 項必要測試通過。模擬回應的 Chromium 與 WebKit 三寬度回歸通過，涵蓋角色導覽、切區及過期拒收。未掛載的看板與流程只顯示未開放。保留專案 DogStack 1.6，共用 CSS 未改。正式 API 及實站待驗。
 - S1-03 依賴 S1-02，自整合 SHA 分派 `sdlc/s1-core`（API 新路由與交易、實庫案例）、`sdlc/s1-intake`（既有工作區、工單、任務寫入）、`sdlc/s1-fixtures`（既有測資）。主代理負責契約掛載對照。
+
+### S1-03、S1-QA 本機通過
+
+- `02b06ad` 整合 API、受理、Worker 和實庫測資。工作區預設發布人工流程。新單固定流程版及首卡造訪，派工和回寫重驗兩層控制版本。新增 readWorkItem、createWorkItem、transitionWorkItem 掛載。更新契約指紋至 `7c12f65`。`make generate`、`make test-contracts check-generated check-boundaries test-airedale` 通過。173 local、7 planned，外送另計。
+- 初驗 D01 的第二工作區以 SQL 建立，缺流程，建單回 404。改走正式建立 API。另修工作項目 readOperation 對帳，逐次驗權後只回收據。獨立 QA 固定 `71154cb1c8afc7db0af0fbdfd01be5fd17eb7c44`，在 services/airedale 跑 `sh internal/api/test.sh TestSDLCD01Postgres TestSDLCD02Postgres TestUnifiedPostgres TestConversationPostgres` 全通過。含跨區、撤權、受派人、冪等與 ETag、兩卡獨立移轉及建立與移轉中斷回滾。共用 CSS 與 S0 一致。
+- TestPM、TestRecovery、TestApply 通過。外部重播原測資人工入口無法派 PM，`9a86214` 共用合成 PM 發布測資，TestSourceSyncStorage、TestPairingPostgres、TestRoutingPostgres 通過。`dfd6a3c` 在 TestConversationPostgres 補驗同鍵建單只留一單一任務，通過。兩次補測只改測試及其 helper。
+- 模擬瀏覽器 `9a86214` 的 focus.test.cjs 與 E01 另驗提單編號、重讀排隊和執行、原文及摘要，Chromium、WebKit 三寬度通過。真實 Worker、外部來源及實站待驗。D02 完整人工流程交 S2。
+- PostgreSQL 每組用不同空庫，測試容器與失敗副本已回收。去敏紀錄見 ~/workspace/tests/airedale/ 下 s1-02-db、s1-qa-*。s1-preflight 的共用離線工具繼續供後續工作樹使用。

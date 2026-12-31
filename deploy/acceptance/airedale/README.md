@@ -1,6 +1,6 @@
 # Airedale R3 T07 隔離驗收
 
-本機整合驗收 V07 的附件、留言、草稿及權限回歸。以 Airedale 真實 API、PostgreSQL 與 MinIO 驗證，依 [OpenAPI 1.1.0](../../../contracts/airedale/openapi.yaml) 的授權及修訂規則。
+本機整合驗收 V07 的附件、留言、草稿及權限回歸。以 Airedale 真實 API、PostgreSQL 與 Silo 驗證，依 [OpenAPI 1.1.0](../../../contracts/airedale/openapi.yaml) 的授權及修訂規則。
 
 ## 執行
 
@@ -8,7 +8,7 @@
 
 - `postgres:16.16-alpine`
 - `flyway/flyway:13.15.0`
-- `quay.io/minio/minio:RELEASE.2024-08-29T01-40-52Z`（內含 `mc`）
+- 社群維護的 pgsty/silo 標準版（含 `/bin/sh`、`mc` 與 `mcli`）。從[共用版面](../../v1/layout.json)讀取 `release.images.s3`，核對本機映像完整 ID 與 `release.platform`，更新方式見[建置手冊](../../../scripts/release/BUILD.md#更新-silo)。
 
 從儲存庫根目錄執行。
 
@@ -20,12 +20,12 @@ python3 -I deploy/acceptance/airedale/run.py
 
 ## 隔離與驗庫
 
-- 入口不接受參數，拒絕繼承的資料庫、Airedale、R2、S3、AWS、MinIO、Flyway、Docker 與 Compose 目標設定。子程序從固定環境啟動，移除代理設定。Docker 查核當前 context 為本機 Unix socket，再使用獨立空白 client config。
+- 入口不接受參數，拒絕繼承的資料庫、Airedale、R2、S3、AWS、`MINIO_*`、Flyway、Docker 與 Compose 目標設定。子程序從固定環境啟動，移除代理設定。Docker 查核當前 context 為本機 Unix socket，再使用獨立空白 client config。
 - 先檢查資源名稱，再以識別標籤核對全新卷、網路及容器。依本機 Docker IPAM 與主機 IPv4 路由選擇不重疊的明確 /28 子網，使用單一專屬 bridge、停用 IP masquerade。Flyway 共用新 PG 容器的網路命名空間，容器 DNS 指向回環。
-- PostgreSQL 和 MinIO 由 Docker 動態發布於 `127.0.0.1`。API 使用系統配置的回環埠，以 `lsof` 確認是當次子程序的 listener 才查詢就緒及執行 API。
+- PostgreSQL 和 Silo 由 Docker 動態發布於 `127.0.0.1`。API 使用系統配置的回環埠，以 `lsof` 確認是當次子程序的 listener 才查詢就緒及執行 API。
 - 重用 [R2 角色初始化](../../r2/init-roles.sh)與[空庫前置檢查](../../r2/preflight.sql)。TCP 登入使用 SCRAM-SHA-256 與當次隨機密碼。僅在空庫以專用遷移身分執行唯一 V1 migrate 與 validate，再由應用身分以版本內 manifest 檢查歷史、指紋、結構及權限。任何不符即停止。
 - 依 [Q67 帳號維運契約](../../../docs/deployment/accounts.md) 於 V1 外建立 NOLOGIN 群組 `airedale_account_ops` 與獨立合成登入 `airedale_qa_ops`，僅授予該庫 CONNECT。先驗未入群組時 JSON bootstrap 拒絕，再由 DBA 直接授予群組成員資格，驗成功及 `system_audit` 操作者與目標。維運密碼只注入角色配置及 bootstrap 程序，API 常駐程序使用應用身分。
-- MinIO 以新根管理身分建桶並停用匿名存取，另建只具該桶 `GetObject`、`PutObject` 的應用身分。API、附件內容及來源服務帳號皆由當次執行自建，所有服務呼叫限本機合成資料。
+- Silo 以新根管理身分建桶並停用匿名存取，另建只具該桶 `GetObject`、`PutObject` 的應用身分。API、附件內容及來源服務帳號皆由當次執行自建，所有服務呼叫限本機合成資料。
 
 ## 驗收與證據
 

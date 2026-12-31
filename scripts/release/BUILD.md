@@ -29,3 +29,21 @@ scripts/release/build.sh "$sha"
 - 私人快照、暫存及快取建於本樹 `local/`，正常結束或檢查失敗時自動清除。標準錯誤顯示階段與成功出包的 manifest.json SHA-256，供 RC 獨立核對。完成 `verify_release` 後才原子更名，不覆寫既有發行目錄。新裝、同版復原、隔離與實站證據另由 QA 驗收。
 
 合成測試可執行 `python3 -B scripts/release/test_build_inputs.py`，不需要 Docker 或套件快取。
+
+## 更新 Silo
+
+發行、部署與附件驗收共用 [layout.json](../../deploy/v1/layout.json) 的 `release.images.s3`。升級時先選定社群維護的 pgsty/silo 穩定版完整標籤，更新該項的 `ref`，再從儲存庫根目錄預載並查核。
+
+```sh
+ref=$(python3 -c 'import json; print(json.load(open("deploy/v1/layout.json"))["release"]["images"]["s3"]["ref"])')
+docker pull --platform linux/arm64 "$ref"
+docker image inspect --format '{{.Id}} {{.Os}}/{{.Architecture}}' "$ref"
+```
+
+確認平台為 `linux/arm64`，將上列完整 `.Id` 寫入同項的 `id`。查核方式須與 `build.py` 和容器 `.Image` 一致。部分 Docker 版本在 inspect 加上 `--platform` 時會回傳不同的 ID。審查版面差異後，用下式重算摘要並更新 [layout.py](layout.py) 的 `_LAYOUT_SHA256`。
+
+```sh
+python3 -c 'import hashlib,json; print(hashlib.sha256(json.dumps(json.load(open("deploy/v1/layout.json")),sort_keys=True,separators=(",",":")).encode()).hexdigest())'
+```
+
+在隔離環境核對 `/bin/sh`、`chroot`、`mc` 和 `mcli`，用 Compose 驗證 `silo server`、TLS 就緒、私桶初始化、匿名拒讀、應用帳號讀寫及重啟復工。重新凍結同版來源並建置離線包，核對 manifest 的 `images.s3` 與實際 ID，再交獨立驗收。既有離線包與資料目錄維持原版。

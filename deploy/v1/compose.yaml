@@ -7,7 +7,7 @@
       "command": ["postgres", "-c", "password_encryption=scram-sha-256"]
     },
     "airedale-s3": {
-      "command": ["minio", "server", "--address", ":9000", "--console-address", "127.0.0.1:9001", "--certs-dir", "/run/v1/minio-certs", "/data"]
+      "command": ["silo", "server", "--address", ":9000", "--console-address", "127.0.0.1:9001", "--certs-dir", "/run/v1/minio-certs", "/data"]
     },
     "gateway": {
       "command": ["nginx", "-e", "stderr", "-c", "/run/v1/config/gateway.conf", "-g", "daemon off;"]

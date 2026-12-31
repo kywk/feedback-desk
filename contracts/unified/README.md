@@ -4,7 +4,7 @@
 
 ## W5-C 成員與對帳凍結
 
-基準 `2bcc6ad2576f4ad82da1266f791848897f92379e`。[WA09、WA10](../../docs/tracking/acceptance-w.md) 沿用兩個範圍的八項成員操作，補兩項[唯讀查詢](sdlc-new.tsv)。共 222 項 HTTP 操作及 1 個外送 Webhook。新查詢為 `planned`，整合掛載時同步改為 `local`、更新下方清單與數量並重新產生用戶端。
+基準 `2bcc6ad2576f4ad82da1266f791848897f92379e`。[WA09、WA10](../../docs/tracking/acceptance-w.md) 沿用兩個範圍的八項成員操作，補兩項[唯讀查詢](sdlc-new.tsv)。共 222 項 HTTP 操作及 1 個外送 Webhook。W5-B 已掛載兩項查詢（`local`），主庫 V1 與驗庫指紋同步更新。僅可空庫新裝或同版復工，異版保留現場。
 
 | 範圍與必要人員資格 | 既有操作 | 新增 POST（路徑接在範圍後） | 本文 operation |
 | --- | --- | --- | --- |
@@ -385,7 +385,7 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 ## 本機掛載狀態
 
-222 個 HTTP 操作中，W5 兩項為 `planned`，其餘 220 項為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 208 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+222 個 HTTP 操作均為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 210 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -399,8 +399,8 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 | 通知與營運報表 | `readNotificationPreferences`、`setNotificationPreferences`、`listInbox` |
 | 登入與工作階段 | `loginLocal`、`readSession`、`logout`、`switchWorkspace`、`readPrincipal`、`startOidc`、`finishOidc` |
 | 組織 | `listOrganizations`、`createOrganization`、`readOrganization`、`updateOrganization` |
-| 本機使用者與組織成員 | `createLocalUser`、`listOrganizationMembers`、`readOrganizationMember`、`putOrganizationMember`、`removeOrganizationMember` |
-| 工作區成員 | `listWorkspaceMembers`、`readWorkspaceMember`、`putWorkspaceMember`、`removeWorkspaceMember` |
+| 本機使用者與組織成員 | `createLocalUser`、`listOrganizationMembers`、`readOrganizationMember`、`putOrganizationMember`、`removeOrganizationMember`、`lookupOrganizationMembershipReceipt` |
+| 工作區成員 | `listWorkspaceMembers`、`readWorkspaceMember`、`putWorkspaceMember`、`removeWorkspaceMember`、`lookupWorkspaceMembershipReceipt` |
 | 服務帳號 | `listServiceAccounts`、`createServiceAccount`、`readServiceAccount`、`updateServiceAccount` |
 | 工作區 | `listWorkspaces`、`createWorkspace`、`readWorkspace`、`updateWorkspace` |
 | 工作區權杖 | `issueToken`、`listTokens`、`readToken`、`revokeToken` |

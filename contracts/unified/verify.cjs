@@ -280,6 +280,7 @@ for (const scope of ['workspace', 'organization']) {
   const op = doc.paths[basePath + 'membership-receipt-lookup'].post
   assert.equal(op.operationId, id)
   assert.equal(op['x-wave'], 'W5', id)
+  assert.equal(op['x-status'], 'local', id)
   assert.deepEqual(op['x-callers'], ['web'], id)
   assert.deepEqual(op.parameters, [{ $ref: '#/components/parameters/' + scope + 'Id' }], id)
   assert.equal(op.requestBody.required, true, id)

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -33,6 +34,7 @@ type request struct {
 	afterCommit                      func()
 	postCommitError                  error
 	leaseLost                        bool
+	adminConflict                    string
 	now                              func() time.Time
 	vault                            *secrets.Vault
 	secretProof                      string
@@ -91,6 +93,12 @@ func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Tim
 					w.Header().Set("Retry-After", "60")
 				}
 				q.output = object{"requestId": q.trace, "code": errorCodes[q.status], "message": http.StatusText(q.status)}
+				if membershipWrite(q.op) && q.status < 500 {
+					slog.Warn("membership denied", "reason", errorCodes[q.status], "requestId", q.trace)
+					if q.status == 409 && q.adminConflict != "" {
+						q.output["message"] = q.adminConflict
+					}
+				}
 				if q.leaseLost && q.status == 409 {
 					q.output["code"] = "lease_lost"
 				}
@@ -303,7 +311,7 @@ func (q *request) parse(w http.ResponseWriter) {
 	q.match = r.Header.Get("If-Match")
 	require(q.match == "" || strongTag.MatchString(q.match), 400)
 	rpc := q.op == "reportMcp" || q.op == "claimMcp"
-	if rpc || q.op == "lookupFavoritesReceipt" {
+	if rpc || q.op == "lookupFavoritesReceipt" || membershipLookup(q.op) {
 		// MCP carries keys in arguments. Lookup only accepts the original key in its body.
 		require(len(r.Header.Values("Idempotency-Key")) == 0 && len(r.Header.Values("If-Match")) == 0, 400)
 	} else if r.Method != "GET" {
@@ -314,7 +322,7 @@ func (q *request) parse(w http.ResponseWriter) {
 	}
 	query, e := url.ParseQuery(r.URL.RawQuery)
 	require(e == nil, 400)
-	require(q.op != "listRepositories" || len(query) == 0, 400)
+	require((q.op != "listRepositories" && !membershipLookup(q.op)) || len(query) == 0, 400)
 	q.query = query
 	for k, v := range query {
 		require(len(v) == 1 && strings.TrimSpace(v[0]) != "", 400)

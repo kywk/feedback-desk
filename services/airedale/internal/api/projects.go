@@ -15,10 +15,12 @@ func registerProjects(add routes) {
 	add("GET /api/v1/organizations/{organizationId}", "readOrganization", organization)
 	add("PUT /api/v1/organizations/{organizationId}", "updateOrganization", organization)
 	add("POST /api/v1/organizations/{organizationId}/users", "createLocalUser", account)
+	add("POST /api/v1/organizations/{organizationId}/membership-receipt-lookup", "lookupOrganizationMembershipReceipt", account)
 	add("GET /api/v1/organizations/{organizationId}/members", "listOrganizationMembers", account)
 	add("GET /api/v1/organizations/{organizationId}/members/{userId}", "readOrganizationMember", account)
 	add("PUT /api/v1/organizations/{organizationId}/members/{userId}", "putOrganizationMember", account)
 	add("DELETE /api/v1/organizations/{organizationId}/members/{userId}", "removeOrganizationMember", account)
+	add("POST /api/v1/workspaces/{workspaceId}/membership-receipt-lookup", "lookupWorkspaceMembershipReceipt", account)
 	add("GET /api/v1/workspaces/{workspaceId}/members", "listWorkspaceMembers", account)
 	add("GET /api/v1/workspaces/{workspaceId}/members/{userId}", "readWorkspaceMember", account)
 	add("PUT /api/v1/workspaces/{workspaceId}/members/{userId}", "putWorkspaceMember", account)
@@ -63,9 +65,14 @@ var slugPattern = regexp.MustCompile("^[a-z0-9]+(-[a-z0-9]+)*$")
 
 func (q *request) orgAccess() (string, string) {
 	q.scope(q.user)
+	// Serialize membership mutations before reading either administrator.
+	// A waiter gets a fresh READ COMMITTED snapshot after a concurrent removal.
+	if membershipWrite(q.op) {
+		q.exec("SELECT id FROM organizations WHERE id=$1 FOR UPDATE", q.org)
+	}
 	var om, role string
 	lock := " FOR SHARE OF g,o"
-	if q.r.Method != "GET" || runOperation(q.op) {
+	if (q.r.Method != "GET" && !membershipLookup(q.op)) || runOperation(q.op) {
 		lock = " FOR UPDATE OF g,o"
 	}
 	err := q.row(`SELECT o.id,o.role FROM organizations g JOIN organization_members o ON o.organization_id=g.id
@@ -179,7 +186,7 @@ func (q *request) enter() string {
 	require(role != "", 404)
 	var state string
 	lock := " FOR SHARE"
-	if q.r.Method != "GET" || runOperation(q.op) {
+	if (q.r.Method != "GET" && !membershipLookup(q.op)) || runOperation(q.op) {
 		lock = " FOR UPDATE"
 	}
 	err := q.row("SELECT state FROM workspaces WHERE id=$1"+lock, q.ws).Scan(&state)

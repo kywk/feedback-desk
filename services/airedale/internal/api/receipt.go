@@ -11,6 +11,15 @@ import (
 // Call only after live authorization and locking the workspace. Replay
 // precedes If-Match so a committed write can be retried with its old ETag.
 func (q *request) replay(target string) bool {
+	if q.beginReceipt(target) {
+		return true
+	}
+	q.auditOperation(target, nil)
+	return false
+}
+
+// Membership records its audit only after it knows both role sets.
+func (q *request) beginReceipt(target string) bool {
 	key := hash(q.op, target, q.key)
 	fingerprint := hash(q.input, q.match)
 	var saved string
@@ -32,8 +41,11 @@ func (q *request) replay(target string) bool {
 	}
 	q.exec(`INSERT INTO operation_receipts(id,organization_id,workspace_id,actor_ref,operation_id,operation_key,action,target_ref,request_digest,expected_revision,state)
  VALUES($1,$2,$3,$4,$1,$5,$6,$7,$8,nullif($9,''),'pending')`, q.receipt, q.org, q.ws, q.actor, key, q.op, target, fingerprint, q.match)
-	q.exec(`INSERT INTO audit_logs(id,organization_id,workspace_id,actor_ref,action,target_ref,trace_id,outcome) VALUES($1,$2,$3,$4,$5,$6,$7,'recorded')`, q.receipt, q.org, q.ws, q.actor, q.op, target, q.trace)
 	return false
+}
+
+func (q *request) auditOperation(target string, change object) {
+	q.exec(`INSERT INTO audit_logs(id,organization_id,workspace_id,actor_ref,action,target_ref,trace_id,outcome,membership_change) VALUES($1,$2,$3,$4,$5,$6,$7,'recorded',$8)`, q.receipt, q.org, q.ws, q.actor, q.op, target, q.trace, change)
 }
 
 func (q *request) record(resource string) {
@@ -101,8 +113,11 @@ func (q *request) onceGlobal(target string) bool {
 	return true
 }
 func (q *request) saveGlobal(target, resource string) {
+	q.saveGlobalChange(target, resource, nil)
+}
+func (q *request) saveGlobalChange(target, resource string, change object) {
 	q.exec("INSERT INTO identity_receipts(id,actor_ref,action,target_ref,operation_key,request_digest,result) VALUES($1,$2,$3,$4,$5,$6,$7)", q.receipt, q.user, q.op, target, hash(q.user, q.op, target, q.key), q.fingerprint(), q.output)
-	q.systemAudit(q.user, resource)
+	q.systemAuditChange(q.user, resource, change)
 	q.etag = ""
 }
 

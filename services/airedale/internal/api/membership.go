@@ -4,6 +4,8 @@ import (
 	"crypto/subtle"
 	"slices"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func (q *request) matchesPassword(user string) bool {
@@ -49,13 +51,56 @@ func (q *request) accountView(user string) object {
 	return view
 }
 
+func membershipWrite(op string) bool {
+	switch op {
+	case "putWorkspaceMember", "removeWorkspaceMember", "putOrganizationMember", "removeOrganizationMember", "updateServiceAccount":
+		return true
+	}
+	return false
+}
+
+func membershipLookup(op string) bool {
+	return op == "lookupWorkspaceMembershipReceipt" || op == "lookupOrganizationMembershipReceipt"
+}
+
+func (q *request) lookupMembershipReceipt() {
+	fields(q.input, "operation target idempotencyKey", "")
+	op, key := q.input["operation"].(string), q.input["idempotencyKey"].(string)
+	user := strings.ToLower(q.input["target"].(string))
+	require(uuid7.MatchString(user) && operationKey.MatchString(key), 400)
+	var receipt string
+	if q.ws != "" {
+		require(op == "putWorkspaceMember" || op == "removeWorkspaceMember", 400)
+		check(q.row(`SELECT id FROM operation_receipts WHERE organization_id=$1 AND workspace_id=$2
+ AND actor_ref=$3 AND action=$4 AND target_ref=$5 AND operation_key=$6 AND state='recorded'`, q.org, q.ws, q.actor, op, user, hash(op, user, key)).Scan(&receipt))
+	} else {
+		require(op == "putOrganizationMember" || op == "removeOrganizationMember", 400)
+		target := hash(q.org, user)
+		check(q.row(`SELECT id FROM identity_receipts WHERE actor_ref=$1 AND action=$2 AND target_ref=$3 AND operation_key=$4`, q.user, op, target, hash(q.user, op, target, key)).Scan(&receipt))
+	}
+	q.output = object{"receiptId": receipt, "operation": op, "target": user, "status": "committed"}
+}
+
 func account(q *request) {
 	q.authenticate()
 	if q.ws != "" {
 		q.enter()
 		require(q.admin(), 403)
 	} else {
-		q.orgAdmin()
+		memberOp := strings.Contains(q.op, "OrganizationMember")
+		if memberOp {
+			require(q.selectedOrg != "", 403)
+			require(q.r.PathValue("organizationId") == q.selectedOrg, 404)
+		}
+		om := q.orgAdmin()
+		if memberOp {
+			require(q.exists(`SELECT FROM credentials c JOIN organization_members o ON o.user_id=c.user_id
+ WHERE c.id=$1 AND o.id=$2 AND c.created_at>=o.updated_at AND c.expires_at>clock_timestamp()`, q.session, om), 404)
+		}
+	}
+	if membershipLookup(q.op) {
+		q.lookupMembershipReceipt()
+		return
 	}
 	if strings.HasPrefix(q.op, "list") {
 		q.page(collect[object](q, q.memberQuery()+" WHERE u.id::text>$1 ORDER BY u.id LIMIT $2", q.cursor(), q.limit+1), "userId")
@@ -66,16 +111,18 @@ func account(q *request) {
 		return
 	}
 	user := q.r.PathValue("userId")
-	q.output = q.accountView(user)
 	if q.r.Method == "GET" {
+		q.output = q.accountView(user)
 		return
 	}
 	if q.ws != "" {
-		if q.replay(user) {
+		if q.beginReceipt(user) {
 			return
 		}
+		q.output = q.accountView(user)
 		q.precondition()
-		q.setWorkspaceMember(user)
+		change := q.setWorkspaceMember(user)
+		q.auditOperation(user, change)
 		q.finish(false)
 		return
 	}
@@ -83,9 +130,10 @@ func account(q *request) {
 	if q.onceGlobal(target) {
 		return
 	}
+	q.output = q.accountView(user)
 	q.precondition()
-	q.setOrgMember(user)
-	q.saveGlobal(target, user)
+	change := q.setOrgMember(user)
+	q.saveGlobalChange(target, user, change)
 }
 
 func (q *request) createAccount() {
@@ -110,7 +158,7 @@ func (q *request) createAccount() {
 	q.output = q.accountView(user)
 	q.saveGlobal(q.org, user)
 }
-func (q *request) setOrgMember(user string) {
+func (q *request) setOrgMember(user string) object {
 	role, state := "member", "disabled"
 	switch q.op {
 	case "putOrganizationMember":
@@ -127,39 +175,72 @@ func (q *request) setOrgMember(user string) {
 		state = q.input["state"].(string)
 		choices([]string{state}, "active disabled")
 	}
-	// Resolve assignments while the caller is still an active administrator,
-	// including when removing their own membership.
+	change := object{"organizationId": q.org, "before": object{"role": q.output["role"], "state": q.output["state"]}, "after": object{"role": role, "state": state}}
 	if state == "disabled" {
-		for _, q.ws = range q.candidates("workspace", "") {
-			q.scope(q.user)
-			var affected bool
-			check(q.row(`SELECT EXISTS(SELECT FROM workspace_members w JOIN organization_members o ON o.id=w.member_id WHERE o.user_id=$1 AND w.state='active')`, user).Scan(&affected))
-			if !affected {
-				continue
-			}
-			q.exec(`UPDATE workspace_members SET state='disabled' WHERE member_id IN (SELECT id FROM organization_members WHERE user_id=$1)`, user)
-			q.revokeMember(user)
-			q.requireWorkspaceAdmin()
-		}
-		q.ws = ""
-		q.scope(q.user)
+		require(q.output["state"] != "eligible", 404)
+		change["workspaces"] = q.disableAssignments(user)
 	}
 	q.exec(`INSERT INTO organization_members(id,organization_id,user_id,role,state) VALUES($1,$2,$3,$4,$5)
  ON CONFLICT(organization_id,user_id) DO UPDATE SET role=excluded.role,state=excluded.state`, id(), q.org, user, role, state)
 	var ok bool
 	check(q.row("SELECT EXISTS(SELECT FROM organization_members o JOIN users u ON u.id=o.user_id WHERE o.role='organization_admin' AND o.state='active' AND u.kind='human' AND u.disabled_at IS NULL)").Scan(&ok))
-	require(ok, 409)
+	if !ok {
+		q.adminConflict = "Last human organization administrator"
+		require(false, 409)
+	}
 	if q.r.Method == "DELETE" {
 		q.record(user)
 	} else {
 		q.output = q.accountView(user)
 	}
+	return change
 }
-func (q *request) revokeMember(user string) {
-	q.exec(`UPDATE api_tokens SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND member_id IN
- (SELECT w.id FROM workspace_members w JOIN organization_members o ON w.member_id=o.id WHERE o.user_id=$1)`, user)
+
+// The organization lock protects the assignment index. Lock affected
+// workspaces in UUID order before touching any assignment or preference.
+func (q *request) disableAssignments(user string) []object {
+	var om string
+	check(q.row("SELECT id FROM organization_members WHERE user_id=$1", user).Scan(&om))
+	q.exec("SELECT set_config('app.revoking_member_id',$1,true)", om)
+	ids := collect[string](q, `SELECT workspace_id FROM auth_assignment_index
+ WHERE organization_id=$1 AND member_id=$2 AND state<>'disabled' ORDER BY workspace_id`, q.org, om)
+	q.exec("SELECT set_config('app.revoking_member_id','',true)")
+	// Pipeline both passes. Each statement executes under its own workspace
+	// scope and a failure aborts the entire transaction, including preferences.
+	changes := make([]object, 0, len(ids))
+	batch := &pgx.Batch{}
+	const scope = "SELECT set_config('app.workspace_id',$1,true)"
+	for _, ws := range ids {
+		batch.Queue(scope, ws)
+		batch.Queue("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", ws).QueryRow(func(row pgx.Row) error {
+			var locked string
+			return row.Scan(&locked)
+		})
+	}
+	for _, ws := range ids {
+		batch.Queue(scope, ws)
+		batch.Queue(`WITH disabled AS (
+ UPDATE workspace_members SET state='disabled' WHERE member_id=$1 AND state<>'disabled' RETURNING id
+ ), revoked AS (
+ UPDATE api_tokens SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND member_id IN (SELECT id FROM disabled)
+ ), removed AS (
+ DELETE FROM member_roles WHERE member_id IN (SELECT id FROM disabled) RETURNING role
+ ) SELECT ARRAY(SELECT role FROM removed ORDER BY role) FROM disabled`, om).QueryRow(func(row pgx.Row) error {
+			var before []string
+			if err := row.Scan(&before); err != nil {
+				return err
+			}
+			changes = append(changes, object{"workspaceId": ws, "before": before, "after": []string{}})
+			return nil
+		})
+		batch.Queue(workspaceAdminSQL).QueryRow(func(row pgx.Row) error { return q.requireWorkspaceAdmin(row, ws) })
+	}
+	batch.Queue(scope, "")
+	check(q.tx.SendBatch(q.ctx, batch).Close())
+	return changes
 }
-func (q *request) setWorkspaceMember(user string) {
+
+func (q *request) setWorkspaceMember(user string) object {
 	var om, kind, wm string
 	check(q.row("SELECT o.id,u.kind FROM organization_members o JOIN users u ON u.id=o.user_id WHERE o.user_id=$1 AND o.state='active' AND u.disabled_at IS NULL", user).Scan(&om, &kind))
 	roles := []string{}
@@ -175,22 +256,37 @@ func (q *request) setWorkspaceMember(user string) {
 	}
 	check(q.row(`INSERT INTO workspace_members(id,organization_id,workspace_id,member_id,state) VALUES($1,$2,$3,$4,$5)
  ON CONFLICT(organization_id,workspace_id,member_id) DO UPDATE SET state=excluded.state RETURNING id`, id(), q.org, q.ws, om, state).Scan(&wm))
-	q.revokeMember(user)
-	q.exec("DELETE FROM member_roles WHERE member_id=$1", wm)
-	for _, role := range roles {
-		q.addRole(wm, role)
+	q.exec("UPDATE api_tokens SET revoked_at=clock_timestamp() WHERE revoked_at IS NULL AND member_id=$1", wm)
+	before := collect[string](q, `WITH removed AS (DELETE FROM member_roles WHERE member_id=$1 RETURNING role)
+ SELECT role FROM removed ORDER BY role`, wm)
+	if len(roles) > 0 {
+		ids := make([]string, len(roles))
+		for i := range ids {
+			ids[i] = id()
+		}
+		q.exec(`INSERT INTO member_roles(id,organization_id,workspace_id,member_id,role)
+ SELECT x.id,$1,$2,$3,x.role FROM unnest($4::uuid[],$5::text[]) AS x(id,role)`, q.org, q.ws, wm, ids, roles)
 	}
-	q.requireWorkspaceAdmin()
+	check(q.requireWorkspaceAdmin(q.row(workspaceAdminSQL), q.ws))
 	if state == "disabled" {
 		q.record(user)
 	} else {
 		q.output = q.accountView(user)
 	}
+	return object{"before": before, "after": roles}
 }
 
-func (q *request) requireWorkspaceAdmin() {
+const workspaceAdminSQL = `SELECT EXISTS(SELECT FROM member_roles r JOIN workspace_members w ON w.id=r.member_id JOIN organization_members o ON o.id=w.member_id JOIN users u ON u.id=o.user_id
+ WHERE r.role='workspace_admin' AND w.state='active' AND o.state='active' AND u.kind='human' AND u.disabled_at IS NULL)`
+
+func (q *request) requireWorkspaceAdmin(row pgx.Row, ws string) error {
 	var ok bool
-	check(q.row(`SELECT EXISTS(SELECT FROM member_roles r JOIN workspace_members w ON w.id=r.member_id JOIN organization_members o ON o.id=w.member_id JOIN users u ON u.id=o.user_id
- WHERE r.role='workspace_admin' AND w.state='active' AND o.state='active' AND u.kind='human' AND u.disabled_at IS NULL)`).Scan(&ok))
-	require(ok, 409)
+	if err := row.Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		q.adminConflict = "Last human workspace administrator: " + ws
+		return problem(409)
+	}
+	return nil
 }

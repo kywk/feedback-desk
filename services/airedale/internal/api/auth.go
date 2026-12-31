@@ -100,7 +100,10 @@ func bootstrap(ctx context.Context, p *pgxpool.Pool, s Setup, actor string) (obj
 }
 
 func (q *request) systemAudit(actor, target string) {
-	q.exec("INSERT INTO system_audit(id,actor_ref,action,target_ref,trace_id,outcome) VALUES($1,$2,$3,$4,$5,'recorded')", q.receipt, actor, q.op, target, q.trace)
+	q.systemAuditChange(actor, target, nil)
+}
+func (q *request) systemAuditChange(actor, target string, change object) {
+	q.exec("INSERT INTO system_audit(id,actor_ref,action,target_ref,trace_id,outcome,membership_change) VALUES($1,$2,$3,$4,$5,'recorded',$6)", q.receipt, actor, q.op, target, q.trace, change)
 }
 
 func login(q *request) {

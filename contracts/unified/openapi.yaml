@@ -2331,7 +2331,7 @@ paths:
       x-access: organization-admin
       x-callers: [web]
       x-wave: W5
-      x-status: planned
+      x-status: local
       x-acceptance: [WA09, WA10]
       x-idempotency: read
   /api/v1/organizations/{organizationId}/members:
@@ -2575,7 +2575,7 @@ paths:
       x-access: workspace-admin
       x-callers: [web]
       x-wave: W5
-      x-status: planned
+      x-status: local
       x-acceptance: [WA09, WA10]
       x-idempotency: read
   /api/v1/workspaces/{workspaceId}/members:

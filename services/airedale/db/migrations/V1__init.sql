@@ -258,6 +258,7 @@ CREATE TABLE audit_logs (
     action text NOT NULL,
     target_ref text NOT NULL,
     trace_id text NOT NULL,
+    membership_change jsonb,
     before_digest text,
     after_digest text,
     outcome text NOT NULL
@@ -270,6 +271,7 @@ CREATE TABLE system_audit (
     action text NOT NULL,
     target_ref text NOT NULL,
     trace_id text NOT NULL,
+    membership_change jsonb,
     outcome text NOT NULL
 );
 
@@ -970,6 +972,16 @@ CREATE POLICY discover ON auth_assignment_index TO airedale_app
         WHERE m.member_id = auth_assignment_index.member_id AND m.organization_id = auth_assignment_index.organization_id))
     WITH CHECK (pg_trigger_depth() > 0 AND organization_id = scope_id('organization_id')
         AND workspace_id = scope_id('workspace_id'));
+
+-- Enumerate only the assignments of the member being disabled. The actual
+-- mutations still require each workspace's tenant scope.
+CREATE POLICY revoke_member ON auth_assignment_index FOR SELECT TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND scope_id('workspace_id') IS NULL
+        AND member_id = scope_id('revoking_member_id') AND state <> 'disabled'
+        AND EXISTS (SELECT FROM auth_member_index m JOIN users u ON u.id=m.user_id
+            JOIN auth_org_index g ON g.organization_id=m.organization_id
+            WHERE m.organization_id=auth_assignment_index.organization_id AND g.state='active'
+              AND m.role='organization_admin' AND u.kind='human'));
 
 ALTER TABLE auth_workspace_index ENABLE ROW LEVEL SECURITY;
 ALTER TABLE auth_workspace_index FORCE ROW LEVEL SECURITY;

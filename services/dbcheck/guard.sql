@@ -146,6 +146,13 @@ SELECT current_database()=$2::text AND current_user=session_user
      AND (SELECT count(*)=2 FROM pg_attribute WHERE attrelid=to_regclass('public.task_attempts')
           AND attname IN ('deadline_at','lease_seconds') AND attnotnull AND NOT attisdropped
           AND NOT has_column_privilege(attrelid,attnum,'UPDATE'))
+     AND (SELECT count(*)=2 FROM business b JOIN pg_attribute a ON a.attrelid=b.oid
+          WHERE b.relname IN ('audit_logs','system_audit') AND a.attname='membership_change'
+          AND NOT a.attisdropped AND a.atttypid='jsonb'::regtype
+          AND has_column_privilege(b.oid,a.attnum,'INSERT')
+          AND NOT has_any_column_privilege(b.oid,'UPDATE') AND NOT has_table_privilege(b.oid,'DELETE'))
+     AND EXISTS (SELECT FROM pg_policy WHERE polrelid=to_regclass('public.auth_assignment_index')
+          AND polname='revoke_member' AND polcmd='r' AND polqual IS NOT NULL)
      AND (SELECT count(*)=2 FROM business b WHERE relname IN ('favorite_sets','workspace_favorites')
           AND has_table_privilege(oid,'SELECT') AND has_any_column_privilege(oid,'INSERT')
           AND has_table_privilege(oid,'DELETE')=(relname='workspace_favorites')

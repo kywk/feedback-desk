@@ -1,6 +1,6 @@
 # Airedale 正式 Web 入口
 
-正式建置從 `index.html` 載入 `src/index.ts`，同源呼叫 `/api/v1`。合成入口見 [PREVIEW.md](PREVIEW.md)。兩者共用 DESIGN 2.3.4 的側欄、表單、品牌與樣式。沿用 Whippet 1.0.0、Husky 1.0.1 的側欄斷點與鍵盤行為，功能分組依 Airedale Q22。
+正式建置從 `index.html` 載入 `src/index.ts`，同源呼叫 `/api/v1`。合成入口見 [PREVIEW.md](PREVIEW.md)。兩者共用 DESIGN 2.4.0 的側欄、工作台元件、表單、品牌與樣式。共用元件 `dogstack.css` 由 DogStack 同步，隨工作區頁面載入，不進登入頁關鍵路徑。沿用 Whippet 1.0.0、Husky 1.0.1 的側欄斷點與鍵盤行為，功能分組依 Airedale Q22。
 
 ## 登入與切區
 

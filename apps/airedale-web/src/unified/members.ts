@@ -2,6 +2,7 @@ import { defineComponent, h, onBeforeUnmount, ref, shallowRef, type PropType } f
 import type { AdminContext } from './views.ts'
 import { ApiError, id, readAll, uuid, type Schema } from './api.ts'
 import { button, field } from './controls.ts'
+import { viewSwitch } from './layout.ts'
 import { MemberEditor, summary, type Account, type Change, type Scope } from './members-editor.ts'
 import './members.css'
 
@@ -136,7 +137,7 @@ export const Members = defineComponent({
     }
     function creation() {
       const local = scope.value === 'organization'
-      return h('form', { class: 'panel stack narrow', onSubmit: create }, [
+      return h('form', { class: 'ds-panel stack narrow', onSubmit: create }, [
         h('h2', local ? '新增本機使用者' : '新增服務帳號'),
         h('label', ['顯示名稱', h('input', { name: 'displayName', required: true })]),
         local && h('label', ['登入帳號', h('input', { name: 'login', autocomplete: 'off', required: true })]),
@@ -149,7 +150,7 @@ export const Members = defineComponent({
       const service = scope.value === 'service'
       const visible = rows.value.filter(row =>
         [row.displayName, row.userId, summary(row)].some(v => v.toLowerCase().includes(query.value.trim().toLowerCase())))
-      return h('section', { class: 'panel stack' }, [
+      return h('section', { class: 'ds-panel stack' }, [
         h('div', { class: 'row' }, [
           h('h2', { class: 'grow' }, names[scope.value]),
           !workspace && button(service ? '新增服務帳號' : '新增本機使用者', () => { clear(); creating.value = true }, true),
@@ -173,16 +174,15 @@ export const Members = defineComponent({
     return () => {
       if (!permitted()) return h('p', '沒有成員管理權限。')
       return h('div', { class: 'stack' }, [
+        // Stays mounted while the next list loads, so arrow keys keep their focus.
+        !workspace && !stale.value && !detail.value && !creating.value && viewSwitch('成員類型',
+          (['organization', 'service'] as const).map(key => ({ key, label: names[key] })), scope.value as 'organization' | 'service', switchTo),
         (busy.value || message.value) && h('p', { role: 'status' }, busy.value ? '處理中…' : message.value),
         !busy.value && (stale.value ? button('重新讀取', () => ctx.reload())
           : detail.value ? h(MemberEditor, { row: detail.value.row, scope: scope.value,
             self: detail.value.row.userId === ctx.principal.userId, save, close: clear })
           : creating.value ? creation()
-          : h('div', { class: 'stack' }, [
-            !workspace && h('div', { class: 'row' }, (['organization', 'service'] as const).map(s =>
-              h('button', { type: 'button', 'aria-pressed': scope.value === s, onClick: () => switchTo(s) }, names[s]))),
-            directory(),
-          ])),
+          : workspace ? directory() : directory()),
       ])
     }
   },

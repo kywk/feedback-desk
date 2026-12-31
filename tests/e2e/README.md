@@ -21,6 +21,7 @@ node --test --test-concurrency=4 *.test.cjs
 | `shell.test.cjs` | 登入失敗、深層連結、換頁保留側欄、連續點選、整列開啟、頁面例外提示 |
 | `focus.test.cjs`、`pagination.test.cjs` | 詳情與返回位置、已讀、分頁、撤權清空 |
 | `board.test.cjs`、`albums.test.cjs` | 看板移動與衝突、搜尋不凍結、附件延遲載入與鍵盤 |
+| `layout.test.cjs` | 工具列等高、拖放標示、狀態圖示、詳情與設定分頁 |
 | `rail.test.cjs` | 共用側欄、品牌圖、頂列切換、設定選單與手機焦點 |
 | `decisions.test.cjs` | 人工決策，使用合成預覽 |
 

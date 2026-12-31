@@ -169,7 +169,7 @@ export const Vault = defineComponent({
       const external = target.kind === 'rotate' ? target.current.provider === 'external' :
         target.kind === 'new' && target.provider === 'external'
       const title = isMaster ? '輪替主版本' : target.kind === 'rotate' ? '輪替秘密' : '新增' + names[target.provider]
-      return h('form', { class: 'panel stack narrow', autocomplete: 'off',
+      return h('form', { class: 'ds-panel stack narrow', autocomplete: 'off',
         onSubmit: (event: Event) => submit(event, target) }, [
         h('h2', title),
         isMaster ? h('p', '目前主版本 ' + target.version + '。變更影響全平台後續寫入，既有密文仍需原主金鑰。請保留舊版。') :
@@ -191,7 +191,7 @@ export const Vault = defineComponent({
       !(org() || platform()) ? h('p', '目前沒有 Vault 管理權限。') :
         edit.value ? editor(edit.value) : [
           button('重新讀取', load, false, busy.value),
-          ready.value && org() && h('section', { class: 'panel stack' }, [
+          ready.value && org() && h('section', { class: 'ds-panel stack' }, [
             h('h2', p.ctx.organization.name + ' · 組織秘密'),
             h('div', { class: 'row' }, (['builtin', 'external'] as const).map(provider =>
               button('新增' + names[provider], () => open({ kind: 'new', provider }), provider === 'builtin', busy.value))),
@@ -205,7 +205,7 @@ export const Vault = defineComponent({
             ])),
             cursor.value && button('載入更多', () => run(list), false, busy.value),
           ]),
-          ready.value && platform() && master.value && h('section', { class: 'panel stack' }, [
+          ready.value && platform() && master.value && h('section', { class: 'ds-panel stack' }, [
             h('h2', '平台主金鑰'),
             h('div', { class: 'row' }, ['目前主版本 ' + master.value.version,
               button('輪替主版本', () => open({ kind: 'master', ...master.value! }), false, busy.value)]),

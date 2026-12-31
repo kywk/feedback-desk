@@ -83,7 +83,7 @@ export const MemberEditor = defineComponent({
         ]),
       ]
     }
-    return () => h('section', { class: 'panel stack narrow' }, [
+    return () => h('section', { class: 'ds-panel stack narrow' }, [
       h('h2', row.displayName), h('small', row.userId), h('p', '目前狀態 · ' + summary(row)),
       ...(confirm.value ? confirmation(confirm.value) : edit()),
     ])

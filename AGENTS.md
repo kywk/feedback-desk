@@ -2,12 +2,14 @@
 
 使用台灣繁體中文。開工先讀 `~/.agents/rules/personal.md`（若有）與[目前交接](docs/tracking/handoff/current.md)。
 
+> **共用設計以 [DogStack](https://github.com/kywk/DogStack) 為準。** 任何介面、版型或樣式工作開始前，必須先讀 DogStack 的 [DESIGN.md](https://github.com/kywk/DogStack/blob/main/DESIGN.md)（本機位於 `~/workspace/DogStack`）。嚴格共用層與本檔衝突時，以 DogStack 為準。本專案的 `packages/ui/src/dogstack.css` 由 DogStack 同步，禁止直接修改；共用元件的異動先改 DogStack，再同步回來。主色由本專案的 `--color-brand-*` 覆寫。
+
 ## 依工作讀取
 
 | 工作 | 先讀 |
 | --- | --- |
 | 任何行為變更 | [重建規格](SPECS.md)，再查[整併決策](docs/requirements/unified-airedale.md)的對應題號 |
-| 前端 | [DESIGN.md](DESIGN.md)、[Web 入口](apps/airedale-web/SHELL.md) |
+| 前端 | DogStack 的 DESIGN.md、本專案 [DESIGN.md](DESIGN.md)、[Web 入口](apps/airedale-web/SHELL.md) |
 | API 與用戶端 | [整併契約](contracts/unified/README.md) |
 | 建置與測試 | [驗證](.agent-rules/verification.md)、[技術](.agent-rules/tech-stack.md)、[結構](.agent-rules/project-structure.md) |
 | 用詞與決策 | [領域與 ADR](docs/agents/domain.md) |

@@ -1,15 +1,21 @@
 import { defineComponent, h, onBeforeUnmount, ref, shallowRef, watch, type PropType } from 'vue'
 import { ApiError, id, type Schema, type Options } from './api.ts'
 import type { AdminContext as PageContext } from './views.ts'
-import { button, field, select, time as at } from './controls.ts'
+import { badge, button, field, mark, select, time as at } from './controls.ts'
 import { available, canTrial, capabilities, detail, kinds, pairable, protocols, registry, roles,
   type Definition, type Target } from './providers-data.ts'
 import { check, Define, positive, Register } from './providers-forms.ts'
 import './providers.css'
 
-const binding = { pending: '○ 待授權', active: '✓ 已啟用', disabled: 'Ⅱ 已停用', reconciling: '△ 待對帳' }
+const binding = {
+  pending: mark('clock', '待授權'), active: mark('check', '已啟用', 'success'),
+  disabled: mark('pause', '已停用'), reconciling: mark('question', '待對帳', 'warning'),
+}
 const sync = { never: '尚未同步', syncing: '同步中', ready: '同步完成', stale: '目錄過期', failed: '同步失敗' }
-const states = { available: '✓ 可用', unavailable: '△ 無法使用', stale: '△ 已過期', denied: '⊘ 缺少派工權限' }
+const states = {
+  available: mark('check', '可用', 'success'), unavailable: mark('alert', '無法使用', 'danger'),
+  stale: mark('clock', '已過期', 'warning'), denied: mark('lock', '缺少派工權限', 'warning'),
+}
 const modes = { consultation: '諮詢草稿，須人工確認', execution: '執行', disabled: '停用', manual: '人工處理' }
 const instances = { pending: '待配對', expired: '已過期', paired: '已配對', revoked: '已撤銷' }
 const reasons = new Map(Object.entries({
@@ -117,7 +123,7 @@ export const Providers = defineComponent({
         await send(view.path + '/' + action, { method: 'POST', match: view.etag, body })
         await load(view.provider.providerId)
         const provider = current.value?.provider
-        if (provider) notice.value = binding[provider.binding.state] + ' · ' + sync[provider.sync.state]
+        if (provider) notice.value = binding[provider.binding.state].text + ' · ' + sync[provider.sync.state]
       })
     }
     function define(body: Schema['RegistryDefinitionInput']) {
@@ -220,7 +226,7 @@ export const Providers = defineComponent({
     function target(t: Target, providerId: string, ready: boolean) {
       return h('article', { key: t.alias, class: 'stack providers-line' }, [
         h('strong', t.name + ' · ' + t.alias),
-        h('p', states[t.state] + ' · ' + modes[t.mode] + ' · ' + time(t.lastSuccessAt)),
+        h('p', [badge(states[t.state]), ' ' + modes[t.mode] + ' · ' + time(t.lastSuccessAt)]),
         t.description && h('p', t.description),
         h('p', '角色 ' + (t.roles.map(r => roles[r]).join('、') || '無') + ' ｜ 能力 ' + names(t.capabilities)),
         ready && available(t) && h('details', [
@@ -238,9 +244,9 @@ export const Providers = defineComponent({
       const valid = !corgi || (/^[a-zA-Z0-9_-][a-zA-Z0-9_.-]{0,199}$/.test(parentRef) && (!change || confirmed.value))
       const defs = rows.value!.definitions.filter(d => d.providerId === providerId)
       return h('div', { class: 'stack', key: providerId + '/' + item.version }, [
-        h('section', { class: 'panel stack' }, [
+        h('section', { class: 'ds-panel stack' }, [
           h('h2', kinds[reg.kind] + ' · ' + protocols[reg.protocol]),
-          h('p', binding[b.state] + ' ｜ ' + sync[s.state] + ' · 最後成功 ' + time(s.lastSuccessAt)),
+          h('p', [badge(binding[b.state]), ' ' + sync[s.state] + ' · 最後成功 ' + time(s.lastSuccessAt)]),
           h('details', [h('summary', '授權識別碼'), h('code', reg.grantId)]),
           (!ready || !targets.length) && h('p', '派工權限尚未驗證，可繼續人工處理。'),
           (s.state === 'failed' || s.state === 'stale') && h('p', '請核對組織授權及連線，再重新同步。'),
@@ -261,15 +267,15 @@ export const Providers = defineComponent({
             button('確認停用', () => configure('binding', { enabled: false })),
           ]),
         ]),
-        local ? ready && h('section', { class: 'panel stack' }, [
+        local ? ready && h('section', { class: 'ds-panel stack' }, [
           h('h2', '領件 Agent'), h('p', '登記角色後，為每個實例個別配對。'), h(Define, { providerId, save: define }),
-        ]) : h('section', { class: 'panel stack' }, [
+        ]) : h('section', { class: 'ds-panel stack' }, [
           h('h2', '目錄與能力'),
           !ready && h('p', '目錄尚未就緒，舊資料僅供查看。可繼續人工處理。'),
           ready && !targets.length && h('p', '目前沒有可見目標，請核對探索授權。'),
           ...targets.map(t => target(t, providerId, ready)),
         ]),
-        h('section', { class: 'panel stack' }, [
+        h('section', { class: 'ds-panel stack' }, [
           h('h2', 'Agent 定義與實例'),
           !defs.length && h('p', '尚未登記 Agent。'),
           !local && h('p', '僅能試跑目前目錄中可派工的 PM 定義。'),
@@ -287,12 +293,12 @@ export const Providers = defineComponent({
           h('p', { role: 'status' }, busy.value ? '處理中…' : notice.value),
         ]),
         error.value && h('p', { role: 'alert', class: 'notice' }, error.value),
-        code.value && h('section', { class: 'panel stack' }, [
+        code.value && h('section', { class: 'ds-panel stack' }, [
           h('h2', { ref: pairingHeading, tabindex: -1 }, '一次性配對碼'), h('p', '有效期 10 分鐘，僅顯示一次。請安全交付實例，關閉後無法取回。'),
           h('code', code.value), button('關閉配對碼', hide),
         ]),
         data && h('div', { class: 'stack', inert: busy.value }, [
-          h('section', { class: 'panel stack' }, [
+          h('section', { class: 'ds-panel stack' }, [
             h('h2', '工作區 AI 服務'),
             !data.providers.length && h('p', '尚未設定 AI，仍可人工處理。'),
             ...data.providers.map(row => {

@@ -1,6 +1,8 @@
 import { defineComponent, h, ref, type PropType } from 'vue'
 import { button, field, select } from './controls.ts'
-import { defaultKey, homeSections, pages, pageFor, partitions, preferredPage, sectionsFor, type Page, type Destination } from './routes.ts'
+import { defaultKey, homeSections, pages, pageFor, partitions, preferredPage, sectionsFor, type Page, type Partition, type Destination } from './routes.ts'
+import type { Icon } from './icons.ts'
+import { tabLinks } from './layout.ts'
 import { Desk, type DeskMemory } from './desk.ts'
 import { Intake, type WorkspaceRequest } from './intake.ts'
 import { Sources, SourceProfile } from './sources.ts'
@@ -50,6 +52,11 @@ const panels = {
   policy: Policy, retention: Retention, identity: Identity, vault: Vault,
 }
 
+const partitionIcons: Record<Partition, Icon> = {
+  workspace: '工作區設定', members: 'person', integration: 'link', providers: 'spark',
+  policy: 'review', retention: 'clock', identity: 'key', vault: 'lock',
+}
+
 export function content(ctx: AdminContext) {
   const { page, workspace, principal, allowed, go } = ctx
   if (page === 'metrics') return h(Metrics, { ctx })
@@ -58,10 +65,10 @@ export function content(ctx: AdminContext) {
     const options = sectionsFor(page, ctx.orgAdmin)
     const current = options.find(key => key === ctx.filter) ?? 'workspace'
     return [
-      h('div', { class: 'row', role: 'group', 'aria-label': pages[page] + '分區' },
-        options.map(key => h('button', {
-          type: 'button', 'aria-pressed': key === current, onClick: () => go(page, key),
-        }, partitions[key]))),
+      tabLinks(pages[page] + '分區', options.map(key => ({
+        key, label: partitions[key], icon: partitionIcons[key],
+        href: '#/' + workspace.workspaceId + '/' + page + '?filter=' + key,
+      })), current),
       h(panels[current], { ctx, key: current }),
     ]
   }
@@ -81,7 +88,7 @@ export function content(ctx: AdminContext) {
       page === 'profile' && h(SourceProfile, { ctx }),
       page === 'profile' && h(Identity, { ctx }),
       page === 'home' && homeSections(allowed).map(section =>
-        h('section', { class: 'panel stack' }, [
+        h('section', { class: 'ds-panel stack' }, [
           h('h2', section.title),
           h('div', { class: 'row' }, section.actions
             .map(([label, target, filter]) => button(label, () => go(target, filter)))),
@@ -145,7 +152,7 @@ const ExternalIntake = defineComponent({
           ? '原單已變更，請核對最新版本。' : '無法確認受理結果，請先查詢工單清單。'
       } finally { busy.value = false }
     }
-    return () => h('details', { class: 'panel narrow' }, [
+    return () => h('details', { class: 'ds-panel narrow' }, [
       h('summary', '引用既有 Jira 或 GitLab 原單'),
       h('p', '請從來源取得原單識別碼與版本。結案和重開由來源系統處理。'),
       button('查詢可用來源', load, false, busy.value),

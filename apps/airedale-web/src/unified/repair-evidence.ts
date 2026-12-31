@@ -1,6 +1,6 @@
 import { h } from 'vue'
 import type { Schema } from './api.ts'
-import { origins } from './controls.ts'
+import { badge, mark, origins } from './controls.ts'
 
 const stages = { analysis: '技術分析', plan: '方案獨立審查', repair: '隔離實作與測試', diff: '實作差異審查', qa: '品質驗證' }
 const verdicts = { pass: '同意', changes_requested: '要求修改', blocked: '阻擋' }
@@ -48,7 +48,7 @@ export function repairEvidence(analysis: Schema['AnalysisAnalysis'], deliveries:
       h('p', '合併請求（MR） · ' + (d.mrRef || '尚無收據')),
     ])),
     ...steps.map(s => h('details', { key: s.stage, open: s.state === 'failed' }, [
-      h('summary', (s.state === 'passed' ? '✓ ' : '⚠ ') + stages[s.stage] + (s.state === 'passed' ? ' · 通過' : ' · 未通過')),
+      h('summary', [stages[s.stage] + ' ', badge(s.state === 'passed' ? mark('check', '通過', 'success') : mark('alert', '未通過', 'danger'))]),
       h('p', origins.ai_generated + ' · ' + (s.summary || '未提供摘要')),
       s.rootCause && h('p', '根因 · ' + s.rootCause),
       s.verdict && h('p', '審查 · ' + verdicts[s.verdict]),

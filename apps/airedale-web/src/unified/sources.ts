@@ -1,13 +1,16 @@
 import { defineComponent, h, onBeforeUnmount, ref, shallowRef, watch, type PropType } from 'vue'
 import { ApiError, id, type Schema, type Options } from './api.ts'
 import type { PageContext } from './views.ts'
-import { button, time } from './controls.ts'
+import { badge, button, mark, time } from './controls.ts'
 import { bound, eligible, importable, list, modes, ownAccount, range, sourceView,
   type Account, type External, type Grant, type Source } from './sources-data.ts'
 import { consume, Editor, modeNames, secret, submit } from './sources-editor.ts'
 import './sources.css'
 
-const health = { ready: '✓ 正常', degraded: '△ 同步異常', unavailable: '！無法使用', disabled: 'Ⅱ 已停用', unknown: '○ 尚未確認' }
+const health = {
+  ready: mark('check', '正常', 'success'), degraded: mark('alert', '同步異常', 'warning'),
+  unavailable: mark('alert', '無法使用', 'danger'), disabled: mark('pause', '已停用'), unknown: mark('question', '尚未確認'),
+}
 const kinds = { builtin: '內建來源', jira: 'Jira', gitlab: 'GitLab' }
 const grantName = (g: Grant) => g.resourceRef + ' · ' + g.connectionId
 const accountName = (a: Account) => a.externalUserId + '（綁定編號末八碼 ' + a.accountId.slice(-8) + '）'
@@ -206,7 +209,7 @@ function page(profile: boolean) {
             return h('article', { class: 'sources-line', key: s.connectionId }, [
               h('div', [
                 h('strong', kinds[s.kind] + (s.kind === 'builtin' ? '' : ' · ' + s.projectRef)),
-                h('small', [health[s.health], s.kind !== 'builtin' && ' · ' + modeNames[s.mode],
+                h('small', [badge(health[s.health]), s.kind !== 'builtin' && ' · ' + modeNames[s.mode],
                   s.lastSyncAt && ' · 上次同步 ' + time(s.lastSyncAt)]),
                 s.kind !== 'builtin' && h('small', '組織連線 ' + s.connectionRef),
                 s.kind !== 'builtin' && !grant && h('small', '缺少有效專案授權，請洽組織管理員。'),
@@ -225,7 +228,7 @@ function page(profile: boolean) {
             h('p', '沒有其他可用的專案授權，請洽組織管理員。'),
         ])
       }
-      return () => h('section', { class: 'panel stack' }, [
+      return () => h('section', { class: 'ds-panel stack' }, [
         h('div', { class: 'sources-line' }, [h('h2', profile ? '來源身分' : '來源狀態'),
           button('重新讀取', () => run(load), false, busy.value || signal.aborted)]),
         !profile && h('p', 'Jira 與 GitLab 管理原單與正式結案。'),

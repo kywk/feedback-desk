@@ -134,7 +134,7 @@ export const Retention = defineComponent({
         busy.value && h('p', { role: 'status' }, '正在處理保存設定…'),
         !busy.value && !policy && button('重新讀取', ctx.reload),
         policy && h('div', { class: 'stack', inert: busy.value }, [
-          h('section', { class: 'panel stack' }, [
+          h('section', { class: 'ds-panel stack' }, [
             h('h2', org ? '組織預設保存期限 · ' + ctx.organization.name : '工作區保存期限 · ' + ctx.workspace.name),
             h('p', ctx.workspace.name + ' 目前生效的保存期限為 ' + policy.days + ' 天。工作區設定優先於組織預設。'),
             input(org ? '新的組織預設天數（1～3650）' : '保存天數（1～3650）', 'days', {
@@ -144,7 +144,7 @@ export const Retention = defineComponent({
             button(org ? '儲存組織預設' : '儲存工作區設定', () =>
               change(org ? 'organization-policy' : 'policy', { days: Number(days.value) }), true, !validDays(Number(days.value))),
           ]),
-          !org && h('section', { class: 'panel stack' }, [
+          !org && h('section', { class: 'ds-panel stack' }, [
             h('h2', '保留工單（' + policy.holds.length + '）'),
             h('p', '輸入內建工單 ID 加入保留。解除保留後，工單將不再受保留政策保護。'),
             input('內建工單 ID（UUIDv7）', 'resource', { value: resource.value,
@@ -155,7 +155,7 @@ export const Retention = defineComponent({
               h('code', resourceId), button('解除保留', () => change('hold', { resourceId, held: false })),
             ])),
           ]),
-          !org && h('section', { class: 'panel stack' }, [
+          !org && h('section', { class: 'ds-panel stack' }, [
             h('h2', '手動清理'),
             h('p', '每批最多清理 100 筆已過期、已滿保存天數且未認領的暫存上傳。既有附件與有版本的物件都會保留。'),
             input('只清理在此時間前到期的上傳（本機時間）', 'before', { type: 'datetime-local', value: before.value,

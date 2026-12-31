@@ -1,14 +1,18 @@
 import { defineComponent, h, nextTick, reactive, ref, watch, type VNodeChild } from 'vue'
 import { loginPoster } from '@airedale/ui'
 import '@airedale/ui/style.css'
+import '../unified/style.css'
 import art from '../brand/login-art.webp'
-import mark from '../brand/mark.svg'
+import logo from '../brand/mark.svg'
 import { Sidebar, groups } from '../unified/navigation.ts'
-import { ReportForm, button, field, progress, select, status, origins, taskLabel } from '../unified/controls.ts'
+import { ReportForm, badge, button, field, mark, progress, select, nextStep, ticketState, origins, taskState } from '../unified/controls.ts'
+import { icon, type Icon } from '../unified/icons.ts'
+import { facts, tabList, tabPanel } from '../unified/layout.ts'
+import { layoutSwitch, ticketBoard, ticketCard, ticketList, ticketRow } from '../unified/ticket-view.ts'
 import { DecisionPreview } from './decision-preview.ts'
 import { analysis, monitor, review, simulation } from './operations.ts'
 import { lookup, pause, record, seed, submit, supplement, type Case, type Space, type Report } from './model.ts'
-import '../unified/style.css'
+import '@airedale/ui/dogstack.css'
 
 const scenarios = [
   '01 登入與公開入口',
@@ -103,7 +107,7 @@ function back() {
   state.ticket = ''
   state.token = ''
   nextTick(() => {
-    document.getElementById(id)?.focus({ preventScroll: true })
+    document.querySelector<HTMLElement>('[data-ticket="' + id + '"]')?.focus({ preventScroll: true })
     window.scrollTo(0, state.list.scroll)
   })
 }
@@ -164,7 +168,9 @@ function tools() {
   ])
 }
 const row = (...children: VNodeChild[]) => h('div', { class: 'row' }, children)
-const panel = (...children: VNodeChild[]) => h('section', { class: 'panel stack' }, children)
+// Each line of plain text is its own paragraph.
+const panel = (...children: VNodeChild[]) => h('section', { class: 'ds-panel stack' },
+  children.map((child) => typeof child === 'string' ? h('p', child) : child))
 const title = (text: string) => h('h1', { tabindex: -1 }, text)
 const heading = (text: string) => h('h2', text)
 const notify = (message: string) => {
@@ -189,7 +195,7 @@ function intake() {
     if (!t) return panel('限單憑證無效或已過期')
     return panel(
       title('已受理 · ' + t.displayKey),
-      status(t),
+      h('div', [badge(ticketState(t))]),
       '收據 ' + t.receipt.receiptId,
       state.token && h('strong', '限單憑證（僅本次顯示） ' + state.token),
       row(
@@ -224,7 +230,7 @@ function publicPage() {
     ])
   return h('main', { class: 'public stack' }, [
     row(
-      h('img', { src: mark, width: 32, alt: 'Airedale' }),
+      h('img', { src: logo, width: 32, alt: 'Airedale' }),
       ...['登入', '公開報案', '限單查詢'].map((v) => button(v, () => go(v))),
     ),
     tools(),
@@ -252,16 +258,12 @@ function publicPage() {
 function feedback() {
   return h('div', { role: 'status', class: 'notice' }, notice.value)
 }
-function ticket(t: Case, tab = '對話') {
-  return h('button', { class: 'ticket', id: t.ticketId, onClick: () => openTicket(t, tab) }, [
-    h('small', t.displayKey + (t.unread ? ' · ● 未讀' : '')),
-    h('strong', t.summary),
-    h('span', { class: 'tag' }, status(t)),
-    h('small', (t.sourceKind === 'builtin' ? '內建' : t.sourceKind) + ' · 附件 ' + t.files.length),
-    ...t.files.map((f) => h('small', f)),
-    team() && t.tasks.some((a) => a.state === 'failed') && h('small', '⚠ AI 任務失敗'),
-  ])
-}
+const failed = (t: Case) => team() && t.tasks.some((a) => a.state === 'failed') && badge(mark('alert', 'AI 任務失敗', 'danger'))
+const view = (t: Case, tab: string) => ({
+  open: () => openTicket(t, tab),
+  note: ['附件 ' + t.files.length, ...t.files].join(' · '),
+})
+const ticket = (t: Case, tab = '對話') => ticketRow(t, { ...view(t, tab), extra: failed(t) })
 function home() {
   const all = visible()
   const needs = team()
@@ -282,7 +284,7 @@ function home() {
       ),
     panel(
       heading(team() ? '我的待辦' : '待補件與待驗收'),
-      ...needs.map((t) => ticket(t)),
+      h('div', needs.map((t) => ticket(t))),
       !needs.length && '目前無待辦',
     ),
     admin() &&
@@ -294,10 +296,7 @@ function home() {
     !team() &&
       panel(
         heading('最近報案'),
-        ...all
-          .filter((t) => !needs.includes(t))
-          .slice(0, 3)
-          .map((t) => ticket(t)),
+        h('div', all.filter((t) => !needs.includes(t)).slice(0, 3).map((t) => ticket(t))),
       ),
   ]
 }
@@ -324,45 +323,44 @@ function list() {
   }
   const pager = (top: boolean) =>
     items.length > 3 &&
-    row(
+    h('div', { class: 'row pager' }, [
       top &&
         h(
           'strong',
-          { id: 'count', tabindex: -1 },
-          '第 ' + (l.page + 1) + ' 頁 · 本頁 ' + batch.length + ' 筆' + (l.board ? '（各欄僅計本頁）' : ''),
+          { id: 'count', tabindex: -1, class: 'grow page-summary' },
+          '第 ' + (l.page + 1) + ' 頁 · 本頁 ' + batch.length + ' 筆' + (l.board ? ' · 各欄僅計本頁' : ''),
         ),
       l.page > 0 && button('上一頁', () => move(-1)),
       (l.page + 1) * 3 < items.length && button('下一頁', () => move(1)),
-    )
-  const render = (t: Case) =>
-    ticket(t, tasks ? '任務監控' : p === '待審查' || p === '待人工介入' ? '人工審查' : '對話')
+    ])
+  const target = tasks ? '任務監控' : p === '待審查' || p === '待人工介入' ? '人工審查' : '對話'
   return [
     title(p),
-    h('div', { class: 'row filters' }, [
-      field('搜尋單號或標題', l.query, (v) => {
-        l.query = v
-        l.page = 0
-      }),
-      select('來源', l.filter, ['全部來源', '內建', 'jira', 'gitlab'], (v) => {
-        l.filter = v
-        l.page = 0
-      }),
-      ...['清單', '看板'].map((label, i) =>
-        h('button', { 'aria-pressed': l.board === !!i, onClick: () => (l.board = !!i) }, label),
-      ),
+    h('div', { class: 'ds-toolbar' }, [
+      layoutSwitch(l.board, (board) => (l.board = board)),
+      h('div', { class: 'ds-toolbar-end' }, [
+        h('input', {
+          type: 'search',
+          'aria-label': '搜尋單號或標題',
+          placeholder: '搜尋單號或標題',
+          value: l.query,
+          onInput: (e: Event) => {
+            l.query = (e.target as HTMLInputElement).value
+            l.page = 0
+          },
+        }),
+        select('來源', l.filter, ['全部來源', '內建', 'jira', 'gitlab'], (v) => {
+          l.filter = v
+          l.page = 0
+        }),
+      ]),
     ]),
     pager(true),
     !batch.length
-      ? panel('沒有符合條件的工單')
+      ? h('p', { class: 'ds-empty' }, '沒有符合條件的工單')
       : l.board
-        ? h(
-            'div',
-            { class: 'board' },
-            [...new Set(batch.map(status))].map((name) =>
-              panel(heading(name), ...batch.filter((t) => status(t) === name).map(render)),
-            ),
-          )
-        : panel(...batch.map(render)),
+        ? ticketBoard(batch, (t) => ticketCard(t, { ...view(t, target), extra: failed(t) }))
+        : ticketList(batch.map((t) => ticket(t, target))),
     pager(false),
   ]
 }
@@ -375,7 +373,7 @@ function conversation(t: Case) {
     ...[report.occurredAt, report.steps, report.expectedResult, report.impact, ...t.files]
       .filter(Boolean)
       .map((v) => h('small', v)),
-    t.publishedSummary && h('aside', [origins[t.publishedSummary.origin] + ' · 摘要', h('p', t.publishedSummary.text)]),
+    t.publishedSummary && h('div', { class: 'summary-note' }, [origins[t.publishedSummary.origin] + ' · 摘要', h('p', t.publishedSummary.text)]),
     heading('公開對話'),
     ...t.timeline.map((line) =>
       h('article', [h('strong', origins[line.origin]), h('p', line.text)]),
@@ -414,6 +412,13 @@ function conversation(t: Case) {
     ],
   )
 }
+const caseTabs: { key: string; label: string; icon: Icon }[] = [
+  { key: '對話', label: '對話', icon: 'chat' },
+  { key: '內部討論', label: '內部討論', icon: 'lock' },
+  { key: 'AI 分析', label: 'AI 分析', icon: 'spark' },
+  { key: '人工審查', label: '人工審查', icon: 'review' },
+  { key: '任務監控', label: '任務監控', icon: 'clock' },
+]
 function detail() {
   const t = selected()
   if (!t) return panel('無權讀取此工單')
@@ -423,9 +428,13 @@ function detail() {
     return panel(title('版本不符，已停止復工'), '保留原始資料與收據，禁止寫入。', button('返回', leave))
   const internal = team() && state.tab !== '對話'
   return [
-    row(button('← 返回', leave), h('small', t.displayKey), h('span', { class: 'tag' }, status(t))),
+    row(
+      h('button', { type: 'button', onClick: leave }, [icon('back'), '返回']),
+      h('span', { class: 'ticket-key' }, t.displayKey),
+      badge(ticketState(t)),
+      t.tasks[0] && badge(taskState(t.tasks[0])),
+    ),
     title(t.summary),
-    t.tasks[0] && h('span', taskLabel(t.tasks[0])),
     t.classification &&
       h(
         'small',
@@ -435,71 +444,51 @@ function detail() {
           t.classification.priority +
           (t.priorityOverride ? ' · 人工覆寫 ' + t.priorityOverride : ''),
       ),
-    h(
-      'strong',
-      '等待 · ' +
-        { team: '處理團隊', reporter: '報案人', worker: 'AI Worker', reviewer: '審查人', none: '無' }[
-          t.waitingFor
-        ] +
-        ' ／ 下一步 · ' +
-        t.nextStep,
-    ),
-    team() &&
-      row(
-        ...['對話', '內部討論', 'AI 分析', '人工審查', '任務監控'].map((tab) =>
-          h(
-            'button',
-            {
-              'aria-pressed': state.tab === tab,
-              onClick: () => {
-                state.tab = tab
-                notice.value = ''
-              },
-            },
-            tab,
-          ),
-        ),
-      ),
-    internal &&
-      state.tab === '人工審查' &&
-      row(
-        button('查看待接手工單', () => go('待人工介入')),
-        button('待審查佇列', () => go('待審查')),
-      ),
-    h('div', { class: 'split' }, [
+    nextStep(t),
+    team() && tabList('case', '案件內容', caseTabs, state.tab, (tab) => {
+      state.tab = tab
+      notice.value = ''
+    }),
+    h('div', { class: 'ds-detail' }, [
+      team() ? tabPanel('case', state.tab, work(s, t, internal)) : h('div', { class: 'stack' }, work(s, t, internal)),
       h('div', { class: 'stack' }, [
-        !internal
-          ? conversation(t)
-          : state.tab === '內部討論'
-            ? panel(
-                heading('內部討論 · 僅處理團隊可見'),
-                ...(teamNotes.get(t.ticketId) ?? []).map((n) => h('p', n)),
-                field('內部草稿', draft.note, (v) => (draft.note = v), true),
-                button(
-                  '新增內部筆記',
-                  () => {
-                    if (!team() || selected() !== t || !draft.note.trim()) return
-                    teamNotes.set(t.ticketId, [...(teamNotes.get(t.ticketId) ?? []), draft.note])
-                    draft.note = ''
-                  },
-                  true,
-                  !draft.note.trim(),
-                ),
-              )
-            : state.tab === 'AI 分析'
-              ? analysis(s, t)
-              : state.tab === '人工審查'
-                ? review(s, t, admin())
-                : monitor(t),
-      ]),
-      h('div', { class: 'stack' }, [
-        h('details', { class: 'progress', open: matchMedia('(min-width:68rem)').matches }, [
+        h('details', { class: 'ds-panel progress', open: matchMedia('(min-width:961px)').matches }, [
           h('summary', '進度與責任'),
-          progress(t),
+          ...progress(t),
         ]),
         state.role && t.sourceState === 'open' && simulation(s, t, notify, team()),
       ]),
     ]),
+  ]
+}
+function work(s: Space, t: Case, internal: boolean): VNodeChild[] {
+  if (!internal) return [conversation(t)]
+  if (state.tab === 'AI 分析') return [analysis(s, t)]
+  if (state.tab === '任務監控') return [monitor(t)]
+  if (state.tab === '人工審查')
+    return [
+      review(s, t, admin()),
+      row(
+        button('查看待接手工單', () => go('待人工介入')),
+        button('待審查佇列', () => go('待審查')),
+      ),
+    ]
+  return [
+    panel(
+      heading('內部討論 · 僅處理團隊可見'),
+      ...(teamNotes.get(t.ticketId) ?? []).map((n) => h('p', n)),
+      field('內部草稿', draft.note, (v) => (draft.note = v), true),
+      button(
+        '新增內部筆記',
+        () => {
+          if (!team() || selected() !== t || !draft.note.trim()) return
+          teamNotes.set(t.ticketId, [...(teamNotes.get(t.ticketId) ?? []), draft.note])
+          draft.note = ''
+        },
+        true,
+        !draft.note.trim(),
+      ),
+    ),
   ]
 }
 function settings() {
@@ -515,16 +504,18 @@ function settings() {
   if (p === '工作區設定')
     return panel(
       title('工作區與 AI'),
-      '協作模式 · 分析、追問與提案',
-      '連線 · ' + (s.ai ? '正常' : '停用'),
-      '預算 · 每月 500 點，成本未知',
-      '缺少儲存庫寫入授權 · 人工流程可用',
-      button(s.ai ? '停用 AI' : '啟用 AI', () => {
+      facts([
+        ['協作模式', '分析、追問與提案'],
+        ['連線', badge(s.ai ? mark('check', '正常', 'success') : mark('pause', '停用'))],
+        ['預算', '每月 500 點，成本未知'],
+        ['缺少授權', '儲存庫寫入，人工流程可用'],
+      ]),
+      row(button(s.ai ? '停用 AI' : '啟用 AI', () => {
         s.ai = !s.ai
         if (!s.ai)
           for (const t of s.cases) if (t.control === 'active' && t.sourceState === 'open') pause(t, 'paused')
       }),
-      button('前往人工處理', () => go('待人工介入')),
+      button('前往人工處理', () => go('待人工介入'))),
     )
   if (p === '整合與來源') return panel(title(p), '內建 · 正常', 'Jira、GitLab · 僅合成資料')
   if (p === '系統管理')
@@ -540,22 +531,24 @@ function settings() {
       s.knowledge
         ? [
             heading('權限排查指南'),
-            s.confirmed ? '✓ 已確認知識' : 'AI 產生 · 知識候選',
-            '先核對群組成員，再比對來源授權。引用 · AD-106',
-            !s.confirmed && button('確認候選', () => (s.confirmed = true), true),
+            h('div', [badge(s.confirmed ? mark('check', '已確認知識', 'success') : mark('spark', 'AI 產生 · 知識候選', 'accent'))]),
+            h('p', '先核對群組成員，再比對來源授權。引用 · AD-106'),
           ]
         : '無權查看引用與內容',
+      row(s.knowledge && !s.confirmed && button('確認候選', () => (s.confirmed = true), true),
       button(s.knowledge ? '撤銷知識權限' : '恢復知識權限', () => (s.knowledge = !s.knowledge)),
-      button('查看報表', () => go('工作區營運與 AI 成效')),
+      button('查看報表', () => go('工作區營運與 AI 成效'))),
     )
   if (p === '工作區營運與 AI 成效')
     return panel(
       title(p),
       '統計範圍 · 目前工作區全部可見工單',
-      heading('逾期未回覆 · ' + visible().filter((t) => t.closureReason === 'expired').length),
-      heading('確認解決 · ' + visible().filter((t) => t.closureReason === 'confirmed').length),
+      facts([
+        ['逾期未回覆', visible().filter((t) => t.closureReason === 'expired').length + ' 張'],
+        ['確認解決', visible().filter((t) => t.closureReason === 'confirmed').length + ' 張'],
+        ['AI 完成分析', visible().filter((t) => t.classification).length + ' 張，成本未知'],
+      ]),
       '逾期結案不計入確認解決。',
-      'AI 完成分析 · ' + visible().filter((t) => t.classification).length + ' 張 · 成本未知',
     )
   return list()
 }

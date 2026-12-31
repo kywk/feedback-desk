@@ -38,7 +38,7 @@ test('website typography and interactive preview', async (t) => {
     const screen = (i) => demo.getByRole('heading', { name: headings[i], exact: true }).waitFor();
     await screen(0);
     await demo.getByRole('button', { name: '看板', exact: true }).click();
-    await demo.locator('.board').waitFor();
+    await demo.locator('.ds-board').waitFor();
     await demo.getByRole('button', { name: '清單', exact: true }).click();
     for (const locale of ['en', 'zh-TW']) {
       if (locale === 'zh-TW') {

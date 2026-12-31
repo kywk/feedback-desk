@@ -88,7 +88,7 @@ export const Policy = defineComponent({
         await load(note)
       }
       function panel(title: string, render: (data: T) => VNodeChild[], header?: VNodeChild) {
-        return h('section', { class: 'panel stack' }, [
+        return h('section', { class: 'ds-panel stack' }, [
           h('h2', title), header,
           h('div', { role: 'status' }, busy.value ? '處理中…' : message.value),
           current.value ? h('fieldset', { disabled: busy.value, class: 'policy-body stack' }, render(current.value.data))
@@ -222,7 +222,7 @@ export const Policy = defineComponent({
           }
           void budget.save('/budget', { method: 'PUT', body: limits.value, expected: 202 }, '預算變更已受理，請核對最新上限。')
         })]),
-        h('section', { class: 'panel stack' }, [
+        h('section', { class: 'ds-panel stack' }, [
           h('h2', 'AI 用量'),
           h('div', { role: 'status' }, usageBusy.value ? '讀取中…' : usageError.value),
           page && (page.items.length ? h('ul', page.items.map(meter)) : h('p', '尚無用量紀錄。')),

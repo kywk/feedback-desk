@@ -76,7 +76,7 @@ export const Acceptance = defineComponent({
         !(value === 'help' && (t.control === 'awaiting_human' || t.control === 'manual_takeover')))
       const choice = actions.find(([value]) => value === selected.value)
       if (!actions.length && !t.closureReason) return null
-      return h('section', { class: 'panel stack' }, [
+      return h('section', { class: 'ds-panel stack' }, [
         h('h2', '報案驗收與人工協助'),
         t.closureReason && h('strong', { expired: '逾期結案，尚未確認解決', confirmed: '已確認解決',
           manual: '人工結案', source: '來源已結案' }[t.closureReason]),
@@ -108,7 +108,7 @@ export const Acceptance = defineComponent({
   },
 })
 
-const result = { class: 'panel stack', tabindex: -1, 'data-result': '' }
+const result = { class: 'ds-panel stack', tabindex: -1, 'data-result': '' }
 const noAccess = '服務尚未開放，或您無權存取。請確認工作區、案件與憑證。'
 
 export const Intake = defineComponent({
@@ -206,8 +206,8 @@ export const Intake = defineComponent({
           ...ticketProgress(t),
         ]),
         nextStep(t),
-        h('details', { class: 'panel' }, [h('summary', '處理時間軸'), ...timeline(t)]),
-        h('section', { class: 'panel stack' }, [
+        h('details', { class: 'ds-panel' }, [h('summary', '處理時間軸'), ...timeline(t)]),
+        h('section', { class: 'ds-panel stack' }, [
           h('h2', '報案原文'), h('strong', t.original.summary), h('p', t.original.description),
           t.original.steps && h('p', '重現步驟 · ' + t.original.steps),
           t.original.expectedResult && h('p', '預期結果 · ' + t.original.expectedResult),
@@ -238,7 +238,7 @@ export const Intake = defineComponent({
         ]) : read ? [
           h('div', { class: 'row' }, [button('重新讀取', () => reload(), false, busy.value), button('結束查詢', reset, false, busy.value)]),
           tracking(),
-        ] : p.lookup ? h('form', { class: 'panel stack', onSubmit: lookup }, [
+        ] : p.lookup ? h('form', { class: 'ds-panel stack', onSubmit: lookup }, [
           field('案件 ID', number.value, v => { number.value = v }),
           h('label', ['限單憑證', h('input', { type: 'password', name: 'credential', autocomplete: 'off', required: true })]),
           h('button', { class: 'primary', disabled: busy.value || !uuid.test(number.value.trim()) }, '查詢進度'),
@@ -264,7 +264,7 @@ export const PublicEntry = defineComponent({
         h('p', '工作區 · ' + p.space),
         p.product && h('p', '產品 · ' + p.product),
         h(Intake, { space: p.space, product: p.product, lookup: p.lookup }),
-      ] : h('form', { class: 'panel stack', onSubmit(e: Event) {
+      ] : h('form', { class: 'ds-panel stack', onSubmit(e: Event) {
         e.preventDefault()
         if (uuid.test(value.value.trim())) location.hash += '/' + value.value.trim()
       } }, [

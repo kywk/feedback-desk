@@ -2,16 +2,18 @@
   --color-brand-primary: #147566;
   --color-brand-hover: #105e52;
   --color-brand-subtle: #ecf4f3;
+  /* Fields need a visible edge. Buttons are identified by their label. */
+  --color-field: #8998a8;
+  --color-control: #d5dde5;
 }
 * {
   box-sizing: border-box;
   min-width: 0;
 }
+[hidden] {
+  display: none !important;
+}
 body {
-  margin: 0;
-  background: var(--color-background);
-  color: var(--color-text-primary);
-  font: 14px/1.55 var(--font-sans);
   overflow-wrap: anywhere;
 }
 button,
@@ -20,8 +22,8 @@ select,
 textarea {
   font: inherit;
   color: inherit;
-  background: white;
-  border: 1px solid #8998a8;
+  background-color: white;
+  border: 1px solid var(--color-field);
   border-radius: 8px;
   padding: 6px 12px;
   max-width: 100%;
@@ -30,22 +32,36 @@ textarea {
 button {
   cursor: pointer;
   min-height: 36px;
+  border-color: var(--color-control);
   font-weight: 600;
 }
-button:hover:not(:disabled),
-.tag,
-aside {
+button:hover:not(:disabled) {
   background: var(--color-brand-subtle);
-  color: #105e52;
+  color: var(--color-brand-hover);
 }
-button.primary,
 button[aria-pressed='true'] {
+  border-color: var(--color-brand-primary);
+  background: var(--color-brand-subtle);
+  color: var(--color-brand-hover);
+}
+button:where(:has(> svg)) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: 36px;
+  padding: 0;
+}
+button.primary {
   background: var(--color-brand-primary);
   border-color: transparent;
   color: white;
 }
-button.primary:hover:not(:disabled),
-button[aria-pressed='true']:hover {
+button.primary:hover:not(:disabled) {
   color: white;
   background: var(--color-brand-hover);
 }
@@ -81,26 +97,12 @@ input[type=checkbox] {
     opacity: 0;
   }
 }
-.segments {
-  display: flex;
-  margin-inline-start: auto;
-}
-.segments button {
-  border-radius: 0;
-}
-.segments button:first-child {
-  border-radius: 8px 0 0 8px;
-}
-.segments button:last-child {
-  border-radius: 0 8px 8px 0;
-  margin-inline-start: -1px;
-}
 ::file-selector-button {
   font: inherit;
   font-weight: 600;
   margin-inline-end: 12px;
   padding: 4px 12px;
-  border: 1px solid #8998a8;
+  border: 1px solid var(--color-control);
   border-radius: 8px;
   background: white;
   color: inherit;
@@ -204,13 +206,19 @@ summary {
   width: 100%;
   max-height: calc(100dvh - 80px);
   overflow: auto;
-  padding: 6px;
-  scroll-padding: 6px;
-  border-radius: 12px;
+  padding: 4px;
+  scroll-padding: 4px;
+  border-radius: 10px;
   border: 1px solid var(--color-border);
   background: var(--color-surface);
   color: var(--color-text-primary);
-  box-shadow: 0 6px 18px #09162940;
+  box-shadow: 0 8px 24px #0f1f3326;
+}
+.rail-menu button {
+  min-height: 34px;
+  padding: 6px 10px;
+  border-radius: 6px;
+  font-size: 14px;
 }
 .compact .rail-menu {
   left: calc(100% + 16px);
@@ -270,15 +278,24 @@ summary {
 .rail select {
   background-color: #fff1;
   border-color: #fff5;
+  color: white;
   flex: none;
+  width: 100%;
 }
-.rail option {
-  background: #122f3c;
+.rail button:hover:not(:disabled) {
+  background: #ffffff14;
+  color: white;
 }
-.rail [aria-current] {
-  background: #147566;
+.rail [aria-current],
+.rail [aria-current]:hover:not(:disabled) {
+  background: #ffffff26;
 }
-.rail-menu [aria-current] {
+.rail-menu button:hover:not(:disabled) {
+  color: inherit;
+  background: #f1f4f8;
+}
+.rail-menu [aria-current],
+.rail-menu [aria-current]:hover:not(:disabled) {
   color: var(--color-brand-hover);
   background: var(--color-brand-subtle);
 }
@@ -369,11 +386,18 @@ main.public,
 .stack > * {
   flex-shrink: 0;
 }
-.panel {
-  border: 1px solid var(--color-border);
-  border-radius: 12px;
-  background: white;
-  padding: 20px;
+main.stack {
+  gap: 20px;
+}
+/* The stack gap already separates its children. */
+.stack.stack > :is(.ds-head, .ds-tabs, .ds-toolbar, .ds-panel, .ds-panel + .ds-panel) {
+  margin-block: 0;
+}
+.stack:not(.choices) > button {
+  align-self: flex-start;
+}
+.choices > button {
+  text-align: start;
 }
 .tools {
   color: #495c70;
@@ -384,73 +408,28 @@ main.public,
 .tools button,
 .tools select {
   min-height: 32px;
-  padding: 4px 8px;
+  padding-block: 4px;
 }
-/* WebKit's native menu overrides the field radius and minimum height. */
-select:not([multiple]):not([size]) {
-  appearance: none;
-  padding-inline-end: 32px;
-  background-image:
-    linear-gradient(45deg, transparent 50%, currentColor 50%),
-    linear-gradient(135deg, currentColor 50%, transparent 50%);
-  background-position: right 17px center, right 12px center;
-  background-size: 5px 5px;
-  background-repeat: no-repeat;
+.tools select {
+  width: 112px;
 }
-@media (forced-colors: active) {
-  select:not([multiple]):not([size]) {
-    appearance: auto;
-    height: 40px;
-    background-image: none;
-    padding-inline-end: revert;
-  }
-  .tools select:not([multiple]):not([size]) {
-    height: 32px;
-  }
+.tools select:first-of-type:not(:first-child) {
+  width: 176px;
 }
-.tag {
-  display: inline-block;
-  padding: 4px 8px;
-  border-radius: 4px;
-  font-weight: 600;
-  width: fit-content;
+article:not(.ds-panel, .ticket) {
+  padding-block: 12px;
+  border-block-start: 1px solid var(--color-border);
 }
-aside,
-article,
+.summary-note {
+  padding: 12px 16px;
+  border-radius: 8px;
+  background: var(--color-background);
+}
 .drop {
   padding: 16px;
   border-radius: 8px;
-}
-article {
-  background: #f5f7fa;
-}
-.drop {
-  border: 1px dashed #59837b;
+  border: 1px dashed var(--color-field);
   gap: 12px;
-}
-.ticket {
-  display: grid;
-  grid-template-columns: 144px 1fr 164px 132px;
-  text-align: left;
-  gap: 8px;
-  border: 1px solid var(--color-border);
-  align-items: center;
-  padding: 16px;
-}
-.board {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr));
-  gap: 12px;
-}
-.board .ticket {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-}
-.split {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 320px;
-  gap: 16px;
 }
 .notice:not(:empty) {
   padding: 12px;
@@ -458,23 +437,9 @@ article {
   color: #674503;
   border-radius: 8px;
 }
-@media (width < 68rem) {
-  .split {
-    grid-template-columns: 1fr;
-  }
-  .ticket {
-    grid-template-columns: 1fr 1fr;
-  }
-}
 @media (max-width: 800px) {
   main:not(.login-shell),
-  .bar,
-  .panel {
+  .bar {
     padding: 16px;
-  }
-}
-@media (max-width: 620px) {
-  .ticket {
-    grid-template-columns: 1fr;
   }
 }

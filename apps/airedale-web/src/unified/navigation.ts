@@ -1,31 +1,11 @@
 import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, type PropType } from 'vue'
 import { button, select, type Option } from './controls.ts'
+import { icon, type Icon } from './icons.ts'
 import mark from '../brand/mark.svg'
 
 const panelPaths = {
   'panel-close': 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 3v18m6-12-3 3 3 3',
   'panel-open': 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 3v18m4-12 3 3-3 3',
-}
-const icons = {
-  首頁: 'M3 10l9-7 9 7v11h-6v-7H9v7H3z',
-  我要報案: 'M12 4v16M4 12h16',
-  我的報案: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h4',
-  我的待辦: 'M4 12l5 5L20 6',
-  全部工單: 'M4 5h16v14H4zM4 10h16M4 15h16',
-  待人工介入: 'M12 3L2 20h20zM12 9v4M12 16v1',
-  問題案例: 'M3 6h7l2 2h9v12H3z',
-  AI任務: 'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z',
-  待審查: 'M10 3a7 7 0 1 0 .01 0M15 15l6 6',
-  執行紀錄: 'M12 3a9 9 0 1 0 .01 0M12 7v6l4 2',
-  問題知識: 'M12 6L3 4v14l9 2 9-2V4zM12 6v14',
-  文件與規格: 'M6 3h9l4 4v14H6zM10 12h5M10 16h5',
-  工作區營運與AI成效: 'M4 4v16h17M9 15v-4M14 15V6M19 15V9',
-  工作區設定: 'M12 3a9 9 0 1 0 .01 0M12 9a3 3 0 1 0 .01 0',
-  整合與來源: 'M3 12h18M7 8l-4 4 4 4M17 8l4 4-4 4',
-  系統管理: 'M12 2l8 4v7l-8 9-8-9V6z',
-  設定: 'M4 7h5m4 0h7M4 17h9m4 0h3M9 4v6h4V4zM13 14v6h4v-6z',
-  個人設定: 'M12 3a4 4 0 1 0 .01 0M4 21a8 8 0 0 1 16 0',
-  切換組織與工作區: 'M4 8h16l-4-4M20 16H4l4 4',
 }
 export function groups(team: boolean, admin: boolean) {
   return {
@@ -117,7 +97,6 @@ export const Sidebar = defineComponent({
     function link(label: string, click: (event: MouseEvent) => void, small: boolean) {
       const trigger = label === '設定'
       const current = trigger ? p.groups.設定.includes(p.page) && !settingsOpen.value : p.page === label
-      const d = icons[label.replaceAll(' ', '') as keyof typeof icons]
       return h(
         'button',
         {
@@ -133,21 +112,7 @@ export const Sidebar = defineComponent({
           },
         },
         [
-          h(
-            'svg',
-            {
-              width: 20,
-              height: 20,
-              viewBox: '0 0 24 24',
-              fill: 'none',
-              stroke: 'currentColor',
-              'stroke-width': 1.7,
-              'stroke-linecap': 'round',
-              'stroke-linejoin': 'round',
-              'aria-hidden': true,
-            },
-            [h('path', { d })],
-          ),
+          icon(label.replaceAll(' ', '') as Icon, 20),
           !small && label,
         ],
       )

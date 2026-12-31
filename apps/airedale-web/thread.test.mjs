@@ -110,7 +110,7 @@ function mount(t, component, props) {
   return {
     text: () => all(root).map(el => el.text).join(''),
     node: tag => all(root).find(el => el.tag === tag),
-    click: text => all(root).find(el => el.tag === 'button' && el.text === text).props.onClick({ currentTarget: {} }),
+    click: text => all(root).find(el => el.tag === 'button' && (el.text || el.props['aria-label']) === text).props.onClick({ currentTarget: {} }),
   }
 }
 

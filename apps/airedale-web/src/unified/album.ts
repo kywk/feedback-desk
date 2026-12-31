@@ -2,6 +2,7 @@ import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, shallowRef, 
 import { observeAlbum } from '../album-visibility.ts'
 import { ApiError, id, readAll } from './api.ts'
 import { button } from './controls.ts'
+import { icon } from './icons.ts'
 import { album, type FileInfo } from './desk-data.ts'
 import type { PageContext } from './views.ts'
 import type { WorkspaceRequest } from './intake.ts'
@@ -160,7 +161,7 @@ export const Album = defineComponent({
           return h('button', {
             type: 'button', title: name, 'aria-label': name, onClick: (e: MouseEvent) => open(e, i),
           }, [
-            thumbs.value[f.attachmentId] ? h('img', { src: thumbs.value[f.attachmentId], alt: '' }) : '▤',
+            thumbs.value[f.attachmentId] ? h('img', { src: thumbs.value[f.attachmentId], alt: '' }) : icon('file'),
             !p.compact && h('span', { class: 'upload-name' }, name),
           ])
         }),

@@ -15,11 +15,16 @@ const failure = (text: string) => h('div', { role: 'alert', class: 'notice row' 
   button('重新整理頁面', () => location.reload())])
 const Failed = () => failure('無法載入頁面元件，請檢查連線後重新整理。')
 const states = { delay: 200, loadingComponent: Loading, errorComponent: Failed }
-const loadPages = () => import('./unified/views.ts')
-const loadEntry = () => import('./unified/intake.ts')
+// Shared components apply after the page styles and stay out of the login path.
+const styled = async <T>(page: Promise<T>) => {
+  const [module] = await Promise.all([page, page.then(() => import('@airedale/ui/dogstack.css'))])
+  return module
+}
+const loadPages = () => styled(import('./unified/views.ts'))
+const loadEntry = () => styled(import('./unified/intake.ts'))
 const PageContent = defineAsyncComponent({ ...states, loader: () => loadPages().then(m => m.PageContent) })
 const PublicEntry = defineAsyncComponent({ ...states, loader: () => loadEntry().then(m => m.PublicEntry) })
-const WorkspaceSetup = defineAsyncComponent({ ...states, loader: () => import('./unified/workspace.ts').then(m => m.WorkspaceSetup) })
+const WorkspaceSetup = defineAsyncComponent({ ...states, loader: () => styled(import('./unified/workspace.ts')).then(m => m.WorkspaceSetup) })
 
 // A page that cannot render, such as on an unexpected response, is replaced by
 // an alert while navigation keeps working. Only setup and render errors (Vue
@@ -358,7 +363,7 @@ const Shell = defineComponent({
         error.value && h('p', { role: 'alert', class: 'notice' }, error.value),
         orgs.value.length ? h('label', ['組織', select('組織', org.value,
           org.value ? organizations() : [{ value: '', label: '請選擇其他組織' }, ...organizations()], switchOrg)]) : h('p', '沒有可用的組織。'),
-        spaces.value.length ? h('section', { class: 'panel stack' },
+        spaces.value.length ? h('section', { class: 'ds-panel stack choices' },
           spaces.value.map(s => button(s.name + ' · ' + s.slug, () => enter(s.workspaceId))))
           : h('p', setup.value?.orgAdmin ? '尚無工作區，可在下方建立。' : '沒有可用的工作區，請聯絡管理者。'),
         setup.value && (setup.value.orgAdmin || setup.value.principal.platformAdmin) &&

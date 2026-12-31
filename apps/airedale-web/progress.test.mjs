@@ -3,8 +3,9 @@ import test from 'node:test'
 import { h } from 'vue'
 import { renderToString } from 'vue/server-renderer'
 import { acceptanceSender } from './src/unified/api.ts'
-import { nextStep, origins, publishedSummary, taskLabel, ticketProgress, timeline } from './src/unified/controls.ts'
+import { nextStep, origins, publishedSummary, taskState, ticketProgress, timeline } from './src/unified/controls.ts'
 
+const taskLabel = task => taskState(task).text
 const at = '2026-12-27T08:00:00Z'
 const ticket = {
   ticketId: crypto.randomUUID(), sourceKind: 'builtin', progress: 'manual', control: 'awaiting_human',

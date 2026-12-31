@@ -222,13 +222,13 @@ export const Identity = defineComponent({
 
     return () => !alive.value ? null : h('div', { class: 'stack narrow' }, [
       h('p', { role: 'status' }, busy.value ? '處理中…' : message.value),
-      secret.value ? h('section', { class: 'panel stack' }, [
+      secret.value ? h('section', { class: 'ds-panel stack' }, [
         h('h2', { tabindex: -1, onVnodeMounted: node => node.el?.focus?.() }, 'Token 只顯示這一次'),
         h('p', '請立即保存到安全位置，關閉後無法再次查看。'),
         h('code', { translate: 'no' }, secret.value),
         button('已保存並關閉', () => { secret.value = ''; run(load) }, true),
       ]) : h('div', { class: 'stack', inert: busy.value }, [
-        h('section', { class: 'panel stack' }, [
+        h('section', { class: 'ds-panel stack' }, [
           h('h2', service ? '服務 Token' : '個人 Token'),
           ...editor(),
           h('div', { class: 'row' }, [

@@ -1,12 +1,14 @@
 import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, reactive, ref, type PropType } from 'vue'
 import { useTicketPages } from '../ticket-pages.ts'
-import { columns, useBoard } from './board.ts'
+import { useBoard } from './board.ts'
 import { ApiError } from './api.ts'
 import { Album } from './album.ts'
-import { button, select, status, time } from './controls.ts'
-import { column, decisions, type Decision, initialFilters, tickets, type Filters, type Row } from './desk-data.ts'
+import { badge, button, mark, select, status } from './controls.ts'
+import { decisions, type Decision, initialFilters, tickets, type Filters, type Row } from './desk-data.ts'
 import { queues } from './routes.ts'
-import { Detail, sources, unread } from './detail.ts'
+import { Detail } from './detail.ts'
+import { iconButton } from './layout.ts'
+import { layoutSwitch, sources, ticketBoard, ticketCard, ticketList, ticketRow } from './ticket-view.ts'
 import type { PageContext } from './views.ts'
 import './desk.css'
 
@@ -99,13 +101,6 @@ export const Desk = defineComponent({
       pages.value.clear()
       load(pages.value.first)
     }
-    // Pointer shortcut for the whole row. The case button stays the only
-    // control for keyboards and assistive technology.
-    function openRow(ticketId: string, event: MouseEvent) {
-      const at = event.target as HTMLElement
-      if (busy.value || at.closest('button, select, a, input, dialog') || getSelection()?.toString()) return
-      open(ticketId, (event.currentTarget as HTMLElement).querySelector<HTMLElement>('[data-ticket]')!)
-    }
     function open(ticketId: string, from: HTMLElement) {
       movement.notice.value = ''
       trigger = from
@@ -154,47 +149,40 @@ export const Desk = defineComponent({
     onUnmounted(() => window.removeEventListener('keydown', escape))
 
     function toolbar() {
-      return h('form', { class: 'row filters', onSubmit(e: Event) { e.preventDefault(); search() } }, [
-        h('label', { class: 'grow' }, ['搜尋', h('input', { type: 'search', value: filters.keyword,
-          onInput: (e: Event) => { filters.keyword = (e.target as HTMLInputElement).value } })]),
-        h('label', ['來源', select('來源', filters.source, [{ value: '', label: '所有來源' },
-          ...Object.entries(sources).map(([value, label]) => ({ value, label }))],
-          v => { filters.source = v as Filters['source']; search() })]),
-        h('label', ['進度', select('進度', filters.progress, [{ value: '', label: '全部進度' },
-          ...progress.map(value => ({ value, label: status({ progress: value, control: 'active' }) }))],
-          v => { filters.progress = v as Filters['progress']; search() })]),
-        ctx.page === 'tickets' && h('label', ['重大、期限或優先度', select('重大、期限或優先度', filters.urgency, [
-          { value: '', label: '不限' }, { value: 'criticalOrOverdue', label: '重大（S1）或逾期' },
-          { value: 'overdue', label: '已逾期' }, 'P0', 'P1'],
-          v => { filters.urgency = v as Filters['urgency']; search() })]),
-        h('button', { type: 'button', 'aria-pressed': filters.unread, onClick() {
-          filters.unread = !filters.unread
-          search()
-        } }, '只看未讀'),
-        h('button', { class: 'primary' }, '查詢'), button('重新整理', search),
-        h('div', { class: 'segments', role: 'group', 'aria-label': '檢視方式' }, ['清單', '看板'].map((label, i) => h('button', {
-          type: 'button', 'aria-pressed': board.value === !!i, onClick: () => { board.value = !!i },
-        }, label))),
+      return h('form', { class: 'ds-toolbar', onSubmit(e: Event) { e.preventDefault(); search() } }, [
+        layoutSwitch(board.value, value => { board.value = value }),
+        h('div', { class: 'ds-toolbar-end' }, [
+          h('input', { type: 'search', 'aria-label': '搜尋', placeholder: '搜尋單號或標題', value: filters.keyword,
+            onInput: (e: Event) => { filters.keyword = (e.target as HTMLInputElement).value } }),
+          select('來源', filters.source, [{ value: '', label: '所有來源' },
+            ...Object.entries(sources).map(([value, label]) => ({ value, label }))],
+            v => { filters.source = v as Filters['source']; search() }),
+          select('進度', filters.progress, [{ value: '', label: '全部進度' },
+            ...progress.map(value => ({ value, label: status({ progress: value, control: 'active' }) }))],
+            v => { filters.progress = v as Filters['progress']; search() }),
+          ctx.page === 'tickets' && select('重大、期限或優先度', filters.urgency, [
+            { value: '', label: '不限急迫度' }, { value: 'criticalOrOverdue', label: '重大（S1）或逾期' },
+            { value: 'overdue', label: '已逾期' }, 'P0', 'P1'],
+            v => { filters.urgency = v as Filters['urgency']; search() }),
+          h('label', { class: 'ds-check' }, [h('input', { type: 'checkbox', checked: filters.unread, onChange(e: Event) {
+            filters.unread = (e.target as HTMLInputElement).checked
+            search()
+          } }), '只看未讀']),
+          iconButton('refresh', '重新整理', search),
+          h('button', { class: 'primary' }, '查詢'),
+        ]),
       ])
     }
-    function row(t: Row) {
-      const card = board.value ? movement.card(t, busy.value) : undefined
-      return h('article', { key: t.ticketId, class: 'ticket panel', ...card?.drag,
-        onClick: board.value ? undefined : (e: MouseEvent) => openRow(t.ticketId, e) }, [
-        h('div', [
-          h('button', { class: 'ticket-link', 'data-ticket': t.ticketId, disabled: busy.value,
-            onClick: (e: MouseEvent) => open(t.ticketId, e.currentTarget as HTMLElement) },
-          [t.unread && unread(), t.displayKey, h('strong', t.summary)]),
-          !!t.attachmentCount && h(Album, { ctx, ticketId: t.ticketId, compact: true, onDenied: revoked }),
-        ]),
-        h('span', { class: 'tag' }, status(t)),
-        h('span', sources[t.sourceKind]), h('small', time(t.updatedAt)), card?.control,
-      ])
+    const album = (t: Row) => !!t.attachmentCount && h(Album, { ctx, ticketId: t.ticketId, compact: true, onDenied: revoked })
+    const row = (t: Row) => ticketRow(t, { open: from => open(t.ticketId, from), disabled: busy.value, extra: album(t) })
+    function card(t: Row) {
+      const { drag, control } = movement.card(t, busy.value)
+      return ticketCard(t, { open: from => open(t.ticketId, from), disabled: busy.value, extra: album(t), attrs: drag, control })
     }
     function decision(d: Decision) {
-      return h('article', { class: 'panel stack decision', key: d.ticketId }, [
+      return h('article', { class: 'ds-panel stack decision', key: d.ticketId }, [
         h('div', { class: 'row' }, [
-          h('span', { class: 'tag' }, { todo: '追蹤', handover: '人工介入', review: '審查' }[d.kind]),
+          badge({ todo: mark('clock', '追蹤'), handover: mark('person', '人工介入', 'warning'), review: mark('review', '審查', 'accent') }[d.kind]),
           h('strong', d.reason),
         ]),
         h('button', { class: 'ticket-link', 'data-ticket': d.ticketId, disabled: busy.value,
@@ -216,11 +204,13 @@ export const Desk = defineComponent({
     }
     return () => h('div', { class: 'stack desk' }, [
       !ctx.ticketId && [
-        hasQueue && h('div', { class: 'row' }, [
+        hasQueue && h('div', { class: 'ds-toolbar' }, [
           ctx.page !== 'reviews' && button(queue.value
             ? ctx.page === 'todo' ? '篩選指派給我的工單' : '篩選等待接手的工單'
             : '返回決策佇列', toggleQueue, false, busy.value),
-          queue.value && button('重新整理', () => load(pending.first), false, busy.value),
+          queue.value && h('div', { class: 'ds-toolbar-end' }, [
+            iconButton('refresh', '重新整理', () => load(pending.first), busy.value),
+          ]),
         ]),
         !queue.value && h('fieldset', { disabled: busy.value }, [toolbar()]),
         movement.notice.value && h('div', { role: 'status', class: 'notice' }, movement.notice.value),
@@ -229,18 +219,10 @@ export const Desk = defineComponent({
         h('section', { ref: result, class: 'stack results', tabindex: -1, 'aria-label': '查詢結果', 'aria-busy': busy.value }, [
           pagination(true),
           busy.value && h('span', { role: 'status' }, '載入中…'),
-          !pages.value.rows.value.length ? !busy.value && !error.value && h('p', { class: 'panel' }, '本頁沒有符合條件的案件。')
+          !pages.value.rows.value.length ? !busy.value && !error.value && h('p', { class: 'ds-empty' }, '本頁沒有符合條件的案件。')
             : queue.value ? pending.rows.value.map(decision)
-            : board.value ? h('div', { class: 'board' }, columns.map((label, i) => {
-              const items = rows.value.filter(t => column(t) === i)
-              const target = movement.target(i, busy.value)
-              return h('section', { ...target, class: ['stack', target?.class] }, [
-                h('h2', [label, h('small', String(items.length))]), ...items.map(row),
-              ])
-            })) : h('div', { class: 'stack list' }, [
-              h('div', { class: 'ticket headings' }, ['案件', '狀態', '來源', '最後更新'].map(text => h('strong', text))),
-              ...rows.value.map(row),
-            ]),
+            : board.value ? ticketBoard(rows.value, card, i => movement.target(i, busy.value))
+            : ticketList(rows.value.map(row)),
           !!pages.value.rows.value.length && pagination(false),
         ]),
       ],

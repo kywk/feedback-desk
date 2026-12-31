@@ -31,7 +31,7 @@ export const Register = defineComponent({
       const grantId = grant?.grantId ?? manual.value.trim()
       const valid = /^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/.test(grantId) &&
         !p.used.includes(grantId) && (grant || !p.known.includes(grantId))
-      return h('section', { class: 'panel stack narrow' }, [
+      return h('section', { class: 'ds-panel stack narrow' }, [
         h('h2', '登記 AI 服務'),
         h('p', '選用組織已授權的服務，或輸入管理員提供的 Gateway 授權 ID。請勿輸入金鑰。'),
         grants.length > 0 && h('label', ['工作區授權', select('工作區授權', selected.value, [

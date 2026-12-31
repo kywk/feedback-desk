@@ -1,6 +1,6 @@
 import { h } from 'vue'
 import type { Schema } from './api.ts'
-import { origins } from './controls.ts'
+import { badge, mark, origins } from './controls.ts'
 
 const kinds = {
   defect: '疑似缺陷', operation: '操作問題', misunderstanding: '理解差異', feature: '需求變更',
@@ -11,14 +11,20 @@ const factors = {
   scope_and_checks: '範圍與檢查', verification: '驗證',
 }
 
+// Shared by the evidence, the summary bar and the tab, so they never disagree.
+export function riskWarning(analysis?: Schema['AnalysisAnalysis']) {
+  const risks = [analysis?.pm?.risk, analysis?.rd?.risk]
+  if (risks.includes('R4')) return mark('alert', '僅限分析與建議', 'danger')
+  if (risks.includes('R3')) return mark('alert', '需人工核准及獨立 AI 審查', 'danger')
+}
+
 export function evidence(ticket: Schema['TicketDetail'], analysis?: Schema['AnalysisAnalysis']) {
   const applied = analysis?.appliedClassification ?? ticket.appliedClassification
   const c = analysis?.suggestedClassification ?? ticket.classification
   const pm = analysis?.pm
   const rd = analysis?.rd
   const gaps = new Set([...analysis?.gaps ?? [], ...c?.gaps ?? [], ...pm?.missing ?? [], ...rd?.gaps ?? []])
-  const risks = [pm?.risk, rd?.risk]
-  const high = risks.includes('R3') || risks.includes('R4')
+  const warning = riskWarning(analysis)
   return [
     applied && h('div', [
       h('strong', '目前分級 · ' + applied.severity + ' · ' + applied.priority),
@@ -36,10 +42,10 @@ export function evidence(ticket: Schema['TicketDetail'], analysis?: Schema['Anal
       h('strong', '初判風險 ' + (pm?.risk ?? '資料未提供')),
       h('strong', '工程風險 ' + (rd?.risk ?? '資料未提供')),
     ]),
-    h('details', { open: high }, [
+    h('details', { open: !!warning }, [
       h('summary', '證據與缺口'),
       h('div', { class: 'stack' }, [
-        high && h('strong', risks.includes('R4') ? '⚠ 僅限分析與建議' : '⚠ 需人工核准及獨立 AI 審查'),
+        warning && badge(warning),
         pm && h('p', origins.ai_generated + ' · ' + pm.summary),
         pm?.evidenceRefs?.length ? pm.evidenceRefs.map(ref => h('p', '初判引用 · ' + ref)) : h('p', '尚無初判引用。'),
         rd && h('p', origins.ai_generated + ' · 技術評分 ' + rd.total + '/10 · ' + rd.summary),

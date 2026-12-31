@@ -50,7 +50,7 @@ function result(m: Metric) {
 
 function table(title: string, note: string, rows: [string, Metric][]) {
   if (!rows.length) return
-  return h('section', { class: 'panel metrics-group' }, [
+  return h('section', { class: 'ds-panel metrics-group' }, [
     h('h2', title), h('p', note),
     h('table', { 'aria-label': title }, [
       h('thead', h('tr', ['指標', '數值', '分子／分母', '覆蓋率'].map(label => h('th', { scope: 'col' }, label)))),
@@ -175,7 +175,7 @@ export const Metrics = defineComponent({
       if (signal.aborted) return null
       const data = report.value
       return h('div', { class: 'stack' }, [
-        h('section', { class: 'panel stack' }, [
+        h('section', { class: 'ds-panel stack' }, [
           h('h2', '統計期間（' + zone.value + '）'),
           h('form', { class: 'row filters', onSubmit(e: Event) { e.preventDefault(); void load() } }, [
             field('起點（含）', from), field('終點（不含）', until),

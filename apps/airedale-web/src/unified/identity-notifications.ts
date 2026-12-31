@@ -79,7 +79,7 @@ export function notifications(send: WorkspaceRequest, run: Run) {
 
   function render() {
     const sub = subscription.value, events = page.value
-    return h('section', { class: 'stack panel' }, [
+    return h('section', { class: 'ds-panel stack' }, [
       h('h2', '我的通知訂閱'),
       field('已核准並驗證的端點 ID', endpoint.value, v => { endpoint.value = v.trim().toLowerCase() }),
       button('建立訂閱', () => run(create), true, !uuid.test(endpoint.value)),

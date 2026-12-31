@@ -1,5 +1,5 @@
 import { h } from 'vue'
-import { button, select, origins, taskLabel } from '../unified/controls.ts'
+import { badge, button, mark, select, origins, taskState } from '../unified/controls.ts'
 import {
   canResume,
   claim,
@@ -19,7 +19,7 @@ export function simulation(s: Space, t: Case, notify: (text: string) => void, te
   const a = t.tasks[0]
   const running = a?.state === 'running'
   const valid = ready(s, t) && (!running || current(t) === t.executionVersion)
-  return h('section', { class: 'panel stack' }, [
+  return h('section', { class: 'ds-panel stack' }, [
     h('h2', '合成事件'),
     h('div', { class: 'row' }, [
       a?.state === 'queued' && button('Worker 領件', () => claim(s, t), true, !valid),
@@ -31,7 +31,7 @@ export function simulation(s: Space, t: Case, notify: (text: string) => void, te
       team && t.recovery && button('取得對帳收據', () => reconcile(t), true),
     ]),
     running && !valid && h('strong', '版本或權限已變更，請由工程師接手。'),
-    t.recovery && h('strong', '⚠ 待對帳 · 禁止重試與發布'),
+    t.recovery && badge(mark('question', '待對帳 · 禁止重試與發布', 'warning')),
     team &&
       a?.state === 'stopped' &&
       h('small', '停止收據 ' + a.stopReceiptId + ' · 釋放收據 ' + a.releaseReceiptId),
@@ -41,7 +41,7 @@ export function simulation(s: Space, t: Case, notify: (text: string) => void, te
 export function analysis(s: Space, t: Case) {
   const c = t.classification
   const stale = t.evaluated !== current(t)
-  return h('section', { class: 'panel stack' }, [
+  return h('section', { class: 'ds-panel stack' }, [
     h('h2', 'AI 分析'),
     h('span', s.ai ? '協作模式 · 可追問、提案，缺少程式寫入權' : 'AI 已停用 · 僅人工處理'),
     !c
@@ -57,7 +57,7 @@ export function analysis(s: Space, t: Case) {
             h('small', '分析員 A · 模擬模型 01 · 輸入版本 ' + t.evaluated),
           ]),
           stale || t.recovery || t.sourceState !== 'open'
-            ? h('strong', '⚠ 結果已過期，拒絕套用。請重讀最新輸入並重新分析。')
+            ? h('p', { class: 'notice' }, '結果已過期，拒絕套用。請重讀最新輸入並重新分析。')
             : h('label', [
                 '覆寫優先度',
                 select('優先度', t.priorityOverride ?? c.priority, ['P0', 'P1', 'P2', 'P3'], (v) => {
@@ -89,7 +89,7 @@ export function review(s: Space, t: Case, admin: boolean) {
     t.waitingFor = 'team'
     t.nextStep = value === '方案已核准' ? '等待獨立 AI 審查' : '由團隊修訂方案'
   }
-  return h('section', { class: 'panel stack' }, [
+  return h('section', { class: 'ds-panel stack' }, [
     h('h2', '人工審查'),
     h('div', { class: 'row' }, [
       t.sourceState === 'open' &&
@@ -115,14 +115,14 @@ export function review(s: Space, t: Case, admin: boolean) {
 
 export function monitor(t: Case) {
   const a = t.tasks[0]
-  return h('section', { class: 'panel stack' }, [
+  return h('section', { class: 'ds-panel stack' }, [
     h('h2', '任務監控'),
     t.tasks.length > 1 && '平行任務與歷次執行',
     h('span', '成本未知 · 無計費收據'),
     ...t.tasks.map((task) =>
       h('div', { class: 'row' }, [
         h('strong', task.taskId.slice(0, 8)),
-        taskLabel(task),
+        badge(taskState(task)),
         task.state === 'failed' && '測試環境無回應，尚無安全重派證明',
         'receiptId' in task && h('small', '收據 ' + task.receiptId),
         task.state === 'failed' && h('button', { disabled: true }, '重試'),

@@ -1,7 +1,7 @@
 import { defineComponent, h, onBeforeUnmount, ref, shallowRef, watch, type PropType, type VNodeChild } from 'vue'
 import { ApiError, id, type Schema, type Options } from './api.ts'
 import type { AdminContext } from './views.ts'
-import { button, time } from './controls.ts'
+import { badge, button, mark, time } from './controls.ts'
 import { list } from './sources-data.ts'
 import { actions, connectionForm, grantForm, kinds, modes, repositoryForm, repoModes } from './integration-forms.ts'
 import './integration.css'
@@ -20,14 +20,16 @@ type Editor = {
   options: Options
 }
 const connections = '/connections', grants = '/connection-grants', repositories = '/repositories'
-const health = { healthy: '✓ 正常', unknown: '○ 尚未確認', failed: '！探測失敗' }
+const health = {
+  healthy: mark('check', '正常', 'success'), unknown: mark('question', '尚未確認'), failed: mark('alert', '探測失敗', 'danger'),
+}
 const reasons = { timeout: '逾時', unauthorized: '驗證失敗', unavailable: '服務無法使用', denied: '拒絕存取' }
 const checks = { transport: '傳輸', identity: '身分', discover: '探索', invoke: '呼叫', read: '讀取',
   cancel: '取消', createSubproject: '建立子專案' }
 const results = { allowed: '允許', denied: '拒絕', unknown: '未知', unavailable: '無法使用' }
 function status(c: Summary) {
   return h('div', [
-    h('p', [c.enabled ? health[c.health] : 'Ⅱ 已停用', c.failureReason && ' · ' + reasons[c.failureReason],
+    h('p', [badge(c.enabled ? health[c.health] : mark('pause', '已停用')), c.failureReason && ' · ' + reasons[c.failureReason],
       c.checkedAt && ' · 最近探測 ' + time(c.checkedAt), c.lastSuccessAt && ' · 最近成功 ' + time(c.lastSuccessAt)]),
     c.checks && h('details', [h('summary', '能力檢查'),
       ...(Object.keys(checks) as (keyof typeof checks)[]).map(key => h('p', checks[key] + ' · ' + results[c.checks![key]]))]),
@@ -185,7 +187,7 @@ export const Integration = defineComponent({
       const { links, access, repos } = data.value!
       const org = p.ctx.page === 'system'
       return [
-        org && h('section', { class: 'panel stack' }, [
+        org && h('section', { class: 'ds-panel stack' }, [
           h('div', { class: 'row' }, [h('h2', '組織連線'), button('新增連線', () => connection('edit'), true)]),
           !links.length && h('p', '尚無共用或本工作區專用連線。'),
           ...links.map(c => h('article', { key: c.connectionId }, [
@@ -197,20 +199,20 @@ export const Integration = defineComponent({
             ]),
           ])),
         ]),
-        h('section', { class: 'panel stack' }, [
+        h('section', { class: 'ds-panel stack' }, [
           h('h2', '工作區授權 · ' + p.ctx.workspace.name),
           !access.length && h('p', '尚無授權，請由組織管理員設定。'),
           ...access.map(g => h('article', { key: g.grantId }, [grantSummary(g),
             org && !g.revokedAt && button('撤銷授權', () => revoke(g.grantId))])),
         ]),
-        !org && h('section', { class: 'panel stack' }, [
+        !org && h('section', { class: 'ds-panel stack' }, [
           h('div', { class: 'row' }, [h('h2', '程式庫與基底'), button('新增程式庫', () => repository(), true)]),
           !repos.length && h('p', '尚未設定程式庫。'),
           ...repos.map(r => h('article', { key: r.repositoryId }, [
             h('strong', r.config.name + ' · ' + repoModes[r.config.mode]),
             h('p', '基底分支 ' + r.config.baseBranch + ' · 規則版本 ' + r.ruleVersion),
             r.config.mode === 'remote' && !access.some(g => g.grantId === r.config.grantId && !g.revokedAt) &&
-              h('p', { class: 'notice' }, '！原授權已撤銷或無法取得，請更新授權或停用存取。'),
+              h('p', { class: 'notice' }, '原授權已撤銷或無法取得，請更新授權或停用存取。'),
             h('p', r.config.purpose), button('編輯基底與規則', () => repository(r.repositoryId)),
           ])),
         ]),
@@ -221,7 +223,7 @@ export const Integration = defineComponent({
       return h('div', { class: 'integration stack' }, [
         h('div', { role: 'status' }, busy.value ? '處理中…' : message.value),
         error.value && h('p', { role: 'alert', class: 'notice' }, error.value),
-        edit ? h('form', { class: 'panel stack narrow', inert: busy.value, autocomplete: 'off',
+        edit ? h('form', { class: 'ds-panel stack narrow', inert: busy.value, autocomplete: 'off',
           onSubmit(e: Event) { e.preventDefault(); save(edit) } }, [
           h('h2', { tabindex: -1, onVnodeMounted: v => v.el?.focus?.() }, edit.title), ...edit.render(),
           h('div', { class: 'row' }, [h('button', { type: 'submit', class: 'primary' }, edit.submit),

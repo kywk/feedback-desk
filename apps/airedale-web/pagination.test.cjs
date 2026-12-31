@@ -11,11 +11,11 @@ suite('分頁與撤權', async ({ login, tickets, page, button }) => {
   })
   assert.deepEqual(calls, [{ reportedByMe: 'true', progress: 'waiting_input', limit: '50' }])
   await button('看板').click()
-  assert.deepEqual(await page.locator('.board h2 small').allTextContents(), ['25', '0', '25', '0'])
+  assert.deepEqual(await page.locator('.ds-lane-count').allTextContents(), ['25', '0', '25', '0'])
   assert.equal(calls.length, 1)
   await page.getByLabel('搜尋').fill('A+B')
   await page.getByLabel('來源').selectOption('jira')
-  await button('只看未讀').click()
+  await page.getByLabel('只看未讀').check()
   await button('清單').click()
   failure = 503
   await button('下一頁').last().click()

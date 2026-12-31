@@ -21,7 +21,7 @@
   gap: 12px;
 }
 .monitor-list li > div:first-of-type {
-  color: #495c70;
+  color: var(--color-text-secondary);
 }
 .monitor-list button {
   min-height: 32px;

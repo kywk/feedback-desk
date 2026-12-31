@@ -183,7 +183,7 @@ function panel(ctx: PageContext, ticket: Ticket | undefined, denied: () => void,
   }
 
   function detail({ entry, match }: { entry: Entry; match: string }) {
-    return h('article', { class: 'panel stack' }, [
+    return h('article', { class: 'ds-panel stack' }, [
       h('h3', entry.title),
       h('p', states[entry.state] + ' · 版本 ' + entry.revision + ' · ' + entry.knowledgeId),
       h('p', { class: 'knowledge-body' }, entry.body),
@@ -219,7 +219,7 @@ function panel(ctx: PageContext, ticket: Ticket | undefined, denied: () => void,
       ...rows.value.map(item => button(item.title + ' · 版本 ' + item.revision, () => read(item.knowledgeId, item.revision))),
       next.value && button('下一頁', () => search(next.value)),
       selected.value && detail(selected.value),
-      developer && h('details', { class: 'panel narrow' }, [
+      developer && h('details', { class: 'ds-panel narrow' }, [
         h('summary', documents ? '提出文件與規格' : '提出問題知識'),
         h('div', { class: 'stack' }, [
           h('p', '僅填入獲准分享的內容。逾期結案不代表已驗證，提案須人工確認後才入庫。'),

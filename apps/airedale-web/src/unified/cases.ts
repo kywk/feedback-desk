@@ -1,7 +1,7 @@
 import { defineComponent, h, onBeforeUnmount, onMounted, ref, shallowRef, watch, type PropType } from 'vue'
 import type { operations } from '@airedale/airedale-client/unified'
 import { ApiError, id, type Schema } from './api.ts'
-import { button, field, status } from './controls.ts'
+import { badge, button, field, mark, status, ticketState } from './controls.ts'
 import { readTicket } from './desk-data.ts'
 import type { PageContext } from './views.ts'
 
@@ -155,7 +155,7 @@ export const Cases = defineComponent({
     }
     function picker(data: TicketPage) {
       const available = data.items.filter(t => active(t) && !selected.value.some(s => s.ticketId === t.ticketId))
-      return h('section', { class: 'panel stack narrow' }, [
+      return h('section', { class: 'ds-panel stack narrow' }, [
         h('h2', '選擇至少兩張處理中的原單'),
         ...available.map(t => button('加入 ' + t.displayKey + ' · ' + t.summary, () => selected.value.push(t))),
         !available.length && h('p', '本頁沒有其他可加入的原單。'),
@@ -163,7 +163,7 @@ export const Cases = defineComponent({
         button('回原單第一頁', () => choose()),
         h('strong', '待確認原單 · ' + selected.value.length),
         ...selected.value.map(t => h('div', { class: 'row', key: t.ticketId }, [
-          h('span', t.displayKey + ' · ' + t.summary), h('small', status(t)),
+          h('span', t.displayKey + ' · ' + t.summary), badge(ticketState(t)),
           button('移除 ' + t.displayKey, () => { selected.value = selected.value.filter(s => s.ticketId !== t.ticketId) }),
         ])),
         field('相同根因的判斷依據（請勿貼入受限對話）', reason.value, v => { reason.value = v }, true),
@@ -184,8 +184,8 @@ export const Cases = defineComponent({
           button('重新讀取', () => load()),
         ]),
         page.value?.items.length === 0 && h('p', '目前沒有可讀取的問題案例。'),
-        ...(page.value?.items ?? []).map(group => h('details', { class: 'panel', key: group.caseId }, [
-          h('summary', '✓ 已確認 · ' + group.ticketIds.length + ' 張可讀原單 · ' + group.caseId),
+        ...(page.value?.items ?? []).map(group => h('details', { class: 'ds-panel', key: group.caseId }, [
+          h('summary', [badge(mark('check', '已確認', 'success')), ' ' + group.ticketIds.length + ' 張可讀原單 · ' + group.caseId]),
           links(group),
         ])),
         page.value?.nextCursor && button('下一頁案例', () => load(page.value?.nextCursor)),
@@ -195,8 +195,8 @@ export const Cases = defineComponent({
 })
 
 const deliveryState = {
-  pushing: '▷ 推送中', pushed: '✓ 已推送', creating: '▷ 建立合併請求中',
-  open: '◇ 待合併', stopped: '■ 已停止',
+  pushing: mark('play', '推送中', 'info'), pushed: mark('check', '已推送', 'success'), creating: mark('play', '建立合併請求中', 'info'),
+  open: mark('clock', '待合併'), stopped: mark('stop', '已停止'),
 }
 
 function repairs(resolution: Resolution) {
@@ -204,7 +204,7 @@ function repairs(resolution: Resolution) {
     h('summary', '本單與共用修復交付 · ' + resolution.deliveries.length),
     h('p', '僅供核對修復內容。請回各原單驗證，不沿用其他單的驗收結果。'),
     ...resolution.deliveries.map(d => h('article', { key: d.planId + d.repositoryId }, [
-      h('strong', deliveryState[d.state] + ' · ' + d.branch),
+      h('div', { class: 'row' }, [badge(deliveryState[d.state]), h('strong', d.branch)]),
       h('p', '方案 ' + d.planId),
       h('p', '程式庫 ' + d.repositoryId),
       h('code', d.headCommit),
@@ -302,7 +302,7 @@ export const CaseLinks = defineComponent({
         button('重新核對關聯', read),
       ])
     }
-    return () => h('section', { class: 'panel stack', 'aria-busy': busy.value }, [
+    return () => h('section', { class: 'ds-panel stack', 'aria-busy': busy.value }, [
       h('h2', '問題案例'),
       h('p', guidance),
       busy.value && h('p', { role: 'status' }, '正在核對關聯…'),

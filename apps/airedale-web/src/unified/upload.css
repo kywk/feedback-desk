@@ -1,6 +1,6 @@
 .upload-picker {
   padding: 12px;
-  border: 1px dashed #8998a8;
+  border: 1px dashed var(--color-field);
   border-radius: 8px;
   overflow-wrap: anywhere;
 }

@@ -1,12 +1,15 @@
 import type { operations } from '@airedale/airedale-client/unified'
 import { id, type Schema } from './api.ts'
+import { mark, type State } from './controls.ts'
 
 type Audit = operations['readAudit']['responses'][200]['content']['application/json']['items'][number]
-export type Item = { title: string; detail: string[]; task?: { taskId: string; ticketId: string; state: Schema['TaskState']['state'] } }
+export type Item = { title: string; state?: State; detail: string[]; task?: { taskId: string; ticketId: string; state: Schema['TaskState']['state'] } }
 
 function label(names: Record<string, string>, key: string, fallback = '未知') {
   return Object.hasOwn(names, key) ? names[key] : fallback
 }
+const unknown = mark('question', '未知')
+const known = (names: Record<string, State>, key: string) => Object.hasOwn(names, key) ? names[key] : unknown
 
 const phases = {
   claimed: '已領件，等待執行證據', running: '執行中', stopping: '等待停止與回收',
@@ -38,9 +41,10 @@ const stage = (key: string) => label({
 
 export function taskItem(t: Schema['Task']): Item {
   const s = t.status
-  const title = label({
-    queued: '◷ 排隊中', running: '▶ 執行中', stopping: '◷ AI 停止中', stopped: '■ 已停止',
-    reconciling: '⚠ 待對帳', completed: '✓ 已完成', failed: '⚠ 失敗',
+  const state = known({
+    queued: mark('clock', '排隊中'), running: mark('play', '執行中', 'info'),
+    stopping: mark('pause', 'AI 停止中', 'warning'), stopped: mark('stop', '已停止'),
+    reconciling: mark('question', '待對帳', 'warning'), completed: mark('check', '已完成', 'success'), failed: mark('alert', '失敗', 'danger'),
   }, s.state)
   const detail = [`第 ${count(t.round)} 輪 · 第 ${count(t.attempt)} 次嘗試`, '任務 ' + id(t.taskId), '工單 ' + id(t.ticketId)]
   switch (s.state) {
@@ -51,7 +55,7 @@ export function taskItem(t: Schema['Task']): Item {
     case 'stopped': detail.push('停止收據 ' + id(s.stopReceiptId), '回收收據 ' + id(s.releaseReceiptId)); break
     case 'completed': case 'failed': detail.push('結果收據 ' + id(s.receiptId))
   }
-  return { title: title + ' · ' + stage(t.stage), detail, task: { taskId: t.taskId, ticketId: t.ticketId, state: s.state } }
+  return { title: stage(t.stage), state, detail, task: { taskId: t.taskId, ticketId: t.ticketId, state: s.state } }
 }
 
 export function eventItem(e: Schema['AgentEvent']): Item {
@@ -62,10 +66,11 @@ export function eventItem(e: Schema['AgentEvent']): Item {
 }
 
 export function jobItem(j: Schema['TicketJob']): Item {
-  return { title: label({
-    pending: '◷ 等待派送', leased: '已領件，執行狀態請查任務', completed: '✓ 已完成', failed: '⚠ 失敗',
-    cancelled: '已取消', reconciling: '⚠ 待對帳，禁止重試', quarantined: '已隔離',
-  }, j.state) + ' · ' + stage(j.stage), detail: [
+  return { title: stage(j.stage), state: known({
+    pending: mark('clock', '等待派送'), leased: mark('play', '已領件，執行狀態請查任務', 'info'),
+    completed: mark('check', '已完成', 'success'), failed: mark('alert', '失敗', 'danger'), cancelled: mark('stop', '已取消'),
+    reconciling: mark('question', '待對帳，禁止重試', 'warning'), quarantined: mark('lock', '已隔離', 'warning'),
+  }, j.state), detail: [
     '工作 ' + id(j.jobId), '可派送時間 ' + when(j.availableAt), '嘗試次數 ' + count(j.attempts),
   ] }
 }
@@ -78,8 +83,9 @@ export function receiptItem(r: Schema['OperationReceipt'], ticket: string): Item
   if (r.recovery) detail.push(label(phases, r.recovery.phase))
   if (r.state === 'pending' || r.state === 'reconciling' || r.recovery?.retryAllowed === false)
     detail.push('請查證原收據，禁止重試')
-  return { title: action(r.action) + ' · ' + label({
-    pending: '待確認', reconciling: '⚠ 待對帳', accepted: '已受理', recorded: '已記錄', failed: '⚠ 失敗',
+  return { title: action(r.action), state: known({
+    pending: mark('clock', '待確認'), reconciling: mark('question', '待對帳', 'warning'), accepted: mark('check', '已受理', 'success'),
+    recorded: mark('check', '已記錄', 'success'), failed: mark('alert', '失敗', 'danger'),
   }, r.state), detail }
 }
 
@@ -93,8 +99,11 @@ export function agentAuditItem(a: Schema['AgentAuditEntry']): Item {
     label({ recorded: '已記錄', failed: '失敗', denied: '已拒絕' }, a.outcome)] }
 }
 export function sourceItem(s: Schema['Source']): Item {
-  return { title: label({ builtin: '內建', jira: 'Jira', gitlab: 'GitLab' }, s.kind) + ' · ' +
-    label({ ready: '✓ 正常', degraded: '⚠ 部分異常', unavailable: '⚠ 無法使用', disabled: '已停用' }, s.health),
+  return { title: label({ builtin: '內建', jira: 'Jira', gitlab: 'GitLab' }, s.kind),
+    state: known({
+      ready: mark('check', '正常', 'success'), degraded: mark('alert', '部分異常', 'warning'),
+      unavailable: mark('alert', '無法使用', 'danger'), disabled: mark('pause', '已停用'),
+    }, s.health),
     detail: ['來源 ' + id(s.connectionId), '上次同步 ' + when(s.lastSyncAt)] }
 }
 export function meterItem(m: Schema['AgentMeter']): Item {

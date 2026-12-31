@@ -1,6 +1,7 @@
 import { defineComponent, h, ref, shallowRef, watch, type PropType } from 'vue'
 import { ApiError, type Schema } from './api.ts'
-import { button } from './controls.ts'
+import { badge, button } from './controls.ts'
+import { iconButton, tabList, tabPanel } from './layout.ts'
 import { list } from './sources-data.ts'
 import type { AdminContext } from './views.ts'
 import {
@@ -101,9 +102,9 @@ export const Monitor = defineComponent({
       void load(page === 'runs' ? '來源健康' : filter === 'attention' ? '失敗或停滯' : '全部任務')
     }, { immediate: true })
 
-    function row({ title, detail, task }: Item) {
+    function row({ title, state, detail, task }: Item) {
       return h('li', [
-        h('strong', title),
+        h('div', { class: 'row' }, [state && badge(state), h('strong', title)]),
         h('div', detail.map(text => h('div', text))),
         task && h('div', { class: 'row' }, [
           button('執行與收據', () => {
@@ -126,29 +127,29 @@ export const Monitor = defineComponent({
         return true
       })
       const trail = cursors.value
-      return h('section', { class: 'panel stack monitor' }, [
+      return h('section', { class: 'ds-panel stack monitor' }, [
         h('div', { class: 'row' }, [
           selection && button('返回任務', () => { selected.value = undefined; void load(previous) }),
           h('h2', current),
-          button('重新整理', () => load(current), false, busy.value),
+          iconButton('refresh', '重新整理', () => load(current), busy.value),
         ]),
         selection && h('p', current === '執行事件' ? '任務 ' + selection.taskId : '工單 ' + selection.ticketId + ' · 包含同單其他任務'),
-        h('div', { class: 'row', role: 'group', 'aria-label': '監控項目' }, options.map(key =>
-          h('button', { type: 'button', 'aria-pressed': current === key, onClick: () => {
-            if (current === key) return
-            if (!selection && p.ctx.page === 'tasks' && !error.value && !busy.value) tab.value = key
-            else void load(key)
-          } }, key))),
-        current === '失敗或停滯' && h('p', '列出失敗、停止中與待對帳任務。待對帳時請先核對原收據，禁止重試。'),
-        current === 'AI 用量' && p.ctx.allowed.has('metrics') && h('div', [
-          button('查看成本覆蓋率', () => p.ctx.go('metrics', 'usage')),
-        ]),
-        error.value ? h('p', { role: 'alert' }, error.value) : h('div', { role: 'status' },
-          busy.value ? '讀取中…' : visible.length ? `本頁 ${visible.length} 筆` : '目前沒有可見紀錄。'),
-        visible.length > 0 && h('ul', { class: 'monitor-list' }, visible.map(row)),
-        !busy.value && (trail.length > 1 || next.value) && h('div', { class: 'row' }, [
-          button('上一頁', () => load(current, trail.slice(0, -1)), false, trail.length <= 1),
-          button('下一頁', () => load(current, [...trail, next.value]), false, !next.value),
+        tabList<Tab>('monitor', '監控項目', options.map(key => ({ key, label: key })), current, key => {
+          if (!selection && p.ctx.page === 'tasks' && !error.value && !busy.value) tab.value = key
+          else void load(key)
+        }),
+        tabPanel('monitor', current, [
+          current === '失敗或停滯' && h('p', '列出失敗、停止中與待對帳任務。待對帳時請先核對原收據，禁止重試。'),
+          current === 'AI 用量' && p.ctx.allowed.has('metrics') && h('div', [
+            button('查看成本覆蓋率', () => p.ctx.go('metrics', 'usage')),
+          ]),
+          error.value ? h('p', { role: 'alert' }, error.value) : h('div', { role: 'status' },
+            busy.value ? '讀取中…' : visible.length ? `本頁 ${visible.length} 筆` : '目前沒有可見紀錄。'),
+          visible.length > 0 && h('ul', { class: 'monitor-list' }, visible.map(row)),
+          !busy.value && (trail.length > 1 || next.value) && h('div', { class: 'row' }, [
+            button('上一頁', () => load(current, trail.slice(0, -1)), false, trail.length <= 1),
+            button('下一頁', () => load(current, [...trail, next.value]), false, !next.value),
+          ]),
         ]),
       ])
     }

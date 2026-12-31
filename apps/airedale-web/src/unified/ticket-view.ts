@@ -1,0 +1,74 @@
+import { h, type VNodeChild } from 'vue'
+import { badge, ticketState, time } from './controls.ts'
+import { column, type Row } from './desk-data.ts'
+import { iconButton, viewSwitch } from './layout.ts'
+
+export const sources = { builtin: '內建', jira: 'Jira', gitlab: 'GitLab' }
+export const columns = ['待處理', '處理中', '等待回覆', '已完成']
+const inks = [undefined, 'blue', 'amber', 'green']
+export const unread = () => h('span', { role: 'img', 'aria-label': '未讀', class: 'unread' })
+
+export const layoutSwitch = (board: boolean, change: (board: boolean) => void) => viewSwitch('檢視方式', [
+  { key: 'list', label: '清單', icon: 'list' }, { key: 'board', label: '看板', icon: 'board' },
+], board ? 'board' : 'list', key => change(key === 'board'))
+
+type Options = {
+  open: (from: HTMLElement) => void
+  disabled?: boolean
+  // Shown after the source, such as an attachment count.
+  note?: string
+  extra?: VNodeChild
+}
+export type CardOptions = Options & { attrs?: Record<string, unknown>; control?: VNodeChild }
+const from = (e: MouseEvent) => e.currentTarget as HTMLElement
+const source = (t: Row, note?: string) => sources[t.sourceKind] + (note ? ' · ' + note : '')
+const stamp = (t: Row) => h('time', { datetime: t.updatedAt }, time(t.updatedAt))
+
+// List and board share data, not markup. A row is scanned across, a card read down.
+export function ticketRow(t: Row, { open, disabled, note, extra }: Options) {
+  return h('article', { key: t.ticketId, class: 'ticket', onClick(e: MouseEvent) {
+    // Pointer shortcut for the whole row. The case button stays the only
+    // control for keyboards and assistive technology.
+    const at = e.target as HTMLElement
+    if (disabled || at.closest('button, select, a, input, dialog') || getSelection()?.toString()) return
+    open(from(e).querySelector<HTMLElement>('[data-ticket]')!)
+  } }, [
+    h('div', [
+      h('button', { type: 'button', class: 'ticket-link', 'data-ticket': t.ticketId, disabled, onClick: (e: MouseEvent) => open(from(e)) },
+        [h('span', { class: 'ticket-key' }, [t.unread && unread(), t.displayKey]), h('strong', t.summary)]),
+      extra,
+    ]),
+    h('div', [badge(ticketState(t))]), h('span', source(t, note)), stamp(t),
+  ])
+}
+export const ticketList = (rows: VNodeChild[]) => h('div', { class: 'ds-panel list' }, [
+  h('div', { class: 'ticket headings' }, ['案件', '狀態', '來源', '最後更新'].map(text => h('strong', text))), ...rows,
+])
+
+export function ticketCard(t: Row, { open, disabled, note, extra, attrs, control }: CardOptions) {
+  return h('li', { key: t.ticketId, class: 'ds-card', ...attrs }, [
+    h('div', { class: 'ds-card-top' }, [
+      h('span', { class: 'ds-card-key' }, [t.unread && unread(), t.displayKey]),
+      h('div', { class: 'ds-card-actions' }, [
+        iconButton('more', '開啟 ' + t.displayKey + ' 詳情', e => open(from(e)), disabled, 'ds-icon-button'),
+      ]),
+    ]),
+    h('button', { type: 'button', class: 'ds-card-title', 'data-ticket': t.ticketId, disabled, onClick: (e: MouseEvent) => open(from(e)) }, t.summary),
+    h('p', { class: 'ds-card-note' }, [h('span', source(t, note))]),
+    extra,
+    h('footer', { class: 'ds-card-meta' }, [
+      h('div', { class: 'ds-card-status' }, [badge(ticketState(t))]), control, stamp(t),
+    ]),
+  ])
+}
+export function ticketBoard<T extends Row>(rows: T[], card: (row: T) => VNodeChild, lane?: (index: number) => Record<string, unknown> | undefined) {
+  return h('div', { class: 'ds-board' }, columns.map((label, i) => {
+    const items = rows.filter(row => column(row) === i)
+    return h('section', { class: 'ds-lane', 'data-ink': inks[i], 'aria-label': label, ...lane?.(i) }, [
+      h('header', { class: 'ds-lane-head' }, [h('div', { class: 'ds-lane-title' }, [
+        h('h2', label), h('span', { class: 'ds-lane-count' }, String(items.length)),
+      ])]),
+      items.length ? h('ul', { class: 'ds-cards' }, items.map(card)) : h('p', { class: 'ds-empty' }, '沒有案件'),
+    ])
+  }))
+}

@@ -32,11 +32,11 @@ suite('V27 看板移動', async ({ login, tickets, page, button, width }) => {
   const drawer = page.getByRole('dialog', { name: '確認移動 QA-0' })
   const confirm = button('確認移動')
   const focus = page.locator('[data-ticket="' + row.ticketId + '"]:focus')
-  assert.equal(await page.locator('.board select').count(), 1)
-  assert.equal(await page.locator('.board [draggable=true]').count(), 1)
+  assert.equal(await page.locator('.ds-board select').count(), 1)
+  assert.equal(await page.locator('.ds-board [draggable=true]').count(), 1)
   await button('來源對帳').waitFor()
   if (width === 1280) {
-    await page.locator('.board [draggable=true]').dragTo(page.getByRole('heading', { name: /處理中/ }))
+    await page.locator('.ds-board [draggable=true]').dragTo(page.getByRole('heading', { name: /處理中/ }))
   } else {
     await move.selectOption('takeover')
   }
@@ -49,7 +49,7 @@ suite('V27 看板移動', async ({ login, tickets, page, button, width }) => {
   await page.keyboard.press(macWebKit ? 'Alt+Tab' : 'Tab')
   assert.equal(await confirm.evaluate(el => el === document.activeElement), true)
   await page.keyboard.press('Escape')
-  await page.locator('.board select:focus').waitFor()
+  await page.locator('.ds-board select:focus').waitFor()
   assert.equal(reads, 0)
 
   async function submit(action) {
@@ -73,7 +73,7 @@ suite('V27 看板移動', async ({ login, tickets, page, button, width }) => {
   await page.keyboard.press('Enter')
   await focus.waitFor()
   assert.deepEqual(writes[0].body, { action: 'request_confirmation', body: '公開解答內容' })
-  assert.deepEqual(await page.locator('.board h2 small').allTextContents(), ['1', '0', '2', '0'])
+  assert.deepEqual(await page.locator('.ds-lane-count').allTextContents(), ['1', '0', '2', '0'])
   failure = 412
   await submit('takeover')
   await page.getByText(/案件或權限已變更/).waitFor()
@@ -94,8 +94,8 @@ suite('V27 唯讀身分', async ({ login, tickets, page, button, workspace, widt
   tickets[0].allowedActions = ['close']
   await login(reports ? 'reports' : 'tickets', () => ({ json: { items: [tickets[0]] } }))
   await button('看板').click()
-  await page.locator('.board .ticket').waitFor()
-  assert.equal(await page.locator('.board select, .board [draggable=true]').count(), 0)
+  await page.locator('.ds-card').waitFor()
+  assert.equal(await page.locator('.ds-board select, .ds-board [draggable=true]').count(), 0)
 })
 
 suite('V27 重開後重讀失敗不留舊卡', async ({ login, tickets, page, button, width }) => {
@@ -128,8 +128,8 @@ suite('看板搜尋取得焦點後仍可操作', async ({ login, tickets, page, 
   await page.waitForTimeout(400)
   const wait = await page.evaluate(() => {
     const start = performance.now()
-    document.querySelector('.board').style.width = '90%'
-    document.querySelector('.board').getBoundingClientRect()
+    document.querySelector('.ds-board').style.width = '90%'
+    document.querySelector('.ds-board').getBoundingClientRect()
     return performance.now() - start
   })
   assert(wait < 1000, wait + ' ms')

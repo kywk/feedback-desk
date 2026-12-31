@@ -4,10 +4,11 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./style.css": "./src/style.css"
+    "./style.css": "./src/style.css",
+    "./dogstack.css": "./src/dogstack.css"
   },
   "scripts": {
-    "build": "tsc && cp src/style.css dist/style.css",
+    "build": "tsc && cp src/style.css src/dogstack.css dist/",
     "typecheck": "tsc --noEmit"
   },
   "peerDependencies": {

@@ -1,38 +1,75 @@
 .desk fieldset {
+  min-width: 0;
   border: 0;
   padding: 0;
   margin: 0;
 }
-.desk .filters .grow { flex-basis: 168px }
-.desk .ticket {
-  grid-template-columns: 1fr 180px 16% 156px;
-  gap: 8px;
-  padding: 12px 16px;
+/* Fixed widths keep the row still when a choice changes. */
+.ds-toolbar div.ds-toolbar-end select { width: 132px }
+.ds-toolbar div.ds-toolbar-end :is(input, select) { border-color: var(--color-control) }
+.ds-toolbar div.ds-toolbar-end .icon-button { width: 36px }
+.pager { justify-content: flex-end }
+.pager .page-summary { color: var(--color-text-secondary); font-size: 13px; font-weight: 400 }
+
+.ds-panel.list { padding: 0 }
+.ds-panel:not(.list) .ticket { padding-inline: 0 }
+.ticket {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 148px minmax(96px, 20%) 136px;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 12px 20px;
 }
-.desk .list { gap: 8px }
-.desk .headings { border: 0; padding-block: 0 }
+.ticket:not(.headings) { cursor: pointer }
+.ticket:not(.headings):hover { background: var(--ds-hover) }
+.ticket + .ticket { border-top: 1px solid var(--color-border) }
+.list .ticket:last-child { border-radius: 0 0 11px 11px }
+.ticket.headings { padding-block: 10px; color: var(--color-text-secondary); font-size: 13px }
+.ticket.headings strong { font-weight: 600 }
+.ticket > span, .ticket time { color: var(--color-text-secondary); font-size: 13px }
+.ticket time { font-variant-numeric: tabular-nums }
 .ticket-link {
   display: block;
-  text-align: left;
-  color: var(--color-brand-hover);
+  width: 100%;
+  min-height: 0;
+  padding: 0;
   border: 0;
-  padding: 4px;
+  background: none;
+  text-align: start;
 }
+.ticket-link:hover:not(:disabled) { background: none }
+.ticket-link:hover:not(:disabled) strong { color: var(--color-brand-primary) }
 .ticket-link strong {
   display: block;
   color: var(--color-text-primary);
-  font-size: 16px;
+  font-size: 15px;
 }
-.unread { color: #175bb8 }
-.desk .board { grid-template-columns: repeat(4, minmax(0, 1fr)) }
-.desk .board .ticket { grid-template-columns: 1fr }
-.desk .board h2 {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  border-bottom: 2px solid var(--color-brand-primary);
-  padding: 8px;
+.ticket-key { color: var(--color-text-secondary); font: 12px/1.5 var(--ds-mono) }
+.unread {
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: #175bb8;
+  vertical-align: 1px;
 }
+.ds-card-key .unread { margin: 0 }
+/* Moving a card stays a named menu. It reads as a quiet action until used. */
+.ds-card-meta .card-control {
+  width: auto;
+  min-height: 28px;
+  padding: 2px 8px;
+  border-color: transparent;
+  background-color: var(--ds-hover);
+  color: var(--ds-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+.ds-card-meta select.card-control { width: 96px }
+.ds-card .attachments { margin-top: 8px }
+
 .attachments { min-height: 40px }
 .attachments button {
   display: inline-flex;
@@ -43,7 +80,8 @@
   justify-content: center;
   padding: 2px;
 }
-.attachments img { width: 34px; height: 34px; object-fit: cover }
+.attachments img { width: 34px; height: 34px; object-fit: cover; border-radius: 5px }
+.attachments .preview-file button { padding-inline: 12px }
 .preview-file { width: min(92vw, 840px) }
 .preview-file :is(img, video) {
   display: block;
@@ -63,35 +101,22 @@ dialog.floating {
   width: min(430px, 92vw);
   margin: auto 2vw 3dvh auto;
 }
-.floating .split { grid-template-columns: 1fr }
-.detail-head {
-  background: var(--color-brand-subtle);
-  border-left: 4px solid var(--color-brand-primary);
-  padding: 16px;
-  gap: 8px;
-}
-.progress { align-self: start }
-.progress summary { font-size: 18px }
-@media (width < 68rem) {
-  .progress { grid-row: 1 }
-}
+.floating .ds-detail.ds-detail { grid-template-columns: minmax(0, 1fr) }
+.detail-head { gap: 8px }
+.progress.progress > * + * { margin-top: 12px }
+.progress summary { font-size: 15px; padding-block: 0 }
 .floating .progress { grid-row: 1 }
-@media (max-width: 960px) {
-  .desk .headings { display: none }
-  .desk .ticket, .desk .board { grid-template-columns: repeat(2, minmax(0, 1fr)) }
-}
-@media (max-width: 620px) {
-  .desk .ticket, .desk .board { grid-template-columns: 1fr }
-  .desk .filters .grow, .pager .grow { flex-basis: 100% }
-}
 .next-step {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 4px 16px;
-  background: white;
-  border-bottom: 1px solid var(--color-border);
-  padding: 12px 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  padding: 10px 16px;
 }
+.tab-alert { display: inline-flex; color: var(--ds-danger) }
 @media (min-height: 600px) {
   .next-step {
     position: sticky;
@@ -99,12 +124,6 @@ dialog.floating {
     z-index: 1;
   }
   .ticket-detail :is(button, summary) { scroll-margin-block-start: 112px }
-}
-.desk .board .ticket[draggable="true"] { cursor: grab }
-.board .drop-target {
-  outline: 2px dashed var(--color-brand-primary);
-  outline-offset: 2px;
-  background: var(--color-brand-subtle);
 }
 .board-move {
   margin: 0 0 0 auto;
@@ -118,9 +137,15 @@ dialog.floating {
   overscroll-behavior: contain;
 }
 .board-move textarea { min-height: 120px }
-.desk .decision { gap: 8px; overflow-wrap: anywhere }
-.decision .ticket-link { align-self: start; max-width: 100%; white-space: normal }
-.decision p { margin: 0; white-space: pre-wrap }
-.list .ticket:not(.headings) { cursor: pointer }
-.list .ticket:hover:not(.headings) { border-color: var(--color-brand-primary) }
+.decision { gap: 8px; overflow-wrap: anywhere }
 .ticket-detail .stack > div:empty { display: none }
+@media (max-width: 960px) {
+  .progress { grid-row: 1 }
+  .ticket.headings { display: none }
+  .ticket { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 16px }
+  .ticket > div:first-child { grid-column: 1 / -1 }
+  .ticket > div:nth-child(2) { grid-column: 1 / -1 }
+}
+@media (pointer: coarse) {
+  .ds-card-meta .card-control { min-height: 44px }
+}

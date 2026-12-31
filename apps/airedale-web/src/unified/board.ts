@@ -2,9 +2,9 @@ import { h, nextTick, ref, shallowRef } from 'vue'
 import { ApiError, id, type Schema } from './api.ts'
 import { button } from './controls.ts'
 import { column, readTicket, type Row } from './desk-data.ts'
+import { columns } from './ticket-view.ts'
 import type { PageContext } from './views.ts'
 
-export const columns = ['待處理', '處理中', '等待回覆', '已完成']
 const labels = {
   takeover: '由我接手並停止 AI 處理',
   request_confirmation: '公開回覆並請報案人驗收',
@@ -121,7 +121,7 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
 
   function card(row: Row, busy: boolean) {
     if (canReconcile(ctx, row)) return { control: h('button', {
-      type: 'button', disabled: busy || sending.value,
+      type: 'button', class: 'card-control', disabled: busy || sending.value,
       onClick: (e: MouseEvent) => propose(row, { action: 'reconcile', to: column(row) }, e.currentTarget as HTMLElement),
     }, '來源對帳') }
     const choices = moves(ctx, row)
@@ -129,6 +129,7 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
     return {
       drag: {
         draggable: !busy,
+        'data-dragging': dragged.value === row || undefined,
         onDragstart(e: DragEvent) {
           if (busy || !e.dataTransfer || e.target !== e.currentTarget) return
           e.dataTransfer.setData('application/x-airedale-ticket', 'move')
@@ -138,7 +139,7 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
         },
         onDragend() { dragged.value = undefined },
       },
-      control: h('select', { disabled: busy, 'aria-label': '移動 ' + row.displayKey, onChange(e: Event) {
+      control: h('select', { class: 'card-control', disabled: busy, 'aria-label': '移動 ' + row.displayKey, onChange(e: Event) {
         const el = e.currentTarget as HTMLSelectElement
         const move = choices.find(m => m.action === el.value)
         el.value = ''
@@ -154,7 +155,7 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
     const move = moves(ctx, row).find(m => m.to === to)
     if (!move) return
     return {
-      class: 'drop-target',
+      'data-drop': '',
       onDragover: (e: DragEvent) => e.preventDefault(),
       onDrop(e: DragEvent) {
         e.preventDefault()
@@ -176,7 +177,7 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
       h('div', { class: 'stack' }, [
         h('h2', { id: 'move-title' }, (action === 'reconcile' ? '確認來源對帳' : confirmLabel) + ' ' + row.displayKey),
         h('strong', row.summary),
-        !local && action !== 'reconcile' && h('div', columns[column(row)] + ' → ' + columns[to]),
+        !local && action !== 'reconcile' && h('div', '從「' + columns[column(row)] + '」移至「' + columns[to] + '」'),
         h('p', local ? '接手後停止本機 AI，在途任務可能仍在停止中。原單狀態不變，請至來源系統處理與結案。' : labels[action]),
         reply && h('label', ['公開解答（必填）', h('textarea', { required: true, autofocus: true,
           disabled: sending.value, value: answer.value,

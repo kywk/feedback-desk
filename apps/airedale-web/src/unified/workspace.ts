@@ -122,7 +122,7 @@ const Editor = defineComponent({
 
     function form(title: string, fields: VNodeChild[], action: (data: FormData) => Promise<void>) {
       const version = revision.value
-      const node = h('form', { key: title + version, class: 'panel stack', async onSubmit(e: Event) {
+      const node = h('form', { key: title + version, class: 'ds-panel stack', async onSubmit(e: Event) {
         e.preventDefault()
         if (signal.aborted || busy.value || !ready.value || version !== revision.value) return
         busy.value = true
@@ -169,7 +169,7 @@ const Editor = defineComponent({
 
     function current(w: Space) {
       return [
-        h('section', { class: 'panel stack' }, [
+        h('section', { class: 'ds-panel stack' }, [
           h('h2', w.name), h('p', '待確認項目　' + (w.missing.map(k => gaps[k]).join('、') || '無')),
           h('p', '自動初判' + (w.autoTriage ? '已開啟' : '已停用') + '，預設產品　' + (w.defaultProductId || '未設定')),
           w.publicReporting && w.defaultProductId && uuid.test(w.defaultProductId)

@@ -1,9 +1,3 @@
-body {
-  background: #f4f7f7;
-  color: #173336;
-  font: 1rem/1.6 system-ui, sans-serif;
-}
-
 :root {
   --color-surface: #fff;
   --color-background: #f5f7fa;
@@ -20,6 +14,13 @@ body {
   --spacing-unit: 4px;
   --font-size-body: 14px;
   --font-sans: Inter, "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui, sans-serif;
+}
+
+body {
+  margin: 0;
+  background: var(--color-background);
+  color: var(--color-text-primary);
+  font: var(--font-size-body)/1.55 var(--font-sans);
 }
 
 .login-shell {

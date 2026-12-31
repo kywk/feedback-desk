@@ -25,6 +25,7 @@ async function mount(t, request, options = {}) {
   const root = node(), events = [], calls = [], controller = new AbortController()
   const renderer = createRenderer({
     createElement: tag => ({ ...node(), tag }), createText: node, createComment: node,
+    setText(el, text) { el.text = text },
     setElementText(el, text) { el.text = text },
     patchProp(el, key, _, value) { el[key] = value },
     insert(el, parent, anchor) {
@@ -50,7 +51,7 @@ async function mount(t, request, options = {}) {
   const all = (el = root) => [el, ...el.children.flatMap(all)]
   const text = () => all().map(el => el.text).join(' ')
   async function click(label) {
-    const el = all().find(el => el.tag === 'button' && el.text === label)
+    const el = all().find(el => el.tag === 'button' && (el.text || el['aria-label']) === label)
     assert.ok(el && !el.disabled, label)
     el.onClick()
     await settle()

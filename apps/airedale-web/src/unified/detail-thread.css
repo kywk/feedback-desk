@@ -1,12 +1,6 @@
-.thread-section article {
-  border-block-start: 1px solid var(--color-border);
-  padding-block-start: 12px;
-  gap: 8px;
-}
-.thread-section.private {
-  border-inline-start: 4px solid var(--color-brand-primary);
-  background: var(--color-brand-subtle);
-}
+.thread-section article { gap: 8px }
+.thread-section.private { background: var(--color-brand-subtle) }
+.thread-section h2 { display: flex; align-items: center; gap: 8px }
 .thread-editor {
   width: min(92vw, 600px);
   max-height: 90dvh;

@@ -8,7 +8,7 @@
 .sources-line small {
   display: block;
   font-size: 14px;
-  color: #495c70;
+  color: var(--color-text-secondary);
 }
 .sources-form details > summary {
   cursor: pointer;

@@ -2,6 +2,7 @@ import { defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowR
 import { ApiError, id, uuid, type Schema } from './api.ts'
 import type { WorkspaceRequest } from './intake.ts'
 import { button, field, origins, time } from './controls.ts'
+import { icon } from './icons.ts'
 import { commentStatus, postExternal, draftBlocked, privateRows, permitted, prepare, type Command } from './thread-data.ts'
 import { uploadFiles } from './upload.ts'
 import { UploadPicker } from './upload-picker.ts'
@@ -276,8 +277,8 @@ export const Thread = defineComponent({
       const items = [...new Map(visible.map(m => [m.commentId, m])).values()]
       const internal = visibility === 'internal'
       const waiting = !internal && ticket.progress === 'waiting_input' && can({ kind: 'supplement' })
-      return h('section', { class: ['panel stack thread-section', { private: internal }] }, [
-        h('h2', internal ? '內部討論' : '公開對話'),
+      return h('section', { class: ['ds-panel stack thread-section', { private: internal }] }, [
+        h('h2', internal ? [icon('lock'), '內部討論'] : '公開對話'),
         ...items.map(m => h('article', { class: 'stack', key: m.commentId }, [
           h('div', [h('strong', m.authorName), h('small', ' · ' + origins[m.origin] + ' · ' + time(m.occurredAt))]),
           h('p', m.body),
@@ -296,15 +297,15 @@ export const Thread = defineComponent({
 
     return () => hidden.value ? null : [
       conversation('public'),
-      external && operation.value && h('section', { class: 'panel stack' }, [
+      external && operation.value && h('section', { class: 'ds-panel stack' }, [
         h('p', { role: 'status' }, status.value),
         h('small', '留言操作編號 · ' + operation.value),
         button('查詢留言結果', () => observe(), false, busy.value),
         p.developer && reconciling.value && button('留言對帳', () => observe(true), false, busy.value),
       ]),
       !external && team && conversation('internal'),
-      !p.pending && team && ticket.sourceKind === 'builtin' && h('section', { class: 'panel stack thread-section private' }, [
-        h('h2', '團隊草稿'), h('small', '僅團隊可見，發布後內容及附件將公開。'),
+      !p.pending && team && ticket.sourceKind === 'builtin' && h('section', { class: 'ds-panel stack thread-section private' }, [
+        h('h2', [icon('lock'), '團隊草稿']), h('small', '僅團隊可見，發布後內容及附件將公開。'),
         draftError.value && h('p', { role: 'alert' }, draftError.value),
         ...saved.value.map(draft => h('article', { key: draft.draftId, class: 'stack' }, [
           h('div', [h('strong', draft.authorName), h('small', ' · ' + origins[draft.origin] + ' · ' + time(draft.occurredAt))]),
@@ -316,14 +317,14 @@ export const Thread = defineComponent({
         ])),
         action({ kind: 'draft' }, '新增草稿'),
       ]),
-      team && notes.value.length > 0 && h('section', { class: 'panel stack thread-section private' }, [
-        h('h2', '內部交接紀錄'),
+      team && notes.value.length > 0 && h('section', { class: 'ds-panel stack thread-section private' }, [
+        h('h2', [icon('lock'), '內部交接紀錄']),
         ...notes.value.map(note => h('article', { key: note.handoffId }, [
           h('strong', note.authorName + ' · ' + time(note.occurredAt)), h('p', note.body),
           note.assigneeId && h('small', '交接給 ' + note.assigneeId),
         ])),
       ]),
-      team && controls.some(kind => can({ kind })) && h('section', { class: 'panel stack thread-section' }, [
+      team && controls.some(kind => can({ kind })) && h('section', { class: 'ds-panel stack thread-section' }, [
         h('h2', '人工處理'), h('div', { class: 'row' }, controls.map(kind => action({ kind }))),
       ]),
       command.value && editor(command.value),

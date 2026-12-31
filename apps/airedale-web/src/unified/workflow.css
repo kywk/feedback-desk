@@ -1,0 +1,52 @@
+.workflow fieldset {
+  min-inline-size: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.workflow.wf-full {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.wf-layout, .wf-diff, .wf-map {
+  display: flex;
+  gap: 16px;
+}
+.wf-list { flex: 0 1 180px }
+.wf-diagram, .wf-diff pre { flex: 1 1 240px }
+.wf-properties { flex: 1 1 360px }
+.wf-map {
+  gap: 0;
+  overflow: auto;
+  max-height: 72vh;
+  padding: 8px;
+}
+.wf-map > svg { flex: none; max-width: none }
+.wf-map > div { min-width: 148px; flex: 1 }
+.wf-node {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 4px;
+  height: 124px;
+  overflow: auto;
+  padding: 8px;
+}
+.wf-node button, .wf-node small { flex-shrink: 0 }
+.wf-node svg, .wf-diagram small svg { width: 16px; height: 16px }
+.wf-expression { padding: 8px; background: var(--ds-lane) }
+.workflow textarea[spellcheck="false"], .wf-diff pre {
+  font: 13px/1.6 var(--ds-mono);
+  height: 52vh;
+  overflow: auto;
+  white-space: pre;
+}
+.workflow summary { cursor: pointer; padding-block: 8px }
+@media (max-width: 960px) {
+  .wf-layout, .wf-diff { flex-direction: column }
+  .wf-layout > *, .wf-diff pre { flex: auto }
+  .wf-list { max-height: 240px; overflow: auto; padding: 8px }
+}

@@ -61,3 +61,10 @@
 - 工作區管理員可進入 `settings?filter=workspace|members|integration|providers|policy|identity|retention`。原有來源管理保留在 `sources`。組織管理員可進入 `system?filter=workspace|members|integration|vault|retention`。只有平台管理權時系統管理僅開放 workspace 與 vault 分區，分區內依實際身分限制操作。未指定分區時顯示概況與範本。
 - `ctx.orgRequest` 固定目前組織，`ctx.request` 固定目前工作區，空字串指向該資源本身。`ctx.platformRequest` 限組織集合與主金鑰操作。權限或目錄異動可用 `ctx.refreshDirectory()` 返回選區重讀，`ctx.reload()` 重驗本頁，`ctx.invalidate()` 清除登入狀態。
 - 在 Web 目錄以 Node 26 執行 `node --test shell.test.mjs`，涵蓋 31 種非空工作區角色組合、分區直連、組管辨識、失權通知與路徑限制。
+
+## S3-03 工作流程
+
+- 工作區管理員由 `#/{workspaceId}/workflow` 進入。列表、流程圖、看板預覽及六個屬性分頁共用草稿。節點 ID 影響跨版對應，改名只需修改階段名稱。全螢幕按 Esc 返回。
+- 八種範本及歷史版本只複製定義。可在 YAML 檢視匯入、貼上或匯出單一文件。匯入只驗結構與版本 ID 格式，儲存後須由伺服器驗證流程、技能與規範資格。診斷可定位 YAML。版本比較由基準指向草稿或另一發布版，修改後要重新儲存與驗證。
+- 新單用生效版，舊欄依看板回應保留。兼具工程師權限的管理員可由原單「工作項目與整單交付」預覽移轉，伺服器另驗原單操作權。改對應或預覽逾期須重新預覽。停止待查時先對帳。
+- 單元測試執行 `node --test workflow.test.mjs`。建置後的合成瀏覽器回歸執行 `node --test workflow.test.cjs shell.test.cjs`，沿用 desk-browser.cjs 的隔離環境。

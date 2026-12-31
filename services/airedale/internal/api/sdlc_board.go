@@ -40,13 +40,6 @@ func (q *request) visibleCard(t itemTicket, item string) object {
 	return q.projectItem(t, item, false)
 }
 
-func (n manualStage) processorName() string {
-	if n.Processor.Type == "ai" {
-		return strings.Join(n.Processor.Roles, "、")
-	}
-	return n.Processor.Role
-}
-
 func matchesCard(card object, filter, search, processorName string) bool {
 	switch filter {
 	case "mine":
@@ -76,7 +69,7 @@ func (b *boardColumns) column(node manualStage, version string) object {
 	key := [2]string{node.NodeID, node.Processor.Type}
 	c := b.index[key]
 	if c == nil {
-		c = object{"nodeId": node.NodeID, "name": node.Name, "processor": node.Processor.Type, "processorName": node.processorName(), "legacy": version != b.active, "versionIds": []string{}, "cards": []object{}, "count": 0}
+		c = object{"nodeId": node.NodeID, "name": node.Name, "processor": node.Processor.Type, "processorName": node.ProcessorName(), "legacy": version != b.active, "versionIds": []string{}, "cards": []object{}, "count": 0}
 		b.columns = append(b.columns, c)
 		b.index[key] = c
 	}
@@ -92,18 +85,18 @@ func (q *request) addBoardTicket(b *boardColumns, tid string) {
 	version := t.version["workflowVersionId"].(string)
 	for _, card := range q.cardsFor(t) {
 		current := card["current"].(object)
-		node := t.flow.node(current["visit"].(object)["nodeId"].(string))
+		node := t.flow.Node(current["visit"].(object)["nodeId"].(string))
 		// End is a control node. Retain completed work in its last business column.
 		if node.Kind == "end" {
 			var previous string
 			check(q.row(`SELECT node_id FROM stage_visits WHERE work_item_id=$1 AND workflow_version_id=$2 AND id<>$3 ORDER BY entered_at DESC,id DESC LIMIT 1`, current["workItemId"], version, current["visit"].(object)["visitId"]).Scan(&previous))
-			node = t.flow.node(previous)
+			node = t.flow.Node(previous)
 		}
 		if node.Kind != "stage" {
 			continue
 		}
 		c := b.column(node, version)
-		if !matchesCard(card, q.query.Get("filter"), strings.ToLower(strings.TrimSpace(q.query.Get("search"))), node.processorName()) {
+		if !matchesCard(card, q.query.Get("filter"), strings.ToLower(strings.TrimSpace(q.query.Get("search"))), node.ProcessorName()) {
 			continue
 		}
 		cards := append(c["cards"].([]object), card)

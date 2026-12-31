@@ -1,3 +1,4 @@
+const crypto = require('node:crypto')
 const assert = require('node:assert/strict')
 const { suite, checkPanel } = require('./desk-browser.cjs')
 
@@ -69,19 +70,21 @@ suite('頁面無法呈現時改顯示提示，導覽仍可使用', async ({ logi
   assert.equal(await alert.count(), 0)
 })
 
-suite('V25 流程未掛載時不讀資料，撤權後清空並拒收舊驗權結果', async ({ login, tickets, page, workspace, responses }) => {
+suite('V25 管理員僅讀流程草稿，撤權後清空並拒收舊驗權結果', async ({ login, tickets, page, workspace, responses }) => {
   workspace.roles = ['developer', 'workspace_admin']
   await login('tickets', () => ({ json: { items: tickets } }))
   const root = '/workspaces/' + workspace.workspaceId
+  responses[root + '/workflow/draft'] = { draft: { workspaceId: workspace.workspaceId, workflowId: crypto.randomUUIDv7(),
+    draftRevision: 1, definition: { nodes: [], edges: [] } }, versions: [], templates: {} }
   const calls = []
   page.on('request', req => {
     const path = new URL(req.url()).pathname
     if (path.startsWith('/api/v1' + root + '/')) calls.push(path)
   })
   await page.evaluate(id => { location.hash = '#/' + id + '/workflow' }, workspace.workspaceId)
-  await page.getByText('工作流程尚未開放。').waitFor()
+  await page.getByRole('button', { name: '套用範本' }).waitFor()
   assert.equal(await page.locator('[data-ticket]').count(), 0)
-  assert.deepEqual(calls, [])
+  assert.deepEqual(calls, ['/api/v1' + root + '/workflow/draft'])
 
   const pending = Promise.withResolvers()
   responses[root] = async () => {
@@ -98,7 +101,7 @@ suite('V25 流程未掛載時不讀資料，撤權後清空並拒收舊驗權結
   await page.getByRole('heading', { name: '首頁' }).waitFor()
   await page.evaluate(id => { location.hash = '#/' + id + '/workflow' }, workspace.workspaceId)
   await page.waitForURL('**/#/' + workspace.workspaceId + '/home')
-  assert.equal(await page.getByText('工作流程尚未開放。').count(), 0)
+  assert.equal(await page.getByRole('button', { name: '套用範本' }).count(), 0)
   await page.evaluate(id => { location.hash = '#/' + id + '/board/' + crypto.randomUUID() }, workspace.workspaceId)
   await page.waitForURL('**/#/' + workspace.workspaceId + '/home')
   assert.equal(await page.getByRole('button', { name: '工作看板' }).count(), 0)

@@ -61,11 +61,14 @@ func (q *request) itemActions(t itemTicket, item string, v object, blocked, read
 	if state == "needs_help" || t.help {
 		warnings = append(warnings, "needs_help")
 	}
+	current := v["current"].(object)
+	n := t.flow.Node(current["visit"].(object)["nodeId"].(string))
+	eligible := state == "completed" || q.eligibleStage(n)
 	if state != "completed" {
 		if t.overdue {
 			warnings = append(warnings, "overdue")
 		}
-		if !t.writable || blocked || !ready || state == "paused" || state == "failed" {
+		if !eligible || !t.writable || blocked || !ready || state == "paused" || state == "failed" {
 			warnings = append(warnings, "blocked")
 		}
 	}
@@ -86,6 +89,12 @@ func (q *request) itemActions(t itemTicket, item string, v object, blocked, read
 	case pending:
 		actions = append(actions, "reconcile")
 	case !t.writable || !ready || state == "completed" || blocked && state != "paused":
+	case !eligible:
+		v["nextStep"] = "階段資格已失效，需重新驗證流程"
+		actions = append(actions, "terminate")
+		if v["processor"] == "ai" && t.flow.Node(n.Processor.ManualNodeID).Human() {
+			actions = append(actions, "takeover")
+		}
 	case state == "paused":
 		if !busy {
 			actions = append(actions, "resume")
@@ -93,23 +102,25 @@ func (q *request) itemActions(t itemTicket, item string, v object, blocked, read
 		actions = append(actions, "terminate")
 	default:
 		actions = append(actions, "pause", "terminate", "takeover")
-		current := v["current"].(object)
-		node := current["visit"].(object)["nodeId"].(string)
-		if !busy && v["processor"] == "human" && t.flow.node(node).human() && (state == "waiting_human" || state == "human_running" || state == "needs_help") {
-			actions = append(actions, "submit", "answer")
-			v["nextStep"] = "提交人工成果"
-			if state != "needs_help" {
-				visits := map[string]int{}
-				check(q.row(`SELECT jsonb_object_agg(node_id,n) FROM (SELECT node_id,max(sequence) n FROM stage_visits WHERE work_item_id=$1 GROUP BY node_id) counts`, item).Scan(&visits))
-				steps = t.flow.steps(node, visits)
-				// Keep the terminal stage reachable for corrections until this visit has a result.
-				if !submitted {
-					steps = slices.DeleteFunc(steps, func(s object) bool { return t.flow.node(s["targetNodeId"].(string)).Kind == "end" })
-				} else {
-					v["nextStep"] = "核對成果後移轉"
-				}
-				if len(steps) > 0 {
-					actions = append(actions, "transition")
+		if !busy && v["processor"] == "human" && n.Human() && slices.Contains(q.roles, n.Processor.Role) && (state == "waiting_human" || state == "human_running" || state == "needs_help") {
+			detail := q.itemHistory(item)
+			q.projectHistory(t, v, detail)
+			x, _, inputs := q.itemFacts(t, v, detail)
+			x.Submitted = x.Submitted && submitted
+			if !inputs {
+				v["warnings"] = append(warnings, "blocked")
+				v["nextStep"] = "等待有效輸入或階段資格"
+			} else {
+				actions = append(actions, "submit", "answer")
+				v["nextStep"] = "提交人工成果"
+				if state != "needs_help" {
+					steps = q.steps(t, item, v, detail, x)
+					if submitted {
+						v["nextStep"] = "核對成果後移轉"
+					}
+					if len(steps) > 0 {
+						actions = append(actions, "transition")
+					}
 				}
 			}
 		}
@@ -119,12 +130,6 @@ func (q *request) itemActions(t itemTicket, item string, v object, blocked, read
 
 func recordDecision(detail, current object, action, reason string) {
 	detail["decisions"] = append(detail["decisions"].([]any), object{"visitId": current["visit"].(object)["visitId"], "action": action, "reason": reason, "at": time.Now().UTC()})
-}
-
-func invalidateResults(detail object) {
-	for _, raw := range detail["results"].([]any) {
-		raw.(object)["valid"] = false
-	}
 }
 
 const itemEvidenceSQL = ` FROM attachments a JOIN objects o ON o.id=a.object_id
@@ -265,7 +270,23 @@ func actOnWorkItem(q *request) {
 	detail := q.itemHistory(item)
 	state, reason, blocked := "human_running", "", false
 	if action == "submit" {
+		q.projectHistory(t, v, detail)
+		_, refs, ok := q.itemFacts(t, v, detail)
+		detail = q.itemHistory(item)
+		require(ok, 409)
+		var replaced []object
+		for _, raw := range detail["results"].([]any) {
+			r := raw.(object)
+			if r["valid"] == true && r["current"].(object)["visit"].(object)["visitId"] == current["visit"].(object)["visitId"] {
+				replaced = append(replaced, r["version"].(object))
+			}
+		}
+		q.invalidateReferences(t, item, replaced)
 		q.submitResult(detail, current, t.version, event)
+		if len(refs) > 0 {
+			results := detail["results"].([]any)
+			results[len(results)-1].(object)["upstreamResults"] = refs
+		}
 	} else if action != "reconcile" {
 		key := "reason"
 		if action == "answer" {
@@ -290,14 +311,20 @@ func actOnWorkItem(q *request) {
 		switch {
 		case busy:
 			state, reason, blocked = "stopping", "等待停止與釋放證據", true
-		case intent == "terminate":
+		case intent == "terminate" || detail["_stopAfterJoin"] == true:
 			state, reason, blocked = "failed", "已終止", true
+		case intent == "takeover" && t.writable && v["processor"] == "ai":
+			n := t.flow.Node(current["visit"].(object)["nodeId"].(string))
+			manual := t.flow.Node(n.Processor.ManualNodeID)
+			require(manual.Human() && q.eligibleStage(manual) && slices.Contains(q.roles, manual.Processor.Role), 409)
+			q.moveStage(t, item, manual)
 		case intent == "takeover" && t.writable && v["processor"] == "human":
 		default:
 			state, reason, blocked = "paused", "已暫停", true
 		}
 		if action == "terminate" || action == "takeover" {
-			invalidateResults(detail)
+			node := current["visit"].(object)["nodeId"].(string)
+			q.invalidateReferences(t, item, returnSeeds(detail, node))
 		}
 	case "resume":
 		state, reason = "waiting_human", "等待人工處理"

@@ -7,6 +7,14 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
+// The existing PM dispatcher cannot execute S3 skills or rules. Only
+// allow the unversioned PM path until autonomous execution is enabled.
+const pmVisit = ` EXISTS (SELECT FROM stage_visits fv JOIN workflow_versions fw ON fw.id=fv.workflow_version_id
+ CROSS JOIN LATERAL jsonb_array_elements(fw.definition->'nodes') fn
+ WHERE fv.id=wi.current_visit_id AND fv.work_item_id=wi.id AND fn->>'nodeId'=fv.node_id
+ AND fn->'ruleVersionIds'='[]' AND (fn#>>'{processor,type}'='human' OR
+ (fn#>'{processor,roles}'='["pm"]' AND fn#>'{processor,skillVersionIds}'='[]'))) `
+
 // Ticket-level intake targets only the first item. Filter AFTER choosing it:
 // another card must never receive a dispatch intended for a blocked card.
 const FirstAgentItem = ` JOIN work_items wi ON
@@ -15,14 +23,14 @@ const FirstAgentItem = ` JOIN work_items wi ON
  AND wi.id=(SELECT first_item.id FROM work_items first_item
  WHERE (first_item.organization_id,first_item.workspace_id,first_item.ticket_id)=(t.organization_id,t.workspace_id,t.id)
  ORDER BY first_item.created_at,first_item.id LIMIT 1)
- AND wi.state='waiting_agent' AND wi.processor='ai' AND NOT wi.write_blocked `
+ AND wi.state='waiting_agent' AND wi.processor='ai' AND NOT wi.write_blocked AND ` + pmVisit
 
 // CurrentTask is correlated with tasks k. The ticket and source checks remain
 // mandatory. Reconciliation can still identify a fenced execution for cleanup.
 const CurrentTask = ` EXISTS (SELECT FROM work_items wi
  WHERE (wi.organization_id,wi.workspace_id,wi.ticket_id,wi.id,wi.current_visit_id,wi.input_revision,wi.control_version)
  = (k.organization_id,k.workspace_id,k.ticket_id,k.work_item_id,k.visit_id,k.item_input_revision,k.item_control_version)
- AND wi.state IN ('waiting_agent','agent_running') AND NOT wi.write_blocked) `
+ AND wi.state IN ('waiting_agent','agent_running') AND NOT wi.write_blocked AND ` + pmVisit + `) `
 
 // LockItem runs after locking the ticket but before locking the task. Do not
 // require a current visit here, since a stale attempt still needs a stop.

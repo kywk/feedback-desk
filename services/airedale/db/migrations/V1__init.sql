@@ -1434,6 +1434,25 @@ CREATE TABLE notifications (
 );
 CREATE INDEX ON notifications (organization_id, workspace_id, next_attempt_at, id) WHERE state = 'pending';
 
+CREATE TABLE workflow_resource_versions (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    kind text NOT NULL CHECK (kind IN ('skill', 'rule')),
+    state text NOT NULL CHECK (state IN ('active', 'revoked')),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id)
+);
+
+-- FOR SHARE needs UPDATE privilege and row visibility. Deny every new row image.
+ALTER TABLE workflow_resource_versions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE workflow_resource_versions FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON workflow_resource_versions TO airedale_app
+    USING (organization_id = scope_id('organization_id') AND workspace_id = scope_id('workspace_id')
+        AND scope_id('user_id') IS NOT NULL)
+    WITH CHECK (false);
+GRANT SELECT, UPDATE (id) ON workflow_resource_versions TO airedale_app;
+
 -- One editable draft and one publication pointer per workspace.
 CREATE TABLE workflows (
     organization_id uuid NOT NULL,

@@ -84,11 +84,20 @@ SELECT current_database()=$2::text AND current_user=session_user
              AND EXISTS (SELECT FROM pg_policy WHERE polrelid=b.oid AND polwithcheck IS NOT NULL))))
  -- A pre-SDLC V1 cannot be trusted even with its matching old manifest.
  AND ($1<>'airedale' OR (
-     (SELECT count(*)=21 FROM business WHERE relname IN
+     (SELECT count(*)=22 FROM business WHERE relname IN
         ('organizations','reports','source_bindings','source_refs','tickets','tasks',
          'task_attempts','operation_receipts','outbox_events','vault_secrets','vault_versions',
          'vault_master','connections','connection_grants','repositories',
-         'workflows','workflow_versions','work_items','stage_visits','item_dependencies','item_repositories'))
+         'workflows','workflow_versions','workflow_resource_versions','work_items','stage_visits','item_dependencies','item_repositories'))
+     AND EXISTS (SELECT FROM business b WHERE relname='workflow_resource_versions'
+         AND has_table_privilege(b.oid,'SELECT')
+         AND NOT has_table_privilege(b.oid,'UPDATE,DELETE')
+         AND NOT has_any_column_privilege(b.oid,'INSERT')
+         AND ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid=b.oid AND attnum>0
+                   AND NOT attisdropped AND has_column_privilege(b.oid,attnum,'UPDATE')) = ARRAY['id']
+         AND (SELECT count(*)=1 AND bool_and(polcmd='*' AND polqual IS NOT NULL
+                   AND pg_get_expr(polwithcheck,polrelid)='false')
+              FROM pg_policy WHERE polrelid=b.oid))
      AND (SELECT count(*)=2 FROM business b JOIN pg_attribute a ON a.attrelid=b.oid
           WHERE (b.relname,a.attname) IN (('work_items','manual_detail'),('tickets','manual_delivery'))
             AND NOT a.attisdropped AND a.atttypid='jsonb'::regtype

@@ -80,6 +80,7 @@ func (q *request) deliveryState(tid string) deliveryState {
  AND (a.phase IN ('claimed','sent_unknown','running','stopping','committed_unacked') OR a.id IS NULL AND NOT k.write_blocked))
  FROM tickets t JOIN workflow_versions v ON v.id=t.workflow_version_id WHERE t.id=$1`, tid).Scan(&s.workflowVersionID, &s.flow, &s.saved, &s.engineering, &s.blocked))
 	s.cards = collect[object](q, `SELECT jsonb_build_object('id',i.id,'stamp',i.row_version,'state',i.state,
+ 'optional',i.manual_detail->'_optional','processor',i.processor,
  'blocked',i.write_blocked,'version',r.value->'version','node',v.node_id,
  'approved',(SELECT d->>'action'='approve' FROM jsonb_array_elements(i.manual_detail->'decisions') WITH ORDINALITY a(d,n)
  WHERE d->>'visitId'=v.id::text AND d->'version'=r.value->'version' AND d->>'action' IN ('approve','reject')
@@ -88,6 +89,8 @@ func (q *request) deliveryState(tid string) deliveryState {
  LEFT JOIN LATERAL (SELECT value FROM jsonb_array_elements(i.manual_detail->'results') WITH ORDINALITY a(value,n)
  WHERE value->'valid'='true' AND value#>>'{current,workItemId}'=i.id::text
  AND value#>>'{current,inputRevision}'=i.input_revision
+ AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(value#>'{result,evidenceIds}') e(id)
+ WHERE NOT EXISTS(SELECT 1 `+itemEvidenceSQL+` AND a.report_id=i.ticket_id AND a.id=e.id::uuid))
  AND value#>>'{ticket,ticketId}'=t.id::text AND value#>>'{ticket,workflowVersionId}'=t.workflow_version_id::text
  AND ((value#>>'{ticket,inputRevision}'=t.input_revision AND value#>'{ticket,round}'=to_jsonb(t.round)
  AND value#>'{ticket,controlVersion}'=to_jsonb(t.control_version))
@@ -96,21 +99,35 @@ func (q *request) deliveryState(tid string) deliveryState {
  ORDER BY n DESC LIMIT 1) r ON true
  LEFT JOIN stage_visits v ON v.work_item_id=i.id AND v.id::text=r.value#>>'{current,visit,visitId}'
  WHERE i.ticket_id=$1 ORDER BY i.id`, tid)
+	for _, c := range s.cards {
+		if node, ok := c["node"].(string); ok && !q.eligibleStage(s.flow.Node(node)) {
+			s.blocked = true
+		}
+	}
 	return s
 }
 
+func (s deliveryState) manual() bool {
+	return s.flow.Node(s.flow.EntryNodeID).Human() || slices.ContainsFunc(s.cards, func(c object) bool { return c["processor"] == "human" })
+}
+
 func (s deliveryState) ready() bool {
-	if len(s.cards) == 0 {
-		return false
-	}
+	required := false
 	for _, c := range s.cards {
+		if c["optional"] == true {
+			if c["state"] == "stopping" || c["state"] == "reconciliation_required" {
+				return false
+			}
+			continue
+		}
+		required = true
 		node, _ := c["node"].(string)
-		n := s.flow.node(node)
-		if c["state"] != "completed" || c["blocked"] != false || c["version"] == nil || !n.human() || *n.Processor.ApprovalRequired && c["approved"] != true {
+		n := s.flow.Node(node)
+		if c["state"] != "completed" || c["blocked"] != false || c["version"] == nil || !n.Human() || *n.Processor.ApprovalRequired && c["approved"] != true {
 			return false
 		}
 	}
-	return true
+	return required
 }
 
 func (s deliveryState) stamp() object {
@@ -130,17 +147,20 @@ func (q *request) requestDelivery(tid string, m object) {
 	require(!s.engineering && !s.blocked, 409)
 	d, _ := q.input["delivery"].(object)
 	if d == nil {
-		require(s.flow.node(s.flow.EntryNodeID).Processor.Type == "ai" && len(s.cards) == 1, 409)
+		require(!s.manual() && s.flow.Node(s.flow.EntryNodeID).Processor.Type == "ai" && len(s.cards) == 1, 409)
 		return
 	}
 	require(q.kind == "session" && q.editor(), 403)
 	require(s.ready() && len(q.ticketCards(tid)) == len(s.cards), 409)
 	versions := d["results"].([]object)
-	require(len(versions) == len(s.cards), 409)
+
 	expected := map[string]bool{}
 	for _, c := range s.cards {
-		expected[hash(c["version"])] = true
+		if c["optional"] != true {
+			expected[hash(c["version"])] = true
+		}
 	}
+	require(len(versions) == len(expected), 409)
 	for _, v := range versions {
 		require(expected[hash(v)], 409)
 	}
@@ -221,7 +241,7 @@ func (q *request) invalidateDelivery(tid string) {
 		return
 	}
 	s := q.deliveryState(tid)
-	if !s.flow.node(s.flow.EntryNodeID).human() && s.saved["stamp"] == nil && s.saved["carry"] == nil {
+	if !s.manual() && s.saved["stamp"] == nil && s.saved["carry"] == nil {
 		return
 	}
 	q.returnCards(tid, s, nil, "需求已更新")
@@ -230,8 +250,20 @@ func (q *request) invalidateDelivery(tid string) {
 
 func (q *request) returnCards(tid string, s deliveryState, selected map[string]bool, reason string) object {
 	carry := object{}
+	// A partial rejection follows result versions across cards and stages.
+	if len(selected) > 0 {
+		roots := []object{}
+		for _, c := range s.cards {
+			if selected[hash(c["version"])] {
+				roots = append(roots, c["version"].(object))
+			}
+		}
+		for _, version := range collect[object](q, invalidVersions+" SELECT version FROM invalid", tid, roots) {
+			selected[hash(version)] = true
+		}
+	}
 	for _, c := range s.cards {
-		if c["state"] != "completed" || c["blocked"] == true {
+		if c["optional"] == true || c["state"] != "completed" || c["blocked"] == true {
 			continue
 		}
 		item := c["id"].(string)
@@ -243,11 +275,11 @@ func (q *request) returnCards(tid string, s deliveryState, selected map[string]b
 		if node == "" {
 			node = s.flow.EntryNodeID
 		}
-		require(s.flow.node(node).human(), 409)
+		require(s.flow.Node(node).Human(), 409)
 		visit := id()
 		q.exec(`UPDATE work_items SET state='waiting_human',waiting_reason=$3,current_visit_id=$2,
   input_revision='i'||(substring(input_revision FROM 2)::bigint+1),control_version=control_version+1,
-  manual_detail=jsonb_set(manual_detail,'{results}',coalesce((SELECT jsonb_agg(value||'{"valid":false}'::jsonb ORDER BY n)
+  manual_detail=jsonb_set(manual_detail || jsonb_build_object('_roundStart',clock_timestamp()),'{results}',coalesce((SELECT jsonb_agg(value||'{"valid":false}'::jsonb ORDER BY n)
   FROM jsonb_array_elements(manual_detail->'results') WITH ORDINALITY a(value,n)),'[]')) WHERE id=$1`, item, visit, reason)
 		q.enterItem(itemTicket{id: tid, version: object{"workflowVersionId": s.workflowVersionID}}, item, visit, node)
 	}

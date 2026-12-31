@@ -2,6 +2,7 @@ import { defineComponent, h, onBeforeUnmount, reactive, ref, shallowRef, type Pr
 import { ApiError, id, type Schema } from './api.ts'
 import { button, field, select, time } from './controls.ts'
 import { facts } from './layout.ts'
+import { canTransfer, transfer } from './workflow-transfer.ts'
 import { readTicket } from './desk-data.ts'
 import { alerts, evidence, identifiers, state } from './work-content.ts'
 import { checkResult, currentResults, failure, post, readCard, readOperation, sameTicket, workflow, type Snapshot } from './work-data.ts'
@@ -56,7 +57,9 @@ export const Delivery = defineComponent({
     }
     const checked = shallowRef<Snapshot[]>()
     const error = ref('')
+    const move = transfer(ctx, t, etag, signal, run, () => emit('reload', '整單流程已移轉。'))
     function cancel() {
+      move.close()
       receipts.value = receipt.value = undefined
       checked.value = undefined
       confirmed.value = creating.value = false
@@ -180,12 +183,13 @@ export const Delivery = defineComponent({
       busy.value && h('p', { role: 'status' }, '核對版本與權限中…'),
       error.value && h('p', { role: 'alert' }, error.value),
       h('fieldset', { class: 'stack', disabled: busy.value }, [
-        receipts.value ? receiptFields(receipts.value) : creating.value ? createFields() : checked.value ? deliveryFields(checked.value) : h('div', { class: 'row' }, [
+        move.versions.value ? move.render() : receipts.value ? receiptFields(receipts.value) : creating.value ? createFields() : checked.value ? deliveryFields(checked.value) : h('div', { class: 'row' }, [
           ctx.workspace.roles.includes('developer') && button('查核操作收據', () => run(recent)),
+          canTransfer(ctx, t) && button('移轉整單流程', () => run(move.open)),
           can('create_work_item') && button('新增工作項目', () => { creating.value = true; emit('editing', true) }),
           can('request_confirmation') && button('檢視證據與交付', () => run(inspect)),
         ]),
-        (creating.value || checked.value || error.value || receipts.value) && button(receipts.value ? '返回交付進度' : '取消', cancel),
+        (move.versions.value || creating.value || checked.value || error.value || receipts.value) && button(receipts.value ? '返回交付進度' : '取消', cancel),
       ]),
     ])
   },

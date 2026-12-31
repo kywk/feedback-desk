@@ -1,3 +1,4 @@
+import { copy, kinds, events, limits } from '../locales/sdlc-work.ts'
 import { isMap, isScalar, LineCounter, parseDocument, stringify, visit } from 'yaml'
 import { kinds as decisionKinds, modes, targets } from './decision-data.ts'
 import type { Schema } from './api.ts'
@@ -6,13 +7,7 @@ export type Definition = Schema['WorkflowDefinition']
 export type Node = Schema['WorkflowNode']
 export type Edge = Schema['WorkflowEdge']
 export type Condition = Schema['WorkflowCondition']
-export const kinds = { stage: '業務階段', branch: '條件分支', fork: '平行分出', join_all: '全部匯合', join_any: '任一匯合', end: '終點' }
-export const events = { complete: '完成', approve: '核准', skip: '跳關', help: '求助', failure: '失敗', timeout: '逾時', resume: '恢復', return: '退修' }
-export const limits = {
-  heartbeatSeconds: '心跳間隔（秒）', missedHeartbeats: '漏報次數', warnAfterSeconds: '警告（秒）',
-  stallSeconds: '無進展停損（秒）', totalSeconds: '總期限（秒）', maxRetries: '重試上限',
-  maxRepeatedErrors: '重複錯誤上限', maxTokens: 'Token 上限', maxCostMicros: '費用上限（百萬分之一）',
-}
+export { kinds, events, limits }
 export const sources = ['summary', 'changes', 'tests', 'evidenceIds'] as const
 export const formats = ['text', 'markdown', 'diff', 'test_report', 'version', 'deployment', 'evidence'] as const
 export const checks = ['nonempty', 'evidence', 'human_review'] as const
@@ -21,14 +16,23 @@ export const fields = ['priority', 'result', 'sourceKind', 'reason'] as const
 
 // Closed records at every level, including nested conditions. Never pass an editor envelope to YAML.
 type Check = (v: unknown, path: string) => void
-function fail(path: string, reason = '格式不符'): never { throw new Error((path || '/') + ' ' + reason) }
+export class WorkflowError extends Error {
+  readonly text: () => string
+  constructor(text: () => string) {
+    super(text())
+    this.text = text
+  }
+}
+function fail(path: string | number, reason = () => copy.badFormat): never {
+  throw new WorkflowError(() => (typeof path === 'number' ? copy.line(path) : path || '/') + ' ' + reason())
+}
 function record(required: Record<string, Check>, optional: Record<string, Check> = {}): Check {
   return (v, path) => {
     if (!v || typeof v !== 'object' || Array.isArray(v)) fail(path)
     const keys = { ...required, ...optional }
-    for (const k of Object.keys(required)) if (!Object.hasOwn(v, k)) fail(path + '/' + k, '缺少必要欄位')
+    for (const k of Object.keys(required)) if (!Object.hasOwn(v, k)) fail(path + '/' + k, () => copy.required)
     for (const [k, value] of Object.entries(v)) {
-      if (!Object.hasOwn(keys, k)) fail(path + '/' + k, '未知欄位')
+      if (!Object.hasOwn(keys, k)) fail(path + '/' + k, () => copy.unknownField)
       keys[k](value, path + '/' + k)
     }
   }
@@ -47,7 +51,7 @@ const list = (check: Check, min = 0, unique = true): Check => (v, path) => {
     check(item, path + '/' + i)
     if (unique) {
       const key = canonical(item)
-      if (seen.has(key)) fail(path + '/' + i, '項目重複')
+      if (seen.has(key)) fail(path + '/' + i, () => copy.duplicate)
       seen.add(key)
     }
   })
@@ -76,9 +80,9 @@ const approval: Check = (v, path) => {
   const rule = v as Schema['ApprovalRule']
   record({ mode: one(Object.keys(modes)), targets: list(target, 1), prohibitSelfApproval: bool,
     independentReview: bool, requiredEvidence: list(text), ...rule?.mode === 'quorum' && { minimum: number(1) } })(v, path)
-  if (rule.mode === 'single' && (rule.targets.length !== 1 || rule.targets[0].type !== 'person')) fail(path, '須指定一人')
+  if (rule.mode === 'single' && (rule.targets.length !== 1 || rule.targets[0].type !== 'person')) fail(path, () => copy.single)
   if (rule.mode === 'quorum' && rule.targets.every(t => t.type === 'person') && rule.minimum! > rule.targets.length)
-    fail(path, '核准門檻超過指定人數')
+    fail(path, () => copy.threshold)
 }
 const human: Check = (v, path) => {
   record({ type: text, role: text, approvalRequired: bool }, {
@@ -89,9 +93,9 @@ const human: Check = (v, path) => {
   const { approvalRequired, decisionPolicy: policy } = v as Extract<Schema['WorkflowProcessor'], { type: 'human' }>
   if (!policy) return
   if (!!policy.approval !== approvalRequired || policy.kind === 'approval' && !approvalRequired)
-    fail(path + '/decisionPolicy', '核准設定不一致')
+    fail(path + '/decisionPolicy', () => copy.inconsistent)
   if (policy.escalations.some((e, i, all) => i && e.afterMinutes <= all[i - 1].afterMinutes))
-    fail(path + '/decisionPolicy/escalations', '通知時間須遞增')
+    fail(path + '/decisionPolicy/escalations', () => copy.increasing)
 }
 const base = { nodeId, kind: text }
 const stage = record({
@@ -126,13 +130,13 @@ export function parseYaml(source: string) {
   const doc = parseDocument(source, { lineCounter, version: '1.2', resolveKnownTags: false, prettyErrors: false })
   if (doc.errors.length || doc.warnings.length || doc.directives.yaml.explicit && doc.directives.yaml.version !== '1.2') {
     const pos = doc.errors[0]?.pos[0] ?? doc.warnings[0]?.pos[0] ?? 0
-    fail('第 ' + lineCounter.linePos(pos).line + ' 行', '請使用單一 YAML 1.2 文件，檢查語法、標籤及重複鍵。')
+    fail(lineCounter.linePos(pos).line, () => copy.syntax)
   }
   visit(doc, {
-    Alias() { fail('/', '不接受別名') },
+    Alias() { fail('/', () => copy.alias) },
     Node(_, n) {
-      if (n.anchor || n.tag) fail('/', '不接受錨點或標籤')
-      if (isMap(n) && n.items.some(pair => !isScalar(pair.key) || typeof pair.key.value !== 'string')) fail('/', '鍵必須是字串')
+      if (n.anchor || n.tag) fail('/', () => copy.anchor)
+      if (isMap(n) && n.items.some(pair => !isScalar(pair.key) || typeof pair.key.value !== 'string')) fail('/', () => copy.stringKeys)
     },
   })
   return { value: definition(doc.toJS({ maxAliasCount: 0 })), locate(pointer: string) {

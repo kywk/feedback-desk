@@ -1,3 +1,5 @@
+import { list, numbers } from '../locale.ts'
+import { copy } from '../locales/sdlc-work.ts'
 import { h, onBeforeUnmount, ref, shallowRef } from 'vue'
 import { ApiError, id, type Schema } from './api.ts'
 import { button, field, select, time } from './controls.ts'
@@ -10,6 +12,7 @@ type Ticket = Schema['TicketDetail']
 type Preview = Schema['WorkflowTransferPreview']
 type Run = (op: () => Promise<void>) => Promise<void>
 
+const number = numbers()
 export function canTransfer(ctx: PageContext, t: Ticket) {
   return ctx.principal.kind === 'human' && ctx.workspace.roles.includes('workspace_admin') &&
     ctx.workspace.roles.includes('developer') && !!t.workflowVersionId &&
@@ -90,33 +93,33 @@ export function transfer(ctx: PageContext, ticket: Ticket, match: string, signal
     const nodes = new Set(ticket.workItems?.map(c => c.current.visit.nodeId))
     for (const row of p?.impacts ?? []) nodes.add(row.current.visit.nodeId)
     return [
-      h('h3', '整單流程移轉'),
-      h('p', '原流程版本 ' + ticket.workflowVersionId + '。留空依相同階段 ID 對應，移轉須另有原單操作權。'),
-      !versions.value?.length ? h('p', '沒有其他已發布版本。') : [
-        select('目標流程版本', target.value, versions.value.map(v => ({ value: v.workflowVersionId,
-          label: '版本 ' + v.version + ' · ' + v.workflowVersionId })), v => { invalidate(); target.value = v; mappings.value = {} }),
-        ...[...nodes].map(from => field(from + ' 的目標階段 ID', mappings.value[from] ?? '', to => {
+      h('h3', copy.transfer),
+      h('p', copy.migrationHint(ticket.workflowVersionId ?? copy.none)),
+      !versions.value?.length ? h('p', copy.noVersions) : [
+        select(copy.targetVersion, target.value, versions.value.map(v => ({ value: v.workflowVersionId,
+          label: copy.version(v.version) + ' · ' + v.workflowVersionId })), v => { invalidate(); target.value = v; mappings.value = {} }),
+        ...[...nodes].map(from => field(copy.targetId(from), mappings.value[from] ?? '', to => {
           invalidate()
           mappings.value[from] = to
         })),
-        button('預覽移轉影響', () => run(inspect)),
+        button(copy.preview, () => run(inspect)),
       ],
-      expired.value && h('p', { role: 'alert' }, '預覽已過期，請重新預覽。'),
+      expired.value && h('p', { role: 'alert' }, copy.expired),
       p && [
-        h('p', '預覽有效至 ' + time(p.expiresAt)),
+        h('p', copy.expires(time(p.expiresAt))),
         ...p.impacts.map(i => h('section', { class: 'ds-group' }, [
           h('h3', i.current.workItemId), facts([
-            ['原造訪', i.current.visit.nodeId + ' · 第 ' + i.current.visit.sequence + ' 次 · ' + i.current.visit.visitId],
-            ['目標階段', i.targetNodeId || '尚未對應'], ['待辦', i.pendingTaskIds.join('、') || '無'],
-            ['失效成果', i.invalidatedResults.map(r => r.resultId + ' v' + r.revision).join('、') || '無'],
-            ['失效核准', i.invalidatedApprovalIds.join('、') || '無'], ['停止對帳', i.reconciliationRequired ? '待對帳' : '無待查項目'],
+            [copy.originalVisit, i.current.visit.nodeId + ' · ' + copy.sequence(i.current.visit.sequence) + ' · ' + i.current.visit.visitId],
+            [copy.targetStage, i.targetNodeId || copy.unmapped], [copy.tasks, list(i.pendingTaskIds) || copy.none],
+            [copy.invalidResults, list(i.invalidatedResults.map(r => r.resultId + ' v' + number(r.revision))) || copy.none],
+            [copy.invalidApprovals, list(i.invalidatedApprovalIds) || copy.none], [copy.stopCheck, i.reconciliationRequired ? copy.reconciling : copy.nothing],
           ]),
         ])),
-        !applicable(p) ? h('p', { role: 'alert' }, '請完成階段對應及停止對帳，重新預覽後才能移轉。') : [
-          field('移轉理由', reason.value, v => { reason.value = v; agreed.value = false }, true),
+        !applicable(p) ? h('p', { role: 'alert' }, copy.mappingHint) : [
+          field(copy.migrationReason, reason.value, v => { reason.value = v; agreed.value = false }, true),
           h('label', { class: 'ds-check' }, [h('input', { type: 'checkbox', checked: agreed.value,
-            onChange: (e: Event) => { agreed.value = (e.target as HTMLInputElement).checked } }), '已核對各卡影響與失效範圍']),
-          button('確認整單移轉', () => run(apply), true, !reason.value.trim() || !agreed.value),
+            onChange: (e: Event) => { agreed.value = (e.target as HTMLInputElement).checked } }), copy.agreed]),
+          button(copy.confirmMigration, () => run(apply), true, !reason.value.trim() || !agreed.value),
         ],
       ],
     ]

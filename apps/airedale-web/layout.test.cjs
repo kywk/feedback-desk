@@ -65,16 +65,30 @@ suite('詳情分頁鍵盤操作保留輸入，設定分頁使用網址', async (
 })
 
 suite('高風險提示不因分頁而隱藏，無權檢視分析時不出現', async ({ login, tickets, page, button, workspace, width }) => {
-  // One role per width: developer with R3, developer with R4, then roles that cannot read the analysis.
+  const role = { 375: 'reporter', 768: 'viewer', 1280: 'reviewer' }[width]
   const risk = { 375: 'R3', 768: 'R4', 1280: 'R3' }[width]
   const text = risk === 'R4' ? '僅限分析與建議' : '需人工核准及獨立 AI 審查'
   let current = risk, reads = 0
   const ticket = { ...tickets[0], unread: false, original: { summary: '合成原文', description: '合成內容' },
     waitingFor: 'team', nextStep: '接手', tasks: [], timeline: [], attachmentCount: 0 }
-  const respond = path => {
+  const { ticketId, displayKey, updatedAt } = ticket
+  const publicTicket = { ticketId, displayKey, updatedAt, publicProgress: {
+    stage: 'processing', questions: [], results: [], allowedActions: [],
+    approvedSummary: { text: '合成公開摘要', origin: 'human' },
+  } }
+  const respond = (path, params) => {
+    if (path.endsWith('/analysis')) reads++
+    if (workspace.roles.includes('reporter')) {
+      if (!path) {
+        assert.equal(params.get('reportedByMe'), 'true')
+        return { json: { items: [publicTicket] } }
+      }
+      if (path === '/' + ticketId) return { json: publicTicket }
+      if (/\/(messages|attachments)$/.test(path)) return { json: { items: [] } }
+      return { status: 403, json: {} }
+    }
     if (!path) return { json: { items: tickets } }
     if (path.endsWith('/analysis')) {
-      reads++
       return { json: { ticketId: ticket.ticketId, inputRevision: '1', sourceRevision: '1', gaps: [],
         pm: { summary: '合成摘要', risk: current, missing: [], evidenceRefs: [] } } }
     }
@@ -99,14 +113,18 @@ suite('高風險提示不因分頁而隱藏，無權檢視分析時不出現', a
 
   current = risk
   const before = reads
-  workspace.roles = [width === 375 ? 'reporter' : width === 768 ? 'viewer' : 'reviewer']
+  workspace.roles = [role]
   await page.reload()
-  await login(width === 375 ? 'reports' : 'tickets', respond)
+  await login(role === 'reporter' ? 'reports' : 'tickets', respond)
   await page.locator('[data-ticket]').first().click()
-  await page.locator('.ticket-detail').getByText('合成內容').waitFor()
+  const detail = page.locator('.ticket-detail')
+  await detail.getByText(role === 'reporter' ? '合成公開摘要' : '合成內容').waitFor()
   await page.waitForLoadState('networkidle')
   assert.equal(reads, before)
   assert.equal(await page.locator('.ticket-detail [data-tone=danger], .tab-alert').count(), 0)
   assert.equal(await page.locator('.ticket-detail').getByText(text).count(), 0)
-  if (width === 375) assert.equal(await page.locator('.ticket-detail [role=tab]').count(), 0)
+  if (role === 'reporter') {
+    assert.equal(await detail.getByRole('tab', { includeHidden: true }).count(), 0)
+    assert.equal(await detail.getByText('合成內容').count(), 0)
+  }
 })

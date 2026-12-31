@@ -116,3 +116,9 @@
 - S8-01 `9715a9d` 新增五項逐庫操作，合成契約與 make generate test-contracts check-generated 通過。S8-02 負責 API、主庫及合成轉接器，S8-03 負責 Web，接續 `3fb8bd5`。
 - S9 先行整合。`sdlc/s9-locale` 由 `b2053ba` 合入雙語 `bceefe2`，`2be0bb8` 解決十處衝突，沿用 DogStack 1.7.0 同步檔。原檢查指出 27 個新檔待譯。`sdlc/s9-en-{work,ctx,ops}` 三分樹 `95e12b4`、`08e61fb`、`f097c44` 完成，未放寬語系掃描。獨立 QA `0a5435d` 通過 Web 270 項、型別、正式與預覽建置、雙引擎三寬度合成 language.test.cjs 24 組及 shell.test.cjs 18 組。預覽有共用 CSS 靜態與動態匯入提示。D13 角色、觸控及多庫待驗。
 - 同一基準分派 `sdlc/s8-api`、`sdlc/s8-web`。主代理同步掛載及產生碼。整合與實站待驗。
+
+### S8-02、S8-03 與 S8-QA 本機通過
+
+- `1957e05` 加入逐庫政策、證據與人工驗收。主庫 V1 新裝、同版復工與權限漂移拒絕通過，補齊舊測資的獨立停止收據。`1bd5651` Web 逐庫設定與交付修訂。合併 `6ada006`。
+- `3492c26` make generate test-contracts check-generated、test-airedale test-dbcheck check-boundaries 及 Web 建置通過。獨立 QA 以 sh internal/api/test.sh 驗 TestSDLCD11Postgres、TestSDLCD11RunPostgres、TestSDLCManualPostgres，各用獨立空庫。三庫缺 SIT 結構指紋拒絕邀驗，補證後驗 UAT 與來源驗收。Git 結果不明只准查核，未提交副本保留。隔離目錄執行修改，Git、CI/CD、部署採合成，實站未驗。合成雙引擎三寬度 delivery.test.cjs 與 work-board.test.cjs 共 12 組通過。Vite 提示 views 分塊 530.56 kB。
+- 子終端、專屬容器與 S8 分樹已回收。見 ~/workspace/tests/airedale/s8-qa-*。S9 預檢見 s9-precheck/KEEP.md，131 個本機封存未見鎖定 MinIO，quay.io 401，未更換鎖定版本。

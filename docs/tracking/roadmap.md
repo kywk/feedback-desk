@@ -8,7 +8,9 @@ W0 規格完成。W1 單區雙檢視已整合，WA01、WA02 通過獨立 QA。[W
 
 W2 本人責任的契約、後端與前端已整合至 `feature/workspace-hub`。WA03、WA04 通過獨立 QA，完成卡退件於 `d1bd5f396914a08354aff83581a087ace2bc3b02` 通過複驗。[W2 獨立 QA](devlog/w2.md)
 
-W3 跨區總覽在 `8a6b2d57e355f11c55a4aeaed25230b8690cc990` 通過 WA05、WA06。QA 證據待回收，接續為 W4 節點健康、W5 工作區角色、W6 組織矩陣、群組與完整整合。每批獨立 QA 通過才進下一批。[W3 獨立 QA](devlog/w3.md)
+W3 跨區總覽在 `8a6b2d57e355f11c55a4aeaed25230b8690cc990` 通過 WA05、WA06，QA 證據已納入 W4 整合基準。[W3 獨立 QA](devlog/w3.md)
+
+W4 節點健康在 `80d70dc0c832ab0ca6a6050ce48f29548b1a1969` 通過 WA07、WA08。`w4/qa` 證據待回收，接續 W5 工作區角色，再由 W6 驗組織矩陣、群組與完整整合。正式代理健康觀測待實站證據。[W4 獨立 QA](devlog/w4.md)
 
 ## AI SDLC
 

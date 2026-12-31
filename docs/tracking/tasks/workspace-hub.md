@@ -2,7 +2,7 @@
 
 [Issue #1](https://github.com/kywk/airedale/issues/1) · [規格](../../requirements/workspace-hub.md) · [畫面](../../requirements/workspace-hub-visual.md) · [架構](../../architecture/workspace-hub.md) · [流程](../../workflows/workspace-hub.md) · [RBAC](../../architecture/workspace-rbac.md) · [驗收](../acceptance-w.md)
 
-W0 規格完成。W1 實作與 QA 證據已整合至 `feature/workspace-hub`。W2、W3 獨立 QA 已通過，W3 證據待回收，W5、W6 依序待前批 QA。接手時核對並記錄任務卡的實際基準 SHA。[目前交接](../handoff/current.md)
+W0 規格完成。W1～W3 實作與 QA 證據已納入 `feature/workspace-hub`。W4 獨立 QA 已通過，證據待回收，W5、W6 依序接續。接手時核對並記錄任務卡的實際基準 SHA。[目前交接](../handoff/current.md)
 
 ## 依賴與交付
 
@@ -43,12 +43,13 @@ W0 規格完成。W1 實作與 QA 證據已整合至 `feature/workspace-hub`。W
 
 - **W3-C、W3-B（已整合）** 定義總覽、收藏、集合版本與收據查核，建立唯讀逐區投影、穩定續頁和收藏 RLS。
 - **W3-F（已整合）** 擴充外殼與側欄，提供收藏、搜尋、總數、切區序列化、返回及無權降級。
-- **W3-QA（通過）** WA05、WA06 於整合 SHA `8a6b2d57e355f11c55a4aeaed25230b8690cc990` 通過。已驗 W 系列 R02、R06、R07、R11、換證競態、返回、失權與 1、10、50 區量測。證據待回收。[W3 獨立 QA](../devlog/w3.md)
+- **W3-QA（通過）** WA05、WA06 於整合 SHA `8a6b2d57e355f11c55a4aeaed25230b8690cc990` 通過。已驗 W 系列 R02、R06、R07、R11、換證競態、返回、失權與 1、10、50 區量測。證據已納入 W4 整合基準。[W3 獨立 QA](../devlog/w3.md)
 
 ### W4　Agent 狀態
 
-- W4-C 定義健康摘要及異常投影，補無權省略與未知值。W4-B 串接 runs.go、版本綁定和已授權排隊資料，不新增模型呼叫或探測外部服務。
-- W4-F 欄首、群組、平鋪列及總覽呈現一致，回到相符監控。W4-QA 核對 WA07～08。
+- **W4-C、W4-B（已整合）** 定義健康摘要及異常投影，依監控授權、流程版本綁定和可見排隊資料彙整。無監控權省略，無有效觀測顯示未知。
+- **W4-F（已整合）** 欄首、群組、平鋪列及總覽依版本呈現，沿用換證與重驗進入相符監控。
+- **W4-QA（通過）** WA07、WA08 於 `80d70dc0c832ab0ca6a6050ce48f29548b1a1969` 通過。已驗 W 系列 R03、R05、到期、零卡異常、人工交付及 1、10、50 區異常總覽。證據待回收，實站可信觀測與代理離線恢復待驗。[W4 獨立 QA](../devlog/w4.md)
 
 ### W5　工作區 RBAC
 

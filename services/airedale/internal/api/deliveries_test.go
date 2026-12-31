@@ -371,6 +371,13 @@ func TestSDLCD11Postgres(t *testing.T) {
 	if v["acceptance"] != "accepted" || v["source"] != "closed" || v["sourceProofId"] == v["acceptanceProofId"] {
 		t.Fatal("source proof")
 	}
+	summaryReport := f.call(200, f.dev, f.path+"/reports?from=2000-01-01T00:00:00Z&until=2100-01-01T00:00:00Z&includeSdlc=true", "", "", nil)
+	metrics := asList(dispatchMap(summaryReport, "sdlc")["metrics"])
+	for _, name := range []string{"completed", "verification_rate", "closed", "acceptance_passed"} {
+		if metricByName(t, metrics, name)["value"] != float64(1) {
+			t.Fatal(name, metrics)
+		}
+	}
 
 	for i := range targets {
 		c := rows(i)["copy"].(object)

@@ -66,6 +66,9 @@ func (f *sdlcFixture) call(want int, auth, path, key, match string, body object)
 			f.t.Fatal(err)
 		}
 	}
+	if body != nil && path == f.path+"/notification-preferences" {
+		method = "PUT"
+	}
 	r := httptest.NewRequest(method, "/api/v1"+path, &b)
 	if auth != "" {
 		r.Header.Set("Authorization", "Bearer "+auth)

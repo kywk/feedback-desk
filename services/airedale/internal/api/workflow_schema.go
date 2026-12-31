@@ -9,8 +9,14 @@ import (
 // The workflow grammar has recursive conditions and heterogeneous arrays.
 // Keep duplicate-key checks local without widening other request bodies.
 func workflowValue(d *json.Decoder, depth int) any {
+	return decodeValue(d, depth, false)
+}
+func decodeValue(d *json.Decoder, depth int, nullable bool) any {
 	t, err := d.Token()
 	require(err == nil && depth < 128, 400)
+	if nullable && t == nil {
+		return nil
+	}
 	switch v := t.(type) {
 	case json.Delim:
 		if v == '{' {
@@ -18,8 +24,9 @@ func workflowValue(d *json.Decoder, depth int) any {
 			for d.More() {
 				key, err := d.Token()
 				k, ok := key.(string)
-				require(err == nil && ok && m[k] == nil, 400)
-				m[k] = workflowValue(d, depth+1)
+				_, dup := m[k]
+				require(err == nil && ok && !dup, 400)
+				m[k] = decodeValue(d, depth+1, nullable)
 			}
 			end, err := d.Token()
 			require(err == nil && end == json.Delim('}'), 400)
@@ -28,7 +35,7 @@ func workflowValue(d *json.Decoder, depth int) any {
 		require(v == '[', 400)
 		a := []any{}
 		for d.More() {
-			a = append(a, workflowValue(d, depth+1))
+			a = append(a, decodeValue(d, depth+1, nullable))
 		}
 		end, err := d.Token()
 		require(err == nil && end == json.Delim(']'), 400)

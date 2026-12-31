@@ -152,15 +152,18 @@ func readAuthorizedOperation(q *request) {
 	check(q.row(`SELECT action,target_ref,jsonb_build_object('operationId',operation_id,'receiptId',id,
  'resourceId',CASE WHEN action IN ('createWorkItem','transitionWorkItem','actOnWorkItem') THEN result#>>'{item,current,workItemId}'
  WHEN action='createSkillVersion' THEN result#>>'{skill,skillVersionId}'
- WHEN action IN ('planDelivery','actOnDelivery','decideDelivery','reportDeliveryEvidence','previewRuleChange','applyRuleChange','reviewMemory','proposeMemory','supplementRunContext','recordRunHandoff','exportMarkdown') THEN coalesce(result->>'versionId',result->>'previewId',result#>>'{target,versionId}')
+ WHEN action IN ('setNotificationPreferences','planDelivery','actOnDelivery','decideDelivery','reportDeliveryEvidence','previewRuleChange','applyRuleChange','reviewMemory','proposeMemory','supplementRunContext','recordRunHandoff','exportMarkdown') THEN coalesce(result->>'versionId',result->>'previewId',result#>>'{target,versionId}')
  WHEN action='previewAgentChange' THEN result->>'previewId'
  WHEN action IN ('trialAgentBinding','controlRun','reportRunEvent','claimWorkItem','confirmAgentAcceptance') THEN target_ref
  WHEN action='publishWorkflowVersion' THEN result->>'workflowVersionId'
  WHEN action IN ('saveWorkflowDraft','validateWorkflowDraft','previewWorkflowTransfer','transferTicketWorkflow') THEN target_ref
  ELSE result->>'resourceId' END,'actorRef',actor_ref,'action',action,'updatedAt',updated_at) || `+operationStatus+`
  FROM operation_receipts o WHERE operation_id=$1 AND actor_ref=$2
- AND (result?'resourceId' OR action IN ('planDelivery','actOnDelivery','decideDelivery','reportDeliveryEvidence','previewRuleChange','applyRuleChange','reviewMemory','proposeMemory','supplementRunContext','recordRunHandoff','exportMarkdown','createSkillVersion','previewAgentChange','trialAgentBinding','controlRun','reportRunEvent','claimWorkItem','confirmAgentAcceptance','createWorkItem','transitionWorkItem','actOnWorkItem','saveWorkflowDraft','validateWorkflowDraft','publishWorkflowVersion','previewWorkflowTransfer','transferTicketWorkflow'))`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
+ AND (result?'resourceId' OR action IN ('setNotificationPreferences','planDelivery','actOnDelivery','decideDelivery','reportDeliveryEvidence','previewRuleChange','applyRuleChange','reviewMemory','proposeMemory','supplementRunContext','recordRunHandoff','exportMarkdown','createSkillVersion','previewAgentChange','trialAgentBinding','controlRun','reportRunEvent','claimWorkItem','confirmAgentAcceptance','createWorkItem','transitionWorkItem','actOnWorkItem','saveWorkflowDraft','validateWorkflowDraft','publishWorkflowVersion','previewWorkflowTransfer','transferTicketWorkflow'))`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
 	switch action {
+	case "setNotificationPreferences":
+		require(q.kind == "session" && (target == q.member || target == q.ws && q.admin()), 404)
+		return
 	case "planDelivery", "actOnDelivery", "decideDelivery", "reportDeliveryEvidence":
 		require(q.kind == "session" && (q.editor() || q.humanReviewer()), 404)
 		q.visible(target)

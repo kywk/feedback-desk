@@ -316,6 +316,25 @@ func TestRunResultPostgres(t *testing.T) {
 		if c["state"] != "completed" || len(asList(dispatchMap(c, "detail")["results"])) != 1 {
 			t.Fatal(c)
 		}
+		report := f.path + "/reports?from=2000-01-01T00:00:00Z&until=2100-01-01T00:00:00Z&includeSdlc=true"
+		read := func() object { return dispatchMap(f.call(200, x.human, report, "", "", nil), "sdlc") }
+		summary := read()
+		rows := asList(summary["metrics"])
+		costs := asList(summary["costs"])
+		if metricByName(t, rows, "agent_successes")["value"] != float64(1) || metricByName(t, rows, "skill_uses")["value"] != float64(1) || len(costs) != 1 {
+			t.Fatal(summary)
+		}
+		cost := costs[0].(object)
+		if cost["totalMicros"] != nil || cost["knownMicros"] != nil || cost["unknown"] != float64(1) || cost["coverage"] != float64(0) {
+			t.Fatal(cost)
+		}
+		if hash(summary) != hash(read()) {
+			t.Fatal("unstable history")
+		}
+		f.sql("UPDATE dispatch_sources SET enabled=false WHERE workspace_id=$1", f.ws)
+		if len(asList(read()["costs"])) != 0 {
+			t.Fatal("revoked run")
+		}
 	})
 }
 

@@ -190,6 +190,10 @@ func TestNotificationPostgres(t *testing.T) {
 	if len(rows) != 1 {
 		t.Fatal("expected one visible event")
 	}
+	sources := asList(rows[0].(object)["sourceEventIds"])
+	if len(sources) != 1 || !uuid7.MatchString(sources[0].(string)) {
+		t.Fatal("missing source event")
+	}
 	eid := rows[0].(object)["eventId"].(string)
 	stale := tag
 	run := func() {

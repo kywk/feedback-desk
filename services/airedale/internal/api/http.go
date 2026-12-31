@@ -301,7 +301,7 @@ func (q *request) parse(w http.ResponseWriter) {
 		// MCP operation keys and revisions belong to the tool arguments.
 		require(len(r.Header.Values("Idempotency-Key")) == 0 && len(r.Header.Values("If-Match")) == 0, 400)
 	} else if r.Method != "GET" {
-		if deliveryOperation(q.op) {
+		if deliveryOperation(q.op) || q.op == "setNotificationPreferences" {
 			require(q.key != "", 428)
 		}
 		require(operationKey.MatchString(q.key), 400)
@@ -320,6 +320,9 @@ func (q *request) parse(w http.ResponseWriter) {
 			require(q.op == "readMemory" && utf8.ValidString(v[0]) && utf8.RuneCountInString(v[0]) <= 256 && !strings.ContainsRune(v[0], 0), 400)
 		case "compareVersionId":
 			require(q.op == "readWorkflowDraft" && uuid7.MatchString(v[0]), 400)
+		case "includeSdlc":
+			require(q.op == "readReport", 400)
+			choices(v, "true false")
 		case "from", "until":
 			require(q.op == "readReport", 400)
 		case "limit":
@@ -380,6 +383,9 @@ func (q *request) parse(w http.ResponseWriter) {
 	if r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" {
 		dec := json.NewDecoder(bytes.NewReader(b))
 		switch q.op {
+		case "setNotificationPreferences":
+			dec.UseNumber()
+			q.input = workflowObject(decodeValue(dec, 0, true))
 		case "planDelivery", "actOnDelivery", "decideDelivery", "reportDeliveryEvidence", "previewRuleChange", "applyRuleChange", "proposeMemory", "reviewMemory", "exportMarkdown", "supplementRunContext", "recordRunHandoff", "controlRun", "reportRunEvent", "previewAgentChange", "applyAgentChange", "trialAgentBinding", "createSkillVersion", "claimWorkItem", "confirmAgentAcceptance",
 			"saveWorkflowDraft", "validateWorkflowDraft", "publishWorkflowVersion", "previewWorkflowTransfer", "transferTicketWorkflow":
 			dec.UseNumber()

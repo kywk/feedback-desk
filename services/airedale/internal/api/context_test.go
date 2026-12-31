@@ -137,7 +137,26 @@ func TestSDLCD10Postgres(t *testing.T) {
 		if !slices.Equal(stringList(dispatchMap(get(x.path), "run")["allowedActions"]), []string{"reconcile"}) {
 			t.Fatal("rebuild granted authority")
 		}
+		checkMemory := func(refs, adoptions float64) {
+			t.Helper()
+			report := get(f.path + "/reports?from=2000-01-01T00:00:00Z&until=2100-01-01T00:00:00Z&includeSdlc=true")
+			metrics := asList(dispatchMap(report, "sdlc")["metrics"])
+			if metricByName(t, metrics, "memory_references")["value"] != refs || metricByName(t, metrics, "memory_adoptions")["value"] != adoptions {
+				t.Fatal("memory metrics", metrics)
+			}
+			found := false
+			for _, raw := range asList(get(f.path + "/inbox")["items"]) {
+				if raw.(object)["topic"] == "memory" {
+					found = true
+				}
+			}
+			if found != (adoptions > 0) {
+				t.Fatal("memory notifications")
+			}
+		}
+		checkMemory(1, 2)
 		f.sql("DELETE FROM dispatch_evidence WHERE id=$1", signal["evidenceId"])
+		checkMemory(0, 0)
 		for _, path := range []string{memory, memory + "?view=review", md, handoff, ctx, f.path + "/knowledge"} {
 			v := get(path)
 			raw, _ := json.Marshal(v)

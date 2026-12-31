@@ -106,6 +106,14 @@ SELECT current_database()=$2::text AND current_user=session_user
                    AND NOT attisdropped AND has_column_privilege(b.oid,attnum,'UPDATE') ORDER BY attname)
              = CASE relname WHEN 'delivery_plans' THEN ARRAY['body','revision']
                WHEN 'delivery_bindings' THEN ARRAY['ticket_id'] ELSE ARRAY['id'] END)
+     AND (SELECT count(*)=4 FROM business WHERE relname IN
+         ('notification_preferences','notification_escalations','notification_events','item_state_events')
+         AND has_table_privilege(oid,'SELECT') AND has_table_privilege(oid,'INSERT')
+         AND NOT has_any_column_privilege(oid,'UPDATE') AND NOT has_table_privilege(oid,'DELETE'))
+     AND EXISTS (SELECT FROM pg_policy WHERE polrelid=to_regclass('public.notification_preferences')
+         AND polname='edit_defaults' AND NOT polpermissive AND polcmd='a' AND polwithcheck IS NOT NULL)
+     AND (SELECT count(*)=2 FROM pg_trigger WHERE tgenabled='O' AND NOT tgisinternal
+         AND (tgrelid,tgname) IN ((to_regclass('public.work_items'),'capture_state'),(to_regclass('public.outbox_events'),'sdlc_once')))
      AND EXISTS (SELECT FROM business WHERE relname='context_records'
          AND has_table_privilege(oid,'SELECT') AND has_table_privilege(oid,'INSERT')
          AND NOT has_any_column_privilege(oid,'UPDATE') AND NOT has_table_privilege(oid,'DELETE'))

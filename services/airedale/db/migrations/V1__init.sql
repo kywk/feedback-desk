@@ -3431,3 +3431,98 @@ END $$;
 GRANT SELECT, UPDATE(id) ON delivery_evidence TO airedale_app;
 GRANT SELECT, UPDATE(ticket_id) ON delivery_bindings TO airedale_app;
 GRANT SELECT, INSERT, UPDATE(revision,body) ON delivery_plans TO airedale_app;
+
+-- S9. Append-only policy history also pins the merge window at first delivery.
+CREATE TABLE notification_preferences (
+    organization_id uuid NOT NULL, workspace_id uuid NOT NULL,
+    id uuid NOT NULL, member_id uuid, policy jsonb,
+    revision bigint NOT NULL CHECK (revision>1),
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (organization_id,workspace_id,id),
+    UNIQUE NULLS NOT DISTINCT (organization_id,workspace_id,member_id,revision),
+    FOREIGN KEY (organization_id,workspace_id) REFERENCES workspaces(organization_id,id),
+    FOREIGN KEY (organization_id,workspace_id,member_id) REFERENCES workspace_members(organization_id,workspace_id,id),
+    CHECK (policy IS NOT NULL OR member_id IS NOT NULL),
+    CHECK (policy IS NULL OR (jsonb_typeof(policy)='object' AND policy->'channels' ? 'in_app') IS TRUE)
+);
+CREATE TABLE notification_escalations (
+    organization_id uuid NOT NULL, workspace_id uuid NOT NULL,
+    member_id uuid NOT NULL, decision_id uuid NOT NULL,
+    level integer NOT NULL CHECK (level>0), escalated_at timestamptz NOT NULL,
+    PRIMARY KEY (organization_id,workspace_id,member_id,decision_id,level),
+    FOREIGN KEY (organization_id,workspace_id,member_id) REFERENCES workspace_members(organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id,decision_id) REFERENCES decisions
+);
+
+-- A transport retry may use a new envelope key. Keep only a digest of
+-- conflicting input, never the untrusted payload.
+CREATE TABLE notification_events (
+    organization_id uuid NOT NULL, workspace_id uuid NOT NULL,
+    source text NOT NULL, event_id uuid NOT NULL, fingerprint bytea NOT NULL,
+    quarantined boolean NOT NULL,
+    PRIMARY KEY (organization_id,workspace_id,source,event_id,fingerprint),
+    FOREIGN KEY (organization_id,workspace_id) REFERENCES workspaces(organization_id,id)
+);
+CREATE UNIQUE INDEX notification_first ON notification_events
+    (organization_id,workspace_id,source,event_id) WHERE NOT quarantined;
+
+-- Work item state is mutable. Capture each boundary in the writing transaction.
+CREATE TABLE item_state_events (
+    organization_id uuid NOT NULL, workspace_id uuid NOT NULL,
+    work_item_id uuid NOT NULL, visit_id uuid NOT NULL, state text NOT NULL,
+    sequence bigint GENERATED ALWAYS AS IDENTITY, occurred_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (organization_id,workspace_id,work_item_id,sequence),
+    FOREIGN KEY (organization_id,workspace_id,work_item_id,visit_id) REFERENCES stage_visits
+        (organization_id,workspace_id,work_item_id,id) DEFERRABLE INITIALLY DEFERRED
+);
+DO $$
+DECLARE tbl text; restriction text;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY['notification_preferences','notification_escalations','notification_events','item_state_events'] LOOP
+        restriction := 'organization_id=scope_id(''organization_id'') AND workspace_id=scope_id(''workspace_id'') AND scope_id(''user_id'') IS NOT NULL';
+        IF tbl IN ('notification_preferences','notification_escalations') THEN
+            restriction := restriction || ' AND
+              (member_id IS NULL OR member_id IN (SELECT w.id FROM workspace_members w JOIN organization_members o ON o.id=w.member_id
+                WHERE o.user_id=scope_id(''user_id'') AND w.state=''active'' AND o.state=''active''))';
+        END IF;
+        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
+        EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
+        EXECUTE format('CREATE POLICY tenant ON %I TO airedale_app USING (%s) WITH CHECK (%s)',tbl,restriction,restriction);
+        EXECUTE format('GRANT SELECT, INSERT ON %I TO airedale_app',tbl);
+    END LOOP;
+END $$;
+
+CREATE POLICY edit_defaults ON notification_preferences AS RESTRICTIVE FOR INSERT TO airedale_app
+    WITH CHECK (member_id IS NOT NULL OR EXISTS (
+        SELECT FROM workspace_members w JOIN organization_members o ON o.id=w.member_id
+        JOIN member_roles m ON m.member_id=w.id
+        WHERE o.user_id=scope_id('user_id') AND w.state='active' AND o.state='active'
+        AND m.role='workspace_admin'));
+CREATE INDEX notification_preferences_history ON notification_preferences(organization_id,workspace_id,created_at);
+CREATE INDEX outbox_receipt ON outbox_events(organization_id,workspace_id,receipt_id);
+
+CREATE FUNCTION capture_item_state() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+    IF TG_OP='INSERT' OR (OLD.state,OLD.current_visit_id) IS DISTINCT FROM (NEW.state,NEW.current_visit_id) THEN
+        INSERT INTO item_state_events(organization_id,workspace_id,work_item_id,visit_id,state)
+            VALUES(NEW.organization_id,NEW.workspace_id,NEW.id,NEW.current_visit_id,NEW.state);
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER capture_state AFTER INSERT OR UPDATE ON work_items FOR EACH ROW EXECUTE FUNCTION capture_item_state();
+
+CREATE FUNCTION deduplicate_sdlc() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+DECLARE eid uuid; fp bytea;
+BEGIN
+    eid := (NEW.payload->>'eventId')::uuid;
+    fp := sha256(convert_to(jsonb_build_array(NEW.topic,NEW.payload)::text,'UTF8'));
+    INSERT INTO notification_events VALUES(NEW.organization_id,NEW.workspace_id,'sdlc',eid,fp,false)
+        ON CONFLICT DO NOTHING;
+    IF FOUND THEN RETURN NEW; END IF;
+    INSERT INTO notification_events VALUES(NEW.organization_id,NEW.workspace_id,'sdlc',eid,fp,true)
+        ON CONFLICT DO NOTHING;
+    RETURN NULL;
+END $$;
+CREATE TRIGGER sdlc_once BEFORE INSERT ON outbox_events FOR EACH ROW
+    WHEN (NEW.payload ? 'eventId' AND NEW.payload ? 'schemaVersion') EXECUTE FUNCTION deduplicate_sdlc();
+REVOKE ALL ON FUNCTION capture_item_state(),deduplicate_sdlc() FROM PUBLIC;

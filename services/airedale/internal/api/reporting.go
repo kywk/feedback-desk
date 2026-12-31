@@ -30,6 +30,10 @@ func readReport(q *request) {
 	require(err == nil && zone != "" && zone != "Local", 503)
 	from, until := q.reportWindow()
 	from, until = from.In(loc), until.In(loc)
-	events := q.reportEvents(until)
+	allowed := q.reportTickets()
+	events := q.reportEvents(allowed, until)
 	q.output = object{"from": from, "until": until, "timeZone": zone, "metrics": analytics.Replay(events, from, until)}
+	if q.query.Get("includeSdlc") == "true" {
+		q.output["sdlc"] = q.sdlcReport(allowed, events, from, until)
+	}
 }

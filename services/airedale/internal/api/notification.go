@@ -7,6 +7,9 @@ import (
 )
 
 func registerNotifications(add routes) {
+	add("GET /api/v1/workspaces/{workspaceId}/notification-preferences", "readNotificationPreferences", preferences)
+	add("PUT /api/v1/workspaces/{workspaceId}/notification-preferences", "setNotificationPreferences", preferences)
+	add("GET /api/v1/workspaces/{workspaceId}/inbox", "listInbox", listInbox)
 	add("POST /api/v1/workspaces/{workspaceId}/subscriptions", "createSubscription", notification)
 	add("GET /api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}", "readSubscription", notification)
 	add("DELETE /api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}", "revokeSubscription", notification)
@@ -64,7 +67,7 @@ func notification(q *request) {
 			var version string
 			check(q.row(notificationSnapshot+`, page AS (
  SELECT * FROM visible WHERE id::text>$3 ORDER BY id LIMIT $4)
- SELECT version, (SELECT jsonb_agg(jsonb_build_object('eventId',id,'state',state,'attempts',attempts) ORDER BY id) FROM page)
+ SELECT version, (SELECT jsonb_agg(jsonb_build_object('eventId',id,'state',state,'attempts',attempts,'sourceEventIds',sources) ORDER BY id) FROM page)
  FROM validator`, sid, q.team(), q.cursor(), q.limit+1).Scan(&version, &items))
 			q.tag(sid, version)
 			q.page(items, "eventId")
@@ -125,5 +128,8 @@ const visibleNotifications = ` FROM notifications n JOIN subscriptions s ON s.id
 
 // A replay must accept the list validator from any page, including a page
 // with a cursor. Include the row version so a retry cycle cannot restore it.
-const notificationSnapshot = `WITH visible AS (SELECT n.id,n.state,n.attempts,n.row_version` + visibleNotifications + `),
+const notificationSnapshot = `WITH visible AS (SELECT n.id,n.state,n.attempts,n.row_version,
+ ARRAY(SELECT e.id FROM report_events e WHERE e.report_id=n.ticket_id AND e.revision=n.revision
+ AND e.kind IN ('ticket.created','ticket.updated','ticket.reopened','ticket.closed','ticket.reminded','comment.created','comment.updated','comment.deleted')
+ ORDER BY e.occurred_at,e.sequence,e.id) sources` + visibleNotifications + `),
  validator AS (SELECT encode(sha256(convert_to(coalesce(string_agg(id::text||':'||row_version::text,',' ORDER BY id),''),'UTF8')),'hex') AS version FROM visible)`

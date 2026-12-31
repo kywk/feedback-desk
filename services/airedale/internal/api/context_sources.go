@@ -187,6 +187,11 @@ func (l *lineage) resolve(s object) bool {
 			return false
 		}
 		e, ok := q.ticketAccess(key.(string))
+		// A later source revision ends write authority, but cannot erase a
+		// completed attempt from an authorized aggregate. No content is returned.
+		if q.op == "readReport" {
+			return ok
+		}
 		if !ok || e != nil && e.issue.Revision != version {
 			return false
 		}

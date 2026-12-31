@@ -9,7 +9,7 @@ import (
 
 // Authorize before loading any history. ticketAccess also checks live external
 // membership, filters and reporter identity. Never reuse that decision across requests.
-func (q *request) reportEvents(until time.Time) []analytics.Event {
+func (q *request) reportTickets() []string {
 	candidates := collect[string](q, `SELECT id FROM tickets WHERE organization_id=$1 AND workspace_id=$2 ORDER BY id`, q.org, q.ws)
 	var allowed []string
 	for _, tid := range candidates {
@@ -17,6 +17,10 @@ func (q *request) reportEvents(until time.Time) []analytics.Event {
 			allowed = append(allowed, tid)
 		}
 	}
+	return allowed
+}
+
+func (q *request) reportEvents(allowed []string, until time.Time) []analytics.Event {
 	if len(allowed) == 0 {
 		return nil
 	}

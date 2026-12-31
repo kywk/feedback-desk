@@ -20,6 +20,19 @@ BEGIN
     INSERT INTO organizations (id,slug,name,state) VALUES (org,'test','Test','active');
     INSERT INTO workspaces (id,organization_id,slug,name,state,key_prefix,next_number,public_reporting)
         VALUES (ws,org,'one','One','active','T',1,false);
+    -- S3 can lock trusted versions, but cannot supply its own eligibility.
+    PERFORM FROM workflow_resource_versions WHERE kind='skill' AND state='active' FOR SHARE;
+    BEGIN
+        INSERT INTO workflow_resource_versions (organization_id,workspace_id,id,kind,state)
+            VALUES (org,ws,flow,'skill','active');
+        RAISE EXCEPTION 'app created a trusted resource version';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+    BEGIN
+        UPDATE workflow_resource_versions SET state='active';
+        RAISE EXCEPTION 'app can update resource eligibility';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
     INSERT INTO operation_receipts (id,organization_id,workspace_id,actor_ref,operation_id,operation_key,
         action,target_ref,request_digest,state)
         SELECT key,org,ws,'tester',key,key::text,'create',key::text,'digest','recorded'

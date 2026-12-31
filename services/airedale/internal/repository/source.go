@@ -3,11 +3,13 @@ package repository
 import (
 	"context"
 	"errors"
+	"io"
 	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"airedale/internal/connection"
 	"airedale/internal/provider"
@@ -122,4 +124,47 @@ func LockSource(ctx context.Context, tx pgx.Tx, org, ws string, c Config, file s
 		return v, ErrDenied
 	}
 	return v, nil
+}
+
+// Instruction reads only AGENTS.md in a directory selected by the trusted
+// checkout inventory. An absent root file is different from a denied read.
+func Instruction(ctx context.Context, tx pgx.Tx, org, ws, binding string, c Config, directory string) (string, error) {
+	if directory != "" && !relative(directory) {
+		return "", ErrDenied
+	}
+	name := "AGENTS.md"
+	if directory != "" {
+		name = directory + "/" + name
+	}
+	if _, ok := (Scope{BindingID: binding}).permission(c, "read", name, 4); !ok {
+		return "", ErrDenied
+	}
+	if _, err := LockSource(ctx, tx, org, ws, c, name); err != nil {
+		return "", err
+	}
+	if c.Mode != "local" {
+		return "", nil
+	}
+	root, err := os.OpenRoot(c.Locator)
+	if err != nil {
+		return "", err
+	}
+	defer root.Close()
+	info, err := root.Lstat(name)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 4*65536 {
+		return "", ErrDenied
+	}
+	f, err := root.Open(name)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	raw, err := io.ReadAll(io.LimitReader(f, 4*65536+1))
+	if err != nil || !utf8.Valid(raw) || utf8.RuneCount(raw) > 65536 || strings.ContainsRune(string(raw), 0) {
+		return "", ErrDenied
+	}
+	return string(raw), nil
 }

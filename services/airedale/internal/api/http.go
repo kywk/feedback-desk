@@ -142,6 +142,7 @@ func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Tim
 	registerControl(route)
 	registerTickets(route)
 	registerSDLC(route)
+	registerContext(route)
 	registerDispatch(route)
 	registerWorkflowEditor(route)
 	registerUploads(route)
@@ -308,6 +309,11 @@ func (q *request) parse(w http.ResponseWriter) {
 	for k, v := range query {
 		require(len(v) == 1 && strings.TrimSpace(v[0]) != "", 400)
 		switch k {
+		case "view":
+			require(q.op == "readMemory", 400)
+			choices(v, "search review")
+		case "q":
+			require(q.op == "readMemory" && utf8.ValidString(v[0]) && utf8.RuneCountInString(v[0]) <= 256 && !strings.ContainsRune(v[0], 0), 400)
 		case "compareVersionId":
 			require(q.op == "readWorkflowDraft" && uuid7.MatchString(v[0]), 400)
 		case "from", "until":
@@ -370,7 +376,7 @@ func (q *request) parse(w http.ResponseWriter) {
 	if r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" {
 		dec := json.NewDecoder(bytes.NewReader(b))
 		switch q.op {
-		case "controlRun", "reportRunEvent", "previewAgentChange", "applyAgentChange", "trialAgentBinding", "createSkillVersion", "claimWorkItem", "confirmAgentAcceptance",
+		case "previewRuleChange", "applyRuleChange", "proposeMemory", "reviewMemory", "exportMarkdown", "supplementRunContext", "recordRunHandoff", "controlRun", "reportRunEvent", "previewAgentChange", "applyAgentChange", "trialAgentBinding", "createSkillVersion", "claimWorkItem", "confirmAgentAcceptance",
 			"saveWorkflowDraft", "validateWorkflowDraft", "publishWorkflowVersion", "previewWorkflowTransfer", "transferTicketWorkflow":
 			dec.UseNumber()
 			q.input = workflowObject(workflowValue(dec, 0))

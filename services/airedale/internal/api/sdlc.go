@@ -152,6 +152,9 @@ func (q *request) projectItem(t itemTicket, item string, full bool) object {
 	if full && (q.editor() || q.humanReviewer()) {
 		detail := q.itemHistory(item)
 		q.projectHistory(t, view, detail)
+		l := q.lineage()
+		detail["results"] = slices.DeleteFunc(asList(detail["results"]), func(v any) bool { return !l.result(v.(object)) })
+		detail["runs"] = slices.DeleteFunc(asList(detail["runs"]), func(v any) bool { return !l.result(v.(object)) })
 		// Membership can outlive repository grants or a workflow transfer.
 		for _, raw := range asList(detail["joins"]) {
 			ids := stringList(raw.(object)["memberIds"])

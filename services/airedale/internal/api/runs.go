@@ -10,7 +10,7 @@ import (
 
 func runOperation(op string) bool {
 	switch op {
-	case "listRuns", "readRun", "reportRunEvent", "controlRun", "scanRuns":
+	case "readRunContext", "supplementRunContext", "readRunHandoff", "recordRunHandoff", "proposeMemory", "reviewMemory", "listRuns", "readRun", "reportRunEvent", "controlRun", "scanRuns":
 		return true
 	}
 	return false
@@ -123,8 +123,8 @@ func (x *runRecord) eligible(q *request, c *dispatchCatalog) bool {
 	}
 	detail := q.itemHistory(x.item)
 	q.projectHistory(x.ticket, x.view, detail)
-	_, _, ok := q.itemFacts(x.ticket, x.view, detail)
-	if !ok {
+	_, refs, ok := q.itemFacts(x.ticket, x.view, detail)
+	if !ok || !x.currentInputs(q, c, stage, refs) {
 		return false
 	}
 	for _, r := range c.evaluate(stage, x.source, object{})["reasons"].([]string) {
@@ -157,7 +157,16 @@ func (x *runRecord) actions() []string {
 	}
 	return empty
 }
-func (x *runRecord) summary() object {
+func (x *runRecord) visibleReservation(q *request) object {
+	r := x.reservation
+	if !q.lineage().snapshot(q.recordBody("context", r["contextVersionId"])) {
+		r = maps.Clone(r)
+		delete(r, "contextVersionId")
+		delete(r, "ruleVersionIds")
+	}
+	return r
+}
+func (x *runRecord) summary(q *request) object {
 	u := maps.Clone(x.Usage)
 	if x.Clock != nil {
 		end := x.End
@@ -178,7 +187,7 @@ func (x *runRecord) summary() object {
 			u[name] = max(0, amount(x.Policy, limit)-amount(u, k))
 		}
 	}
-	v := object{"synthetic": true, "context": x.context, "reservation": x.reservation, "revision": x.Revision, "state": x.State, "health": dispatchMap(x.source, "instance")["status"], "usage": u, "allowedActions": x.actions()}
+	v := object{"synthetic": true, "context": x.context, "reservation": x.visibleReservation(q), "revision": x.Revision, "state": x.State, "health": dispatchMap(x.source, "instance")["status"], "usage": u, "allowedActions": x.actions()}
 	if x.Clock != nil {
 		v["clock"] = x.Clock
 	}
@@ -194,7 +203,7 @@ func (x *runRecord) summary() object {
 	return v
 }
 func (x *runRecord) detail(q *request) {
-	v := x.summary()
+	v := x.summary(q)
 	// A deleted or withdrawn evidence reference must disappear from both
 	// projections. Keep the persistent sequence watermark even when redacting.
 	allowed := map[any]bool{}
@@ -254,7 +263,7 @@ func listRuns(q *request) {
 		visibleRun(func() { x = q.loadRun(key, c) })
 		if x != nil {
 			x.advance(q, false)
-			runs = append(runs, x.summary())
+			runs = append(runs, x.summary(q))
 		}
 	}
 	for _, ctx := range collect[object](q, `SELECT DISTINCT ON(i.id) e.payload->'context' FROM work_items i JOIN operation_receipts o ON o.target_ref=i.id::text

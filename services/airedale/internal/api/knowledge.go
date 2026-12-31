@@ -20,7 +20,7 @@ func knowledgeView(v knowledge.Version) object {
 
 func searchKnowledge(q *request) {
 	q.authorize("tickets:read")
-	found, err := knowledge.Search(q.ctx, q.tx, q.ws, q.cursor(), q.query.Get("keyword"), q.limit+1, q.canReadTicket)
+	found, err := knowledge.Search(q.ctx, q.tx, q.ws, q.cursor(), q.query.Get("keyword"), q.limit+1, q.canReadTicket, q.knowledgeLineage)
 	check(err)
 	items := make([]object, 0, q.limit)
 	for _, v := range found {
@@ -35,6 +35,7 @@ func searchKnowledge(q *request) {
 func (q *request) currentKnowledge() knowledge.Version {
 	v, err := knowledge.Latest(q.ctx, q.tx, q.ws, q.r.PathValue("knowledgeId"))
 	check(err)
+	require(q.knowledgeLineage(v.ID), 404)
 	require(v.State == "confirmed" || q.humanReviewer(), 404)
 	// Pin both the locally processed input and the live upstream revision.
 	// A source may have changed before the next synchronization.
@@ -94,6 +95,7 @@ func reviewKnowledge(q *request) {
 	body, _ := q.input["body"].(string)
 	require((action == "edit") == (body != ""), 400)
 	current := q.currentKnowledge()
+	require(q.recordBody("memory", current.ID) == nil, 403)
 	q.status = 202
 	if q.replay(current.ID) {
 		return
@@ -102,4 +104,11 @@ func reviewKnowledge(q *request) {
 	next, ok := current.Review(action, body)
 	require(ok, 409)
 	q.saveKnowledge(next, q.input["reason"].(string))
+}
+
+func (q *request) knowledgeLineage(key string) bool {
+	if q.recordBody("memory", key) == nil {
+		return true
+	}
+	return q.kind == "session" && q.team() && q.lineage().allowed(sourceRef("memory", key, 1))
 }

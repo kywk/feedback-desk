@@ -48,7 +48,7 @@ func writeRun(q *request) {
 		workflowFields(m, "synthetic expected reservation leaseId sequence signal", "")
 		require(x.adapter(q), 403)
 		sdlcPositive(m, "sequence")
-		require(hash(m["reservation"]) == hash(x.reservation), 409)
+		require(hash(m["reservation"]) == hash(x.reservation) || hash(m["reservation"]) == hash(x.visibleReservation(q)), 409)
 		q.leaseLost = sdlcID(m, "leaseId") != x.Lease
 		require(!q.leaseLost, 409)
 		kind = runSignal(workflowObject(m["signal"]))
@@ -73,6 +73,7 @@ func writeRun(q *request) {
 		if recorded {
 			require(q.replay(x.id), 409)
 			require(hash(dispatchMap(q.output, "run")["context"]) == hash(x.context), 412)
+			dispatchMap(q.output, "run")["reservation"] = x.visibleReservation(q)
 			return
 		}
 	}
@@ -102,7 +103,7 @@ func writeRun(q *request) {
 	if x.State != "released" {
 		x.save(q)
 	}
-	q.output = object{"run": x.summary()}
+	q.output = object{"run": x.summary(q)}
 	q.recordWorkflow(topic, object{"runId": x.id, "attemptId": x.reservation["attemptId"], "revision": x.Revision, "state": x.State}, "")
 }
 

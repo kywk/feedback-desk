@@ -248,6 +248,17 @@ func (q *request) workflowDiagnostics(d object) []object {
 		}
 		if issue := q.workflowResourceIssue("rule", n["ruleVersionIds"].([]any)); issue != "" {
 			report(issue, ptr+"/ruleVersionIds", "無法驗證指定的規範版本")
+		} else {
+			for _, id := range stringList(n["ruleVersionIds"]) {
+				r := q.recordBody("rule", id)
+				if r == nil {
+					continue
+				}
+				scope := dispatchMap(r, "scope")
+				if scope["layer"] == "work_item" || !ruleApplies(scope, key, stringList(p["roles"]), "") || !q.lineage().allowed(sourceRef("rule", id, 1)) {
+					report("revoked_rule", ptr+"/ruleVersionIds", "規範來源或適用範圍無效")
+				}
+			}
 		}
 		if p["type"] != "ai" {
 			if policy, ok := p["decisionPolicy"].(object); ok {

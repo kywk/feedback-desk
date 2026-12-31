@@ -94,6 +94,17 @@ func TestRepositoryCheck(t *testing.T) {
 	deny := read
 	deny.Effect, deny.Pattern = "deny", "src/**/private/*"
 	c := Config{Name: "sample", Mode: "local", Locator: dir, BaseBranch: "main", Purpose: "test", Stack: []string{}, Dependencies: []string{}, Rules: []Rule{read, test, deny}}
+	if err := os.WriteFile(filepath.Join(dir, "AGENTS.md"), []byte("synthetic"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if text, err := Instruction(t.Context(), nil, "", "", "", c, ""); err != nil || text != "synthetic" {
+		t.Fatal("missing root instructions", err)
+	}
+	for _, bad := range []string{"../escape", "link", "src/private"} {
+		if _, err := Instruction(t.Context(), nil, "", "", "", c, bad); err == nil {
+			t.Fatal("unauthorized instructions", bad)
+		}
+	}
 	tx := &repositoryTx{version: 1, mode: "controlled_repair"}
 	b, _ := json.Marshal(c)
 	if err := json.Unmarshal(b, &tx.config); err != nil {

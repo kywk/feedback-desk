@@ -64,7 +64,7 @@ func (v Version) Append(ctx context.Context, tx pgx.Tx, org, ws, actor, reason s
 // Select the latest revision before matching. Close each batch before
 // authorizing its sources on the same transaction. Hidden rows never count
 // towards the page size or become client cursors.
-func Search(ctx context.Context, tx pgx.Tx, ws, after, keyword string, limit int, read func(string) bool) ([]Version, error) {
+func Search(ctx context.Context, tx pgx.Tx, ws, after, keyword string, limit int, read func(string) bool, allowed func(string) bool) ([]Version, error) {
 	var result []Version
 	for len(result) < limit {
 		rows, err := tx.Query(ctx, `SELECT `+columns+` FROM (
@@ -82,7 +82,7 @@ func Search(ctx context.Context, tx pgx.Tx, ws, after, keyword string, limit int
 		}
 		for _, v := range batch {
 			after = v.ID
-			if v.Visible(read) {
+			if v.Visible(read) && allowed(v.ID) {
 				result = append(result, v)
 				if len(result) == limit {
 					break

@@ -12,6 +12,7 @@ type dispatchClaim struct {
 	stage, context, usage, run object
 	candidates                 []object
 	state                      string
+	plans                      map[string]*inputPlan
 }
 
 func (q *request) claimView() *dispatchClaim {
@@ -29,7 +30,7 @@ func (q *request) claimView() *dispatchClaim {
 	require(enabled && n.Processor.Type == "ai", 403)
 	detail := q.itemHistory(item)
 	q.projectHistory(t, v, detail)
-	_, _, inputs := q.itemFacts(t, v, detail)
+	_, refs, inputs := q.itemFacts(t, v, detail)
 	require(inputs, 409)
 	stage := q.one(`SELECT dispatch->$2::text FROM workflow_versions WHERE id=$1`, t.version["workflowVersionId"], node)
 	require(stage != nil && hash(stage["roles"]) == hash(n.Processor.Roles) && hash(stage["skillVersionIds"]) == hash(n.Processor.SkillVersionIDs), 409)
@@ -75,11 +76,49 @@ func (q *request) claimView() *dispatchClaim {
 	}
 	candidates := c.candidates(stage, u)
 	q.output["candidates"] = candidates
-	q.tag(q.actor, q.roles, q.output, c.sources, c.settings, c.usage, c.skills, stage, u)
+	plans := map[string]*inputPlan{}
+	stamps := object{}
+	var first *inputPlan
+	active := dispatchMap(run, "reservation")
+	if active != nil {
+		c.usage["tokens"] = amount(c.usage, "tokens") - amount(run, "tokens")
+	}
+	for _, candidate := range candidates {
+		k := candidate["instanceId"].(string)
+		if active != nil && active["instanceId"] != k {
+			continue
+		}
+		src := c.byInstance(k)
+		plan := q.planInputs(c, t, v, stage, src, u, refs)
+		if active != nil {
+			frozen := q.recordBody("context", active["contextVersionId"])
+			if !q.lineage().snapshot(frozen) || hash(frozen["entries"], frozen["budget"]) != hash(plan.entries, plan.budget) {
+				plan.block("stale_input")
+			}
+		}
+		if first == nil {
+			first = plan
+		}
+		plans[k] = plan
+		stamps[k] = plan.body()
+	}
+	if active != nil {
+		c.usage["tokens"] = amount(c.usage, "tokens") + amount(run, "tokens")
+	}
+	if first != nil && len(first.blockers) > 0 {
+		q.output["contextBlockers"] = first.blockers
+		reason := "business"
+		if slices.Contains(first.blockers, "required_overflow") || slices.Contains(first.blockers, "budget_exhausted") {
+			reason = "budget"
+		}
+		q.output["decision"] = object{"state": "manual", "reason": reason}
+		delete(q.output, "acceptance")
+	}
+	q.tag(q.actor, q.roles, q.output, c.sources, c.settings, c.usage, c.skills, stage, u, stamps)
 	if q.r.Method != "GET" {
 		require(q.eligibleStage(n), 409)
 	}
-	return &dispatchClaim{item, c, stage, ctx, u, run, candidates, v["state"].(string)}
+	return &dispatchClaim{item, c, stage, ctx, u, run, candidates, v["state"].(string), plans}
 }
 func readAgentClaim(q *request) { q.claimView() }
 
@@ -138,13 +177,29 @@ func claimWorkItem(q *request) {
 	claimShape(m, false)
 	mode := m["mode"].(string)
 	s := x.source(q, m, mode)
+	blocked := q.output["contextBlockers"] != nil
+	require(!blocked || x.run["reservation"] == nil, 409)
 	if q.replay(x.item) {
+		require(!blocked || dispatchMap(q.output, "decision")["state"] == "manual", 409)
 		return
 	}
 	require(x.run["reservation"] == nil && x.state == "waiting_agent", 409)
 	busy, _, _ := q.itemExecution(x.item)
 	require(!busy, 409)
 	q.precondition()
+	if blocked {
+		decision := q.output["decision"]
+		t := q.scopedItemTicket(x.item)
+		reason := "必要輸入無法載入，請核對規範、來源與預算"
+		q.exec("UPDATE work_items SET state='needs_help',waiting_reason=$1 WHERE id=$2", reason, x.item)
+		v := q.projectItem(t, x.item, false)
+		if q.activeDecision(x.item) == nil {
+			q.openDecision(t, x.item, dispatchMap(dispatchMap(v, "current"), "visit")["nodeId"].(string), "assistance", itemQuestion(v, reason), nil, false)
+		}
+		q.output = object{"decision": decision}
+		q.recordWorkflow("agent.claim_decided", object{"context": x.context, "decision": decision}, "")
+		return
+	}
 	v := x.catalog.evaluate(x.stage, s, x.usage)
 	// Do not rank a Pull-only instance as an alternative Push target.
 	if mode == "push" {
@@ -172,6 +227,9 @@ func claimWorkItem(q *request) {
 	if v["eligible"] == true {
 		g := dispatchMap(s, "permissions")
 		r := object{"runId": id(), "attemptId": id(), "reservationId": id(), "instanceId": v["instanceId"], "key": s["key"], "skillVersionIds": x.stage["skillVersionIds"]}
+		plan := x.plans[v["instanceId"].(string)]
+		require(plan != nil && len(plan.blockers) == 0, 409)
+		r["contextVersionId"], r["ruleVersionIds"] = id(), plan.rules
 		q.exec(`INSERT INTO dispatch_budget(organization_id) VALUES($1) ON CONFLICT DO NOTHING`, q.org)
 		var ok bool
 		check(q.row(`WITH charge AS (UPDATE dispatch_budget SET reserved=reserved+1,spent=spent+$1
@@ -180,6 +238,7 @@ func claimWorkItem(q *request) {
 		monitor := newMonitor(x.catalog.runPolicy(x.stage, x.usage), x.usage, q.user)
 		q.exec(`INSERT INTO dispatch_runs(organization_id,workspace_id,id,work_item_id,instance_id,context,reservation,seconds,tokens,cost,monitor)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, q.org, q.ws, r["runId"], x.item, v["instanceId"], x.context, r, amount(monitor.Policy, "timeoutSeconds"), amount(g, "tokens"), amount(g, "cost"), monitor)
+		plan.save(q, r, x.context, 1, r["contextVersionId"])
 		decision = object{"state": "reserved", "reservation": r}
 	} else {
 		reason := v["reasons"].([]string)[0]
@@ -205,6 +264,7 @@ func confirmAgentAcceptance(q *request) {
 		require(hash(r[k]) == hash(a[k]), 409)
 	}
 	require(!slices.Contains(stringList(dispatchMap(s, "permissions")["notSentReservationIds"]), r["reservationId"].(string)), 409)
+	require(q.output["contextBlockers"] == nil, 409)
 	if q.dispatchReplay(x.item) {
 		return
 	}

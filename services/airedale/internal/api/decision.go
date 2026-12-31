@@ -139,6 +139,7 @@ func (q *request) decisionResult(t itemTicket, item string, d object) (object, [
 		}
 		versions := append([]any{r["version"]}, asList(r["upstreamResults"])...)
 		if hash(r["ticket"], versions) == hash(t.version, refs) {
+			require(q.lineage().result(r), 404)
 			result = r["result"].(object)
 		}
 	}

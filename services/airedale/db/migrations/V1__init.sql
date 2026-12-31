@@ -3318,3 +3318,62 @@ CREATE POLICY revoke ON workflow_resource_versions FOR UPDATE TO airedale_app US
         AND kind='skill' AND state='revoked');
 REVOKE UPDATE(id) ON workflow_resource_versions FROM airedale_app;
 GRANT INSERT, UPDATE(state) ON workflow_resource_versions TO airedale_app;
+
+-- S7. Immutable local snapshots. Only the synthetic repository operator
+-- supplies AGENTS.md at a pinned repository/directory revision.
+CREATE TABLE repository_instructions (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    repository_id uuid NOT NULL,
+    id uuid NOT NULL,
+    version text NOT NULL CHECK (length(version) BETWEEN 1 AND 2048),
+    directory text NOT NULL DEFAULT '',
+    markdown text NOT NULL CHECK (markdown ~ '\S' AND length(markdown)<=65536),
+    enabled boolean NOT NULL DEFAULT true,
+    PRIMARY KEY (organization_id,workspace_id,id,version),
+    FOREIGN KEY (organization_id,workspace_id,repository_id) REFERENCES repositories,
+    CHECK ((directory='')=(id=repository_id))
+);
+CREATE UNIQUE INDEX current_instruction ON repository_instructions
+    (organization_id,workspace_id,repository_id,directory) WHERE enabled;
+CREATE TABLE context_records (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('preview','rule','budget','proposal','memory','context','handoff')),
+    revision bigint NOT NULL CHECK (revision>0),
+    run_id uuid,
+    body jsonb NOT NULL CHECK (jsonb_typeof(body)='object'),
+    PRIMARY KEY (organization_id,workspace_id,id,revision),
+    FOREIGN KEY (organization_id,workspace_id) REFERENCES workspaces (organization_id,id),
+    FOREIGN KEY (organization_id,workspace_id,run_id) REFERENCES dispatch_runs,
+    CHECK ((kind IN ('context','handoff','proposal','memory'))=(run_id IS NOT NULL)),
+    CHECK (kind<>'rule' OR (body->>'versionId'=id::text AND body->>'state' IN ('pending','active','rejected','revoked')
+        AND (body->>'state'='pending' OR body ?& ARRAY['reviewerId','reason'])) IS TRUE)
+);
+CREATE INDEX context_history ON context_records (organization_id,workspace_id,kind,run_id);
+CREATE INDEX context_lineage ON context_records USING gin (body jsonb_path_ops);
+ALTER TABLE context_records ENABLE ROW LEVEL SECURITY;
+ALTER TABLE context_records FORCE ROW LEVEL SECURITY;
+ALTER TABLE repository_instructions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE repository_instructions FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON context_records TO airedale_app USING (
+    organization_id=scope_id('organization_id') AND workspace_id=scope_id('workspace_id') AND scope_id('user_id') IS NOT NULL)
+    WITH CHECK (organization_id=scope_id('organization_id') AND workspace_id=scope_id('workspace_id') AND scope_id('user_id') IS NOT NULL);
+CREATE POLICY tenant ON repository_instructions TO airedale_app USING (
+    organization_id=scope_id('organization_id') AND workspace_id=scope_id('workspace_id') AND scope_id('user_id') IS NOT NULL)
+    WITH CHECK (false);
+GRANT SELECT, INSERT ON context_records TO airedale_app;
+GRANT SELECT, UPDATE(id) ON repository_instructions TO airedale_app;
+CREATE POLICY activate_rule ON workflow_resource_versions FOR INSERT TO airedale_app WITH CHECK (
+    organization_id=scope_id('organization_id') AND workspace_id=scope_id('workspace_id')
+    AND kind='rule' AND state='active' AND EXISTS (
+        SELECT FROM context_records r WHERE r.kind='rule' AND r.id=workflow_resource_versions.id
+        AND r.body->>'state'='active' AND r.body->>'reviewerId'=scope_id('user_id')::text
+        AND NOT EXISTS (SELECT FROM context_records n WHERE n.id=r.id AND n.revision>r.revision)));
+CREATE POLICY revoke_rule ON workflow_resource_versions FOR UPDATE TO airedale_app USING (
+    organization_id=scope_id('organization_id') AND workspace_id=scope_id('workspace_id') AND kind='rule' AND state='active')
+    WITH CHECK (organization_id=scope_id('organization_id') AND workspace_id=scope_id('workspace_id')
+        AND kind='rule' AND state='revoked' AND EXISTS (
+            SELECT FROM context_records r WHERE r.kind='rule' AND r.id=workflow_resource_versions.id
+            AND r.body->>'state'='revoked' AND r.body->>'reviewerId'=scope_id('user_id')::text));

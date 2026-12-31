@@ -103,6 +103,13 @@ func (q *request) deliveryState(tid string) deliveryState {
  WHERE i.ticket_id=$1 ORDER BY i.id`, tid)
 	for _, c := range s.cards {
 		if r, ok := c["record"].(object); ok {
+			if !q.lineage().result(r) {
+				s.blocked = true
+				delete(c, "version")
+				delete(c, "record")
+				delete(c, "ticket")
+				continue
+			}
 			c["approved"] = q.released(itemTicket{id: tid, flow: s.flow, version: c["ticket"].(object)}, r)
 		}
 		delete(c, "record")

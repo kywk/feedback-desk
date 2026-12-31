@@ -39,7 +39,7 @@ func assistTicket(q *request) {
 	// Keep references out of receipts and drafts. Even replay is a new
 	// disclosure, so retrieve only the versions this engineer can still read.
 	if kind == "analysis" && strings.TrimSpace(report.Title) != "" {
-		matches, err := knowledge.Search(q.ctx, q.tx, q.ws, "", report.Title, 3, q.canReadTicket)
+		matches, err := knowledge.Search(q.ctx, q.tx, q.ws, "", report.Title, 3, q.canReadTicket, q.knowledgeLineage)
 		check(err)
 		body := q.output["body"].(string)
 		for _, v := range matches {

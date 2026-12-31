@@ -188,7 +188,7 @@ func (q *request) projectHistory(t itemTicket, v, detail object) {
 	for _, raw := range detail["results"].([]any) {
 		r := raw.(object)
 		parent := r["ticket"].(object)
-		if !filter(r["result"].(object)) || parent["inputRevision"] != t.version["inputRevision"] || parent["round"] != t.version["round"] || r["current"].(object)["inputRevision"] != v["current"].(object)["inputRevision"] {
+		if !q.lineage().result(r) || !filter(r["result"].(object)) || parent["inputRevision"] != t.version["inputRevision"] || parent["round"] != t.version["round"] || r["current"].(object)["inputRevision"] != v["current"].(object)["inputRevision"] {
 			r["valid"] = false
 		}
 	}

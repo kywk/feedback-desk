@@ -41,6 +41,7 @@ func (q *request) stopDispatch(item string) {
 		x.source = q.one(`SELECT coalesce((SELECT jsonb_build_object('adapter',adapter) FROM dispatch_sources WHERE id::text=$1 AND binding_version=$2),'{}'::jsonb)`, dispatchMap(x.reservation, "key")["connectionId"], amount(dispatchMap(x.reservation, "key"), "bindingVersion"))
 		x.now = q.runTime()
 		x.beginStop("external")
+		x.autoHandoff(q)
 		x.save(q)
 	}
 }
@@ -56,6 +57,7 @@ func (x *runRecord) fence(q *request, intent string) {
 		q.fenceDependants(x.item)
 	}
 	x.beginStop(intent)
+	x.autoHandoff(q)
 	x.save(q)
 	if x.view == nil {
 		return

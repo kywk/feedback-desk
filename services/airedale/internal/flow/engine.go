@@ -21,10 +21,10 @@ type Node struct {
 		ApprovalRequired                          *bool
 		DecisionPolicy                            map[string]any
 	}
-	Inputs, RuleVersionIDs []string
-	Outputs                []Output
-	Completion             *Condition
-	Limits                 struct{ MaxRepeatedErrors int }
+	Inputs, RuleVersionIDs, ContextSources []string
+	Outputs                                []Output
+	Completion                             *Condition
+	Limits                                 struct{ MaxRepeatedErrors int }
 }
 type Output struct {
 	Key, Source, Format, Verification string

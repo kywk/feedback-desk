@@ -98,6 +98,15 @@ SELECT current_database()=$2::text AND current_user=session_user
          AND (SELECT count(*)=1 AND bool_and(polcmd='*' AND polqual IS NOT NULL
                    AND pg_get_expr(polwithcheck,polrelid)='false')
               FROM pg_policy WHERE polrelid=b.oid))
+     AND EXISTS (SELECT FROM business WHERE relname='context_records'
+         AND has_table_privilege(oid,'SELECT') AND has_table_privilege(oid,'INSERT')
+         AND NOT has_any_column_privilege(oid,'UPDATE') AND NOT has_table_privilege(oid,'DELETE'))
+     AND EXISTS (SELECT FROM business WHERE relname='repository_instructions'
+         AND has_table_privilege(oid,'SELECT') AND NOT has_any_column_privilege(oid,'INSERT')
+         AND NOT has_table_privilege(oid,'DELETE') AND (SELECT count(*)=1 FROM pg_policy
+             WHERE polrelid=business.oid AND pg_get_expr(polwithcheck,polrelid)='false'))
+     AND (SELECT count(*)=2 FROM pg_policy WHERE polrelid=to_regclass('public.workflow_resource_versions')
+         AND polname IN ('activate_rule','revoke_rule') AND polwithcheck IS NOT NULL)
      AND (SELECT count(*)=9 FROM business b WHERE relname IN
          ('dispatch_evidence','dispatch_sources','dispatch_settings','dispatch_previews','dispatch_reviews','dispatch_skills',
           'dispatch_runs','dispatch_budget','workflow_resource_versions')

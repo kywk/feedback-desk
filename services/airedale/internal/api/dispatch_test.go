@@ -11,7 +11,7 @@ import (
 func TestSDLCD06Postgres(t *testing.T) {
 	dispatchFixture(t, 30, nil)
 }
-func dispatchFixture(t *testing.T, timeout int, ready func(*sdlcFixture, object)) {
+func dispatchFixture(t *testing.T, timeout int, ready func(*sdlcFixture, object), configure ...func(*sdlcFixture, object)) {
 	f := newSDLCFixture(t)
 	resources, skills, workflow := f.path+"/agent-resources", f.path+"/skills", f.path+"/workflow/"
 	get := func(path string) object { t.Helper(); return f.call(200, f.dev, path, "", "", nil) }
@@ -81,6 +81,11 @@ func dispatchFixture(t *testing.T, timeout int, ready func(*sdlcFixture, object)
 	d["edges"] = append(asList(d["edges"]), object{"from": "triage", "to": "end", "event": "complete", "priority": 0})
 	rev := get(workflow + "draft")["draft"].(object)["draftRevision"]
 	workflowPut(f, 200, id(), f.tag, object{"draftRevision": rev, "definition": d})
+	if len(configure) > 0 {
+		configure[0](f, ai)
+		rev = get(workflow + "draft")["draft"].(object)["draftRevision"]
+		workflowPut(f, 200, id(), f.tag, object{"draftRevision": rev, "definition": d})
+	}
 	change(object{"action": "bind_stage", "draftRevision": get(resources)["draftRevision"], "stage": object{"nodeId": "triage", "roles": []string{"rd"}, "skillVersionIds": []string{skill}, "mode": "hybrid", "autoReassign": false, "timeoutSeconds": timeout, "maxRetries": 1, "delegation": "L2", "maxDepth": 1}})
 	get(resources)
 	trial := f.call(200, f.dev, resources+"/trials", "", f.tag, object{"synthetic": true, "instanceId": missing, "nodeId": "triage", "sampleId": "synthetic_basic"})

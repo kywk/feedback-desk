@@ -1,11 +1,12 @@
 # Airedale 開發交接
 
-## AI SDLC 首張未完成卡 S9-01
+## AI SDLC S1～S9 已完成本機驗收
 
-2026-12-31，在 ~/workspace/worktrees/airedale/ai-sdlc 依[分工與驗收](../tasks/ai-sdlc.md)及[分波紀錄](../devlog/ai-sdlc.md)接續。各波本機驗收後併入 `feature/sdlc-waves`，S9 完整驗收後才回到 `feature/ai-sdlc`。不動 main、ui/bilingual 或既有環境，不推送、部署、發布或外送。
+2026-12-31，原分支 `feature/ai-sdlc`（起點 `d7feba9`），工作樹 ~/workspace/worktrees/airedale/ai-sdlc。見[分工與驗收](../tasks/ai-sdlc.md)及[分波紀錄](../devlog/ai-sdlc.md)。已整合雙語基準 `bceefe2`。未修改 main 或其他工作樹，未推送、發布或外送。
 
-- S8 於 `3492c26` 通過 D11 本機合成驗收，213 項 HTTP 已掛載。S9-01 補訂閱與指標，再執行完整整合。D13 先行測試 `4cd2d6d` 待合。鎖定 MinIO 缺件，整站復原待驗。
-- 從工作樹根目錄載入 `source ~/workspace/tests/airedale/s1-preflight/local/env.sh`。依[驗證規則](../../../.agent-rules/verification.md)使用隔離空庫與合成資料。正式外部服務及實站待驗。
+- 本機驗收基準 `94d948b`，修正測試及離線包後以 `937bfd1` 驗 Linux arm64 新裝、同版復工與隔離還原。後續 `307edd9` 僅調整報案人測資與復原手冊。216 項 HTTP 已掛載。舊 U 候選缺 MinIO 的紀錄僅供歷史查考。
+- 尚未正式發行。下一步由發行負責人凍結新候選，依[驗收矩陣](../acceptance-u.md)補外部授權、來源重讀與回寫、實際執行端、交付及復原後對帳。正式自主執行及外送維持關閉。
+- 重驗依[驗證規則](../../../.agent-rules/verification.md)重新 bootstrap。優先共用相容的 PostgreSQL，需改動叢集權限或比對 system ID 時隔離。驗完移除專用資源。只有值得保留的重要資產才依全域規則寫 Keep.md。
 
 ## U 系列基準與發行現況
 
@@ -19,7 +20,7 @@
 
 ## U 系列接續順序
 
-1. [單站來源候選](../release/U-candidate.md) 已固定，依[逐案對照](../release/U-matrix.md)核對未驗項目。下一步先決定 MinIO 映像來源，再做離線包、新裝與備份復原。受控實站仍待驗。
+1. [單站來源候選](../release/U-candidate.md) 已固定，依[逐案對照](../release/U-matrix.md)核對未驗項目。舊候選的 MinIO 缺件只適用該版本。S9 改採 Silo，須另行凍結候選。受控實站仍待驗。
 2. 新程式採用 [單一契約](../../../contracts/unified/README.md) 與 `@airedale/airedale-client/unified`。舊 client 已移除。新版 170 項操作已掛載，含 11 項保存與清理，另有本機外送 Webhook。已驗內建原單撤權，外部原單授權採本機迴環驗證，本機常駐 Worker 已驗合成復工，實站 Worker、外部 OIDC 與發行鎖定版 Docker 驗庫待驗。
 3. 依 [驗證規則](../../../.agent-rules/verification.md) 在隔離工作樹驗證。每卡只重驗異動及相依範圍。完成後更新本頁及 devlog，分列模擬、本機與實站證據。
 

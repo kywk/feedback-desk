@@ -130,4 +130,4 @@ scripts/ops/v1.sh backup "$run_id" --resume "$backup_dir" "$PROOF_FILE" < "$CUST
 - 發生異常、對帳未結、仍需復工或有其他使用者時保留現場。來源 run 內含備份，還原、對帳與保留需求結束前不得刪除。不可手動解除停領來清場。
 - 演練驗收完成後，逐一比對 `private/state.json` 的資源 ID、`io.airedale.v1.run-id` 標籤及實際掛載來源。確認專屬且無人使用後，移除該次容器及網路，確認掛載解除，再清理該 run 的資料目錄、私有測試檔、一般日誌及暫存。保留共用實例、工具、映像與其他 run，禁止全域清除。
 
-[復原工具測試](../../scripts/ops/recovery_test.py)與[停領閘門測試](../../scripts/release/test_local_recovery_hold.py)只能驗證局部行為。依[整併驗收矩陣](../tracking/acceptance-u.md)，仍須用同一凍結候選分驗直連與 DMZ 的新裝、同版復工、隔離還原、附件一致性、金鑰與授權、對帳防重送及失敗保留。舊候選的 MinIO 缺件紀錄不代表目前鎖定的 Silo 映像已驗證。整站復原與受控實站均待驗。
+[復原工具測試](../../scripts/ops/recovery_test.py)與[停領閘門測試](../../scripts/release/test_local_recovery_hold.py)只能驗證局部行為。依[整併驗收矩陣](../tracking/acceptance-u.md)，仍須用同一凍結候選分驗直連與 DMZ 的新裝、同版復工、隔離還原、附件一致性、金鑰與授權、對帳防重送及失敗保留。複製離線包時須保留檔案模式，避免容器無法執行 dbcheck。Silo 本機還原與停領實測見[S9 紀錄](../tracking/devlog/ai-sdlc.md)。還原後解除停領與受控實站待驗。

@@ -128,3 +128,30 @@
 - S9-01 `a22d3d2` 新增三項操作及報表擴充，合成契約與 make generate test-contracts check-generated 通過。`db96065` 整合 `4cd2d6d` D13 及 `998fb4b` 測試整理。用代理設定的實際輸入元件驗證切語不重建，移除重造元件的重複測試。用連續兩次失敗的停損檢查取代手動植入次數。語系檢查門檻保留。
 - D13 分樹以 `1bd5651` Web 跑角色、明暗、繁中英文、鍵盤觸控，雙引擎各 96 組合成案例通過。比對 Husky、DogStack、Airedale 的共用 CSS 及 theme.js 一致，無需共用擴充。未驗 Husky 瀏覽器。S9-02 負責後端與主庫，S9-03 負責雙語 Web。
 - 同一基準分派 `sdlc/s9-api`、`sdlc/s9-web`。主代理同步掛載及產生碼。整合與實站待驗。
+
+### S9-02、S9-03 與 S9-QA
+
+2026-12-31（台北），Herdr 下由 GPT-6.3 Astra 實作與修正，GPT-6.2 Sol 獨立驗收。以下只用合成資料，按版本與環境分列。
+
+- `cc97495` 通知偏好、事件去重、升級與報表。升級在授權讀取收件匣時評估。正式自主執行與外送維持關閉。`a433ca8` 雙語通知與營運頁，`d2666f3` 合併，`cc8045e` 同步產生碼。216 項 HTTP 本機掛載（API 204、中繼 7、維運 5），另計 1 項外送 Webhook。
+- `cdca66a` 更新[測試環境清理](../../../.agent-rules/verification.md)。`8932f7e` 改用 [Silo 社群版](https://github.com/pgsty/silo/releases/tag/RELEASE.2026-12-26T00-00-00Z)，發行和日常驗收共用 layout。30 項自動化、TLS 啟停、私桶、匿名 403、應用讀寫與復原中繼資料通過。
+- `94d948b237ef9cef354d322368db0fc0304832fd` 離線快照依序 make bootstrap、build、verify（OFFLINE=1）通過。11 項產物，Go 38 套件、206 頂層與 220 子測試通過，47 頂層跳過。Node 293 項（Web 285、CLI 5、建置 3）。復原 14 項、部署 13 項合成測試通過。
+- 本機 PostgreSQL 16.16、Flyway 13.15.0。因驗叢集角色、撤銷其他庫公開連線與跨庫隔離，不動既有共用實例。services/airedale 下 sh internal/api/test.sh 分段通過 37 組。TestSDLCJoinPostgres 舊斷言直接索引已隱藏的失效成果，`805fad0` 單獨重驗通過，合計 38 組。驗 API 隱藏、歷史失效、舊核准不能沿用與無關 ETag 不變。Receiver 的 test-relay.sh 副本改用任務專屬 bind，6 項含 TestFreshRelay 通過。
+- D01～D06 覆蓋區隔、人工看板、版本、匯合、投票及領件。D07 的 go test -count=1 -v -run TestD07 ./internal/discovery 六情境通過，控制模型呼叫均為零，單端逾時仍受理其餘 192 筆。D08～D12 覆蓋租約、停領對帳、交接撤權、三庫證據、通知與費用缺值。時鐘、供應端與交付副作用採合成，實際服務待驗。
+- 首次完整出包因 theme.js 缺白名單而停。`1c0350f` 納入必要來源、核對摘要，拒額外腳本，7 項通過。`937bfd168de6b53e7b9806080ce4aca46c6fab3e` 執行 scripts/release/build.sh 加完整 SHA，Linux arm64 離線包通過，manifest.json SHA-256 為 `b9b59e5ca8a83607ebeccbd8159171abc85fd4b715dc14e70a442b040539ef17`。
+- 94d948b Web 正式與預覽建置通過。依 tests/e2e/README.md 執行 19 個 *.test.cjs，初跑 499 節點中 495 通過，兩個失敗案例另連帶兩個父節點。D13 Chromium 與 WebKit 各 96 組通過，含 375、768、1280px，繁中與英文、淺深色、鍵盤與觸控。layout.test.cjs 在 375px 以報案人讀內部工單測資遭拒。`339412b` 改用 PublicTicket，受影響高風險提示、公開摘要及權限隔離兩引擎三寬度 6 組通過。未放寬權限。`307edd9` 僅整合測資與 `db50bf5` 復原手冊，無發行內容異動。
+- 同一份 937bfd1 離線包的獨立副本。scripts/release/scoped.py 直連 13 項、dmz.py 雙庫 29 項通過。新裝、同版復工、Worker 工作區、重送回原收據、異內容 409、通知去重、租約與跨重啟保存。三個 PostgreSQL system ID 不同，各自復工識別不變。7 次 V1、結構與權限檢查通過。
+- 直連 scripts/ops/v1.sh backup 與 restore 至全新 run 通過。104 張 public 表筆數、合成列及未結收據一致，兩個私桶物件（含一筆庫內引用）均以桶帳號讀回，比對位元組、SHA-256、大小與 Content-Type。兩側 system ID 不同，停領期間 local up 均被拒絕。
+- DMZ 首次複製因執行權限從 0755 改成 0700 而在 dbcheck 停止。保留原權限後以新 run 實測雙庫 backup、restore 及 --review 通過。兩庫 system ID 分別換新，收據、表筆數、私桶內容相符，兩側停領拒絕啟動。未執行 --resume。
+
+### 既有流程與放行界線
+
+| 案例 | 本機及合成證據 | 仍待驗 |
+| --- | --- | --- |
+| E01～E03 | S1 報案與重讀、API 補件、人工流程、報表與確認情境 | 實站 Worker 進度、原單端完整追蹤及提醒時序 |
+| E04～E06 | 上傳、Receiver 去重、接手及停止收據、晚到拒寫 | 受控外送、實際取消與回收 |
+| E07～E08 | 合成三庫交付、人工核准與高風險隔離 | 真實 Git、獨立審查、CI/CD 與部署證據 |
+| E09～E10 | 撤權隔離、合成 Jira 重送、DMZ 收據與租約 | 雙來源各自驗收、Jira 與 GitLab 原生讀寫、重讀及 ACK |
+| E11～E12 | 無 AI 人工流程、Worker 對帳、同版復工、備份與隔離還原 | 外部停服與缺工具故障演練、在途副作用逐筆對帳及還原後解鎖 |
+
+外部 OIDC、Vault、代理供應端、外送、Husky 實站及受控端到端均未驗。不提供正式放行證明。發行前須以實際候選重新凍結並補齊適用證據。測試環境、一般日誌與本機包驗後回收，重現請依[驗證規則](../../../.agent-rules/verification.md)與[離線包建置](../../../scripts/release/BUILD.md)重新準備。

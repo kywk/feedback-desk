@@ -34,7 +34,8 @@ export async function request<T>(signal: AbortSignal, path: string, options: Opt
   signal.throwIfAborted()
   const headers = new Headers()
   if (token) headers.set('Authorization', 'Bearer ' + token)
-  if (method !== 'GET') headers.set('Idempotency-Key', key ?? crypto.randomUUID())
+  if (method !== 'GET' && !(method === 'POST' && path.endsWith('/me/favorites/receipt-lookup')))
+    headers.set('Idempotency-Key', key ?? crypto.randomUUID())
   if (match !== undefined) {
     if (!/^"[^"\s]+"$/.test(match)) throw new ApiError(428)
     headers.set('If-Match', match)
@@ -127,7 +128,7 @@ export async function organizationAdmin(signal: AbortSignal, session: Schema['Se
 }
 
 export function scopedRequest(signal: AbortSignal, session: Schema['Session'], root: string,
-  onDenied: (error: ApiError) => void): WorkspaceRequest {
+  onDenied: (error: ApiError) => void, onWrite?: () => void): WorkspaceRequest {
   return async <T>(path: string, options?: Options) => {
     signal.throwIfAborted()
     const resource = path.split('?')[0]
@@ -139,9 +140,10 @@ export function scopedRequest(signal: AbortSignal, session: Schema['Session'], r
       const result = await request<T>(signal, root + path, { ...options, token: session.accessToken })
       signal.throwIfAborted()
       requireLiveSession(session)
+      if (options?.method && options.method !== 'GET') onWrite?.()
       return result
     } catch (e) {
-      if (!signal.aborted && e instanceof ApiError && [401, 403, 404].includes(e.status)) onDenied(e)
+      if (!signal.aborted && !options?.signal?.aborted && e instanceof ApiError && [401, 403, 404].includes(e.status)) onDenied(e)
       throw e
     }
   }

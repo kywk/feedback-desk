@@ -5,8 +5,11 @@ import { Preferences } from './preferences.ts'
 import type { Page } from './routes.ts'
 import { common } from '../locales/common.ts'
 import { copy, pages, sections } from '../locales/navigation.ts'
+import { hub } from '../locales/hub.ts'
+import { numbers } from '../locale.ts'
 import mark from '../brand/mark.svg'
 
+const number = numbers()
 const panelPaths = {
   'panel-close': 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 3v18m6-12-3 3 3 3',
   'panel-open': 'M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM9 3v18m4-12 3 3-3 3',
@@ -34,6 +37,8 @@ export const Sidebar = defineComponent({
     preferenceKey: { type: String, default: 'airedale.sidebar' },
     organizations: { type: Array as PropType<Option[]>, required: true },
     spaceName: String,
+    organizationName: String,
+    summary: Object as PropType<{ total?: number; rows: { workspaceId: string; slug: string; name: string; count?: number }[] }>,
     canChoose: Boolean,
     spaces: { type: Array as PropType<Option[]>, required: true },
   },
@@ -126,12 +131,23 @@ export const Sidebar = defineComponent({
         [
           icon(trigger ? 'sliders' : name, 20),
           !small && label,
+          !small && name === 'overview' && p.summary?.total !== undefined && h('b', { class: 'rail-count' }, number(p.summary.total)),
         ],
       )
     }
+    const choiceVersion = ref(0)
+    function change(event: 'org' | 'space', value: string) {
+      emit(event, value)
+      // If the draft prompt was cancelled, restore the native selection.
+      choiceVersion.value++
+      drawer.value?.close()
+      picker.value?.close()
+    }
     const choices = () => [
-      select(common.organization, p.org, p.organizations, (v) => emit('org', v)),
-      select(common.workspace, p.space, p.spaces, (v) => emit('space', v)),
+      h('div', { class: 'stack', key: choiceVersion.value }, [
+        select(common.organization, p.org, p.organizations, (v) => change('org', v)),
+        select(common.workspace, p.space, p.spaces, (v) => change('space', v)),
+      ]),
       p.canChoose && button(copy.backToChoice, () => emit('choose')),
     ]
     const nav = (small: boolean) =>
@@ -154,6 +170,20 @@ export const Sidebar = defineComponent({
           small ? link('switch', () => picker.value?.showModal(), true) : choices(),
           ...(Object.keys(p.groups) as (keyof Groups)[]).flatMap(name => {
             const items = p.groups[name]!
+            if (name === 'start' && items.includes('overview')) return [
+              !small && h('small', hub.mine),
+              link('overview', () => emit('go', 'overview'), small),
+              !small && h('small', hub.scope),
+              ...p.summary?.rows.map(row => h('button', {
+                key: row.workspaceId, title: row.name + ' · ' + row.slug, 'aria-label': row.name,
+                'aria-current': row.workspaceId === p.space && !['overview', 'spaces'].includes(p.page) ? 'location' : undefined,
+                onClick: () => change('space', row.workspaceId),
+              }, [small ? row.slug.slice(0, 2).toUpperCase() : row.name,
+                !small && row.count !== undefined && h('b', { class: 'rail-count' }, number(row.count))])) ?? [],
+              link('spaces', () => emit('go', 'spaces'), small),
+              !small && h('small', p.spaceName),
+              link('home', () => emit('go', 'home'), small),
+            ]
             return name !== 'settings' && items.length
               ? [
                   sections[name] && !small && h('small', sections[name]),
@@ -210,7 +240,7 @@ export const Sidebar = defineComponent({
                 h('path', { d: panelPaths[expanded.value ? 'panel-close' : 'panel-open'] }),
               ]),
             ),
-            h('strong', p.spaceName ?? p.space),
+            h('strong', [p.organizationName, p.spaceName ?? p.space].filter(Boolean).join(' · ')),
             h('span', copy.at(p.pageTitle)),
             h('div', { class: 'grow' }),
             button(copy.signOut, () => emit('logout')),

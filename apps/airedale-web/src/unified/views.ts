@@ -1,6 +1,6 @@
 import { defineAsyncComponent, defineComponent, h, ref, type PropType } from 'vue'
 import { button, field, select } from './controls.ts'
-import { defaultKey, homeSections, pages, partitions, preferredPage, sectionsFor, type Page, type Partition, type Destination } from './routes.ts'
+import { defaultKey, homeSections, pages, partitions, landing, sectionsFor, type Page, type Partition, type Destination } from './routes.ts'
 import type { Icon } from './icons.ts'
 import { tabLinks } from './layout.ts'
 import './context.css'
@@ -33,6 +33,8 @@ const Agents = defineAsyncComponent({ ...states, loader: () => import('./agents.
 const Metrics = defineAsyncComponent({ ...states, loader: () => import('./metrics.ts').then(m => m.Metrics) })
 const Notifications = defineAsyncComponent({ ...states, loader: () => import('./notifications.ts').then(m => m.Notifications) })
 
+export { createHub } from './hub.ts'
+
 export type PageContext = Destination & {
   workspace: Schema['Workspace']
   principal: Schema['Principal']
@@ -41,6 +43,8 @@ export type PageContext = Destination & {
   request: WorkspaceRequest
   signal: AbortSignal
   desk: DeskMemory
+  setDirty?: (value: boolean) => void
+  origin?: { ticketId: string; visitId: string; decisionId?: string; back: () => void }
 }
 
 export type SetupContext = {
@@ -96,7 +100,7 @@ export function content(ctx: AdminContext) {
   if (page === 'home' || page === 'profile') {
     const key = defaultKey(principal.userId, workspace.workspaceId)
     const notifications = allowed.has('profile') && !!workspace.roles?.length
-    const preferred = preferredPage(allowed, localStorage.getItem(key))
+    const preferred = landing(allowed, localStorage.getItem(key))
     return [
       h('div', { class: 'row' }, [
         h('strong', principal.displayName), h('span', workspace.name), h('div', { class: 'grow' }),

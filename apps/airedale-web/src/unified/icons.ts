@@ -8,6 +8,8 @@ const person = 'M12 3a4 4 0 1 0 .01 0M4 21a8 8 0 0 1 16 0'
 const spark = 'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'
 const board = 'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v12h-4z'
 const paths = {
+  overview: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  spaces: 'M10 3a7 7 0 1 0 .01 0M15 15l6 6',
   context: 'M4 4h16v16H4zM9 4v16M12 9h5M12 13h5',
   workflow: 'M3 3h7v6H3zM14 15h7v6h-7zM10 6h7v9',
   home: 'M3 10l9-7 9 7v11h-6v-7H9v7H3z',

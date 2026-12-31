@@ -50,6 +50,7 @@ export const Workflow = defineComponent({
       dirty.value = true
       message.value = ''
     }
+    watch(dirty, value => ctx.setDirty?.(value))
     watch(draft, changed, { deep: true, flush: 'sync' })
     const problem = computed(() => {
       if (invalid.value) return invalid.value

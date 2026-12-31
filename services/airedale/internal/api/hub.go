@@ -151,7 +151,7 @@ func (q *request) pageKey(scope string, last object) object {
 	if last == nil && token == "" {
 		return nil
 	}
-	key := sha256.Sum256([]byte(hash("readOverview", q.session, q.secret)))
+	key := sha256.Sum256([]byte(hash(q.op, q.session, q.secret)))
 	block, err := aes.NewCipher(key[:])
 	check(err)
 	box, err := cipher.NewGCMWithRandomNonce(block)
@@ -159,9 +159,7 @@ func (q *request) pageKey(scope string, last object) object {
 	aad := []byte(hash(scope, q.query.Get("kind"), q.query.Get("include"), q.limit))
 	enc := base64.RawURLEncoding.Strict()
 	if last != nil {
-		data, err := json.Marshal(object{"priority": last["priority"], "workspaceId": last["workspaceId"],
-			"current":        object{"workItemId": last["current"].(object)["workItemId"]},
-			"responsibility": object{"waitingSince": last["responsibility"].(object)["waitingSince"]}})
+		data, err := json.Marshal(last)
 		check(err)
 		q.output["nextCursor"] = enc.EncodeToString(box.Seal(nil, nil, data, aad))
 		return nil
@@ -238,7 +236,10 @@ func (q *request) overview(asOf time.Time, grants []hubGrant, ids []string, scop
 		q.output["alerts"] = alerts
 	}
 	if len(top) > q.limit {
-		q.pageKey(scope, top[q.limit-1])
+		last := top[q.limit-1]
+		q.pageKey(scope, object{"priority": last["priority"], "workspaceId": last["workspaceId"],
+			"current":        object{"workItemId": last["current"].(object)["workItemId"]},
+			"responsibility": object{"waitingSince": last["responsibility"].(object)["waitingSince"]}})
 	}
 	q.tag(scope, q.query, q.output)
 }

@@ -326,6 +326,7 @@ for (const [id, [method, suffix, query = []]] of directory) {
 }
 const added = require('./sdlc-map.cjs')(doc)
 const mounted = mountedOperations()
+for (const id of directory.keys()) assert(mounted.has(id), id)
 const localTable = read('README.md').split('| 範圍 | 已掛載的 operationId |')[1]?.split('\n\n')[0]
 assert(localTable, 'Missing local operation inventory')
 const documented = Array.from(localTable.matchAll(/`(\w+)`/g), match => match[1])

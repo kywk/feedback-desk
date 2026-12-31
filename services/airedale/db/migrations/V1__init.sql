@@ -3655,3 +3655,48 @@ CREATE TRIGGER revoke_favorites AFTER UPDATE OF state ON organization_members FO
     WHEN (NEW.state <> 'active') EXECUTE FUNCTION revoke_favorites();
 CREATE TRIGGER revoke_favorites AFTER UPDATE OF state ON workspaces FOR EACH ROW
     WHEN (NEW.state <> 'active') EXECUTE FUNCTION revoke_favorites();
+
+-- Organization directory. No authorization query consumes these memberships.
+CREATE TABLE organization_groups (
+    id uuid PRIMARY KEY CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    organization_id uuid NOT NULL REFERENCES organizations(id),
+    name text NOT NULL CHECK (name=btrim(name) AND length(name) BETWEEN 1 AND 128),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    UNIQUE (organization_id,id)
+);
+CREATE UNIQUE INDEX organization_group_name ON organization_groups (organization_id,lower(name));
+CREATE TRIGGER version BEFORE UPDATE ON organization_groups FOR EACH ROW EXECUTE FUNCTION bump_version();
+CREATE TABLE organization_group_members (
+    organization_id uuid NOT NULL,
+    group_id uuid NOT NULL,
+    organization_member_id uuid NOT NULL,
+    PRIMARY KEY (organization_id,group_id,organization_member_id),
+    FOREIGN KEY (organization_id,group_id) REFERENCES organization_groups (organization_id,id) ON DELETE CASCADE,
+    FOREIGN KEY (organization_id,organization_member_id) REFERENCES organization_members (organization_id,id)
+);
+CREATE INDEX organization_group_roster ON organization_group_members (organization_id,organization_member_id,group_id);
+
+ALTER TABLE organization_groups ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organization_groups FORCE ROW LEVEL SECURITY;
+ALTER TABLE organization_group_members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE organization_group_members FORCE ROW LEVEL SECURITY;
+CREATE POLICY directory_admin ON organization_groups TO airedale_app
+    USING (organization_id=scope_id('organization_id') AND EXISTS (
+        SELECT FROM auth_member_index m JOIN auth_org_index g USING (organization_id)
+        JOIN users u ON u.id=m.user_id WHERE m.organization_id=organization_groups.organization_id
+        AND m.role='organization_admin' AND g.state='active' AND u.kind='human'))
+    WITH CHECK (organization_id=scope_id('organization_id') AND EXISTS (
+        SELECT FROM auth_member_index m JOIN auth_org_index g USING (organization_id)
+        JOIN users u ON u.id=m.user_id WHERE m.organization_id=organization_groups.organization_id
+        AND m.role='organization_admin' AND g.state='active' AND u.kind='human'));
+CREATE POLICY directory_admin ON organization_group_members TO airedale_app
+    USING (organization_id=scope_id('organization_id') AND EXISTS (
+        SELECT FROM organization_groups g WHERE g.id=group_id))
+    WITH CHECK (organization_id=scope_id('organization_id') AND EXISTS (
+        SELECT FROM organization_groups g WHERE g.id=group_id) AND EXISTS (
+        SELECT FROM organization_members o JOIN users u ON u.id=o.user_id
+        WHERE o.id=organization_member_id AND o.state='active' AND u.kind='human' AND u.disabled_at IS NULL));
+GRANT SELECT, INSERT (id,organization_id,name), UPDATE (name), DELETE ON organization_groups TO airedale_app;
+GRANT SELECT, INSERT, DELETE ON organization_group_members TO airedale_app;

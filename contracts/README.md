@@ -1,6 +1,6 @@
 # Airedale V1.0 契約
 
-現行契約只有[整併契約](unified/README.md)與 [OpenAPI 3.1](unified/openapi.yaml)，共 222 項 HTTP 操作（均已掛載）與 1 個已掛載的外送 Webhook。用戶端只有由它產生的 `@airedale/airedale-client/unified`。掛載不代表實站可用。
+現行契約只有[整併契約](unified/README.md)與 [OpenAPI 3.1](unified/openapi.yaml)，共 229 項 HTTP 操作（222 項已掛載，W6 的 7 項待掛載）與 1 個已掛載的外送 Webhook。用戶端只有由它產生的 `@airedale/airedale-client/unified`。掛載不代表實站可用。
 
 | 要做的事 | 操作 |
 | --- | --- |

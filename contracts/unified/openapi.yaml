@@ -2297,6 +2297,284 @@ paths:
       x-callers:
         - web
         - api
+  /api/v1/organizations/{organizationId}/access-matrix:
+    get:
+      operationId: readAccessMatrix
+      summary: 依人員分頁查組織直接角色
+      description: |
+        限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+        按 userId 升冪。search 比對顯示名稱或完整 userId，與 groupId 取交集。workspaceIds 省略只查人員，指定時依序逐人逐區回一格。視窗外未載入，禁止補 none。必要查詢失敗整頁拒絕。
+      parameters:
+        - $ref: '#/components/parameters/organizationId'
+        - $ref: '#/components/parameters/cursor'
+        - $ref: '#/components/parameters/limit'
+        - name: search
+          in: query
+          schema: { type: string, pattern: '\S', maxLength: 128 }
+        - name: groupId
+          in: query
+          schema: { $ref: '#/components/schemas/SdlcId' }
+        - name: workspaceIds
+          in: query
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 20
+            uniqueItems: true
+            items: { $ref: '#/components/schemas/SdlcId' }
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control: { required: true, schema: { const: no-store } }
+            ETag: { required: true, schema: { type: string, pattern: '^"[^"\s]+"$' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AccessMatrix' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+      x-access: organization-admin
+      x-callers: [web]
+      x-wave: W6
+      x-status: planned
+      x-acceptance: [WA11, WA12]
+      x-idempotency: read
+  /api/v1/organizations/{organizationId}/groups:
+    get:
+      operationId: listOrganizationGroups
+      summary: 搜尋組織群組
+      description: |
+        限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+        search 比對名稱，按 groupId 升冪。游標綁目前操作者、授權、組織、篩選及頁量。
+      parameters:
+        - $ref: '#/components/parameters/organizationId'
+        - $ref: '#/components/parameters/cursor'
+        - $ref: '#/components/parameters/limit'
+        - name: search
+          in: query
+          schema: { type: string, pattern: '\S', maxLength: 128 }
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control: { required: true, schema: { const: no-store } }
+            ETag: { required: true, schema: { type: string, pattern: '^"[^"\s]+"$' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizationGroupPage' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+      x-access: organization-admin
+      x-callers: [web]
+      x-wave: W6
+      x-status: planned
+      x-acceptance: [WA11, WA12]
+      x-idempotency: read
+    post:
+      operationId: createOrganizationGroup
+      summary: 建立組織群組
+      description: |
+        限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+        只分類同組織有效人員，無授權效果。組織內名稱去頭尾空白後不分大小寫唯一。原鍵綁 groups 集合，成功 target 為新 groupId。
+      parameters:
+        - $ref: '#/components/parameters/organizationId'
+        - $ref: '#/components/parameters/Idempotency-Key'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrganizationGroupInput' }
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control: { required: true, schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatedGroupReceipt' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+      x-access: organization-admin
+      x-callers: [web]
+      x-wave: W6
+      x-status: planned
+      x-acceptance: [WA11, WA12]
+      x-idempotency: operation-key
+  /api/v1/organizations/{organizationId}/groups/{groupId}:
+    get:
+      operationId: readOrganizationGroup
+      summary: 讀取群組名稱與完整名冊
+      description: |
+        限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+        回傳 userId 集合供預覽差異。強版本涵蓋名稱與成員修訂。
+      parameters:
+        - $ref: '#/components/parameters/organizationId'
+        - name: groupId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/SdlcId' }
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control: { required: true, schema: { const: no-store } }
+            ETag: { required: true, schema: { type: string, pattern: '^"[^"\s]+"$' } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizationGroup' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+      x-access: organization-admin
+      x-callers: [web]
+      x-wave: W6
+      x-status: planned
+      x-acceptance: [WA11, WA12]
+      x-idempotency: read
+    put:
+      operationId: replaceOrganizationGroup
+      summary: 整份替換群組名稱與名冊
+      description: |
+        限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+        以單筆強版本替換。名稱與成員限制同建立。清空名冊不刪群組，不變更直接角色。
+      parameters:
+        - $ref: '#/components/parameters/organizationId'
+        - name: groupId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/SdlcId' }
+        - $ref: '#/components/parameters/Idempotency-Key'
+        - $ref: '#/components/parameters/If-Match'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrganizationGroupInput' }
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control: { required: true, schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ReplacedGroupReceipt' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+      x-access: organization-admin
+      x-callers: [web]
+      x-wave: W6
+      x-status: planned
+      x-acceptance: [WA11, WA12]
+      x-idempotency: operation-key
+      x-if-match-source: readOrganizationGroup
+    delete:
+      operationId: deleteOrganizationGroup
+      summary: 刪除組織群組
+      description: |
+        限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+        以單筆強版本刪除群組及名冊關聯，不變更成員資格與直接角色。
+      parameters:
+        - $ref: '#/components/parameters/organizationId'
+        - name: groupId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/SdlcId' }
+        - $ref: '#/components/parameters/Idempotency-Key'
+        - $ref: '#/components/parameters/If-Match'
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control: { required: true, schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeletedGroupReceipt' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+      x-access: organization-admin
+      x-callers: [web]
+      x-wave: W6
+      x-status: planned
+      x-acceptance: [WA11, WA12]
+      x-idempotency: operation-key
+      x-if-match-source: readOrganizationGroup
+  /api/v1/organizations/{organizationId}/group-receipt-lookup:
+    post:
+      operationId: lookupOrganizationGroupReceipt
+      summary: 唯讀查核本人群組異動
+      description: |
+        限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+        只查本人本組織已提交收據，原鍵僅入本文。建立以 groups 查，回新 groupId，其餘以原 groupId 查，刪除後仍可對帳。查無或不可揭露回 404，不自動重送。
+      parameters:
+        - $ref: '#/components/parameters/organizationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/OrganizationGroupReceiptLookup' }
+      responses:
+        "200":
+          description: 成功
+          headers:
+            Cache-Control: { required: true, schema: { const: no-store } }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/OrganizationGroupReceipt' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+      x-access: organization-admin
+      x-callers: [web]
+      x-wave: W6
+      x-status: planned
+      x-acceptance: [WA11, WA12]
+      x-idempotency: read
   /api/v1/organizations/{organizationId}/membership-receipt-lookup:
     post:
       operationId: lookupOrganizationMembershipReceipt
@@ -15015,6 +15293,123 @@ components:
     WorkspaceMembershipOperation:
       type: string
       enum: [putWorkspaceMember, removeWorkspaceMember]
+    OrganizationGroupName:
+      { type: string, pattern: '\S', maxLength: 128 }
+    OrganizationGroupUsers:
+      { type: array, minItems: 0, maxItems: 1000, uniqueItems: true, items: { $ref: '#/components/schemas/SdlcId' } }
+    OrganizationGroupInput:
+      type: object
+      additionalProperties: false
+      required: [name, userIds]
+      properties:
+        name: { $ref: '#/components/schemas/OrganizationGroupName' }
+        userIds: { $ref: '#/components/schemas/OrganizationGroupUsers' }
+    OrganizationGroup:
+      type: object
+      additionalProperties: false
+      required: [groupId, name, userIds]
+      properties:
+        groupId: { $ref: '#/components/schemas/SdlcId' }
+        name: { $ref: '#/components/schemas/OrganizationGroupName' }
+        userIds: { $ref: '#/components/schemas/OrganizationGroupUsers' }
+    OrganizationGroupSummary:
+      type: object
+      additionalProperties: false
+      required: [groupId, name, memberCount]
+      properties:
+        groupId: { $ref: '#/components/schemas/SdlcId' }
+        name: { $ref: '#/components/schemas/OrganizationGroupName' }
+        memberCount: { type: integer, minimum: 0, maximum: 1000 }
+    OrganizationGroupPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, minItems: 0, maxItems: 100, uniqueItems: true, items: { $ref: '#/components/schemas/OrganizationGroupSummary' } }
+        nextCursor: { type: string, pattern: '\S' }
+    AccessMatrix:
+      type: object
+      additionalProperties: false
+      required: [organizationId, workspaceIds, items]
+      properties:
+        organizationId: { $ref: '#/components/schemas/SdlcId' }
+        workspaceIds: { type: array, minItems: 0, maxItems: 20, uniqueItems: true, items: { $ref: '#/components/schemas/SdlcId' } }
+        items: { type: array, minItems: 0, maxItems: 100, uniqueItems: true, items: { $ref: '#/components/schemas/AccessMatrixRow' } }
+        nextCursor: { type: string, pattern: '\S' }
+    AccessMatrixRow:
+      type: object
+      additionalProperties: false
+      required: [member, groupIds, cells]
+      properties:
+        member: { $ref: '#/components/schemas/OrganizationMember' }
+        groupIds: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/SdlcId' } }
+        cells: { type: array, minItems: 0, maxItems: 20, uniqueItems: true, items: { $ref: '#/components/schemas/AccessMatrixCell' } }
+    AccessMatrixCell:
+      description: granted 僅列有效直接角色，none 表示查無授權，disabled 表示停用。canManage 僅提示操作者有本區管理資格，仍須切區重驗。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [workspaceId, canManage, state, roles]
+          properties:
+            workspaceId: { $ref: '#/components/schemas/SdlcId' }
+            canManage: { type: boolean }
+            state: { const: granted }
+            roles: { type: array, minItems: 1, maxItems: 5, uniqueItems: true, items: { type: string, enum: [workspace_admin, developer, reviewer, viewer, reporter] } }
+        - type: object
+          additionalProperties: false
+          required: [workspaceId, canManage, state]
+          properties:
+            workspaceId: { $ref: '#/components/schemas/SdlcId' }
+            canManage: { type: boolean }
+            state: { type: string, enum: [none, disabled] }
+    CreatedGroupReceipt:
+      type: object
+      additionalProperties: false
+      required: [receiptId, operation, target, status]
+      properties:
+        receiptId: { $ref: '#/components/schemas/SdlcId' }
+        operation: { const: createOrganizationGroup }
+        target: { $ref: '#/components/schemas/SdlcId' }
+        status: { const: committed }
+    ReplacedGroupReceipt:
+      type: object
+      additionalProperties: false
+      required: [receiptId, operation, target, status]
+      properties:
+        receiptId: { $ref: '#/components/schemas/SdlcId' }
+        operation: { const: replaceOrganizationGroup }
+        target: { $ref: '#/components/schemas/SdlcId' }
+        status: { const: committed }
+    DeletedGroupReceipt:
+      type: object
+      additionalProperties: false
+      required: [receiptId, operation, target, status]
+      properties:
+        receiptId: { $ref: '#/components/schemas/SdlcId' }
+        operation: { const: deleteOrganizationGroup }
+        target: { $ref: '#/components/schemas/SdlcId' }
+        status: { const: committed }
+    OrganizationGroupReceipt:
+      oneOf:
+        - { $ref: '#/components/schemas/CreatedGroupReceipt' }
+        - { $ref: '#/components/schemas/ReplacedGroupReceipt' }
+        - { $ref: '#/components/schemas/DeletedGroupReceipt' }
+    OrganizationGroupReceiptLookup:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [operation, target, idempotencyKey]
+          properties:
+            operation: { const: createOrganizationGroup }
+            target: { const: groups }
+            idempotencyKey: { type: string, pattern: '^[!-~]{1,128}$' }
+        - type: object
+          additionalProperties: false
+          required: [operation, target, idempotencyKey]
+          properties:
+            operation: { type: string, enum: [replaceOrganizationGroup, deleteOrganizationGroup] }
+            target: { $ref: '#/components/schemas/SdlcId' }
+            idempotencyKey: { type: string, pattern: '^[!-~]{1,128}$' }
     WorkspaceMembershipReceiptLookup:
       type: object
       additionalProperties: false

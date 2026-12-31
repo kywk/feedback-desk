@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 6ca8efe7f099ece9b8c875463a1b16d0b30613fa5b5a1d16cb0f259e054b466b
+// SHA-256: e83a40decd8aec1c923551385bfb7e51bde4bbac7d6dbe8eaa6d84ab06f168f9
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -485,6 +485,105 @@ export interface paths {
         put?: never;
         /** 組織管理員新增本機一般成員 */
         post: operations["createLocalUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/access-matrix": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 依人員分頁查組織直接角色
+         * @description 限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+         *     按 userId 升冪。search 比對顯示名稱或完整 userId，與 groupId 取交集。workspaceIds 省略只查人員，指定時依序逐人逐區回一格。視窗外未載入，禁止補 none。必要查詢失敗整頁拒絕。
+         */
+        get: operations["readAccessMatrix"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 搜尋組織群組
+         * @description 限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+         *     search 比對名稱，按 groupId 升冪。游標綁目前操作者、授權、組織、篩選及頁量。
+         */
+        get: operations["listOrganizationGroups"];
+        put?: never;
+        /**
+         * 建立組織群組
+         * @description 限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+         *     只分類同組織有效人員，無授權效果。組織內名稱去頭尾空白後不分大小寫唯一。原鍵綁 groups 集合，成功 target 為新 groupId。
+         */
+        post: operations["createOrganizationGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/groups/{groupId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 讀取群組名稱與完整名冊
+         * @description 限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+         *     回傳 userId 集合供預覽差異。強版本涵蓋名稱與成員修訂。
+         */
+        get: operations["readOrganizationGroup"];
+        /**
+         * 整份替換群組名稱與名冊
+         * @description 限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+         *     以單筆強版本替換。名稱與成員限制同建立。清空名冊不刪群組，不變更直接角色。
+         */
+        put: operations["replaceOrganizationGroup"];
+        post?: never;
+        /**
+         * 刪除組織群組
+         * @description 限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+         *     以單筆強版本刪除群組及名冊關聯，不變更成員資格與直接角色。
+         */
+        delete: operations["deleteOrganizationGroup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/organizations/{organizationId}/group-receipt-lookup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 唯讀查核本人群組異動
+         * @description 限有效人員工作階段，重驗路徑組織的 organization_admin。拒絕服務身分、未知及重複參數。
+         *     只查本人本組織已提交收據，原鍵僅入本文。建立以 groups 查，回新 groupId，其餘以原 groupId 查，刪除後仍可對帳。查無或不可揭露回 404，不自動重送。
+         */
+        post: operations["lookupOrganizationGroupReceipt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3825,6 +3924,87 @@ export interface components {
         };
         /** @enum {string} */
         WorkspaceMembershipOperation: "putWorkspaceMember" | "removeWorkspaceMember";
+        OrganizationGroupName: string;
+        OrganizationGroupUsers: components["schemas"]["SdlcId"][];
+        OrganizationGroupInput: {
+            name: components["schemas"]["OrganizationGroupName"];
+            userIds: components["schemas"]["OrganizationGroupUsers"];
+        };
+        OrganizationGroup: {
+            groupId: components["schemas"]["SdlcId"];
+            name: components["schemas"]["OrganizationGroupName"];
+            userIds: components["schemas"]["OrganizationGroupUsers"];
+        };
+        OrganizationGroupSummary: {
+            groupId: components["schemas"]["SdlcId"];
+            name: components["schemas"]["OrganizationGroupName"];
+            memberCount: number;
+        };
+        OrganizationGroupPage: {
+            items: components["schemas"]["OrganizationGroupSummary"][];
+            nextCursor?: string;
+        };
+        AccessMatrix: {
+            organizationId: components["schemas"]["SdlcId"];
+            workspaceIds: components["schemas"]["SdlcId"][];
+            items: components["schemas"]["AccessMatrixRow"][];
+            nextCursor?: string;
+        };
+        AccessMatrixRow: {
+            member: components["schemas"]["OrganizationMember"];
+            groupIds: components["schemas"]["SdlcId"][];
+            cells: components["schemas"]["AccessMatrixCell"][];
+        };
+        /** @description granted 僅列有效直接角色，none 表示查無授權，disabled 表示停用。canManage 僅提示操作者有本區管理資格，仍須切區重驗。 */
+        AccessMatrixCell: {
+            workspaceId: components["schemas"]["SdlcId"];
+            canManage: boolean;
+            /** @constant */
+            state: "granted";
+            roles: ("workspace_admin" | "developer" | "reviewer" | "viewer" | "reporter")[];
+        } | {
+            workspaceId: components["schemas"]["SdlcId"];
+            canManage: boolean;
+            /** @enum {string} */
+            state: "none" | "disabled";
+        };
+        CreatedGroupReceipt: {
+            receiptId: components["schemas"]["SdlcId"];
+            /** @constant */
+            operation: "createOrganizationGroup";
+            target: components["schemas"]["SdlcId"];
+            /** @constant */
+            status: "committed";
+        };
+        ReplacedGroupReceipt: {
+            receiptId: components["schemas"]["SdlcId"];
+            /** @constant */
+            operation: "replaceOrganizationGroup";
+            target: components["schemas"]["SdlcId"];
+            /** @constant */
+            status: "committed";
+        };
+        DeletedGroupReceipt: {
+            receiptId: components["schemas"]["SdlcId"];
+            /** @constant */
+            operation: "deleteOrganizationGroup";
+            target: components["schemas"]["SdlcId"];
+            /** @constant */
+            status: "committed";
+        };
+        OrganizationGroupReceipt: components["schemas"]["CreatedGroupReceipt"] | components["schemas"]["ReplacedGroupReceipt"] | components["schemas"]["DeletedGroupReceipt"];
+        OrganizationGroupReceiptLookup: {
+            /** @constant */
+            operation: "createOrganizationGroup";
+            /** @constant */
+            target: "groups";
+            idempotencyKey: string;
+        } | {
+            /** @enum {string} */
+            operation: "replaceOrganizationGroup" | "deleteOrganizationGroup";
+            target: components["schemas"]["SdlcId"];
+            idempotencyKey: string;
+        };
         WorkspaceMembershipReceiptLookup: {
             operation: components["schemas"]["WorkspaceMembershipOperation"];
             target: components["schemas"]["SdlcId"];
@@ -9744,6 +9924,263 @@ export interface operations {
             404: components["responses"]["Error404"];
             409: components["responses"]["Error409"];
             413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readAccessMatrix: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+                search?: string;
+                groupId?: components["schemas"]["SdlcId"];
+                workspaceIds?: components["schemas"]["SdlcId"][];
+            };
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessMatrix"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listOrganizationGroups: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+                search?: string;
+            };
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationGroupPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createOrganizationGroup: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationGroupInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedGroupReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readOrganizationGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                groupId: components["schemas"]["SdlcId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationGroup"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    replaceOrganizationGroup: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                groupId: components["schemas"]["SdlcId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationGroupInput"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReplacedGroupReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    deleteOrganizationGroup: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+                groupId: components["schemas"]["SdlcId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedGroupReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    lookupOrganizationGroupReceipt: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                organizationId: components["parameters"]["organizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OrganizationGroupReceiptLookup"];
+            };
+        };
+        responses: {
+            /** @description 成功 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OrganizationGroupReceipt"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
             422: components["responses"]["Error422"];
             429: components["responses"]["Error429"];
             503: components["responses"]["Error503"];

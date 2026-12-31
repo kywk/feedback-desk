@@ -51,3 +51,10 @@ replaceFavorites	PUT	工作區側欄	W3	WA05,WA06	重驗全體目標，核對集
 lookupFavoritesReceipt	POST	工作區側欄	W3	WA05,WA06	唯讀查本人收藏收據，原鍵僅入本文
 lookupWorkspaceMembershipReceipt	POST	工作區成員	W5	WA09,WA10	本區管理員查本人對指定人員的異動收據
 lookupOrganizationMembershipReceipt	POST	組織成員	W5	WA09,WA10	組織管理員查本人對指定人員的異動收據
+readAccessMatrix	GET	組織矩陣	W6	WA11,WA12	依人員分頁查組織直接角色，按 userId 升冪。search 比對顯示名稱或完整 userId，與 groupId 取交集。workspaceIds 省略只查人員，指定時依序逐人逐區回一格。視窗外未載入，禁止補 none。必要查詢失敗整頁拒絕。
+listOrganizationGroups	GET	組織群組	W6	WA11,WA12	搜尋組織群組，search 比對名稱，按 groupId 升冪。游標綁目前操作者、授權、組織、篩選及頁量。
+createOrganizationGroup	POST	組織群組	W6	WA11,WA12	建立組織群組，只分類同組織有效人員，無授權效果。組織內名稱去頭尾空白後不分大小寫唯一。原鍵綁 groups 集合，成功 target 為新 groupId。
+readOrganizationGroup	GET	組織群組	W6	WA11,WA12	讀取群組名稱與完整名冊，回傳 userId 集合供預覽差異。強版本涵蓋名稱與成員修訂。
+replaceOrganizationGroup	PUT	組織群組	W6	WA11,WA12	整份替換群組名稱與名冊，以單筆強版本替換。名稱與成員限制同建立。清空名冊不刪群組，不變更直接角色。
+deleteOrganizationGroup	DELETE	組織群組	W6	WA11,WA12	刪除組織群組，以單筆強版本刪除群組及名冊關聯，不變更成員資格與直接角色。
+lookupOrganizationGroupReceipt	POST	組織群組	W6	WA11,WA12	唯讀查核本人群組異動，只查本人本組織已提交收據，原鍵僅入本文。建立以 groups 查，回新 groupId，其餘以原 groupId 查，刪除後仍可對帳。查無或不可揭露回 404，不自動重送。

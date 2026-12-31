@@ -2,6 +2,33 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
+## W6-C 組織矩陣與群組凍結
+
+基準 `3c7285af631ae855a57e6aa9652a8c24734d7d69`。[WA11、WA12](../../docs/tracking/acceptance-w.md) 新增 [7 項操作](sdlc-new.tsv)，共 229 項 HTTP 操作及 1 個外送 Webhook。以下路徑接在 `/api/v1/organizations/{organizationId}`，均待 B 掛載。沿用 W5 成員操作及其收據。
+
+| 方法與路徑 | operationId | 輸入與 200 結果 |
+| --- | --- | --- |
+| GET /access-matrix | readAccessMatrix | 選填 search、groupId、workspaceIds、limit、cursor，回 AccessMatrix |
+| GET /groups | listOrganizationGroups | 選填 search、limit、cursor，回 items（groupId、name、memberCount）及選填 nextCursor |
+| POST /groups | createOrganizationGroup | name、userIds，回建立收據 |
+| GET /groups/{groupId} | readOrganizationGroup | groupId、name、完整 userIds 與強 ETag |
+| PUT /groups/{groupId} | replaceOrganizationGroup | name、userIds 全集，回替換收據 |
+| DELETE /groups/{groupId} | deleteOrganizationGroup | 無本文，回刪除收據 |
+| POST /group-receipt-lookup | lookupOrganizationGroupReceipt | 唯讀，本文帶 operation、target、idempotencyKey，回原收據 |
+
+### B 與 F 如何讀矩陣
+
+- 依 [RBAC](../../docs/architecture/workspace-rbac.md) 每次以人員工作階段重驗路徑組織的 orgAdmin，包含續頁、重播及對帳。拒絕平台管理權單獨存取、服務與 API 權杖。401 未登入，403 無權，404 跨租戶或不可揭露。逐區隔離 RLS，只讀授權資料，不切換憑證，不回案件及計數。GET 強 ETag 涵蓋身分、授權與投影，所有回應 no-store。
+- 兩份列表 limit 為 1～100，預設 50。search 去頭尾空白後不分大小寫比對名稱子字串，人員另接受完整 userId。矩陣可交集群組，包含停用人員供查核。依 userId 或 groupId 升冪，不透明防竄改游標綁本人、組織、授權版本、篩選、欄序、頁量及末 ID，末頁省略 nextCursor。未知、空白、重複參數或無效游標回 400。換條件或視窗從首頁重取。
+- F 用 listWorkspaces 選欄。workspaceIds 為單一逗號分隔參數，1～20 個相異同組織 UUIDv7。省略只載人員，workspaceIds 和 cells 均回 []。每頁回 organizationId、workspaceIds、items 及選填 nextCursor。每列 member 沿用 OrganizationMember，另有 groupIds 與依欄序逐區唯一的 cells。同一頁用一致快照。必要查詢失敗整頁 503。F 按 userId 與 workspaceId 核對，漏格、重複或錯序拒用整頁，視窗外及尚未取得的格顯示未載入。
+- 每格 workspaceId、state、canManage 必填。區、人員或區內成員停用為 disabled，無成員或無直接角色為 none，僅 granted 帶非空直接 roles。群組不授權。canManage 只反映操作者在有效區有有效 workspace_admin，與目標角色分開。純組織管理員唯讀。有管理權且目標組織成員有效時才可切區換證、重讀單筆資格並走 W5，不能拿矩陣 ETag 寫入。
+
+### 群組異動與對帳
+
+- 名稱 1～128 字，trim 非空，組織內不分大小寫唯一。userIds 最多 1000 個相異同組織有效人員，空陣列清空。B 正規化 UUID 後拒絕重複值，跨租戶整筆拒絕。F 以單筆現況預覽增減，無差異不寫。三種寫入都帶 Idempotency-Key，替換和刪除另帶單筆強 If-Match，缺版本 428、過期 412 重讀確認。
+- B 鎖內重驗後以本人、組織、操作、目標及原鍵查重，再驗版本。同內容同版本重播原收據，異體或名稱衝突 409。名冊、群組版本、差異稽核與收據同交易。刪群組不改直接角色。組織停用同步移除名冊與收藏、提升版本、撤員並使舊憑證失效，任一區或組織缺有效人類管理員則整筆回滾。復權不還原舊授權。
+- 建立結果不明先重讀清單，再查 `{"operation":"createOrganizationGroup","target":"groups","idempotencyKey":"synthetic-1"}`。替換、刪除先重讀單筆，再以原 operationId 與原 groupId 作 target 查詢。原鍵只入查詢本文，不帶寫入標頭。即使群組已刪仍可查本人已提交收據。只回 receiptId、operation、target（建立回新 groupId，其餘回原 groupId）、status=committed。核對後重讀，查無或無法歸因保留待查，不自動重送。異動後清舊快照，失權清內容並丟棄晚到回應，鍵及收據不落地。
+
 ## W5-C 成員與對帳凍結
 
 基準 `2bcc6ad2576f4ad82da1266f791848897f92379e`。[WA09、WA10](../../docs/tracking/acceptance-w.md) 沿用兩個範圍的八項成員操作，補兩項[唯讀查詢](sdlc-new.tsv)。共 222 項 HTTP 操作及 1 個外送 Webhook。W5-B 已掛載兩項查詢（`local`），主庫 V1 與驗庫指紋同步更新。僅可空庫新裝或同版復工，異版保留現場。
@@ -385,7 +412,7 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 ## 本機掛載狀態
 
-222 個 HTTP 操作均為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 210 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+229 個 HTTP 操作中，W6 的 7 項為 `planned`，其餘 222 項為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 210 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |

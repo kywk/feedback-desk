@@ -294,6 +294,36 @@ for (const scope of ['workspace', 'organization']) {
   }
   assert.deepEqual(member.get.responses[200].headers.ETag.schema, doc.components.parameters['If-Match'].schema)
 }
+const groupLookup = 'lookupOrganizationGroupReceipt'
+const directory = new Map([
+  ['readAccessMatrix', ['get', 'access-matrix', ['cursor', 'limit', 'search', 'groupId', 'workspaceIds']]],
+  ['listOrganizationGroups', ['get', 'groups', ['cursor', 'limit', 'search']]],
+  ['createOrganizationGroup', ['post', 'groups']],
+  ['readOrganizationGroup', ['get', 'groups/{groupId}']],
+  ['replaceOrganizationGroup', ['put', 'groups/{groupId}']],
+  ['deleteOrganizationGroup', ['delete', 'groups/{groupId}']],
+  [groupLookup, ['post', 'group-receipt-lookup']],
+])
+for (const [id, [method, suffix, query = []]] of directory) {
+  const op = doc.paths['/api/v1/organizations/{organizationId}/' + suffix][method]
+  const conditional = method === 'put' || method === 'delete'
+  const headers = conditional ? ['Idempotency-Key', 'If-Match'] : id === 'createOrganizationGroup' ? ['Idempotency-Key'] : []
+  assert.equal(op.operationId, id)
+  assert.equal(op['x-wave'], 'W6', id)
+  assert.equal(op['x-access'], 'organization-admin', id)
+  assert.deepEqual(op['x-callers'], ['web'], id)
+  assert.deepEqual(op.security ?? doc.security, [{ bearer: [] }], id)
+  const params = op.parameters.map(resolve)
+  assert.deepEqual(params.filter(p => p.in === 'query').map(p => p.name), query, id)
+  assert.deepEqual(params.filter(p => p.in === 'header').map(p => p.name), headers, id)
+  assert(params.every(p => Boolean(p.required) === (p.in !== 'query')), id)
+  assert.equal(op['x-if-match-source'], conditional ? 'readOrganizationGroup' : undefined, id)
+  if (method === 'post' || method === 'put') assert.equal(op.requestBody.required, true, id)
+  else assert.equal(op.requestBody, undefined, id)
+  const result = op.responses[200].headers
+  assert.deepEqual(result['Cache-Control'], { required: true, schema: { const: 'no-store' } }, id)
+  if (method === 'get') assert.deepEqual(result.ETag.schema, doc.components.parameters['If-Match'].schema, id)
+}
 const added = require('./sdlc-map.cjs')(doc)
 const mounted = mountedOperations()
 const localTable = read('README.md').split('| 範圍 | 已掛載的 operationId |')[1]?.split('\n\n')[0]
@@ -346,7 +376,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
       assert(header('If-Match'), id)
       assert(op['x-if-match-source'] && op['x-event'], id)
     }
-    const policy = method === 'get' || id === 'lookupFavoritesReceipt' || membershipLookups.has(id) ? 'read' : ['reportMcp', 'claimMcp'].includes(id) ? 'tool-arguments'
+    const policy = method === 'get' || id === 'lookupFavoritesReceipt' || id === groupLookup || membershipLookups.has(id) ? 'read' : ['reportMcp', 'claimMcp'].includes(id) ? 'tool-arguments'
       : ['receivejira', 'receivegitlab'].includes(id) ? 'binding-event' : 'operation-key'
     assert.equal(op['x-idempotency'], policy, id)
     assert.equal(header('Idempotency-Key'), policy === 'operation-key', id)
@@ -367,10 +397,10 @@ for (const [path, methods] of Object.entries(doc.paths)) {
 }
 for (const [id, route] of mounted) assert.deepEqual(byTarget.get(id), route, 'Mounted route: ' + id)
 assert.equal(ops.size, 170 + added.size, 'U9, SDLC and workspace routes')
-assert.deepEqual(new Set([...sdlc.keys(), ...hub.keys(), ...membershipLookups]), new Set(added.keys()))
+assert.deepEqual(new Set([...sdlc.keys(), ...hub.keys(), ...membershipLookups, ...directory.keys()]), new Set(added.keys()))
 const declaredEvents = []
 for (const [id, row] of added) {
-  if (row.method === 'GET' || hub.has(id) || membershipLookups.has(id)) continue
+  if (row.method === 'GET' || hub.has(id) || membershipLookups.has(id) || directory.has(id)) continue
   const op = ops.get(id)
   const source = op['x-if-match-source']
   assert.equal(byTarget.get(source)?.method, 'GET', id)

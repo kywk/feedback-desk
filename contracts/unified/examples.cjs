@@ -10,6 +10,63 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const id = n => '01900000-0000-7000-8000-' + String(n).padStart(12, '0')
   const at = '2026-12-27T01:00:00Z'
   {
+    const params = ops.get('readAccessMatrix').parameters.map(resolve)
+    const window = params.find(p => p.name === 'workspaceIds')
+    assert.equal(window.style, 'form')
+    assert.equal(window.explode, false)
+    const ids = Array.from({ length: 21 }, (_, i) => id(i + 1))
+    valid(compile(window.schema), ids.slice(1))
+    for (const value of [[], ids, [id(1), id(1)], ['all']]) reject(compile(window.schema), value)
+    const search = compile(params.find(p => p.name === 'search').schema)
+    valid(search, '人員')
+    for (const text of ['', ' ', 'a'.repeat(129)]) reject(search, text)
+    const matrix = response('readAccessMatrix')
+    const member = { userId: id(1), displayName: '測試人員', kind: 'human', role: 'member', state: 'active' }
+    const granted = { workspaceId: id(2), canManage: false, state: 'granted', roles: ['viewer', 'developer'] }
+    const none = { workspaceId: id(3), canManage: true, state: 'none' }
+    const disabled = { workspaceId: id(4), canManage: false, state: 'disabled' }
+    const row = { member, groupIds: [id(5)], cells: [granted, none, disabled] }
+    const page = { organizationId: id(6), workspaceIds: row.cells.map(c => c.workspaceId), items: [row] }
+    valid(matrix, { ...page, nextCursor: 'page2' })
+    valid(matrix, { ...page, workspaceIds: [], items: [{ ...row, cells: [] }] })
+    reject(matrix, { ...page, items: [{ ...row, pendingCount: 0 }] })
+    reject(matrix, { ...page, items: [{ ...row, member: { ...member, role: 'workspace_admin' } }] })
+    const cell = schema('AccessMatrixCell')
+    for (const roles of [[], ['organization_admin'], ['viewer', 'viewer'], undefined]) reject(cell, { ...granted, roles })
+    for (const c of [none, disabled]) reject(cell, { ...c, roles: ['viewer'] })
+    reject(cell, { ...none, state: 'unloaded' })
+    reject(cell, { ...none, canManage: undefined })
+
+    const group = { name: '測試群組', userIds: [member.userId] }
+    const groupId = id(5)
+    valid(response('listOrganizationGroups'), { items: [{ groupId, name: group.name, memberCount: 1 }] })
+    valid(response('readOrganizationGroup'), { groupId, ...group })
+    for (const op of ['createOrganizationGroup', 'replaceOrganizationGroup']) {
+      const input = request(op)
+      valid(input, group)
+      valid(input, { ...group, userIds: [] })
+      for (const change of [{ name: ' ' }, { name: 'a'.repeat(129) }, { userIds: [id(1), id(1)] },
+        { userIds: ['bad'] }, { userIds: undefined }, { roles: ['viewer'] }, { organizationId: id(6) }]) {
+        reject(input, { ...group, ...change })
+      }
+    }
+    const lookup = request('lookupOrganizationGroupReceipt')
+    const result = response('lookupOrganizationGroupReceipt')
+    for (const operation of ['createOrganizationGroup', 'replaceOrganizationGroup', 'deleteOrganizationGroup']) {
+      const create = operation === 'createOrganizationGroup'
+      const query = { operation, target: create ? 'groups' : groupId, idempotencyKey: 'synthetic-1' }
+      const receipt = { operation, target: groupId, receiptId: id(7), status: 'committed' }
+      valid(lookup, query)
+      valid(result, receipt)
+      valid(response(operation), receipt)
+      reject(response(operation), { ...receipt, operation: create ? 'deleteOrganizationGroup' : 'createOrganizationGroup' })
+      for (const change of [{ target: create ? groupId : 'groups' }, { operation: 'putOrganizationMember' },
+        { actor: id(1) }, { idempotencyKey: 'a b' }]) reject(lookup, { ...query, ...change })
+      for (const change of [{ target: 'groups' }, { status: 'pending' }, { receiptId: undefined },
+        { operation: 'putOrganizationMember' }, { idempotencyKey: query.idempotencyKey }]) reject(result, { ...receipt, ...change })
+    }
+  }
+  {
     const person = { userId: id(1), displayName: '測試人員' }
     const view = response('readWorkspaceMember')
     valid(view, { ...person, state: 'eligible' })

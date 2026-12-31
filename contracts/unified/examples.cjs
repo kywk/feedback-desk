@@ -78,6 +78,7 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   valid(match, '"session-1"')
   reject(match, 'W/"session-1"')
   reject(match, '*')
+  reject(match, 'session-1')
   const session = response('switchWorkspace')
   valid(session, { accessToken: 'synthetic', expiresAt: at, userId: id(3) })
   reject(session, { expiresAt: at, userId: id(3) })
@@ -198,6 +199,125 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const queued = { taskId, state: 'queued', dispatchedAt: at }
   const running = { taskId, state: 'running', executionConfirmed: true, startedAt: at }
   valid(detail, ticket)
+  // S1-01 synthetic wire examples. Authorization, locking and replay require service tests.
+  {
+    const draftRevision = 2
+    const workflowId = id(20)
+    const workflowVersionId = id(21)
+    const validationId = id(22)
+    const processor = { type: 'human', role: 'developer', approvalRequired: false }
+    const stage = { nodeId: 'work', kind: 'stage', name: '處理', processor,
+      inputs: ['ticket'], outputs: ['summary'], ruleVersionIds: [] }
+    const edge = { from: 'work', to: 'end', event: 'complete', priority: 1 }
+    const definition = { entryNodeId: 'work', nodes: [stage, { kind: 'end', nodeId: 'end' }], edges: [edge] }
+    const draft = { ...workspace, workflowId, draftRevision, definition }
+    valid(response('readWorkflowDraft'), draft)
+    reject(response('readWorkflowDraft'), { ...draft, draftRevision: 0 })
+    const ai = { type: 'ai', roles: ['engineer'], skillVersionIds: [], manualNodeId: 'work', exceptionNodeId: 'work' }
+    valid(schema('WorkflowProcessor'), ai)
+    for (const key of ['manualNodeId', 'exceptionNodeId']) reject(schema('WorkflowProcessor'), { ...ai, [key]: undefined })
+    reject(schema('WorkflowProcessor'), { ...processor, roles: ['engineer'] })
+    reject(schema('WorkflowEdge'), { ...edge, event: 'return' })
+    valid(schema('WorkflowEdge'), { ...edge, event: 'return', maxVisits: 2,
+      condition: { operator: 'and', conditions: [{ artifact: 'summary' }, { field: 'result', operator: 'equals', value: 'retry' }] } })
+    reject(schema('WorkflowEdge'), { ...edge, condition: { script: 'synthetic' } })
+    const publish = { draftRevision, validationId }
+    const validation = { ...publish, valid: true, diagnostics: [] }
+    const published = { ...draft, ...publish, workflowVersionId, version: 1, publishedAt: at }
+    const binding = { ticketId, workflowVersionId, ...versions }
+    valid(detail, { ...ticket, workflowVersionId })
+    reject(detail, { ...ticket, workflowVersionId: 'invalid' })
+    const visit = { visitId: id(23), nodeId: 'work', sequence: 1, enteredAt: at }
+    const current = { workItemId: id(24), inputRevision: 'i1', controlVersion: 1, visit }
+    const dependencies = { mode: 'all', itemIds: [] }
+    const transition = { event: 'complete', targetNodeId: 'end' }
+    const item = { ...workspace, ticket: binding, current, displayKey: 'AD-1', title: '人工處理', priority: 'normal',
+      processor: 'human', state: 'waiting_human', waitingReason: '待認領', dependencies, nextSteps: [transition],
+      allowedActions: ['transition'], updatedAt: at }
+    const sibling = { ...item, displayKey: 'AD-2', current: { ...current, workItemId: id(25),
+      visit: { ...visit, visitId: id(26) } } }
+    const targetVersionId = id(27)
+    const column = { nodeId: 'work', name: '處理', processor: 'human', legacy: true,
+      versionIds: [workflowVersionId], cards: [item, sibling], count: 2 }
+    const board = { ...workspace, activeVersionId: targetVersionId, columns: [column] }
+    valid(response('readBoard'), board)
+    reject(response('readBoard'), { ...board, columns: [{ ...column, processor: 'fork' }] })
+    valid(response('readWorkItem'), item)
+    reject(response('readWorkItem'), { ...item, processor: 'ai' })
+    reject(response('readWorkItem'), { ...item, waitingReason: undefined })
+    for (const state of ['stopping', 'reconciliation_required']) {
+      reject(response('readWorkItem'), { ...item, state })
+      valid(response('readWorkItem'), { ...item, state, nextSteps: [], allowedActions: ['reconcile'] })
+    }
+    const preview = { ticket: binding, targetVersionId }
+    const ref = { previewId: id(28), previewRevision: 1 }
+    const impact = { current, targetNodeId: 'review', pendingTaskIds: [], invalidatedApprovalIds: [id(29)],
+      reconciliationRequired: false }
+    const transferred = { ...binding, workflowVersionId: targetVersionId, controlVersion: 2 }
+    const moved = { ...current, visit: { ...visit, nodeId: 'review', visitId: id(30) } }
+    const completed = { ...item, state: 'completed', waitingReason: undefined, nextSteps: [], allowedActions: [] }
+    const move = { ticket: binding, expected: current, transition, reason: '成果已確認' }
+    const create = { ticket: binding, title: item.title, dependencies }
+    reject(request('createWorkItem'), { ...create, dependencies: { mode: 'any', itemIds: [] } })
+    reject(request('transitionWorkItem'), { ...move, reason: ' ', transition: { event: 'return', targetNodeId: 'work' } })
+    for (const change of [{ visit: undefined }, { visit: { ...visit, sequence: 0 } }, { controlVersion: 0 }, { inputRevision: 'i0' }]) {
+      reject(request('transitionWorkItem'), { ...move, expected: { ...current, ...change } })
+    }
+    const writes = [
+      ['saveWorkflowDraft', { draftRevision: 1, definition }, { draft }, { workflowId, draftRevision }],
+      ['validateWorkflowDraft', { draftRevision }, validation, { workflowId, draftRevision, valid: true }],
+      ['publishWorkflowVersion', publish, published, { workflowId, draftRevision, workflowVersionId }, 201],
+      ['previewWorkflowTransfer', preview, { ...preview, ...ref, expiresAt: '2026-12-27T01:15:00Z', impacts: [impact] },
+        { ticket: binding, previewId: ref.previewId, targetVersionId }],
+      ['transferTicketWorkflow', { ...preview, ...ref, reason: '改用新版' },
+        { previewId: ref.previewId, ticket: transferred, items: [moved] }, { ticket: transferred, previewId: ref.previewId }],
+      ['createWorkItem', create, { item }, { ticket: binding, current }, 201],
+      ['transitionWorkItem', move, { item: completed }, { ticket: binding, current }],
+    ]
+    const error = (name, status, code) => {
+      const check = response(name, status)
+      const body = { requestId: id(31), code, message: '操作遭拒' }
+      valid(check, body)
+      reject(check, { ...body, ticketId })
+      reject(check, { ...body, code: 'recorded' })
+    }
+    // verify.cjs checks each operation references these shared responses.
+    error('readBoard', 403, 'denied')
+    error('readWorkItem', 404, 'hidden')
+    error('createWorkItem', 409, 'conflict')
+    error('transitionWorkItem', 412, 'stale')
+    error('saveWorkflowDraft', 428, 'precondition_required')
+    const key = compile(doc.components.parameters['Idempotency-Key'].schema)
+    valid(key, 'synthetic-key')
+    reject(key, '')
+    for (const [index, [name, input, output, payload, status = 200]] of writes.entries()) {
+      const check = request(name)
+      valid(check, input)
+      for (const field of Object.keys(input)) reject(check, { ...input, [field]: undefined })
+      const receipt = { operationId: id(40 + index), receiptId: id(50 + index), eventId: id(60 + index), state: 'recorded' }
+      const success = response(name, status)
+      const result = { ...output, receipt }
+      valid(success, result)
+      reject(success, output)
+      reject(success, { ...result, receipt: { ...receipt, receiptId: undefined } })
+      // 同鍵同內容重播的回應須沿用原收據與事件識別。
+      const replay = compile({ allOf: [json(ops.get(name).responses[status]).schema,
+        { properties: { receipt: { const: receipt } } }] })
+      valid(replay, result)
+      reject(replay, { ...result, receipt: { ...receipt, eventId: id(70) } })
+      const event = { ...scope, schemaVersion: '1.0', occurredAt: at, kind: ops.get(name)['x-event'],
+        operationId: receipt.operationId, receiptId: receipt.receiptId, eventId: receipt.eventId, ...payload }
+      valid(schema('SdlcEvent'), event)
+      reject(schema('SdlcEvent'), { ...event, [Object.keys(payload)[0]]: undefined })
+      reject(schema('SdlcEvent'), { ...event, body: 'private' })
+      if (name === 'validateWorkflowDraft') {
+        const diagnostics = [{ code: 'conflict', pointer: '/edges/0', message: '相同優先序' }]
+        valid(success, { draftRevision, valid: false, diagnostics, receipt })
+        reject(success, { ...result, valid: false, diagnostics })
+        reject(success, { ...result, validationId: undefined })
+      }
+    }
+  }
   valid(detail, { ...ticket, currentReport: { ...direct, description: '更新內容' } })
   reject(detail, { ...ticket, currentReport: { ...direct, ticketToken: 'forbidden' } })
   valid(detail, { ...ticket, tasks: [queued] })

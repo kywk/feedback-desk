@@ -132,6 +132,52 @@ function mountedOperations() {
   assert.equal(actions.size, 0, 'Missing Receiver maintenance routes')
   return mounted
 }
+// S1-01 defines the contract. x-wave tracks the first serving wave.
+const planned = new Map([
+  ['readWorkflowDraft', ['/workflow/draft', 'S3', 'human-workspace-admin']],
+  ['saveWorkflowDraft', ['/workflow/draft', 'S3', 'human-workspace-admin',
+    'readWorkflowDraft', 'workflow.draft_saved']],
+  ['validateWorkflowDraft', ['/workflow/validation', 'S3', 'human-workspace-admin',
+    'readWorkflowDraft', 'workflow.validated']],
+  ['publishWorkflowVersion', ['/workflow/versions', 'S3', 'human-workspace-admin',
+    'readWorkflowDraft', 'workflow.published']],
+  ['previewWorkflowTransfer', ['/tickets/{ticketId}/workflow-preview', 'S3', 'human-workspace-admin-and-ticket-operator',
+    'readTicket', 'workflow.transfer_previewed']],
+  ['transferTicketWorkflow', ['/tickets/{ticketId}/workflow-transfer', 'S3', 'human-workspace-admin-and-ticket-operator',
+    'readTicket', 'workflow.transferred']],
+  ['readBoard', ['/board', 'S2', 'workspace-member-filtered']],
+  ['readWorkItem', ['/work-items/{id}', 'S2', 'workspace-member-filtered']],
+  ['createWorkItem', ['/tickets/{ticketId}/work-items', 'S2', 'human-developer',
+    'readTicket', 'work_item.created']],
+  ['transitionWorkItem', ['/work-items/{id}/transitions', 'S2', 'human-developer',
+    'readWorkItem', 'work_item.transitioned']],
+])
+const sdlcEvents = resolve(doc['x-events'].sdlc).oneOf.flatMap(branch => branch.properties.kind.enum)
+assert.deepEqual(sdlcEvents.sort(), [...planned.values()].map(row => row[4]).filter(Boolean).sort())
+function checkPlanned(path, op, header) {
+  const id = op.operationId
+  const [suffix, wave, access, source, event] = planned.get(id)
+  assert.equal(path, '/api/v1/workspaces/{workspaceId}' + suffix, id)
+  assert.equal(op['x-wave'], wave, id)
+  assert.equal(op['x-access'], access, id)
+  assert.deepEqual(op['x-callers'], ['web', 'api'], id)
+  assert.deepEqual(op.security ?? doc.security, [{ bearer: [] }], id)
+  assert.equal(header('If-Match'), Boolean(source), id)
+  assert.equal(op['x-if-match-source'], source, id)
+  assert.equal(op['x-event'], event, id)
+  const success = op.responses[['publishWorkflowVersion', 'createWorkItem'].includes(id) ? 201 : 200]
+  const cache = success.headers['Cache-Control']
+  assert(cache.required && cache.schema.const === 'no-store', id)
+  if (!source) return assert.equal(op.requestBody, undefined, id)
+  assert.equal(op.requestBody.required, true, id)
+  for (const name of ['If-Match', 'Idempotency-Key']) {
+    assert(op.parameters.some(p => p.$ref === '#/components/parameters/' + name), id)
+  }
+  const body = resolve(success.content['application/json'].schema)
+  assert(body.required.includes('receipt'), id)
+  assert.equal(body.properties.receipt.$ref, '#/components/schemas/SdlcReceipt', id)
+}
+require('./sdlc-map.cjs')(doc)
 const mounted = mountedOperations()
 const localTable = read('README.md').split('| 範圍 | 已掛載的 operationId |')[1]?.split('\n\n')[0]
 assert(localTable, 'Missing local operation inventory')
@@ -159,9 +205,12 @@ for (const [path, methods] of Object.entries(doc.paths)) {
         : id === 'setOrganizationRetention' ? 'organization-admin' : 'retention-admin', id)
       assert.deepEqual(op.security ?? doc.security, receiver ? [{ receiverMaintenance: [] }] : [{ bearer: [] }], id)
     }
-    assert.match(op['x-wave'], /^U[1-9]$/)
+    if (!planned.has(id)) {
+      assert(mounted.has(id), id)
+      assert.match(op['x-wave'], /^U[1-9]$/)
+      for (const test of op['x-acceptance']) assert.match(test, /^E(0[1-9]|1[0-2])$/)
+    }
     assert(op['x-access'] && op['x-callers'].length && op['x-acceptance'].length, id)
-    for (const test of op['x-acceptance']) assert.match(test, /^E(0[1-9]|1[0-2])$/)
     const security = op.security || doc.security
     assert.equal(security.length === 0, unauthenticated.includes(id), id)
     for (const rule of security) {
@@ -174,6 +223,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     assert.equal(new Set(params.map(p => p.in + ':' + p.name)).size, params.length, id)
     for (const p of params) compile(p.schema)
     const header = name => params.some(p => p.name === name && p.in === 'header' && p.required)
+    if (planned.has(id)) checkPlanned(path, op, header)
     const policy = method === 'get' ? 'read' : ['reportMcp', 'claimMcp'].includes(id) ? 'tool-arguments'
       : ['receivejira', 'receivegitlab'].includes(id) ? 'binding-event' : 'operation-key'
     assert.equal(op['x-idempotency'], policy, id)
@@ -194,7 +244,12 @@ for (const [path, methods] of Object.entries(doc.paths)) {
   }
 }
 for (const [id, route] of mounted) assert.deepEqual(byTarget.get(id), route, 'Mounted route: ' + id)
-assert.equal(ops.size, mounted.size, 'All U9 HTTP operations must be mounted')
+assert.equal(mounted.size, 170, 'U9 mounted routes')
+assert.equal(ops.size, mounted.size + planned.size, 'Mounted U9 and planned S1-01 routes')
+for (const [id, [, , , source]] of planned) {
+  assert(ops.has(id), id)
+  if (source) assert(ops.get(source).responses[200].headers.ETag.required, source)
+}
 assert.deepEqual(byTarget.get('switchWorkspace'), { path: '/api/v1/auth/session/workspace', method: 'POST' })
 const switchOp = ops.get('switchWorkspace')
 assert.deepEqual(switchOp.security ?? doc.security, [{ bearer: [] }])

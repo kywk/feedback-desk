@@ -67,7 +67,7 @@ module.exports = function checkMap(doc) {
     seen.add(id)
     assert.equal(row.method, method.toUpperCase(), id)
     if (added.has(id)) {
-      assert.equal(scopeOf(path), 'api', id)
+      assert.deepEqual(row.tests.split(','), op['x-acceptance'], id)
       assert.match(path, /^\/api\/v1\/workspaces\/\{workspaceId\}\//, id)
       return
     }

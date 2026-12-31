@@ -2,6 +2,20 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
+## S1-01 流程與工作項目
+
+[既有操作對照](sdlc.tsv) 以 U9 的 operationId 為單位，分列主服務 158 項、中繼 7 項、維運 5 項及外送 1 項。每列記錄預定變更、替代項、使用端、首個負責波次和驗收案例。沿用或修改時保留 operationId。歷史來源仍見 [U 系列對照](migration.tsv)。[新增操作](sdlc-new.tsv) 另列，驗收欄描述預期行為，實測結果見[分波紀錄](../../docs/tracking/devlog/ai-sdlc.md)。
+
+S1 新增 10 項 HTTP 操作，現階段均為 `planned`。新增表的 wave 指定義契約的波次，OpenAPI 的 `x-wave` 指預計提供服務的波次（看板與卡片 S2，流程編輯及整單移轉 S3）。下表列出每次寫入前要先讀取的資源。寫入須帶該資源的強 ETag 和冪等鍵，重播前仍須重驗工作區與來源權限。
+
+| 讀取 | 使用該版本的操作 | 版本範圍 |
+| --- | --- | --- |
+| `readWorkflowDraft` | `saveWorkflowDraft`、`validateWorkflowDraft`、`publishWorkflowVersion` | 只發布通過驗證的同一份草稿。已發布版本不可改寫。 |
+| `readTicket` | `previewWorkflowTransfer`、`transferTicketWorkflow`、`createWorkItem` | 工單固定使用原流程版本。移轉須核對預覽及受影響項目。 |
+| `readWorkItem` | `transitionWorkItem` | 核對單卡造訪、輸入及工單與卡片控制版本。其他卡片可獨立前進。 |
+
+`readBoard` 只投影目前有權查閱的欄位和卡片。看板快照不能作為單卡操作的 If-Match。切區、到期或撤權後須清除內容並丟棄晚到回應。
+
 ## U9-01 本機掛載狀態
 
 170 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 158 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。

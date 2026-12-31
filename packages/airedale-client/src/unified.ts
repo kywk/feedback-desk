@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: bb0d658cd76f454a98e961a8d8c55faff7e4b2961847a273f5d24caa58a73a75
+// SHA-256: 84a5a98d1c6ab49cf50707c21e61b835ea5e3c205a036bcafbad28109ed5ef0e
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -2281,6 +2281,190 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/workflow/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 讀取工作區草稿與生效版本
+         * @description 未編輯時提供可儲存的空草稿及初始 ETag。
+         */
+        get: operations["readWorkflowDraft"];
+        /**
+         * 儲存正規化草稿
+         * @description 圖形與 YAML 共用定義。遞增草稿修訂並使舊驗證失效，回傳新草稿 ETag。
+         */
+        put: operations["saveWorkflowDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/workflow/validation": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 驗證指定草稿
+         * @description 核對入口、可達性、合法終點、有界退修、優先序、條件、技能與規範資格、人工替代與例外出口。純人工不要求 Agent。失敗只回診斷與收據，不發驗證識別。
+         */
+        post: operations["validateWorkflowDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/workflow/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 發布已驗證的同版草稿
+         * @description 核對驗證識別、草稿修訂與內容，重驗資格。建立不可變快照並原子切換唯一生效指標，僅新單採用。
+         */
+        post: operations["publishWorkflowVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/workflow-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 預覽工單移轉影響
+         * @description 管理員另須原單操作權。預覽綁主體、原單、來源及目標流程、所有受影響造訪和版本，不更動工作項目。
+         */
+        post: operations["previewWorkflowTransfer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/workflow-transfer": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 套用工單移轉預覽
+         * @description 管理員另須原單操作權。核對預覽識別、版本、期限與完整影響範圍，過期回 412。未完成停止對帳回 409。原子更新綁定、失效核准並建立新造訪。
+         */
+        post: operations["transferTicketWorkflow"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 讀取授權看板
+         * @description 逐單重驗來源後才篩選及計數。相同節點及處理者類型可共欄，舊欄保留至清空。控制節點不占欄。
+         */
+        get: operations["readBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/work-items/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 讀取工作項目與造訪
+         * @description 重驗原單與相依資源後裁切內容及動作。ETag 綁本卡及工單控制與輸入，不因無關卡異動失效。
+         */
+        get: operations["readWorkItem"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/work-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 建立工作項目與首次造訪
+         * @description 須具原單操作權。沿用工單固定版本與合法入口，核對同單前置項目並拒絕循環。同單同階段可有多卡。
+         */
+        post: operations["createWorkItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/work-items/{id}/transitions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 移轉工作項目
+         * @description 須具原單及卡片操作權。重驗雙層版本、造訪、合法目標、相依、成果及核准，跳關另驗權限並留痕。不得跳過必要人工核准。在途先停止對帳，非法移轉回 409。退回另建造訪。
+         */
+        post: operations["transitionWorkItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     ticketStatus: {
@@ -2306,6 +2490,294 @@ export interface webhooks {
 }
 export interface components {
     schemas: {
+        /** Format: uuid */
+        SdlcId: string;
+        SdlcRevision: number;
+        WorkflowNodeId: string;
+        /** @description 僅允許具型別比較、集合、成果檢查與邏輯組合，禁止執行程式。 */
+        WorkflowCondition: {
+            /** @enum {string} */
+            field: "priority" | "result" | "sourceKind" | "reason";
+            /** @constant */
+            operator: "equals";
+            value: string;
+        } | {
+            /** @enum {string} */
+            field: "priority" | "result" | "sourceKind" | "reason";
+            /** @constant */
+            operator: "in";
+            values: string[];
+        } | {
+            artifact: string;
+        } | {
+            /** @enum {string} */
+            operator: "and" | "or";
+            conditions: components["schemas"]["WorkflowCondition"][];
+        };
+        WorkflowProcessor: {
+            /** @constant */
+            type: "human";
+            role: string;
+            approvalRequired: boolean;
+        } | {
+            /** @constant */
+            type: "ai";
+            roles: string[];
+            skillVersionIds: components["schemas"]["SdlcIds"];
+            manualNodeId: components["schemas"]["WorkflowNodeId"];
+            exceptionNodeId: components["schemas"]["WorkflowNodeId"];
+        };
+        SdlcIds: components["schemas"]["SdlcId"][];
+        WorkflowNode: {
+            nodeId: components["schemas"]["WorkflowNodeId"];
+            name: string;
+            /** @constant */
+            kind: "stage";
+            processor: components["schemas"]["WorkflowProcessor"];
+            inputs: string[];
+            outputs: string[];
+            completion?: components["schemas"]["WorkflowCondition"];
+            ruleVersionIds: components["schemas"]["SdlcIds"];
+        } | {
+            nodeId: components["schemas"]["WorkflowNodeId"];
+            /** @enum {string} */
+            kind: "branch" | "fork" | "join_all" | "join_any" | "end";
+        };
+        WorkflowEdge: {
+            from: components["schemas"]["WorkflowNodeId"];
+            to: components["schemas"]["WorkflowNodeId"];
+            /** @enum {string} */
+            event: "complete" | "approve" | "return" | "skip" | "help" | "failure" | "timeout" | "resume";
+            priority: number;
+            condition?: components["schemas"]["WorkflowCondition"];
+            maxVisits?: components["schemas"]["SdlcRevision"];
+        };
+        WorkflowDefinition: {
+            entryNodeId?: components["schemas"]["WorkflowNodeId"];
+            /** @description 陣列順序決定業務列表順序。空白草稿可缺入口，發布前必須通過圖形檢查。 */
+            nodes: components["schemas"]["WorkflowNode"][];
+            edges: components["schemas"]["WorkflowEdge"][];
+        };
+        WorkflowDraft: {
+            workspaceId: components["schemas"]["SdlcId"];
+            workflowId: components["schemas"]["SdlcId"];
+            activeVersionId?: components["schemas"]["SdlcId"];
+            draftRevision: components["schemas"]["SdlcRevision"];
+            definition: components["schemas"]["WorkflowDefinition"];
+        };
+        SaveWorkflowDraft: {
+            draftRevision: components["schemas"]["SdlcRevision"];
+            definition: components["schemas"]["WorkflowDefinition"];
+        };
+        /** @description 同一交易提交狀態、稽核、收據及內部事件。重驗授權後，依主體、工作區、操作與目標查鍵。同內容及預期版本重播原收據，不再發事件。異內容回 409，缺前置條件回 428，版本過期回 412。結果不明先對帳。 */
+        SdlcReceipt: {
+            operationId: components["schemas"]["SdlcId"];
+            receiptId: components["schemas"]["SdlcId"];
+            eventId: components["schemas"]["SdlcId"];
+            /** @constant */
+            state: "recorded";
+        };
+        SavedWorkflowDraft: {
+            draft: components["schemas"]["WorkflowDraft"];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        ValidateWorkflowDraft: {
+            draftRevision: components["schemas"]["SdlcRevision"];
+        };
+        WorkflowValidation: {
+            draftRevision: components["schemas"]["SdlcRevision"];
+            validationId?: components["schemas"]["SdlcId"];
+            valid: boolean;
+            diagnostics: {
+                /** @enum {string} */
+                code: "entry" | "unreachable" | "unbounded" | "terminal" | "conflict" | "condition" | "missing_agent" | "missing_skill" | "revoked_rule" | "missing_manual" | "missing_exception";
+                /** Format: json-pointer */
+                pointer: string;
+                message: string;
+            }[];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        PublishWorkflowVersion: {
+            draftRevision: components["schemas"]["SdlcRevision"];
+            validationId: components["schemas"]["SdlcId"];
+        };
+        PublishedWorkflowVersion: {
+            workspaceId: components["schemas"]["SdlcId"];
+            workflowId: components["schemas"]["SdlcId"];
+            workflowVersionId: components["schemas"]["SdlcId"];
+            version: components["schemas"]["SdlcRevision"];
+            draftRevision: components["schemas"]["SdlcRevision"];
+            validationId: components["schemas"]["SdlcId"];
+            definition: components["schemas"]["WorkflowDefinition"] & {
+                entryNodeId: components["schemas"]["WorkflowNodeId"];
+                nodes: components["schemas"]["WorkflowNode"][];
+            };
+            /** Format: date-time */
+            publishedAt: string;
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        /** @description 工單固定的流程與原單版本。權限及來源授權仍逐次重驗。 */
+        TicketWorkflow: {
+            ticketId: components["schemas"]["SdlcId"];
+            workflowVersionId: components["schemas"]["SdlcId"];
+            sourceRevision: string;
+            inputRevision: string;
+            controlVersion: components["schemas"]["SdlcRevision"];
+            round: components["schemas"]["SdlcRevision"];
+        };
+        /** @description 同一工作項目及節點的序號遞增，重入不可沿用造訪識別。 */
+        StageVisit: {
+            visitId: components["schemas"]["SdlcId"];
+            nodeId: components["schemas"]["WorkflowNodeId"];
+            sequence: components["schemas"]["SdlcRevision"];
+            /** Format: date-time */
+            enteredAt: string;
+        };
+        WorkItemVersion: {
+            workItemId: components["schemas"]["SdlcId"];
+            inputRevision: string;
+            controlVersion: components["schemas"]["SdlcRevision"];
+            visit: components["schemas"]["StageVisit"];
+        };
+        PreviewWorkflowTransfer: {
+            ticket: components["schemas"]["TicketWorkflow"];
+            targetVersionId: components["schemas"]["SdlcId"];
+        };
+        WorkflowTransferPreview: {
+            previewId: components["schemas"]["SdlcId"];
+            previewRevision: components["schemas"]["SdlcRevision"];
+            /** Format: date-time */
+            expiresAt: string;
+            ticket: components["schemas"]["TicketWorkflow"];
+            targetVersionId: components["schemas"]["SdlcId"];
+            impacts: {
+                current: components["schemas"]["WorkItemVersion"];
+                /** @description 無法映射時回 null，禁止套用。 */
+                targetNodeId: components["schemas"]["WorkflowNodeId"] | null;
+                pendingTaskIds: components["schemas"]["SdlcIds"];
+                invalidatedApprovalIds: components["schemas"]["SdlcIds"];
+                reconciliationRequired: boolean;
+            }[];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        TransferTicketWorkflow: {
+            ticket: components["schemas"]["TicketWorkflow"];
+            targetVersionId: components["schemas"]["SdlcId"];
+            previewId: components["schemas"]["SdlcId"];
+            previewRevision: components["schemas"]["SdlcRevision"];
+            reason: string;
+        };
+        WorkflowTransferResult: {
+            previewId: components["schemas"]["SdlcId"];
+            ticket: components["schemas"]["TicketWorkflow"];
+            items: components["schemas"]["WorkItemVersion"][];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        WorkItemDependencies: {
+            /** @enum {string} */
+            mode: "all" | "any";
+            itemIds: components["schemas"]["SdlcIds"];
+        };
+        CreateWorkItem: {
+            ticket: components["schemas"]["TicketWorkflow"];
+            title: string;
+            dependencies: components["schemas"]["WorkItemDependencies"];
+            assigneeId?: components["schemas"]["SdlcId"];
+            repositoryIds?: components["schemas"]["SdlcIds"];
+        };
+        WorkItemTransition: {
+            /** @enum {string} */
+            event: "complete" | "return" | "skip" | "resume" | "help";
+            targetNodeId: components["schemas"]["WorkflowNodeId"];
+        };
+        TransitionWorkItem: {
+            ticket: components["schemas"]["TicketWorkflow"];
+            expected: components["schemas"]["WorkItemVersion"];
+            transition: components["schemas"]["WorkItemTransition"];
+            reason: string;
+        };
+        WorkItem: {
+            workspaceId: components["schemas"]["SdlcId"];
+            ticket: components["schemas"]["TicketWorkflow"];
+            current: components["schemas"]["WorkItemVersion"];
+            displayKey: string;
+            title: string;
+            priority: string;
+            /** @enum {string} */
+            processor: "human" | "ai";
+            assignee?: string;
+            /** @enum {string} */
+            state: "waiting_agent" | "agent_running" | "waiting_human" | "human_running" | "waiting_approval" | "waiting_dependency" | "paused" | "failed" | "completed" | "stopping" | "reconciliation_required" | "needs_help";
+            waitingReason?: string;
+            dependencies: components["schemas"]["WorkItemDependencies"];
+            nextSteps: components["schemas"]["WorkItemTransition"][];
+            allowedActions: ("transition" | "pause" | "takeover" | "terminate" | "reconcile" | "resume" | "review" | "submit")[];
+            /** Format: date-time */
+            updatedAt: string;
+        } & (unknown & unknown & unknown & unknown);
+        WorkItemResult: {
+            item: components["schemas"]["WorkItem"];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        WorkItemBoard: {
+            workspaceId: components["schemas"]["SdlcId"];
+            activeVersionId: components["schemas"]["SdlcId"];
+            columns: {
+                nodeId: components["schemas"]["WorkflowNodeId"];
+                name: string;
+                /** @enum {string} */
+                processor: "human" | "ai";
+                legacy: boolean;
+                versionIds: components["schemas"]["SdlcId"][];
+                count: number;
+                cards: components["schemas"]["WorkItem"][];
+            }[];
+        };
+        /** @description 僅供內部 outbox 使用，依 eventId 去重，不含工單內容或憑證。 */
+        SdlcEvent: {
+            /** @constant */
+            schemaVersion: "1.0";
+            eventId: components["schemas"]["SdlcId"];
+            organizationId: components["schemas"]["SdlcId"];
+            workspaceId: components["schemas"]["SdlcId"];
+            /** Format: date-time */
+            occurredAt: string;
+            operationId: components["schemas"]["SdlcId"];
+            receiptId: components["schemas"]["SdlcId"];
+        } & ({
+            /** @enum {string} */
+            kind: "workflow.draft_saved";
+            workflowId: components["schemas"]["SdlcId"];
+            draftRevision: components["schemas"]["SdlcRevision"];
+        } | {
+            /** @enum {string} */
+            kind: "workflow.validated";
+            workflowId: components["schemas"]["SdlcId"];
+            draftRevision: components["schemas"]["SdlcRevision"];
+            valid: boolean;
+        } | {
+            /** @enum {string} */
+            kind: "workflow.published";
+            workflowId: components["schemas"]["SdlcId"];
+            draftRevision: components["schemas"]["SdlcRevision"];
+            workflowVersionId: components["schemas"]["SdlcId"];
+        } | {
+            /** @enum {string} */
+            kind: "workflow.transfer_previewed";
+            ticket: components["schemas"]["TicketWorkflow"];
+            previewId: components["schemas"]["SdlcId"];
+            targetVersionId: components["schemas"]["SdlcId"];
+        } | {
+            /** @enum {string} */
+            kind: "workflow.transferred";
+            ticket: components["schemas"]["TicketWorkflow"];
+            previewId: components["schemas"]["SdlcId"];
+        } | {
+            /** @enum {string} */
+            kind: "work_item.created" | "work_item.transitioned";
+            ticket: components["schemas"]["TicketWorkflow"];
+            current: components["schemas"]["WorkItemVersion"];
+        });
         LocalLogin: {
             login: string;
             password: string;
@@ -4302,6 +4774,8 @@ export interface components {
         } & unknown;
         /** @description 原文、摘要與來源修訂分離。只投影允許閱覽的內容與動作，失權後拒絕整份查詢。 */
         TicketDetail: {
+            /** @description 已綁定流程且有內部工作項目讀權時提供，外部投影省略。 */
+            workflowVersionId?: components["schemas"]["SdlcId"];
             review?: components["schemas"]["PendingReview"];
             /** Format: uuid */
             ticketId: string;
@@ -5069,6 +5543,7 @@ export interface components {
         };
     };
     parameters: {
+        workItemId: components["schemas"]["SdlcId"];
         providerId: string;
         taskId: string;
         ticketId: string;
@@ -11924,6 +12399,398 @@ export interface operations {
                         /** Format: uuid */
                         resourceId: string;
                     };
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readWorkflowDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowDraft"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    saveWorkflowDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveWorkflowDraft"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SavedWorkflowDraft"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    validateWorkflowDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValidateWorkflowDraft"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowValidation"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    publishWorkflowVersion: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PublishWorkflowVersion"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            201: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublishedWorkflowVersion"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    previewWorkflowTransfer: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["ticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewWorkflowTransfer"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowTransferPreview"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    transferTicketWorkflow: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["ticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransferTicketWorkflow"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkflowTransferResult"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readBoard: {
+        parameters: {
+            query?: {
+                filter?: "all" | "mine" | "exception";
+                search?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItemBoard"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readWorkItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["workItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItem"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createWorkItem: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["ticketId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateWorkItem"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            201: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItemResult"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    transitionWorkItem: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["workItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TransitionWorkItem"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkItemResult"];
                 };
             };
             400: components["responses"]["Error400"];

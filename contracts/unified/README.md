@@ -2,6 +2,44 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
+## S9-01 通知與營運報表
+
+基準 `6e02279`。依[產品 Q68、Q69](../../docs/requirements/ai-sdlc.md)、[視覺 V28](../../docs/requirements/ai-sdlc-visual.md)及[D12](../../docs/tracking/tasks/ai-sdlc.md)。[新增三項操作](sdlc-new.tsv)均為 `planned`。相對路徑以 `/api/v1/workspaces/{workspaceId}` 為根。限本機合成資料，禁止正式外送。
+
+| 操作 | 路徑 | 範圍 |
+| --- | --- | --- |
+| readNotificationPreferences | GET /notification-preferences | 成員讀 workspace、personal 與 effective。canEditWorkspace 供顯示，寫入仍重驗。 |
+| setNotificationPreferences | PUT /notification-preferences | 管理員可設 workspace，成員只設自己的 personal。整份替換，personal 的 policy 傳 null 恢復繼承。 |
+| listInbox | GET /inbox | 本人站內通知。依最近事件時間及 notificationId 倒序，cursor 與 limit 續頁，每頁重驗。 |
+
+[既有操作](sdlc.tsv)無移除、改名或新增必填欄。readReport、readAudit、listNotifications 的 S9 選用擴充待 S9-02，掛載前勿送新參數或依賴新欄位。CLI、MCP、Bridge 不增權限。
+
+### 偏好、合併與重播
+
+1. PUT 帶 Idempotency-Key 與同一成員 GET 的強 ETag，涵蓋工作區預設、本人偏好和授權版本。先驗權再查鍵，同鍵同內容同預期版本回原 VersionOutcome，異內容 409、舊版 412、缺條件 428。狀態、版本、稽核、收據與 notifications.preferences_changed 同交易。結果不明查原收據並重讀，禁止盲重送。
+2. personal 有值時取代預設，仍受強制政策與授權限制。依 topics、normal < important < critical 門檻篩選，站內必備，mutedUntil 前停額外提醒。Email、Teams、Slack、LINE Messaging API 及 Webhook 只保存偏好，externalEnabled 固定 false。禁止提供地址、憑證或任意收件人。未來外部僅限必要摘要與登入連結。
+3. 依組織、工作區、事件來源與 eventId 去重，異內容拒絕並隔離。同一收件人、管道、原單、輪次、主題與待辦以首事件起算 [起點, 起點加 mergeSeconds) 合併，零秒逐筆。保留 notificationId、唯一 sourceEventIds、最高重要度與最後發生時間。重送不延長期限。首事件起達 escalateAfterSeconds 仍待處理才按節點備援逐級重驗，每一待辦每級一次，記 escalatedAt。不得代替核准、接手或結案。
+4. createSubscription、readSubscription、revokeSubscription 沿用 U3 本人已驗證端點。listNotifications 可加 sourceEventIds，replayNotification 用清單強 ETag、原 eventId 與操作鍵。重播只查核原隔離通知，未知結果先對帳。notifyTicketStatus 沿用原摘要與簽章，不外露合併來源。入列、合併、升級、讀取、重播及送前逐筆重驗主體、工作區、來源、訂閱與端點，失權即停送並移除不可見內容，切區清空並丟棄晚到回應。
+
+### readReport 與 D12 回放
+
+沿用 [U8 統計口徑](../../docs/tracking/acceptance-u.md#u8-統計口徑)。includeSdlc=true 時另回 sdlc，省略或 false 維持原狀。依當前可讀來源先過濾，以事件發生時間、來源序號及事件識別穩定排序，去重後從事件及所指不可變版本、收據重建。期前事件只還原起點，按終點落入工作區 [from, until) 歸期。相同輸入及授權須得相同歷史，不重發通知、重扣額或觸發 AI。readAudit 的選用 sdlc 僅供管理員依授權查工作區內事件、項目、造訪與 Run 化名。
+
+每列附 definition。次數與總量分母 1，平均秒數以完整起訖樣本數為分母，比率為 0 至 1。無證據時 numerator 和 value 為 null，零分母時 value 為 null，確知零保留。groupId 可指獲准節點、實例或技能版本。current 只列 asOf 當下可追查異常，與歷史期間及分母分開。
+
+| 分頁 | 事件及分母 |
+| --- | --- |
+| delivery 交付效率 | 每輪首度全案交付計 completed，從受理及首次開工到交付分算前置與週期。逐節點計結束造訪耗時與退回次數。closed 只計來源結案，含逾期。 |
+| human 人工介入 | 等待開始到解除按結束段平均，接手按有效接管事件計。 |
+| agent 代理成效 | 每嘗試只取終局一次，成功與失敗分列，成功率分母為兩者合計，排除取消與待查。 |
+| usage 使用量與成本 | 每計費嘗試取最終可信收據，累計 Token 不重複加心跳。按幣別分組列 costs，無費用收據仍列應計筆數。 |
+| quality 開發品質 | 驗證通過占完成修復輪次。acceptance_passed 僅計明確驗收通過，分母為明確通過與未通過輪次，排除逾期、求助及未答。 |
+| knowledge 知識與技能 | 每嘗試每技能版計一次使用，相關成功率以使用該版且成功或失敗的嘗試為分母。記憶按每次執行每版引用、提案採納及版本過期事件分計。 |
+
+費用以百萬分之一幣別單位記錄。coverage = known / (known + unknown)，無應計嘗試回 null。knownMicros 只加已知金額，沒有已知紀錄回 null。totalMicros 僅在有應計嘗試且全數已知時等於已知小計。例如兩筆中一筆已知為零、另一筆未知，小計 0、涵蓋率 0.5、總額 null。
+
+執行 `make generate test-contracts check-generated` 驗[合成正反例](examples.cjs)、掛載、對照與型別。S9-02、03 及 QA 另驗來源撤權、跨頁及重啟去重、升級競態、事件回放一致性、費用加總、六頁與異常追查。實站及外送待驗。
+
 ## S8-01 逐庫工程交付
 
 基準 `abc181f`。依[產品 Q59～67](../../docs/requirements/ai-sdlc.md)、[視覺 V26、V27、V29](../../docs/requirements/ai-sdlc-visual.md)、[ADR 0015](../../docs/adr/0015-repository-access.md)及[D11](../../docs/tracking/tasks/ai-sdlc.md)。本波只定義合成三庫與受信任本機轉接器。[新增五項操作](sdlc-new.tsv)均已在本機掛載。路徑以 `/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries` 為根。
@@ -240,9 +278,9 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 後續波次在 [新增操作表](sdlc-new.tsv) 追加 operationId、方法、使用端、定義波次及案例，並同步 OpenAPI 和正反例。驗證器依表核對新增操作與事件，保留 S1、S2 的路徑、權限和讀取版本檢查。掛載後再改 x-status 及下表。
 
-## S8-02 本機掛載狀態
+## S9-01 本機掛載狀態
 
-213 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 201 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+216 個 HTTP 操作中，S9 新增 3 項為 `planned`，其餘 213 項為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 201 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |

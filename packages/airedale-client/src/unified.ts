@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 1209a18ff163a2b1714418f83b7f76b412a325b68f8d2c03157c983df10d3840
+// SHA-256: b2dc3a27e6251dcf37ae7067658d5e3f3144ddaa2e44281053d022cfcf0598f5
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -2974,6 +2974,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/notification-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 讀取工作區預設、本人訂閱與生效設定 */
+        get: operations["readNotificationPreferences"];
+        /** 替換工作區預設或本人訂閱，不啟用正式外送 */
+        put: operations["setNotificationPreferences"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/inbox": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 依目前授權查詢本人站內通知與合併來源 */
+        get: operations["listInbox"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     ticketStatus: {
@@ -3744,7 +3779,163 @@ export interface components {
             ticketId: components["schemas"]["SdlcId"];
             versionId: components["schemas"]["SdlcId"];
             revision: components["schemas"]["SdlcRevision"];
+        } | {
+            /** @enum {string} */
+            kind: "notifications.preferences_changed";
+            /** @enum {unknown} */
+            scope: "workspace" | "personal";
+            versionId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
         });
+        /** @enum {string} */
+        NotificationImportance: "normal" | "important" | "critical";
+        /** @enum {string} */
+        NotificationTopic: "work_item" | "decision" | "run" | "delivery" | "acceptance" | "memory";
+        /** @description 站內必備。靜音只抑制額外提醒。外部管道只記偏好，不建立端點。合併窗零秒表示逐筆，升級秒數為 null 表示停用。 */
+        NotificationPolicy: {
+            channels: ("in_app" | "email" | "teams" | "slack" | "line" | "webhook")[];
+            topics: components["schemas"]["NotificationTopic"][];
+            minimumImportance: components["schemas"]["NotificationImportance"];
+            /** Format: date-time */
+            mutedUntil: string | null;
+            mergeSeconds: number;
+            escalateAfterSeconds: number | null;
+        };
+        /** @description null 表示沿用工作區預設。 */
+        PersonalSubscription: components["schemas"]["NotificationPolicy"] | null;
+        SetNotificationPreferences: {
+            /** @constant */
+            scope: "workspace";
+            policy: components["schemas"]["NotificationPolicy"];
+        } | {
+            /** @constant */
+            scope: "personal";
+            policy: components["schemas"]["PersonalSubscription"];
+        };
+        NotificationPreferences: {
+            revision: components["schemas"]["SdlcRevision"];
+            workspace: components["schemas"]["NotificationPolicy"];
+            personal: components["schemas"]["PersonalSubscription"];
+            effective: components["schemas"]["NotificationPolicy"];
+            canEditWorkspace: boolean;
+            /** @constant */
+            externalEnabled: false;
+        };
+        /** @description 依發生時間與來源序號排列，同組織、工作區、收件人、原單、主題與輪次的唯一事件。重播沿用識別。 */
+        NotificationSources: string[];
+        InboxNotification: {
+            notificationId: components["schemas"]["SdlcId"];
+            /** Format: uuid */
+            ticketId: string;
+            topic: components["schemas"]["NotificationTopic"];
+            importance: components["schemas"]["NotificationImportance"];
+            sourceEventIds: components["schemas"]["NotificationSources"];
+            /** Format: date-time */
+            occurredAt: string;
+            escalated: boolean;
+            /** Format: date-time */
+            escalatedAt?: string;
+        } & ({
+            /** @constant */
+            escalated?: true;
+        } | {
+            /** @constant */
+            escalated?: false;
+        });
+        InboxPage: {
+            items: components["schemas"]["InboxNotification"][];
+            nextCursor?: string;
+        };
+        /** @description 依分頁與群組呈現。次數與總量分母固定為 1，平均及比率按有效樣本計。分母為零或無證據時不推算。 */
+        SdlcMetric: ({
+            definition: string;
+            groupId?: string;
+            /** @enum {unknown} */
+            section: "delivery" | "human" | "agent" | "usage" | "quality" | "knowledge";
+            name: string;
+            /** @enum {unknown} */
+            unit: "count" | "seconds" | "ratio" | "tokens";
+            numerator: number | null;
+            denominator: number;
+            value: number | null;
+        } & (unknown & unknown & unknown & unknown & unknown)) & ({
+            /** @constant */
+            section?: "delivery";
+            /** @enum {unknown} */
+            name?: "lead_seconds" | "cycle_seconds" | "completed" | "closed" | "stage_seconds" | "stage_returns";
+        } | {
+            /** @constant */
+            section?: "human";
+            /** @enum {unknown} */
+            name?: "wait_seconds" | "takeovers";
+        } | {
+            /** @constant */
+            section?: "agent";
+            /** @enum {unknown} */
+            name?: "agent_successes" | "agent_failures" | "agent_success_rate";
+        } | {
+            /** @constant */
+            section?: "usage";
+            /** @constant */
+            name?: "tokens";
+        } | {
+            /** @constant */
+            section?: "quality";
+            /** @enum {unknown} */
+            name?: "verification_rate" | "acceptance_passed" | "acceptance_rate";
+        } | {
+            /** @constant */
+            section?: "knowledge";
+            /** @enum {unknown} */
+            name?: "skill_uses" | "skill_success_rate" | "memory_references" | "memory_adoptions" | "memory_expired";
+        });
+        /** @description 按計費幣別統計應計費嘗試，coverage 為已知筆數除以已知加未知筆數。缺任何一筆即不提供完整總額。 */
+        SdlcCost: {
+            currency: string;
+            known: number;
+            unknown: number;
+            knownMicros: number | null;
+            totalMicros: number | null;
+            coverage: number | null;
+        } & ({
+            /** @constant */
+            known?: 0;
+            knownMicros?: null;
+            totalMicros?: null;
+        } | {
+            known?: unknown;
+            knownMicros?: number;
+            unknown?: unknown;
+            totalMicros?: null;
+            coverage?: number;
+        } | {
+            known?: unknown;
+            knownMicros?: number;
+            /** @constant */
+            unknown?: 0;
+            totalMicros?: number;
+            /** @constant */
+            coverage?: 1;
+        });
+        /** @description 查詢當下仍可讀的待辦，依原單與選用識別重新查證。不得回填歷史分母。 */
+        SdlcAnomaly: {
+            /** Format: uuid */
+            ticketId: string;
+            workItemId?: components["schemas"]["SdlcId"];
+            runId?: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            reason: "waiting_human" | "stalled" | "failed" | "missing_evidence" | "overdue";
+            /** Format: date-time */
+            since: string;
+        };
+        /** @description 沿用 readReport 工作區、來源授權及期間。按事件識別去重後由程式重建歷史，當下異常以 asOf 為準。無 AI 分析或外送。 */
+        SdlcReport: {
+            /** Format: date-time */
+            asOf: string;
+            metrics: components["schemas"]["SdlcMetric"][];
+            costs: components["schemas"]["SdlcCost"][];
+            current: components["schemas"]["SdlcAnomaly"][];
+        };
         /** @description 未配置即拒絕。沿用 repositoryId、ruleVersion、baseBranch 與 dependencies。指令僅引用本機受控設定，權限逐主體取交集。 */
         EngineeringPolicy: {
             buildProfileId: components["schemas"]["SdlcId"];
@@ -13361,6 +13552,7 @@ export interface operations {
                             eventId: string;
                             /** @enum {string} */
                             state: "pending" | "delivered" | "quarantined";
+                            sourceEventIds?: components["schemas"]["NotificationSources"];
                             attempts: number;
                         }[];
                         nextCursor?: string;
@@ -13812,6 +14004,8 @@ export interface operations {
             query: {
                 from: string;
                 until: string;
+                /** @description S9 後端掛載後，true 加回 sdlc。省略或 false 沿用原報表。 */
+                includeSdlc?: boolean;
             };
             header?: never;
             path: {
@@ -13830,6 +14024,7 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        sdlc?: components["schemas"]["SdlcReport"];
                         /** Format: date-time */
                         from: string;
                         /** Format: date-time */
@@ -13887,6 +14082,13 @@ export interface operations {
                             action: string;
                             /** Format: date-time */
                             at: string;
+                            /** @description 只回目前仍獲准的工作區內化名，禁止回傳原始識別與內容。 */
+                            sdlc?: {
+                                eventRef: string;
+                                workItemRef?: string;
+                                visitRef?: string;
+                                runRef?: string;
+                            };
                             actorRef: string;
                         }[];
                         nextCursor?: string;
@@ -16338,6 +16540,114 @@ export interface operations {
             413: components["responses"]["Error413"];
             422: components["responses"]["Error422"];
             428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NotificationPreferences"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    setNotificationPreferences: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetNotificationPreferences"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listInbox: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["cursor"];
+                limit?: components["parameters"]["limit"];
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InboxPage"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
             429: components["responses"]["Error429"];
             503: components["responses"]["Error503"];
         };

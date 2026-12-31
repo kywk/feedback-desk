@@ -34,6 +34,12 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const reportWindow = { from: at, until: '2026-12-28T01:00:00Z', timeZone: 'UTC' }
   const ratio = { name: 'resolution_rate', group: 'all', unit: 'ratio',
     numerator: 0, denominator: 0, value: null, coverage: null }
+  const includeSdlc = ops.get('readReport').parameters.map(resolve).find(p => p.name === 'includeSdlc')
+  assert.equal(includeSdlc.in, 'query')
+  assert(!includeSdlc.required)
+  assert.equal(includeSdlc.schema.default, false)
+  valid(compile(includeSdlc.schema), true)
+  reject(compile(includeSdlc.schema), 'yes')
   const statistics = response('readReport')
   valid(statistics, { ...reportWindow, metrics: [ratio, { ...ratio, value: 0, denominator: 1 }] })
   reject(statistics, { ...reportWindow, metrics: [{ ...ratio, denominator: undefined }] })
@@ -41,6 +47,10 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const auditRow = { operationId: id(1), at, actorRef: 'a'.repeat(64), action: 'createTicket' }
   const auditPage = response('readAudit')
   valid(auditPage, { items: [auditRow] })
+  const trace = { eventRef: 'b'.repeat(64), runRef: 'c'.repeat(64) }
+  valid(auditPage, { items: [{ ...auditRow, sdlc: trace }] })
+  reject(auditPage, { items: [{ ...auditRow, sdlc: { ...trace, runRef: id(2) } }] })
+  reject(auditPage, { items: [{ ...auditRow, sdlc: { ...trace, body: 'private' } }] })
   reject(auditPage, { items: [{ ...auditRow, actorRef: id(2) }] })
   reject(auditPage, { items: [{ ...auditRow, targetRef: 'synthetic' }] })
   const workspace = { workspaceId: id(2) }
@@ -573,6 +583,76 @@ module.exports = ({ doc, ops, compile, resolve }) => {
 
     const writes = []
     {
+      // S9 D12。沿用 U3 端點及重播請求，偏好不接受地址或指定收件人。
+      valid(request('createSubscription'), { endpointRef: id(410) })
+      valid(response('readSubscription'), { subscriptionId: id(411), endpointRef: id(410), enabled: true })
+      const replay = request('replayNotification')
+      valid(replay, { reason: '已核對原操作' })
+      reject(replay, { reason: '重播', eventId: id(412) })
+      const policy = { channels: ['in_app', 'teams'], topics: ['decision', 'run'], minimumImportance: 'important',
+        mutedUntil: null, mergeSeconds: 60, escalateAfterSeconds: 300 }
+      const change = { scope: 'personal', policy }
+      const version = { versionId: id(413), revision: 2 }
+      writes.push(['setNotificationPreferences', change, version, { scope: change.scope, ...version }])
+      const set = request('setNotificationPreferences')
+      valid(set, { scope: 'workspace', policy })
+      valid(set, { scope: 'personal', policy: null })
+      reject(set, { scope: 'workspace', policy: null })
+      reject(set, { ...change, userId: id(414) })
+      for (const patch of [{ channels: ['email'] }, { channels: ['in_app', 'in_app'] }, { topics: [] },
+        { minimumImportance: 'all' }, { mutedUntil: 'later' }, { mergeSeconds: -1 },
+        { escalateAfterSeconds: 0 }, { endpointRef: id(410) }]) reject(set, { ...change, policy: { ...policy, ...patch } })
+      const prefs = response('readNotificationPreferences')
+      const view = { revision: 1, workspace: policy, personal: null, effective: policy,
+        canEditWorkspace: false, externalEnabled: false }
+      valid(prefs, view)
+      reject(prefs, { ...view, externalEnabled: true })
+
+      const sourceEventIds = [id(415), id(416)]
+      const entry = { notificationId: id(417), ticketId, topic: 'decision', importance: 'important',
+        occurredAt: at, escalated: false, sourceEventIds }
+      const inbox = response('listInbox')
+      valid(inbox, { items: [entry] })
+      valid(inbox, { items: [{ ...entry, escalated: true, escalatedAt: reportWindow.until }] })
+      for (const patch of [{ sourceEventIds: [] }, { sourceEventIds: [id(415), id(415)] }, { escalated: true },
+        { escalatedAt: at }, { body: 'private' }]) reject(inbox, { items: [{ ...entry, ...patch }] })
+      const notification = { eventId: id(418), state: 'quarantined', attempts: 2 }
+      const list = response('listNotifications')
+      valid(list, { items: [notification, { ...notification, eventId: id(419), sourceEventIds }] })
+      reject(list, { items: [{ ...notification, sourceEventIds: [id(415), id(415)] }] })
+
+      const closed = { section: 'delivery', name: 'closed', unit: 'count', definition: '來源結案事件',
+        numerator: 2, denominator: 1, value: 2 }
+      const passed = { ...closed, section: 'quality', name: 'acceptance_passed', definition: '明確驗收通過',
+        numerator: 0, value: 0 }
+      const rate = { ...passed, name: 'acceptance_rate', unit: 'ratio', definition: '通過占明確回應比例',
+        denominator: 0, value: null }
+      const cost = { currency: 'TWD', known: 1, unknown: 1, knownMicros: 200, totalMicros: null, coverage: 0.5 }
+      const missing = { ...cost, known: 0, knownMicros: null, coverage: 0 }
+      const zero = { ...cost, knownMicros: 0, unknown: 0, totalMicros: 0, coverage: 1 }
+      const metrics = [closed, passed, rate,
+        { ...closed, section: 'human', name: 'wait_seconds', definition: '已解除等待平均秒數', unit: 'seconds' },
+        { ...closed, section: 'agent', name: 'agent_successes', definition: '成功嘗試數' },
+        { ...closed, section: 'usage', name: 'tokens', definition: '可信收據用量', unit: 'tokens' },
+        { ...rate, section: 'knowledge', name: 'skill_success_rate', definition: '使用該技能的終局成敗中成功占比',
+          groupId: id(420), numerator: 1, denominator: 2, value: 0.5 }]
+      const sdlc = { asOf: reportWindow.until, metrics, costs: [cost],
+        current: [{ ticketId, reason: 'missing_evidence', since: at }] }
+      const report = patch => ({ ...reportWindow, metrics: [ratio], sdlc: { ...sdlc, ...patch } })
+      valid(statistics, report({}))
+      for (const row of [missing, zero, { ...missing, unknown: 0, coverage: null }]) {
+        valid(statistics, report({ costs: [row] }))
+      }
+      for (const row of [{ ...cost, totalMicros: 200 }, { ...missing, knownMicros: 0 }, { ...missing, totalMicros: 0 },
+        { ...zero, coverage: 0 }, { ...cost, unknown: -1 }]) reject(statistics, report({ costs: [row] }))
+      for (const patch of [{ value: 0 }, { unit: 'count', denominator: 1, value: 0 },
+        { denominator: 1, value: 2 }, { section: 'delivery' }, { definition: '' }]) {
+        reject(statistics, report({ metrics: [{ ...rate, ...patch }] }))
+      }
+      reject(statistics, report({ current: [closed] }))
+      reject(statistics, report({ aiAnalysis: true }))
+    }
+    {
       // S5 D06、D07。固定資料只驗傳輸限制，競爭與冷熱查詢量留給實庫驗收。
       const skillVersionId = id(120)
       const skillDraft = { skillKey: 'review', name: '檢查', purpose: '合成檢查', version: '2',
@@ -1091,6 +1171,10 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       reject(check, { ...body, code: 'recorded' })
     }
     // verify.cjs checks each operation references these shared responses.
+    error('setNotificationPreferences', 403, 'denied')
+    error('setNotificationPreferences', 412, 'stale')
+    error('setNotificationPreferences', 428, 'precondition_required')
+    error('listInbox', 404, 'hidden')
     error('readDeliveries', 404, 'hidden')
     error('planDelivery', 428, 'precondition_required')
     error('actOnDelivery', 409, 'conflict')

@@ -8597,6 +8597,7 @@ paths:
                             - pending
                             - delivered
                             - quarantined
+                        sourceEventIds: { $ref: "#/components/schemas/NotificationSources" }
                         attempts:
                           type: integer
                           minimum: 0
@@ -9526,6 +9527,10 @@ paths:
           schema:
             type: string
             format: date-time
+        - name: includeSdlc
+          in: query
+          description: S9 後端掛載後，true 加回 sdlc。省略或 false 沿用原報表。
+          schema: { type: boolean, default: false }
       x-access: analytics
       x-wave: U8
       x-acceptance:
@@ -9539,6 +9544,7 @@ paths:
                 type: object
                 additionalProperties: false
                 properties:
+                  sdlc: { $ref: '#/components/schemas/SdlcReport' }
                   from:
                     type: string
                     format: date-time
@@ -9667,6 +9673,16 @@ paths:
                         at:
                           type: string
                           format: date-time
+                        sdlc:
+                          description: 只回目前仍獲准的工作區內化名，禁止回傳原始識別與內容。
+                          type: object
+                          additionalProperties: false
+                          required: [eventRef]
+                          properties:
+                            eventRef: { type: string, pattern: '^[a-f0-9]{64}$' }
+                            workItemRef: { type: string, pattern: '^[a-f0-9]{64}$' }
+                            visitRef: { type: string, pattern: '^[a-f0-9]{64}$' }
+                            runRef: { type: string, pattern: '^[a-f0-9]{64}$' }
                         actorRef:
                           type: string
                           pattern: ^[a-f0-9]{64}$
@@ -13036,6 +13052,115 @@ paths:
         "428": { $ref: '#/components/responses/Error428' }
         "429": { $ref: '#/components/responses/Error429' }
         "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/notification-preferences:
+    get:
+      operationId: readNotificationPreferences
+      summary: 讀取工作區預設、本人訂閱與生效設定
+      x-status: planned
+      x-wave: S9
+      x-acceptance: [D12]
+      x-access: workspace-member
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NotificationPreferences' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+    put:
+      operationId: setNotificationPreferences
+      summary: 替換工作區預設或本人訂閱，不啟用正式外送
+      x-status: planned
+      x-wave: S9
+      x-acceptance: [D12]
+      x-access: notification-preference-editor
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readNotificationPreferences
+      x-event: notifications.preferences_changed
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetNotificationPreferences' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/inbox:
+    get:
+      operationId: listInbox
+      summary: 依目前授權查詢本人站內通知與合併來源
+      x-status: planned
+      x-wave: S9
+      x-acceptance: [D12]
+      x-access: workspace-member
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/cursor"
+        - $ref: "#/components/parameters/limit"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/InboxPage' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
 components:
   securitySchemes:
     receiverMaintenance:
@@ -14722,6 +14847,201 @@ components:
             ticketId: { $ref: '#/components/schemas/SdlcId' }
             versionId: { $ref: '#/components/schemas/SdlcId' }
             revision: { $ref: '#/components/schemas/SdlcRevision' }
+        - type: object
+          required: [kind, scope, versionId, revision]
+          properties:
+            kind: { type: string, enum: [notifications.preferences_changed] }
+            scope: { enum: [workspace, personal] }
+            versionId: { $ref: '#/components/schemas/SdlcId' }
+            revision: { $ref: '#/components/schemas/SdlcRevision' }
+    NotificationImportance:
+      type: string
+      enum: [normal, important, critical]
+    NotificationTopic:
+      type: string
+      enum: [work_item, decision, run, delivery, acceptance, memory]
+    NotificationPolicy:
+      description: 站內必備。靜音只抑制額外提醒。外部管道只記偏好，不建立端點。合併窗零秒表示逐筆，升級秒數為 null 表示停用。
+      type: object
+      additionalProperties: false
+      required: [channels, topics, minimumImportance, mutedUntil, mergeSeconds, escalateAfterSeconds]
+      properties:
+        channels:
+          type: array
+          uniqueItems: true
+          contains: { const: in_app }
+          items: { enum: [in_app, email, teams, slack, line, webhook] }
+        topics:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/NotificationTopic' }
+        minimumImportance: { $ref: '#/components/schemas/NotificationImportance' }
+        mutedUntil: { type: [string, 'null'], format: date-time }
+        mergeSeconds: { type: integer, minimum: 0 }
+        escalateAfterSeconds: { type: [integer, 'null'], minimum: 1 }
+    PersonalSubscription:
+      description: null 表示沿用工作區預設。
+      oneOf:
+        - $ref: '#/components/schemas/NotificationPolicy'
+        - type: 'null'
+    SetNotificationPreferences:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [scope, policy]
+          properties:
+            scope: { const: workspace }
+            policy: { $ref: '#/components/schemas/NotificationPolicy' }
+        - type: object
+          additionalProperties: false
+          required: [scope, policy]
+          properties:
+            scope: { const: personal }
+            policy: { $ref: '#/components/schemas/PersonalSubscription' }
+    NotificationPreferences:
+      type: object
+      additionalProperties: false
+      required: [revision, workspace, personal, effective, canEditWorkspace, externalEnabled]
+      properties:
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+        workspace: { $ref: '#/components/schemas/NotificationPolicy' }
+        personal: { $ref: '#/components/schemas/PersonalSubscription' }
+        effective: { $ref: '#/components/schemas/NotificationPolicy' }
+        canEditWorkspace: { type: boolean }
+        externalEnabled: { const: false }
+    NotificationSources:
+      description: 依發生時間與來源序號排列，同組織、工作區、收件人、原單、主題與輪次的唯一事件。重播沿用識別。
+      type: array
+      minItems: 1
+      uniqueItems: true
+      items: { type: string, format: uuid }
+    InboxNotification:
+      type: object
+      additionalProperties: false
+      required: [notificationId, ticketId, topic, importance, sourceEventIds, occurredAt, escalated]
+      properties:
+        notificationId: { $ref: '#/components/schemas/SdlcId' }
+        ticketId: { type: string, format: uuid }
+        topic: { $ref: '#/components/schemas/NotificationTopic' }
+        importance: { $ref: '#/components/schemas/NotificationImportance' }
+        sourceEventIds: { $ref: '#/components/schemas/NotificationSources' }
+        occurredAt: { type: string, format: date-time }
+        escalated: { type: boolean }
+        escalatedAt: { type: string, format: date-time }
+      oneOf:
+        - properties: { escalated: { const: true } }
+          required: [escalatedAt]
+        - properties: { escalated: { const: false } }
+          not: { required: [escalatedAt] }
+    InboxPage:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/InboxNotification' } }
+        nextCursor: { type: string, minLength: 1 }
+    SdlcMetric:
+      description: 依分頁與群組呈現。次數與總量分母固定為 1，平均及比率按有效樣本計。分母為零或無證據時不推算。
+      type: object
+      additionalProperties: false
+      required: [section, name, definition, unit, numerator, denominator, value]
+      properties:
+        definition: { type: string, pattern: '\S' }
+        groupId: { type: string, minLength: 1, maxLength: 128 }
+        section: { enum: [delivery, human, agent, usage, quality, knowledge] }
+        name: { type: string }
+        unit: { enum: [count, seconds, ratio, tokens] }
+        numerator: { type: [integer, 'null'], minimum: 0 }
+        denominator: { type: integer, minimum: 0 }
+        value: { type: [number, 'null'], minimum: 0 }
+      oneOf:
+        - properties:
+            section: { const: delivery }
+            name: { enum: [lead_seconds, cycle_seconds, completed, closed, stage_seconds, stage_returns] }
+        - properties:
+            section: { const: human }
+            name: { enum: [wait_seconds, takeovers] }
+        - properties:
+            section: { const: agent }
+            name: { enum: [agent_successes, agent_failures, agent_success_rate] }
+        - properties:
+            section: { const: usage }
+            name: { const: tokens }
+        - properties:
+            section: { const: quality }
+            name: { enum: [verification_rate, acceptance_passed, acceptance_rate] }
+        - properties:
+            section: { const: knowledge }
+            name: { enum: [skill_uses, skill_success_rate, memory_references, memory_adoptions, memory_expired] }
+      allOf:
+        - if:
+            anyOf:
+              - properties: { denominator: { const: 0 } }
+              - properties: { numerator: { type: 'null' } }
+          then: { properties: { value: { type: 'null' } } }
+          else: { properties: { value: { type: number } } }
+        - if: { properties: { unit: { const: ratio } } }
+          then: { properties: { name: { pattern: '_rate$' }, value: { maximum: 1 } } }
+        - if: { properties: { unit: { const: seconds } } }
+          then: { properties: { name: { pattern: '_seconds$' } } }
+        - if: { properties: { unit: { const: tokens } } }
+          then: { properties: { name: { const: tokens }, denominator: { const: 1 } } }
+        - if: { properties: { unit: { const: count } } }
+          then: { properties: { name: { not: { pattern: '(_rate|_seconds|^tokens)$' } }, denominator: { const: 1 } } }
+    SdlcCost:
+      description: 按計費幣別統計應計費嘗試，coverage 為已知筆數除以已知加未知筆數。缺任何一筆即不提供完整總額。
+      type: object
+      additionalProperties: false
+      required: [currency, known, unknown, knownMicros, totalMicros, coverage]
+      properties:
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+        known: { type: integer, minimum: 0 }
+        unknown: { type: integer, minimum: 0 }
+        knownMicros: { type: [integer, 'null'], minimum: 0 }
+        totalMicros: { type: [integer, 'null'], minimum: 0 }
+        coverage: { type: [number, 'null'], minimum: 0, maximum: 1 }
+      oneOf:
+        - properties:
+            known: { const: 0 }
+            knownMicros: { type: 'null' }
+            totalMicros: { type: 'null' }
+          if: { properties: { unknown: { const: 0 } } }
+          then: { properties: { coverage: { type: 'null' } } }
+          else: { properties: { coverage: { const: 0 } } }
+        - properties:
+            known: { minimum: 1 }
+            knownMicros: { type: integer }
+            unknown: { minimum: 1 }
+            totalMicros: { type: 'null' }
+            coverage: { type: number, exclusiveMinimum: 0, exclusiveMaximum: 1 }
+        - properties:
+            known: { minimum: 1 }
+            knownMicros: { type: integer }
+            unknown: { const: 0 }
+            totalMicros: { type: integer }
+            coverage: { const: 1 }
+    SdlcAnomaly:
+      description: 查詢當下仍可讀的待辦，依原單與選用識別重新查證。不得回填歷史分母。
+      type: object
+      additionalProperties: false
+      required: [ticketId, reason, since]
+      properties:
+        ticketId: { type: string, format: uuid }
+        workItemId: { $ref: '#/components/schemas/SdlcId' }
+        runId: { $ref: '#/components/schemas/SdlcId' }
+        reason: { enum: [waiting_human, stalled, failed, missing_evidence, overdue] }
+        since: { type: string, format: date-time }
+    SdlcReport:
+      description: 沿用 readReport 工作區、來源授權及期間。按事件識別去重後由程式重建歷史，當下異常以 asOf 為準。無 AI 分析或外送。
+      type: object
+      additionalProperties: false
+      required: [asOf, metrics, costs, current]
+      properties:
+        asOf: { type: string, format: date-time }
+        metrics: { type: array, items: { $ref: '#/components/schemas/SdlcMetric' } }
+        costs: { type: array, items: { $ref: '#/components/schemas/SdlcCost' } }
+        current: { type: array, items: { $ref: '#/components/schemas/SdlcAnomaly' } }
     EngineeringPolicy:
       description: 未配置即拒絕。沿用 repositoryId、ruleVersion、baseBranch 與 dependencies。指令僅引用本機受控設定，權限逐主體取交集。
       type: object

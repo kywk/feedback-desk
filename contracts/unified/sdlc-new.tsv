@@ -42,3 +42,6 @@ planDelivery	POST	開發與交付	S8	D11	宣告逐項逐庫範圍、相依順序
 actOnDelivery	POST	開發與交付	S8	D11	逐庫申請隔離作業、查回或安全清理
 decideDelivery	POST	開發與交付	S8	D11	真人核對版本與證據後裁決指定關卡
 reportDeliveryEvidence	POST	合成本機轉接器	S8	D11	受信任本機轉接器查證原操作並回報合成收據
+readNotificationPreferences	GET	通知偏好	S9	D12	重驗成員並分列工作區預設、本人訂閱與生效設定
+setNotificationPreferences	PUT	通知偏好	S9	D12	依本人或管理權限更新，核對強版本與原收據，禁止正式外送
+listInbox	GET	站內通知	S9	D12	依目前授權逐單重驗，合併去重、追溯原事件與逾時升級

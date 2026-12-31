@@ -139,9 +139,9 @@ api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/verifications	verif
 api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/invitations	inviteAcceptance	修改	inviteAcceptance	web,cli	S8	E07,D11	重驗 deliveryRevision 和雙摘要，任一必要庫缺證不得邀驗
 api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/supplements	supplementTicket	修改	supplementTicket	web,api,mcp	S3	E01,E02,E06,D04	補件按成果引用失效相關核准
 api	POST	/api/v1/workspaces/{workspaceId}/operations/{operationId}/reconcile	reconcileOperation	修改	reconcileOperation	web,api	S6	E06,E12,D08,D09	同 controlRun 的 reconcile 只查核，結果不明維持封鎖
-api	POST	/api/v1/workspaces/{workspaceId}/subscriptions	createSubscription	修改	createSubscription	web,api	S9	E04,D12	區分工作區預設及個人偏好，撤權即停送
-api	GET	/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}	readSubscription	修改	readSubscription	web,api	S9	E04,D12	區分工作區預設及個人偏好，撤權即停送
-api	DELETE	/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}	revokeSubscription	修改	revokeSubscription	web,api	S9	E04,D12	區分工作區預設及個人偏好，撤權即停送
+api	POST	/api/v1/workspaces/{workspaceId}/subscriptions	createSubscription	修改	createSubscription	web,api	S9	E04,D12	保留本人已驗證端點訂閱，另由通知偏好決定生效範圍，撤權即停送
+api	GET	/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}	readSubscription	修改	readSubscription	web,api	S9	E04,D12	保留本人已驗證端點訂閱，另由通知偏好決定生效範圍，撤權即停送
+api	DELETE	/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}	revokeSubscription	修改	revokeSubscription	web,api	S9	E04,D12	保留本人已驗證端點訂閱，另由通知偏好決定生效範圍，撤權即停送
 api	GET	/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}/notifications	listNotifications	修改	listNotifications	web,api	S9	E04,D12	合併通知可追溯事件，重播重驗授權
 api	POST	/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}/notifications/{eventId}/replay	replayNotification	修改	replayNotification	web,api	S9	E04,D12	合併通知可追溯事件，重播重驗授權
 api	GET	/api/v1/workspaces/{workspaceId}/knowledge	searchKnowledge	修改	searchKnowledge	web,api	S7	E09,D10	保留知識查詢，與 readMemory 共用已確認、有效及逐來源驗權限制
@@ -152,7 +152,7 @@ api	GET	/api/v1/workspaces/{workspaceId}/cases	listCases	沿用	listCases	web,ap
 api	POST	/api/v1/workspaces/{workspaceId}/cases	createCase	沿用	createCase	web,api	S7	E09,D10	案例與核准記憶分離，逐單驗權
 api	GET	/api/v1/workspaces/{workspaceId}/decisions	listDecisions	修改	listDecisions	web,cli,api	S4	E05,D04,D05	依造訪、受阻範圍與票決版本列待辦，支援期限、排序及單筆重驗
 api	GET	/api/v1/workspaces/{workspaceId}/tasks	listTasks	修改	listTasks	web,api	S6	E06,D08,D09	對照 listRuns，依造訪定位執行、待查與人工決策
-api	GET	/api/v1/workspaces/{workspaceId}/reports	readReport	修改	readReport	web,api	S9	E03,D12	依事件重建指標，分列結案、驗收及費用缺值
+api	GET	/api/v1/workspaces/{workspaceId}/reports	readReport	修改	readReport	web,api	S9	E03,D12	includeSdlc 依事件重建六類指標與分母，分列結案、驗收、未知費用及當下異常
 api	GET	/api/v1/workspaces/{workspaceId}/audit	readAudit	修改	readAudit	web,api	S9	E12,D12	去敏追溯項目、造訪及執行事件
 api	GET	/api/v1/workspaces/{workspaceId}/budget	readBudget	修改	readBudget	cli,web,api	S5	E12,D06	組織、工作區及項目額度限制與容量預留
 api	PUT	/api/v1/workspaces/{workspaceId}/budget	replaceBudget	修改	replaceBudget	cli,web,api	S5	E12,D06	組織、工作區及項目額度限制與容量預留

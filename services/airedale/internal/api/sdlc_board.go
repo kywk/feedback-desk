@@ -63,9 +63,13 @@ type boardColumns struct {
 	active  string
 	columns []object
 	index   map[[2]string]object
+	health  *boardHealth
 }
 
 func (b *boardColumns) column(node manualStage, version string) object {
+	if b.health != nil && node.Processor.Type == "ai" {
+		b.health.nodes[healthKey{version, node.NodeID}] = node
+	}
 	key := [2]string{node.NodeID, node.Processor.Type}
 	c := b.index[key]
 	if c == nil {
@@ -99,6 +103,9 @@ func (q *request) addBoardTicket(b *boardColumns, tid, filter, search string, in
 			continue
 		}
 		c := b.column(node, version)
+		if b.health != nil && node.Processor.Type == "ai" && t.writable && card["state"] == "waiting_agent" {
+			b.health.waiting[item] = object{"ticket": t.version, "current": current}
+		}
 		if !matchesCard(card, filter, search, node.ProcessorName()) {
 			continue
 		}
@@ -114,11 +121,19 @@ func (q *request) addBoardTicket(b *boardColumns, tid, filter, search string, in
 	}
 }
 
+func (q *request) includes(name string) bool {
+	return slices.Contains(strings.Split(q.query.Get("include"), ","), name)
+}
+
+func (q *request) strictBoardAccess() bool {
+	return q.op == "readOverview" || q.op == "readBoard" && q.canMonitor() && q.includes("health")
+}
+
 func readBoard(q *request) {
 	q.authenticate()
 	q.enter()
 	q.actor = q.member
-	b := q.workspaceBoard(q.query.Get("filter"), q.query.Get("search"), q.query.Get("include") == "responsibility")
+	b := q.workspaceBoard(q.query.Get("filter"), q.query.Get("search"), q.includes("responsibility"))
 	q.output = object{"workspaceId": q.ws, "activeVersionId": b.active, "columns": b.columns}
 	q.tag(q.user, q.actor, q.roles, q.voterStamp([]string{q.user}), q.query, q.output)
 }
@@ -133,6 +148,9 @@ func (q request) workspaceBoard(filter, search string, include bool) boardColumn
 	q.external, q.binding = nil, ""
 	q.board = q.loadBoardBatch()
 	b := boardColumns{columns: []object{}, index: map[[2]string]object{}}
+	if q.canMonitor() && (q.includes("alerts") || q.includes("health")) {
+		b.health = &boardHealth{nodes: map[healthKey]manualStage{}, waiting: map[string]object{}}
+	}
 	var flow manualFlow
 	check(q.row(`SELECT v.id,v.definition FROM workflows w JOIN workflow_versions v ON v.id=w.active_version_id FOR SHARE OF w`).Scan(&b.active, &flow))
 	for _, n := range flow.Nodes {
@@ -140,12 +158,19 @@ func (q request) workspaceBoard(filter, search string, include bool) boardColumn
 			b.column(n, b.active)
 		}
 	}
+	exceptions := filter == "exception" && b.health != nil
+	if exceptions {
+		filter = "all"
+	}
 	for _, tid := range q.board.order {
 		q.external, q.binding = q.board.external[tid], q.board.native
 		if q.external != nil {
 			q.binding = q.external.binding.ID
 		}
 		q.addBoardTicket(&b, tid, filter, search, include)
+	}
+	if b.health != nil {
+		b.health.project(&q, b.columns, exceptions)
 	}
 	if filter == "requires_me" {
 		for _, column := range b.columns {

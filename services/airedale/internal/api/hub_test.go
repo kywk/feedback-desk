@@ -70,7 +70,7 @@ func TestHubPostgres(t *testing.T) {
 	get := func() object { return f.call(200, f.dev, overview, "", "", nil) }
 	f.call(401, "", overview, "", "", nil)
 	f.call(404, f.dev, "/organizations/"+id()+"/me/overview", "", "", nil)
-	for _, query := range []string{"?userId=" + f.user, "?kind=other", "?limit=1&limit=1", "?include=alerts", "?cursor=abc"} {
+	for _, query := range []string{"?userId=" + f.user, "?kind=other", "?limit=1&limit=1", "?include=alerts,alerts", "?include=health", "?cursor=abc"} {
 		f.call(400, f.other, overview+query, "", "", nil)
 	}
 	// R11: the initial session predates workspace two.
@@ -100,6 +100,7 @@ func TestHubPostgres(t *testing.T) {
 	}
 	// R07: both source and repository denial remove the card before counting.
 	cursor := f.call(200, f.dev, overview+"?limit=1", "", "", nil)["nextCursor"].(string)
+	f.call(400, f.dev, overview+"?limit=1&include=alerts&cursor="+cursor, "", "", nil)
 	f.sql("UPDATE source_bindings SET enabled=false WHERE workspace_id=$1", f.ws2)
 	if amount(get(), "total") != 1 {
 		t.Fatal("source")

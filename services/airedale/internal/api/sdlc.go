@@ -91,7 +91,7 @@ func (q *request) itemRepositories(ids []string) {
 		}
 		require(allowed, 404)
 		_, err := repository.LockSource(q.ctx, q.tx, q.org, q.ws, c, "")
-		if q.op == "readOverview" && err != nil && !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, repository.ErrDenied) {
+		if q.strictBoardAccess() && err != nil && !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, repository.ErrDenied) {
 			require(false, 503)
 		}
 		require(err == nil, 404)

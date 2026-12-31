@@ -361,7 +361,12 @@ func (q *request) parse(w http.ResponseWriter) {
 			require(q.op == "readBoard", 400)
 			choices(v, "all mine exception requires_me")
 		case "include":
-			require(q.op == "readBoard" && v[0] == "responsibility", 400)
+			if q.op == "readOverview" {
+				require(v[0] == "alerts", 400)
+			} else {
+				require(q.op == "readBoard", 400)
+				choices(strings.Split(v[0], ","), "responsibility health")
+			}
 		case "search":
 			require(q.op == "readBoard" && utf8.RuneCountInString(v[0]) <= 200 && utf8.ValidString(v[0]) && !strings.ContainsRune(v[0], 0), 400)
 		case "keyword":

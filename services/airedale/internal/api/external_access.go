@@ -86,12 +86,12 @@ func (q *request) lookupExternals(rows []object) []*externalTicket {
 	for id, list := range refs {
 		b, err := source.Resolve(q.ctx, q.tx, q.org, q.ws, id)
 		if err != nil {
-			if q.op == "readOverview" && !errors.Is(err, pgx.ErrNoRows) {
+			if q.strictBoardAccess() && !errors.Is(err, pgx.ErrNoRows) {
 				check(err)
 			}
 			continue
 		}
-		if q.op == "readOverview" {
+		if q.strictBoardAccess() {
 			require(q.vault != nil, 503)
 		}
 		err = q.withExternalConfig(b, func(cfg tracker.Config) error {
@@ -103,7 +103,7 @@ func (q *request) lookupExternals(rows []object) []*externalTicket {
 			}
 			return err
 		})
-		if q.op == "readOverview" && err != nil && !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, tracker.ErrDenied) {
+		if q.strictBoardAccess() && err != nil && !errors.Is(err, pgx.ErrNoRows) && !errors.Is(err, tracker.ErrDenied) {
 			require(false, 503)
 		}
 	}

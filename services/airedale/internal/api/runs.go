@@ -33,11 +33,15 @@ func (q *request) runTime() time.Time {
 	check(q.row("SELECT clock_timestamp()").Scan(&t))
 	return t.UTC()
 }
+func (q *request) canMonitor() bool {
+	return q.kind == "session" && q.editor()
+}
+
 func (q *request) runAccess() {
 	q.authenticate()
 	q.enter()
 	q.actor = q.member
-	require(q.kind == "session" && q.editor(), 403)
+	require(q.canMonitor(), 403)
 }
 
 func (q *request) runRow(key string) *runRecord {
@@ -247,6 +251,12 @@ func visibleRun(fn func()) {
 	}()
 	fn()
 }
+
+const queuedContextsSQL = `SELECT DISTINCT ON(i.id) e.payload->'context' FROM work_items i JOIN operation_receipts o ON o.target_ref=i.id::text
+ JOIN outbox_events e ON e.receipt_id=o.id WHERE o.action='claimWorkItem' AND o.result#>>'{decision,state}'='queued'
+ AND i.processor='ai' AND i.state IN ('waiting_agent','waiting_dependency') AND NOT EXISTS(SELECT FROM dispatch_runs r WHERE r.work_item_id=i.id AND released_at IS NULL)
+ ORDER BY i.id,o.created_at DESC`
+
 func listRuns(q *request) {
 	q.runAccess()
 	c := q.dispatchCatalogView()
@@ -266,10 +276,7 @@ func listRuns(q *request) {
 			runs = append(runs, x.summary(q))
 		}
 	}
-	for _, ctx := range collect[object](q, `SELECT DISTINCT ON(i.id) e.payload->'context' FROM work_items i JOIN operation_receipts o ON o.target_ref=i.id::text
- JOIN outbox_events e ON e.receipt_id=o.id WHERE o.action='claimWorkItem' AND o.result#>>'{decision,state}'='queued'
- AND i.processor='ai' AND i.state IN ('waiting_agent','waiting_dependency') AND NOT EXISTS(SELECT FROM dispatch_runs r WHERE r.work_item_id=i.id AND released_at IS NULL)
- ORDER BY i.id,o.created_at DESC`) {
+	for _, ctx := range collect[object](q, queuedContextsSQL) {
 		visibleRun(func() {
 			item := dispatchMap(ctx, "current")["workItemId"].(string)
 			t := q.scopedItemTicket(item)

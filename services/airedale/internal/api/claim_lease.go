@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	"airedale/internal/automation"
+	"airedale/internal/intake"
 )
 
 // Only explicitly seeded synthetic PM work is eligible. Never project a
@@ -15,7 +16,7 @@ const eligibleClaim = ` FROM tasks k JOIN tickets t ON t.id=k.ticket_id
  JOIN reports r ON r.id=s.report_id
  JOIN agent_definitions d ON d.id::text=k.target
  JOIN agent_instances i ON i.definition_id=d.id
- WHERE i.id=$1 AND d.role='pm' AND k.stage='synthetic_pm'
+ WHERE i.id=$1 AND ` + intake.CurrentTask + ` AND d.role='pm' AND k.stage='synthetic_pm'
  AND NOT k.write_blocked AND NOT t.write_blocked AND t.control='active'
  AND b.enabled AND b.kind='native' AND r.deleted_at IS NULL
  AND r.status IN ('open','in_progress','reopened') AND t.source_revision=r.revision::text

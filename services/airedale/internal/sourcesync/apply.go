@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"airedale/internal/automation"
+	"airedale/internal/intake"
 	"airedale/internal/platform"
 	"airedale/internal/source"
 	"airedale/internal/tracker"
@@ -180,8 +181,11 @@ func apply(ctx context.Context, tx pgx.Tx, org, ws string, b source.Binding, i t
 		if err != nil {
 			return "", err
 		}
-		_, err = tx.Exec(ctx, `INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision,control,write_blocked,progress)
- VALUES($1,$2,$3,$4,$5,$6,$7,'i1',CASE WHEN $8 THEN 'paused' ELSE 'active' END,$8,CASE WHEN $8 THEN 'completed' ELSE 'manual' END)`, org, ws, tid, ref, rid, b.Kind+"-"+b.ID+"-"+i.ID, i.Revision, i.Closed)
+		// Keep remote text at the source. A live read still requires authorization.
+		err = intake.Create(ctx, tx, org, ws, intake.Ticket{
+			ID: tid, SourceRef: ref, Receipt: rid, DisplayKey: b.Kind + "-" + b.ID + "-" + i.ID, Revision: i.Revision,
+			External: true, Closed: i.Closed, History: history,
+		})
 		if err != nil {
 			return "", err
 		}

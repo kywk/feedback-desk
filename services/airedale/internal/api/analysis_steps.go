@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"airedale/internal/engineering"
+	"airedale/internal/intake"
 )
 
 // Hash the immutable proposal only. A later decision must not change its digest.
@@ -45,6 +46,7 @@ const analysisSteps = `(SELECT jsonb_agg(jsonb_build_object(
  JOIN tasks pm ON pm.id=e.pm_task_id AND pm.ticket_id=e.ticket_id AND pm.stage='pm' AND NOT pm.write_blocked
  JOIN task_attempts px ON px.task_id=pm.id AND px.id=a.attempt_id AND px.phase='completed'
  JOIN tasks k ON k.id=e.task_id AND k.ticket_id=e.ticket_id AND NOT k.write_blocked
+ AND ` + intake.SamePMVisit + `
  JOIN task_attempts x ON x.id=e.attempt_id AND x.task_id=k.id AND x.phase='completed' AND x.holder_ref='engineering-worker'
  JOIN agent_charges c ON c.attempt_id=x.id AND c.analysis_version=ap.revision AND c.state='settled'
  JOIN agent_definitions d ON d.id=c.definition_id AND d.id::text=e.snapshot->>'DefinitionID' AND d.role=k.stage

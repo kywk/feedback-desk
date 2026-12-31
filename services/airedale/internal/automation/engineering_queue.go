@@ -7,6 +7,7 @@ import (
 
 	"airedale/internal/engineering"
 	"airedale/internal/gateway"
+	"airedale/internal/intake"
 	"airedale/internal/platform"
 	"airedale/internal/repairobjects"
 	"airedale/internal/review"
@@ -71,12 +72,12 @@ func (w engineeringWorker) claim(ctx context.Context, tx pgx.Tx) (string, error)
 	err := tx.QueryRow(ctx, `SELECT k.id,t.id`+pmSource+`
  JOIN tasks k ON k.ticket_id=t.id JOIN pm_results m ON m.task_id=k.id
  JOIN task_attempts a ON a.id=m.attempt_id AND a.phase='completed'
- WHERE m.decision='technical_analysis' AND k.stage='pm' AND NOT k.write_blocked AND `+pmAllowed+`
+ WHERE m.decision='technical_analysis' AND `+intake.CurrentTask+` AND k.stage='pm' AND NOT k.write_blocked AND `+pmAllowed+`
  AND k.target='pm:'||t.control_version||':'||p.revision
  AND (k.round,k.input_revision,k.source_revision,k.binding_version)=(t.round,t.input_revision,t.source_revision,b.row_version)
  AND (SELECT count(*) FROM agent_charges WHERE state='reserved')<(p.policy->>'maxParallel')::int
  AND NOT EXISTS (SELECT FROM tasks x JOIN task_attempts y ON y.task_id=x.id
- WHERE x.ticket_id=t.id AND y.phase IN ('claimed','sent_unknown','running','stopping','committed_unacked'))
+ WHERE x.work_item_id=k.work_item_id AND y.phase IN ('claimed','sent_unknown','running','stopping','committed_unacked'))
  AND NOT EXISTS (SELECT FROM engineering_steps e JOIN tasks z ON z.id=e.task_id
  LEFT JOIN repair_plans rp ON rp.id=e.plan_id WHERE e.pm_task_id=k.id AND
  (e.stage='qa' OR e.state<>'passed' OR z.write_blocked OR (e.stage='plan' AND NOT coalesce(rp.state='approved' OR
@@ -113,9 +114,11 @@ func (w engineeringWorker) claim(ctx context.Context, tx pgx.Tx) (string, error)
 	j.AttemptID = platform.NewID().String()
 	err = pgx.BeginFunc(ctx, tx, func(sub pgx.Tx) error {
 		err := sub.QueryRow(ctx, `INSERT INTO tasks
- (organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
+ (organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target,
+ work_item_id,visit_id,subtask_key,item_input_revision,item_control_version)
  SELECT organization_id,workspace_id,$2,ticket_id,round,input_revision,source_revision,control_version,binding_version,$3,
- 'eng:'||$4::text||':'||id||':'||split_part(target,':',3) FROM tasks WHERE id=$1 AND NOT write_blocked RETURNING id`,
+ 'eng:'||$4::text||':'||id||':'||split_part(target,':',3),
+ work_item_id,visit_id,'eng:'||$4::text,item_input_revision,item_control_version FROM tasks WHERE id=$1 AND NOT write_blocked RETURNING id`,
 			j.pm, j.TaskID, roleFor(j.stage), j.stage).Scan(nil)
 		if err != nil {
 			return err
@@ -171,6 +174,9 @@ func (w engineeringWorker) locked(ctx context.Context, id string, fn func(pgx.Tx
 			if err = tx.QueryRow(ctx, q, j.ticket).Scan(nil); err != nil {
 				return err
 			}
+		}
+		if err = tx.QueryRow(ctx, intake.LockItem, j.TaskID).Scan(nil); err != nil {
+			return err
 		}
 		if err = tx.QueryRow(ctx, "SELECT id FROM tasks WHERE id=$1 FOR UPDATE", j.TaskID).Scan(nil); err != nil {
 			return err

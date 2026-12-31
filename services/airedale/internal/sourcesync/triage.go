@@ -5,6 +5,7 @@ import (
 	"errors"
 
 	"airedale/internal/automation"
+	"airedale/internal/intake"
 	"airedale/internal/source"
 	"airedale/internal/tracker"
 	"github.com/jackc/pgx/v5"
@@ -13,15 +14,20 @@ import (
 // Consume only a newly inserted request, in the same transaction. Historical
 // requests can never be resurrected by enabling a policy or retrying an ACK.
 func enqueue(ctx context.Context, tx pgx.Tx, org, ws, ticket, event string, b source.Binding) error {
+	if err := intake.ReenterPM(ctx, tx, org, ws, ticket); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO tasks
- (organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
+ (organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target,
+ work_item_id,visit_id,subtask_key,item_input_revision,item_control_version)
  SELECT t.organization_id,t.workspace_id,$4,t.id,t.round,t.input_revision,t.source_revision,t.control_version,$5,
- 'pm','external:'||t.control_version||':'||p.revision||':'||$6::bigint||':'||$7::bigint
+ 'pm','external:'||t.control_version||':'||p.revision||':'||$6::bigint||':'||$7::bigint,
+ wi.id,wi.current_visit_id,'pm',wi.input_revision,wi.control_version
  FROM tickets t JOIN workspaces w ON w.id=t.workspace_id AND w.auto_triage
  JOIN analysis_policies p ON p.workspace_id=w.id
- WHERE (t.organization_id,t.workspace_id,t.id)=($1,$2,$3) AND t.control='active' AND NOT t.write_blocked
+`+intake.FirstAgentItem+` WHERE (t.organization_id,t.workspace_id,t.id)=($1,$2,$3) AND t.control='active' AND NOT t.write_blocked
  AND p.policy @> '{"enabled":true,"routes":[{"role":"pm","enabled":true}]}'
- FOR SHARE OF p`, org, ws, ticket, event, b.Version, b.Grant.Version, b.Grant.GrantVersion)
+ FOR SHARE OF p,wi ON CONFLICT (organization_id,workspace_id,visit_id,subtask_key) DO NOTHING`, org, ws, ticket, event, b.Version, b.Grant.Version, b.Grant.GrantVersion)
 	return err
 }
 
@@ -35,7 +41,7 @@ func (w worker) readPM(ctx context.Context, tx pgx.Tx, task string) (automation.
  JOIN workspaces w ON w.id=t.workspace_id JOIN organizations o ON o.id=w.organization_id
  JOIN source_bindings b ON b.id=r.binding_id JOIN analysis_policies p ON p.workspace_id=w.id
  JOIN connections c ON c.id=b.connection_id JOIN connection_grants g ON g.id=b.grant_id
- WHERE k.id=$1 AND k.stage='pm' AND NOT k.write_blocked AND t.control='active' AND NOT t.write_blocked
+ WHERE k.id=$1 AND k.stage='pm' AND `+intake.CurrentTask+` AND NOT k.write_blocked AND t.control='active' AND NOT t.write_blocked
  AND NOT r.external_closed AND NOT r.external_deleted AND w.auto_triage AND w.state='active' AND o.state='active'
  AND b.config @> '{"autoTriage":true}' AND p.policy @> '{"enabled":true,"routes":[{"role":"pm","enabled":true}]}'
  AND (k.round,k.input_revision,k.source_revision,k.control_version,k.binding_version)

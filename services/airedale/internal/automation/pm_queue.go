@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 
+	"airedale/internal/intake"
 	"airedale/internal/platform"
 	"airedale/internal/routing"
 	"github.com/jackc/pgx/v5"
@@ -28,15 +29,16 @@ const pmAllowed = ` w.state='active' AND o.state='active' AND w.auto_triage
 // EnqueuePM runs in the intake transaction, with source and ticket locked.
 // No matching policy leaves the original human workflow untouched.
 func EnqueuePM(ctx context.Context, tx pgx.Tx, org, ws, ticket string) error {
+	if err := intake.ReenterPM(ctx, tx, org, ws, ticket); err != nil {
+		return err
+	}
 	_, err := tx.Exec(ctx, `INSERT INTO tasks
- (organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
+ (organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target,
+ work_item_id,visit_id,subtask_key,item_input_revision,item_control_version)
  SELECT t.organization_id,t.workspace_id,$4,t.id,t.round,t.input_revision,t.source_revision,t.control_version,b.row_version,
- 'pm','pm:'||t.control_version||':'||p.revision`+pmSource+`
- WHERE (t.organization_id,t.workspace_id,t.id)=($1,$2,$3) AND `+pmAllowed+`
- AND NOT EXISTS (SELECT FROM tasks k WHERE k.ticket_id=t.id AND k.stage='pm'
- AND (k.round,k.input_revision,k.control_version)=(t.round,t.input_revision,t.control_version)
- AND NOT k.write_blocked)
- FOR SHARE OF b,w,o,p ON CONFLICT DO NOTHING`, org, ws, ticket, platform.NewID())
+ 'pm','pm:'||t.control_version||':'||p.revision,
+ wi.id,wi.current_visit_id,'pm',wi.input_revision,wi.control_version`+pmSource+intake.FirstAgentItem+` WHERE (t.organization_id,t.workspace_id,t.id)=($1,$2,$3) AND `+pmAllowed+`
+ FOR SHARE OF b,w,o,p,wi ON CONFLICT (organization_id,workspace_id,visit_id,subtask_key) DO NOTHING`, org, ws, ticket, platform.NewID())
 	return err
 }
 
@@ -60,12 +62,15 @@ func (j pmJob) lock(ctx context.Context, tx pgx.Tx) error {
 			return checked(err)
 		}
 	}
+	if err := tx.QueryRow(ctx, intake.LockItem, j.TaskID).Scan(nil); err != nil {
+		return checked(err)
+	}
 	return checked(tx.QueryRow(ctx, `SELECT 1 FROM tasks WHERE id=$1 AND ticket_id=$2 AND stage='pm' FOR UPDATE`, j.TaskID, j.ticket).Scan(nil))
 }
 
 func (j pmJob) allowed(ctx context.Context, tx pgx.Tx) error {
 	return checked(tx.QueryRow(ctx, `SELECT 1`+pmSource+` JOIN tasks k ON k.ticket_id=t.id
- WHERE k.id=$1 AND NOT k.write_blocked AND `+pmAllowed+`
+ WHERE k.id=$1 AND NOT k.write_blocked AND `+intake.CurrentTask+` AND `+pmAllowed+`
  AND k.target='pm:'||t.control_version||':'||p.revision
  AND (k.round,k.input_revision,k.source_revision,k.control_version,k.binding_version)
  = (t.round,t.input_revision,t.source_revision,t.control_version,b.row_version)
@@ -90,15 +95,15 @@ func (j pmJob) manual(ctx context.Context, tx pgx.Tx) error {
  JOIN reports r ON r.id=k.ticket_id AND r.revision::text=k.source_revision AND NOT r.takeover AND r.deleted_at IS NULL
  JOIN workspaces w ON w.id=k.workspace_id AND w.state='active'
  JOIN organizations o ON o.id=k.organization_id AND o.state='active'
- WHERE k.id=$1 AND t.id=k.ticket_id AND EXISTS (SELECT FROM source_refs s JOIN source_bindings b
+ WHERE k.id=$1 AND t.id=k.ticket_id AND `+intake.CurrentTask+` AND EXISTS (SELECT FROM source_refs s JOIN source_bindings b
  ON b.id=s.binding_id WHERE s.id=t.source_ref_id AND b.enabled AND b.row_version=k.binding_version)
  AND t.control='active' AND NOT t.write_blocked AND (k.round,k.input_revision,k.source_revision,k.control_version)
  =(t.round,t.input_revision,t.source_revision,t.control_version)`, j.TaskID)
 	return err
 }
 
-const pmIdle = ` AND NOT EXISTS (SELECT FROM task_attempts a JOIN tasks x ON x.id=a.task_id
- WHERE x.ticket_id=k.ticket_id AND (a.phase IN ('claimed','sent_unknown','running','stopping','committed_unacked')
+const pmIdle = ` AND ` + intake.CurrentTask + ` AND NOT EXISTS (SELECT FROM task_attempts a JOIN tasks x ON x.id=a.task_id
+ WHERE x.work_item_id=k.work_item_id AND (a.phase IN ('claimed','sent_unknown','running','stopping','committed_unacked')
  OR (x.id=k.id AND a.phase IN ('completed','released'))))
 `
 

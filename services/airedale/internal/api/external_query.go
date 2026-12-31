@@ -9,7 +9,7 @@ import (
 
 // Filter local identifiers before making any remote calls. A denied source
 // contributes neither a row nor a cursor, count, or page boundary.
-const externalRows = `SELECT jsonb_build_object('ticketId',t.id,'displayKey',t.display_key,'saved',t.source_revision,
+const externalRows = `SELECT jsonb_build_object('ticketId',t.id,'displayKey',t.display_key,'workflowVersionId',t.workflow_version_id,'saved',t.source_revision,
  'inputRevision',t.input_revision,'controlVersion',t.control_version,'round',t.round,'control',t.control,
  'blocked',t.write_blocked,'progress',t.progress,'version',t.row_version::text,'updatedAt',t.updated_at,
  'critical',coalesce(t.severity='S1',false),'overdue',coalesce(t.due_at<statement_timestamp(),false),
@@ -80,6 +80,9 @@ func (q *request) externalDetail(tid string) object {
 	}
 	e.row = q.one(sql, q.actor, tid)
 	m := e.project(q, true)
+	if q.team() && q.rpcID == nil {
+		m["workflowVersionId"] = e.row["workflowVersionId"]
+	}
 	if q.team() && q.rpcID == nil && !e.issue.Closed && m["progress"] == "manual" {
 		if m["control"] == "manual_takeover" {
 			m["nextStep"] = "已由人工接手，請至來源系統處理"

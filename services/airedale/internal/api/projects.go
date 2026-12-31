@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"airedale/internal/intake"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -38,6 +39,7 @@ func registerProjects(add routes) {
 func (q *request) insertProject() {
 	m := q.input
 	q.exec(`INSERT INTO workspaces(id,organization_id,name,slug,key_prefix,next_number,public_reporting,state) VALUES($1,$2,$3,$4,$5,1,$6,$7)`, q.ws, q.org, m["name"], m["slug"], m["keyPrefix"], m["publicReporting"], m["state"])
+	check(intake.InitWorkspace(q.ctx, q.tx, q.org, q.ws))
 }
 
 func (q *request) addMember(om, role string) {
@@ -246,6 +248,7 @@ func project(q *request) {
 		q.scope(q.user)
 		public, _ := q.input["publicReporting"].(bool)
 		q.exec("INSERT INTO workspaces(id,organization_id,name,slug,key_prefix,next_number,public_reporting,state,template_id) VALUES($1,$2,$3,$4,$5,1,$6,'active',$7)", q.ws, q.org, q.input["name"], slug, strings.ToUpper(slug), public, q.input["templateId"])
+		check(intake.InitWorkspace(q.ctx, q.tx, q.org, q.ws))
 		q.updatePolicy()
 		q.addMember(om, "workspace_admin")
 		q.roles = []string{"workspace_admin"}

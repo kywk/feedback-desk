@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strconv"
 
+	"airedale/internal/intake"
 	"airedale/internal/notification"
 	"airedale/internal/platform"
 	"github.com/jackc/pgx/v5"
@@ -42,7 +43,7 @@ const current = `SELECT r.revision,t.round>1,
  AND w.state='active' AND g.state='active' AND w.auto_triage AND b.enabled AND b.kind='native'
  AND r.deleted_at IS NULL AND NOT r.takeover AND r.status IN ('open','in_progress','reopened')
  AND t.control='active' AND NOT t.write_blocked AND t.source_revision=r.revision::text
- AND NOT k.write_blocked AND k.stage='pm' AND k.target='pm:'||t.control_version||':'||p.revision
+ AND NOT k.write_blocked AND k.stage='pm' AND ` + intake.CurrentTask + ` AND k.target='pm:'||t.control_version||':'||p.revision
  AND (t.round,t.input_revision,t.source_revision,t.control_version,b.row_version)
      =(k.round,k.input_revision,k.source_revision,k.control_version,k.binding_version)
  AND (a.source_revision,a.control_version,a.binding_version)=(k.source_revision,k.control_version,k.binding_version)

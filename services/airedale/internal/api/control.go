@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"airedale/internal/automation"
+	"airedale/internal/intake"
 )
 
 func registerControl(add routes) {
@@ -30,7 +31,7 @@ const taskRows = `WITH work AS NOT MATERIALIZED (
  WHEN a.phase IN ('committed_unacked','completed') THEN 'completed'
  WHEN a.phase='stopping' THEN 'stopping'
  WHEN a.phase='sent_unknown' OR a.lease_until<=statement_timestamp()
- OR k.source_revision<>r.revision::text OR k.write_blocked OR t.write_blocked OR t.control<>'active' OR r.status IN ('closed','expired','resolved')
+ OR NOT ` + intake.CurrentTask + ` OR k.source_revision<>r.revision::text OR k.write_blocked OR t.write_blocked OR t.control<>'active' OR r.status IN ('closed','expired','resolved')
  OR (k.source_revision,k.input_revision,k.control_version,k.round,k.binding_version)
  <> (t.source_revision,t.input_revision,t.control_version,t.round,b.row_version) THEN 'reconciling'
  WHEN a.phase='running' THEN 'running' ELSE 'queued' END AS state
@@ -109,7 +110,7 @@ func task(q *request) {
 		var eligible bool
 		check(q.row(`SELECT EXISTS(SELECT FROM tasks k JOIN tickets t ON t.id=k.ticket_id
  JOIN source_refs s ON s.id=t.source_ref_id JOIN source_bindings b ON b.id=s.binding_id
- WHERE k.id=$1 AND NOT k.write_blocked AND NOT t.write_blocked AND
+ WHERE k.id=$1 AND NOT k.write_blocked AND NOT t.write_blocked AND `+intake.CurrentTask+` AND
  (k.round,k.input_revision,k.source_revision,k.control_version,k.binding_version)=
  (t.round,t.input_revision,t.source_revision,t.control_version,b.row_version))`, taskID).Scan(&eligible))
 		require(eligible, 409)

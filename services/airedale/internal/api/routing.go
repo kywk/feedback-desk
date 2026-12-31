@@ -216,8 +216,7 @@ func ticketAgents(q *request) {
 			items = append(items, object{"role": role, "phase": role, "definitionId": s.DefinitionID, "name": s.Name,
 				"dataLevel": s.DataLevel, "mode": "execution", "policyVersion": s.PolicyVersion})
 			if write && s.DefinitionID == q.input["definitionId"] && s.PolicyVersion == q.input["policyVersion"] {
-				// Bump the ticket ETag. A blocked task cannot be reused, and
-				// its target is unique for the old control and policy versions.
+				// Bump the ticket ETag. A blocked PM needs a new visit.
 				q.exec(`UPDATE tickets t SET control_version=control_version+CASE WHEN $2='pm' AND EXISTS(
  SELECT FROM tasks k WHERE k.ticket_id=t.id AND k.stage='pm' AND k.write_blocked
  AND (k.input_revision,k.control_version)=(t.input_revision,t.control_version))

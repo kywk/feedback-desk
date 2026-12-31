@@ -2,8 +2,16 @@ package api
 
 import (
 	"airedale/internal/automation"
+	"airedale/internal/intake"
 	"airedale/internal/routing"
 )
+
+// Ticket-level analysis can only address the intake card, even when other
+// cards on this ticket are running PM work at the same stage.
+const intakePM = intake.FirstAgentItem + `
+ AND (k.work_item_id,k.visit_id,k.item_input_revision,k.item_control_version)
+ = (wi.id,wi.current_visit_id,wi.input_revision,wi.control_version)
+ AND k.stage='pm' AND k.subtask_key='pm' `
 
 // The caller holds the source and ticket locks and has checked the engineer,
 // operation key and current ticket ETag. Reconciliation never dispatches.
@@ -57,8 +65,8 @@ func (q *request) analysisControl(tid, action string, current object) {
 			pinned = q.prepareRetry(tid)
 		} else if action == "analyze" {
 			var prior bool
-			check(q.row(`SELECT EXISTS(SELECT FROM tasks k JOIN tickets t ON k.ticket_id=t.id WHERE t.id=$1
- AND k.stage='pm' AND (k.round,k.input_revision)=(t.round,t.input_revision))`, tid).Scan(&prior))
+			check(q.row(`SELECT EXISTS(SELECT FROM tasks k JOIN tickets t ON k.ticket_id=t.id `+intakePM+`
+ WHERE t.id=$1 AND (k.round,k.input_revision)=(t.round,t.input_revision))`, tid).Scan(&prior))
 			require(!prior, 409)
 		}
 		choices, err := routing.Choices(q.ctx, q.tx, tid)
@@ -73,9 +81,9 @@ func (q *request) analysisControl(tid, action string, current object) {
 		require(available, 409)
 		q.enqueuePM(tid)
 		check(q.row(`SELECT coalesce((SELECT k.id::text FROM tasks k JOIN tickets t ON t.id=k.ticket_id
- WHERE t.id=$1 AND k.stage='pm' AND NOT k.write_blocked
+ `+intakePM+` WHERE t.id=$1 AND NOT k.write_blocked
  AND (k.round,k.input_revision,k.source_revision,k.control_version)=(t.round,t.input_revision,t.source_revision,t.control_version)
- ORDER BY k.id DESC LIMIT 1),'')`, tid).Scan(&resource))
+),'')`, tid).Scan(&resource))
 		require(resource != "", 409)
 		q.exec("UPDATE tickets SET progress='received' WHERE id=$1", tid)
 	}
@@ -106,7 +114,7 @@ func (q *request) prepareRetry(tid string) string {
  JOIN agent_rules ar ON ar.role='pm' AND ar.phase='pm' AND ar.active_version=c.policy_version
  JOIN agent_budgets ab ON ab.revision=c.budget_version
  JOIN agent_definitions d ON d.id=c.definition_id JOIN providers v ON v.id=d.provider_id AND v.row_version=c.provider_revision
- WHERE t.id=$1 AND o.operation_id=$2 AND o.actor_ref='worker' AND o.action='reconcile' AND o.state='recorded' AND o.checked_at IS NOT NULL
+ `+intakePM+` WHERE t.id=$1 AND o.operation_id=$2 AND o.actor_ref='worker' AND o.action='reconcile' AND o.state='recorded' AND o.checked_at IS NOT NULL
  AND k.stage='pm' AND k.target='pm:'||t.control_version||':'||p.revision AND a.holder_ref='pm-worker'
  AND (k.round,k.input_revision,k.source_revision,k.control_version,k.binding_version)
  =(t.round,t.input_revision,t.source_revision,t.control_version,b.row_version)
@@ -114,7 +122,7 @@ func (q *request) prepareRetry(tid string) string {
  OR (a.phase='released' AND c.state='settled' AND a.stop_receipt_id<>a.release_receipt_id))
  AND NOT EXISTS(SELECT FROM task_attempts newer WHERE newer.task_id=k.id AND newer.attempt>a.attempt)
  AND (SELECT count(*) FROM tasks x JOIN task_attempts y ON y.task_id=x.id
- WHERE x.ticket_id=t.id AND x.input_revision=t.input_revision AND x.stage='pm')<(p.policy->>'maxAttempts')::bigint
+ WHERE x.work_item_id=k.work_item_id AND x.input_revision=t.input_revision AND x.stage='pm')<(p.policy->>'maxAttempts')::bigint
  AND clock_timestamp()<k.dispatched_at+make_interval(mins=>(p.policy->>'minutes')::int)
  FOR UPDATE OF k,a`, tid, q.input["operationId"]).Scan(&phase, &task, &definition, &version))
 	if phase == "released" {

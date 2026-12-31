@@ -4,6 +4,7 @@ import (
 	"regexp"
 
 	"airedale/internal/automation"
+	"airedale/internal/intake"
 )
 
 func registerAnalysis(add routes) {
@@ -84,7 +85,7 @@ func analysisPolicy(q *request) {
 // the source revision without changing the report input.
 const latestAssessment = `SELECT p.task_id,p.attempt_id,p.result,p.decision,split_part(k.target,':',3) AS policy_revision
  FROM pm_results p JOIN tasks k ON k.id=p.task_id
- WHERE p.ticket_id=v.id AND k.input_revision=v.input_revision AND k.round=v.round
+ WHERE p.ticket_id=v.id AND k.input_revision=v.input_revision AND k.round=v.round AND ` + intake.CurrentTask + `
  ORDER BY p.created_at DESC,p.task_id DESC LIMIT 1`
 
 // Manual severity and priority persist across new input and reassessment.
@@ -117,7 +118,7 @@ func readAnalysis(q *request) {
  'capabilities',CASE WHEN a.result IS NOT NULL THEN '["pm"]'::jsonb ELSE '[]'::jsonb END,
  'gaps',CASE WHEN NOT w.auto_triage OR ap.policy->>'enabled'='false' THEN '["初判已停用，請人工處理"]'::jsonb
  WHEN a.result IS NOT NULL THEN coalesce(a.result->'missingTools','[]'::jsonb)
- WHEN EXISTS(SELECT FROM tasks k WHERE k.ticket_id=v.id AND k.stage='pm' AND k.input_revision=v.input_revision AND NOT k.write_blocked)
+ WHEN EXISTS(SELECT FROM tasks k WHERE k.ticket_id=v.id AND k.stage='pm' AND k.input_revision=v.input_revision AND NOT k.write_blocked AND `+intake.CurrentTask+`)
  THEN '[]'::jsonb ELSE '["尚無初判，可由人工處理"]'::jsonb END)),`+analysisSteps+`
  FROM tickets v JOIN workspaces w ON w.id=v.workspace_id LEFT JOIN analysis_policies ap ON ap.workspace_id=w.id
  `+classificationJoin+` WHERE v.id=$1`, q.r.PathValue("ticketId")).Scan(&q.output, &steps))

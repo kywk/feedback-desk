@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	"airedale/internal/intake"
 	"airedale/internal/routing"
 	"airedale/internal/sourcesync"
 )
@@ -26,7 +27,7 @@ const externalAssessment = `SELECT jsonb_build_object('ticketId',t.id,'inputRevi
  JOIN providers pr ON pr.id=d.provider_id AND pr.connection_version=c.provider_version AND pr.row_version=c.provider_revision
  JOIN agent_rules ar ON ar.role='pm' AND ar.phase='pm' AND ar.active_version=c.policy_version
  CROSS JOIN LATERAL jsonb_array_elements(ar.active) candidate
- WHERE k.ticket_id=t.id AND k.stage='pm' AND NOT k.write_blocked AND p.decision='handoff'
+ WHERE k.ticket_id=t.id AND k.stage='pm' AND NOT k.write_blocked AND ` + intake.CurrentTask + ` AND p.decision='handoff'
  AND t.source_revision=$4 AND NOT $5::boolean AND NOT s.external_closed
  AND t.control='active' AND NOT t.write_blocked AND t.progress='manual'
  AND (k.round,k.input_revision,k.source_revision,k.control_version,k.binding_version)=

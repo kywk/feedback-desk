@@ -20,7 +20,7 @@ const projection = taskRows + `, visible AS (
  WHEN EXISTS(SELECT FROM work WHERE ticket_id=t.id AND state='running') THEN 'analysis'
  WHEN EXISTS(SELECT FROM work WHERE ticket_id=t.id AND attempt_id IS NOT NULL AND state IN ('stopping','reconciling')) THEN 'manual'
  ELSE 'received' END ELSE t.progress END AS progress,t.progress AS stored_progress,t.round,
- t.row_version AS ticket_version, b.id AS binding,
+ t.workflow_version_id,t.row_version AS ticket_version, b.id AS binding,
  CASE WHEN r.status IN ('resolved','closed','expired') THEN 'closed' WHEN r.status='reopened' THEN 'reopened' ELSE 'open' END AS source_state,
  CASE WHEN r.status='reopened' THEN 'open' WHEN r.status='expired' THEN 'closed' ELSE r.status END AS normalized,
  greatest(r.latest_activity_at, t.updated_at, last_message.created_at) AS activity,
@@ -61,7 +61,7 @@ const ticketDetail = projection + ` || jsonb_build_object('tasks',coalesce((
  SELECT jsonb_agg(jsonb_build_object('taskId',id) || CASE WHEN state='running' THEN
  jsonb_build_object('state',state,'executionConfirmed',true,'startedAt',started_at)
  ELSE ` + taskStatus + ` END ORDER BY id) FROM work WHERE ticket_id=v.id AND NOT (write_blocked AND attempt_id IS NULL AND control_version<>v.control_version)),'[]'::jsonb))
- || CASE WHEN $2 THEN jsonb_strip_nulls(jsonb_build_object('classification',CASE WHEN manual.override IS NULL
+ || CASE WHEN $2 THEN jsonb_strip_nulls(jsonb_build_object('workflowVersionId',v.workflow_version_id,'classification',CASE WHEN manual.override IS NULL
  THEN a.result->'classification' ELSE (a.result->'classification') || jsonb_build_object('severity',manual.override->>'severity',
  'priority',manual.override->>'priority','rationale',manual.override->>'reason','origin','ai_assisted') END,
  'appliedClassification',` + appliedClassification + `,

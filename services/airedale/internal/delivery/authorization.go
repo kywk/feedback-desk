@@ -12,6 +12,7 @@ import (
 	"airedale/internal/automation"
 	"airedale/internal/engineering"
 	"airedale/internal/git"
+	"airedale/internal/intake"
 	"airedale/internal/repairobjects"
 	"airedale/internal/repository"
 	"airedale/internal/review"
@@ -80,7 +81,7 @@ func authorize(ctx context.Context, tx pgx.Tx, plan string) (batch, error) {
  AND r.completed_at IS NULL AND r.deleted_at IS NULL AND t.source_revision=r.revision::text
  AND NOT EXISTS(SELECT FROM source_bindings other WHERE other.kind='native' AND other.id<>b.id)
  AND $1=(SELECT id FROM repair_plans WHERE ticket_id=t.id ORDER BY created_at DESC,id DESC LIMIT 1)
- AND k.stage='pm' AND k.target='pm:'||t.control_version||':'||p.revision
+ AND k.stage='pm' AND k.target='pm:'||t.control_version||':'||p.revision AND `+intake.CurrentTask+`
  AND (k.round,k.source_revision,k.input_revision,k.control_version,k.binding_version)=
  (t.round,t.source_revision,t.input_revision,t.control_version,b.row_version)
  AND p.policy @> '{"enabled":true,"routes":[{"role":"pm","enabled":true}]}'
@@ -100,6 +101,7 @@ func authorize(ctx context.Context, tx pgx.Tx, plan string) (batch, error) {
  JOIN tasks pm ON pm.id=e.pm_task_id
  CROSS JOIN LATERAL jsonb_array_elements(g.active) choice(item)
  WHERE e.pm_task_id=$1 AND e.ticket_id=$2 AND e.state='passed' AND NOT k.write_blocked
+ AND `+intake.SamePMVisit+`
  AND (e.stage='analysis' OR e.plan_id=$3)
  AND (k.round,k.source_revision,k.input_revision,k.control_version,k.binding_version)=
  (pm.round,pm.source_revision,pm.input_revision,pm.control_version,pm.binding_version)

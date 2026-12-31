@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"airedale/internal/intake"
 	"airedale/internal/platform"
 	"github.com/jackc/pgx/v5"
 )
@@ -47,6 +48,8 @@ func lockWork(ctx context.Context, tx pgx.Tx, org, ws, task, holder string) erro
  AND r.deleted_at IS NULL AND r.status IN ('open','in_progress','reopened') FOR UPDATE OF r`,
 		`SELECT 1 FROM tickets t JOIN tasks k ON k.ticket_id=t.id
  WHERE (k.organization_id,k.workspace_id,k.id)=($1,$2,$3) FOR UPDATE OF t`,
+		`SELECT wi.id FROM work_items wi JOIN tasks k ON wi.id=k.work_item_id AND wi.ticket_id=k.ticket_id
+ WHERE (k.organization_id,k.workspace_id,k.id)=($1,$2,$3) FOR SHARE OF wi`,
 		`SELECT 1 FROM tasks WHERE (organization_id,workspace_id,id)=($1,$2,$3) AND NOT write_blocked FOR UPDATE`,
 	} {
 		if err := tx.QueryRow(ctx, query, args...).Scan(nil); err != nil {
@@ -59,7 +62,7 @@ func lockWork(ctx context.Context, tx pgx.Tx, org, ws, task, holder string) erro
  JOIN workspaces w ON w.id=k.workspace_id JOIN organizations o ON o.id=k.organization_id
  JOIN agent_instances i ON i.definition_id::text=k.target
  WHERE (k.organization_id,k.workspace_id,k.id)=($1,$2,$3)
- AND w.state='active' AND o.state='active' AND b.kind='native' AND b.enabled
+ AND `+intake.CurrentTask+` AND w.state='active' AND o.state='active' AND b.kind='native' AND b.enabled
  AND i.id::text=$4 AND r.id=t.id
  AND t.control='active' AND NOT t.write_blocked AND t.source_revision=r.revision::text
  AND (t.round,t.input_revision,t.source_revision,t.control_version,b.row_version)

@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"airedale/internal/intake"
 )
 
 func registerTickets(add routes) {
@@ -115,8 +117,11 @@ func createTicket(q *request) {
  'open',false,false,1,now(),nullif($9,'')::uuid FROM (SELECT $8::jsonb m) input RETURNING created_at+interval '30 days'`, tid, q.org, q.ws, key, q.member, ref, secret, q.input, q.product).Scan(&expires))
 	q.exec(`INSERT INTO source_refs(organization_id,workspace_id,id,binding_id,kind,external_id,report_id)
  VALUES($1,$2,$3,$4,'native',$5,$3)`, q.org, q.ws, tid, q.binding, tid)
-	q.exec(`INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision,progress)
- VALUES($1,$2,$3,$3,$4,$5,'1','i1','received')`, q.org, q.ws, tid, q.receipt, key)
+	priority, _ := q.input["priority"].(string)
+	check(intake.Create(q.ctx, q.tx, q.org, q.ws, intake.Ticket{
+		ID: tid, SourceRef: tid, Receipt: q.receipt, DisplayKey: key, Revision: "1",
+		Title: q.input["summary"].(string), Priority: priority,
+	}))
 	q.claim(tid, 1)
 	q.event(tid, 1, "ticket.created", nil, q.input)
 	q.enqueuePM(tid)

@@ -3,6 +3,8 @@ package api
 import (
 	"slices"
 	"time"
+
+	"airedale/internal/intake"
 )
 
 func registerConversation(add routes) {
@@ -207,7 +209,7 @@ func (q *request) draft(tid, did string, rev int64) {
  JOIN analysis_policies ap ON ap.workspace_id=t.workspace_id JOIN workspaces w ON w.id=t.workspace_id
  WHERE k.id=$1 AND t.id=$2 AND k.stage='pm' AND b.enabled AND t.control='active'
  AND w.auto_triage AND ap.policy->>'enabled'='true' AND k.target='pm:'||t.control_version||':'||ap.revision
- AND NOT t.write_blocked AND NOT k.write_blocked
+ AND NOT t.write_blocked AND NOT k.write_blocked AND `+intake.CurrentTask+`
  AND (k.round,k.input_revision,k.source_revision,k.control_version,k.binding_version)=
  (t.round,t.input_revision,t.source_revision,t.control_version,b.row_version))`, did, tid).Scan(&current))
 			require(current, 409)

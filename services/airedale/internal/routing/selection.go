@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"airedale/internal/gateway"
+	"airedale/internal/intake"
 	"airedale/internal/provider"
 	"github.com/jackc/pgx/v5"
 )
@@ -132,11 +133,12 @@ func load(ctx context.Context, tx pgx.Tx, ticket, attempt, role string) (policy,
  AND t.id=$1 AND t.control='active' AND NOT t.write_blocked AND t.source_revision=r.revision::text
  AND r.status IN ('open','in_progress','reopened')
  AND ($2='' OR EXISTS(SELECT FROM tasks k JOIN task_attempts a ON a.task_id=k.id
- WHERE k.ticket_id=t.id AND k.stage=ar.role AND NOT k.write_blocked AND a.id=nullif($2,'')::uuid
+ WHERE k.ticket_id=t.id AND k.stage=ar.role AND `+intake.CurrentTask+` AND NOT k.write_blocked AND a.id=nullif($2,'')::uuid
  AND ((ar.role='pm' AND k.target='pm:'||t.control_version||':'||ap.revision AND a.holder_ref='pm-worker')
  OR (ar.role<>'pm' AND a.holder_ref='engineering-worker' AND a.attempt<=(ap.policy->>'maxAttempts')::bigint
  AND EXISTS(SELECT FROM tasks pm WHERE pm.ticket_id=t.id AND pm.stage='pm'
  AND NOT pm.write_blocked AND pm.target='pm:'||t.control_version||':'||ap.revision
+ AND `+intake.SamePMVisit+`
  AND (pm.round,pm.input_revision,pm.source_revision,pm.binding_version)=(t.round,t.input_revision,t.source_revision,sb.row_version)
  AND k.target='eng:'||$4||':'||pm.id||':'||ap.revision
  AND (ar.role='rd' OR EXISTS (
@@ -338,7 +340,7 @@ func loadExternalPM(ctx context.Context, tx pgx.Tx, ticket, attempt, issue strin
  JOIN analysis_policies ap ON (ap.policy->>'enabled')::boolean
  LEFT JOIN agent_choices ch ON ch.ticket_id=t.id AND ch.role=ar.role AND ch.phase=ar.phase
  AND (ch.input_revision,ch.control_version,ch.source_revision)=(t.input_revision,t.control_version,t.source_revision)
- WHERE t.id=$1 AND a.id=$2 AND t.control='active' AND NOT t.write_blocked
+ WHERE t.id=$1 AND a.id=$2 AND t.control='active' AND `+intake.CurrentTask+` AND NOT t.write_blocked
  AND s.kind IN ('jira','gitlab') AND NOT s.external_closed AND NOT s.external_deleted
  AND sb.config#>>'{trigger,kind}' IN ('automatic','label','command') AND sb.config @> '{"autoTriage":true}'
  AND k.target='external:'||t.control_version||':'||ap.revision||':'||cn.row_version||':'||gr.row_version

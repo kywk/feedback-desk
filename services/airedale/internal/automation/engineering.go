@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"airedale/internal/engineering"
+	"airedale/internal/intake"
 	"airedale/internal/platform"
 	"airedale/internal/provider"
 	"airedale/internal/repairobjects"
@@ -182,7 +183,7 @@ func (j *engineeringJob) prepare(h []engineeringHistory) error {
 const engineeringSource = pmSource + ` JOIN tasks k ON k.ticket_id=t.id
  JOIN pm_results m ON m.task_id=k.id AND m.decision='technical_analysis'
  JOIN task_attempts a ON a.id=m.attempt_id AND a.phase='completed'
- WHERE k.id=$1 AND t.id=$2 AND k.stage='pm' AND NOT k.write_blocked AND r.completed_at IS NULL AND ` + pmAllowed + `
+ WHERE k.id=$1 AND t.id=$2 AND ` + intake.CurrentTask + ` AND k.stage='pm' AND NOT k.write_blocked AND r.completed_at IS NULL AND ` + pmAllowed + `
  AND k.target='pm:'||t.control_version||':'||p.revision
  AND (k.round,k.source_revision,k.input_revision,k.control_version,k.binding_version)=
  (t.round,t.source_revision,t.input_revision,t.control_version,b.row_version)`
@@ -199,6 +200,8 @@ func (j *engineeringJob) authorize(ctx context.Context, tx pgx.Tx, fresh bool) e
 	err := tx.QueryRow(ctx, `SELECT b.id,t.round,t.source_revision,t.input_revision,t.control_version,b.row_version,p.revision,p.policy,m.result#>>'{pm,summary}'
  `+engineeringSource+`
  AND EXISTS (SELECT FROM tasks x WHERE x.id=$3 AND NOT x.write_blocked
+ AND (x.work_item_id,x.visit_id,x.item_input_revision,x.item_control_version)
+ = (k.work_item_id,k.visit_id,k.item_input_revision,k.item_control_version)
  AND extract(epoch FROM clock_timestamp()-x.dispatched_at)<(p.policy->>'minutes')::numeric*60)
  FOR SHARE OF b,w,o,p,k`, j.pm, j.ticket, j.TaskID).Scan(&binding, &p.Round, &p.SourceRevision, &p.InputRevision, &p.ControlVersion, &p.BindingVersion, &p.PolicyVersion, &policy, &summary)
 	if err != nil {

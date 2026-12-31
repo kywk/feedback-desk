@@ -3,6 +3,7 @@ package api
 import (
 	"strings"
 
+	"airedale/internal/intake"
 	"airedale/internal/review"
 	"airedale/internal/routing"
 )
@@ -41,7 +42,7 @@ func listDecisions(q *request) {
 const pendingDraftSQL = `SELECT m.id,m.body FROM message_drafts m JOIN tasks k ON k.id=m.id AND k.ticket_id=m.report_id
  JOIN analysis_policies ap ON ap.workspace_id=k.workspace_id JOIN workspaces w ON w.id=k.workspace_id
  WHERE m.report_id=t.id AND m.state='draft' AND m.origin IN ('ai_generated','ai_assisted')
- AND t.control='active' AND NOT t.write_blocked AND NOT k.write_blocked AND w.auto_triage
+ AND t.control='active' AND NOT t.write_blocked AND NOT k.write_blocked AND w.auto_triage AND ` + intake.CurrentTask + `
  AND ap.policy->>'enabled'='true' AND k.stage='pm' AND k.target='pm:'||t.control_version||':'||ap.revision
  AND (k.round,k.input_revision,k.source_revision,k.control_version,k.binding_version)=
  (t.round,t.input_revision,t.source_revision,t.control_version,b.row_version)

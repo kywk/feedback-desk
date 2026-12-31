@@ -4,7 +4,7 @@
 
 ## S5-01 代理目錄、技能與合成領件
 
-基準 `5a25422`。依[產品 Q4、Q15～24](../../docs/requirements/ai-sdlc.md)、[視覺 V16～19](../../docs/requirements/ai-sdlc-visual.md)、[認領流程](../../docs/workflows/ai-sdlc.md)與[D06、D07](../../docs/tracking/tasks/ai-sdlc.md)。本波新增九項 HTTP 操作，均為 `planned`。只供合成執行端，正式自主執行維持關閉。沒有移除操作、擴大既有工具權限或變更舊請求必填欄位。
+基準 `5a25422`。依[產品 Q4、Q15～24](../../docs/requirements/ai-sdlc.md)、[視覺 V16～19](../../docs/requirements/ai-sdlc-visual.md)、[認領流程](../../docs/workflows/ai-sdlc.md)與[D06、D07](../../docs/tracking/tasks/ai-sdlc.md)。本波新增九項 HTTP 操作，均已在本機掛載。只供合成執行端，正式自主執行維持關閉。沒有移除操作、擴大既有工具權限或變更舊請求必填欄位。
 
 路徑相對於 `/api/v1/workspaces/{workspaceId}`。每次寫入帶 Idempotency-Key 及表中 GET 的強 ETag 作 If-Match。200 回 SdlcReceipt 表示本機交易已記錄，執行端是否受理另看 AdapterAcceptance。
 
@@ -144,14 +144,15 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 後續波次在 [新增操作表](sdlc-new.tsv) 追加 operationId、方法、使用端、定義波次及案例，並同步 OpenAPI 和正反例。驗證器依表核對新增操作與事件，保留 S1、S2 的路徑、權限和讀取版本檢查。掛載後再改 x-status 及下表。
 
-## S5-01 本機掛載狀態
+## S5-02 本機掛載狀態
 
-192 個 HTTP 操作中，9 項 S5 新增操作為 `planned`，其餘 183 項標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 171 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+192 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 180 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
 | 流程編輯與整單移轉 | `readWorkflowDraft`、`saveWorkflowDraft`、`validateWorkflowDraft`、`publishWorkflowVersion`、`previewWorkflowTransfer`、`transferTicketWorkflow` |
 | 人工決策 | `readDecision`、`voteDecision` |
+| 代理與技能 | `readAgentResources`、`previewAgentChange`、`applyAgentChange`、`listSkills`、`createSkillVersion`、`trialAgentBinding`、`readAgentClaim`、`claimWorkItem`、`confirmAgentAcceptance` |
 | 登入與工作階段 | `loginLocal`、`readSession`、`logout`、`switchWorkspace`、`readPrincipal`、`startOidc`、`finishOidc` |
 | 組織 | `listOrganizations`、`createOrganization`、`readOrganization`、`updateOrganization` |
 | 本機使用者與組織成員 | `createLocalUser`、`listOrganizationMembers`、`readOrganizationMember`、`putOrganizationMember`、`removeOrganizationMember` |

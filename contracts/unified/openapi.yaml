@@ -11862,7 +11862,7 @@ paths:
     get:
       operationId: readAgentResources
       summary: 讀取角色、綁定、實例及流程階段缺口
-      x-status: planned
+      x-status: local
       x-wave: S5
       x-acceptance: [D06, D07]
       x-access: workspace-agent-manager
@@ -11895,7 +11895,7 @@ paths:
     post:
       operationId: previewAgentChange
       summary: 逐項驗權並預覽變更，不授予執行權
-      x-status: planned
+      x-status: local
       x-wave: S5
       x-acceptance: [D06, D07]
       x-access: workspace-agent-manager
@@ -11937,7 +11937,7 @@ paths:
     post:
       operationId: applyAgentChange
       summary: 核對同一人、內容、範圍及版本後套用預覽
-      x-status: planned
+      x-status: local
       x-wave: S5
       x-acceptance: [D06, D07]
       x-access: workspace-agent-manager
@@ -11979,7 +11979,7 @@ paths:
     get:
       operationId: listSkills
       summary: 列出授權技能各版、審查與使用情形
-      x-status: planned
+      x-status: local
       x-wave: S5
       x-acceptance: [D06]
       x-access: human-workspace-admin
@@ -12011,7 +12011,7 @@ paths:
     post:
       operationId: createSkillVersion
       summary: 建立不可變且待審的技能版本
-      x-status: planned
+      x-status: local
       x-wave: S5
       x-acceptance: [D06]
       x-access: human-workspace-admin
@@ -12053,7 +12053,7 @@ paths:
     post:
       operationId: trialAgentBinding
       summary: 以合成範例檢驗階段綁定，禁止正式工具與外送
-      x-status: planned
+      x-status: local
       x-wave: S5
       x-acceptance: [D06, D07]
       x-access: human-workspace-admin
@@ -12095,7 +12095,7 @@ paths:
     get:
       operationId: readAgentClaim
       summary: 重驗原單、造訪與可見實例後讀取合成領件狀態
-      x-status: planned
+      x-status: local
       x-wave: S5
       x-acceptance: [D06, D07]
       x-access: authorized-dispatch-participant
@@ -12128,7 +12128,7 @@ paths:
     post:
       operationId: claimWorkItem
       summary: 合成待辦唯一認領，原子建立嘗試與容量預留，競爭失敗回 409
-      x-status: planned
+      x-status: local
       x-wave: S5
       x-acceptance: [D06, D07]
       x-access: authorized-dispatch-participant
@@ -12171,7 +12171,7 @@ paths:
     post:
       operationId: confirmAgentAcceptance
       summary: 只接受原嘗試的可信合成受理回報，結果不明保留預留並封鎖重派
-      x-status: planned
+      x-status: local
       x-wave: S5
       x-acceptance: [D06, D07]
       x-access: trusted-synthetic-adapter

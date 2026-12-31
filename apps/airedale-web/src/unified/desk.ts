@@ -4,11 +4,11 @@ import { useBoard } from './board.ts'
 import { ApiError } from './api.ts'
 import { Album } from './album.ts'
 import { badge, button, mark, select, status } from './controls.ts'
-import { decisions, type Decision, initialFilters, tickets, type Filters, type Row } from './desk-data.ts'
+import { decisions, type Decision, initialFilters, tickets, type Filters, type DeskRow, type Row } from './desk-data.ts'
 import { queues } from './routes.ts'
 import { Detail } from './detail.ts'
 import { iconButton } from './layout.ts'
-import { layoutSwitch, sources, ticketBoard, ticketCard, ticketList, ticketRow } from './ticket-view.ts'
+import { layoutSwitch, publicRow, sources, ticketBoard, ticketCard, ticketList, ticketRow } from './ticket-view.ts'
 import type { PageContext } from './views.ts'
 import './desk.css'
 
@@ -38,7 +38,7 @@ export const Desk = defineComponent({
     let applied = { ...filters }
     let trigger: HTMLElement | undefined
     let y = 0
-    const list = useTicketPages(cursor => tickets(ctx, applied, cursor))
+    const list = useTicketPages<DeskRow>(cursor => tickets(ctx, applied, cursor))
     const pending = useTicketPages(cursor => decisions(ctx, cursor))
     const pages = computed(() => queue.value ? pending : list)
     const { rows } = list
@@ -174,8 +174,12 @@ export const Desk = defineComponent({
       ])
     }
     const album = (t: Row) => !!t.attachmentCount && h(Album, { ctx, ticketId: t.ticketId, compact: true, onDenied: revoked })
-    const row = (t: Row) => ticketRow(t, { open: from => open(t.ticketId, from), disabled: busy.value, extra: album(t) })
-    function card(t: Row) {
+    const projected = (t: Exclude<DeskRow, Row>) => publicRow(t, board.value, {
+      open: from => open(t.ticketId, from), disabled: busy.value,
+    })
+    const row = (t: DeskRow) => 'publicProgress' in t ? projected(t) : ticketRow(t, { open: from => open(t.ticketId, from), disabled: busy.value, extra: album(t) })
+    function card(t: DeskRow) {
+      if ('publicProgress' in t) return projected(t)
       const { drag, control } = movement.card(t, busy.value)
       return ticketCard(t, { open: from => open(t.ticketId, from), disabled: busy.value, extra: album(t), attrs: drag, control })
     }

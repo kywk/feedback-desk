@@ -6,7 +6,7 @@ import { columns } from './ticket-view.ts'
 import type { PageContext } from './views.ts'
 
 const labels = {
-  takeover: '由我接手並停止 AI 處理',
+  takeover: '由我接手整單並停止 AI 處理',
   request_confirmation: '公開回覆並請報案人驗收',
   reconcile: '只重讀來源狀態。結案和重開須在來源系統操作。',
   close: '結案並停止後續處理',
@@ -37,7 +37,7 @@ function moves(ctx: PageContext, row: Row): Move[] {
   const options: Move[] = row.sourceState === 'closed'
     ? [{ action: 'reopen', to: row.control === 'active' ? 0 : 1 }]
     : [{ action: 'takeover', to: 1 }, { action: 'request_confirmation', to: 2 }, { action: 'close', to: 3 }]
-  return options.filter(m => m.to !== column(row) && row.allowedActions.includes(m.action))
+  return options.filter(m => !(m.action === 'request_confirmation' && row.delivery) && m.to !== column(row) && row.allowedActions.includes(m.action))
 }
 
 const revisionFields = ['sourceKind', 'version', 'sourceRevision', 'inputRevision', 'controlVersion', 'round',
@@ -178,7 +178,7 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
         h('h2', { id: 'move-title' }, (action === 'reconcile' ? '確認來源對帳' : confirmLabel) + ' ' + row.displayKey),
         h('strong', row.summary),
         !local && action !== 'reconcile' && h('div', '從「' + columns[column(row)] + '」移至「' + columns[to] + '」'),
-        h('p', local ? '接手後停止本機 AI，在途任務可能仍在停止中。原單狀態不變，請至來源系統處理與結案。' : labels[action]),
+        h('p', local ? '接手整單後停止本機 AI，在途任務可能仍在停止中。原單狀態不變，請至來源系統處理與結案。' : labels[action]),
         reply && h('label', ['公開解答（必填）', h('textarea', { required: true, autofocus: true,
           disabled: sending.value, value: answer.value,
           onInput: (e: Event) => { answer.value = (e.target as HTMLTextAreaElement).value } })]),

@@ -3,6 +3,7 @@ import { button, field, select } from './controls.ts'
 import { defaultKey, homeSections, pages, pageFor, partitions, preferredPage, sectionsFor, type Page, type Partition, type Destination } from './routes.ts'
 import type { Icon } from './icons.ts'
 import { tabLinks } from './layout.ts'
+import { WorkBoard } from './work-board.ts'
 import { Desk, type DeskMemory } from './desk.ts'
 import { Intake, type WorkspaceRequest } from './intake.ts'
 import { Sources, SourceProfile } from './sources.ts'
@@ -59,9 +60,8 @@ const partitionIcons: Record<Partition, Icon> = {
 
 export function content(ctx: AdminContext) {
   const { page, workspace, principal, allowed, go } = ctx
-  // The S1 contracts are planned. Never fall through to the ticket desk or request data.
-  if (page === 'board' || page === 'workflow')
-    return h('p', { class: 'ds-empty', role: 'status' }, page === 'board' ? '工作看板尚未開放。' : '工作流程尚未開放。')
+  if (page === 'board') return allowed.has('board') && allowed.has('tickets') ? h(WorkBoard, { ctx }) : null
+  if (page === 'workflow') return h('p', { class: 'ds-empty', role: 'status' }, '工作流程尚未開放。')
   if (page === 'metrics') return h(Metrics, { ctx })
   if (page === 'tasks' || page === 'runs') return h(Monitor, { ctx })
   if (page === 'settings' || page === 'system') {

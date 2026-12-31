@@ -1,0 +1,10 @@
+.work, .work-evidence { overflow-wrap: anywhere }
+.work-actions { margin-block: 12px 4px }
+.work :is(input, textarea, select, fieldset), .work-evidence :is(input, textarea, select, fieldset) {
+  min-width: 0;
+  max-width: 100%;
+}
+.work .row > svg { width: 16px; height: 16px }
+@media (max-width: 752px) {
+  .work-empty { display: none }
+}

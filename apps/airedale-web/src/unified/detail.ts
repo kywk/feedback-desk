@@ -4,7 +4,8 @@ import { CaseLinks } from './cases.ts'
 import { KnowledgeLinks } from './knowledge.ts'
 import { canReconcile, useBoard } from './board.ts'
 import { Thread } from './thread.ts'
-import { Acceptance } from './intake.ts'
+import { Delivery } from './work-delivery.ts'
+import { Acceptance, PublicProgress } from './intake.ts'
 import { Album } from './album.ts'
 import { Human } from './human.ts'
 import { Review } from './review.ts'
@@ -95,7 +96,7 @@ export const Detail = defineComponent({
         let data = await readDetail(p.ctx, p.ticketId, signal, known)
         signal.throwIfAborted()
         const { ticket, etag } = data
-        if (ticket.unread) {
+        if (!('publicProgress' in ticket) && ticket.unread) {
           // Show the conversation before marking it read. The read position
           // changes the ticket ETag, so delay editors until the fresh read.
           result.value = data
@@ -107,7 +108,7 @@ export const Detail = defineComponent({
           data = await readDetail(p.ctx, p.ticketId, signal)
           signal.throwIfAborted()
         }
-        if (ability) {
+        if (ability && !('publicProgress' in data.ticket)) {
           const current = await ability
           signal.throwIfAborted()
           workbench.value = current
@@ -143,8 +144,10 @@ export const Detail = defineComponent({
 
     let reconciliation: ReturnType<typeof useBoard>
 
-    function body(t: Schema['TicketDetail']) {
+    function body(t: Schema['TicketDetail'] | Schema['PublicTicket']) {
       const signal = cycle.signal
+      if ('publicProgress' in t) return h(PublicProgress, { ticket: t, request: p.ctx.request,
+        etag: result.value!.etag, messages: result.value!.messages, signal, onDenied: denied, onReload: reload })
       const base = { ticket: t, etag: result.value!.etag,
         signal, onReload: (message?: string) => { if (!signal.aborted) reload(message) },
         onDenied: () => { if (!signal.aborted) denied() } }
@@ -156,7 +159,8 @@ export const Detail = defineComponent({
       const original = t.original
       const external = t.sourceKind !== 'builtin'
       const links = { ctx: p.ctx, ticket: t, onDenied: base.onDenied, onChanged: () => base.onReload() }
-      const analyzed = team && !loading.value && (!external || (t.progress === 'manual' && t.control === 'active'
+      const manual = t.workflowVersionId && workbench.value?.aiConfigured === false && !t.tasks.length && !t.review
+      const analyzed = team && !manual && !loading.value && (!external || (t.progress === 'manual' && t.control === 'active'
         && ['open', 'reopened'].includes(t.sourceState)))
       // External tickets show the triage risk as text and carry no approval warning.
       const warning = analyzed && !external ? riskWarning(analysis.value) : undefined
@@ -176,6 +180,9 @@ export const Detail = defineComponent({
         nextStep(t, warning),
         available.length > 0 && tabList('case', '案件內容', available, current, key => { section.value = key }, true),
         pane('case', [
+          team && !loading.value && t.workItems && t.delivery && h('div', { inert: locked('delivery') }, [
+            h(Delivery, { ...base, ctx: p.ctx, onEditing: editor('delivery') }),
+          ]),
           workbench.value && h('div', { class: 'stack' }, [
             h('p', '可用能力 · ' + (workbench.value.capabilities.map(c => capabilities[c]).join('、') || '目前無可用操作')),
             h('div', { inert: locked('review') }, [h(Review, { ...tools, onEditing: editor('review') })]),
@@ -201,7 +208,7 @@ export const Detail = defineComponent({
               ]),
               h(Thread, { ...shared, key: loading.value ? 'pending' : shared.etag,
                 developer, comments: p.ctx.desk?.comments, messages: result.value!.messages, team, pending: loading.value }),
-              !external && !loading.value && p.ctx.page === 'reports' && h(Acceptance, shared),
+              !loading.value && (p.ctx.page === 'reports' || t.allowedActions.some(a => a === 'resolved' || a === 'unresolved' || a === 'help')) && h(Acceptance, shared),
             ]),
             h('details', { class: 'ds-panel progress', open: !collapsed.value && p.mode !== '面板' }, [
               h('summary', '處理進度與責任'),

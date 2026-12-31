@@ -95,8 +95,6 @@ func Create(ctx context.Context, tx pgx.Tx, org, ws string, t Ticket) error {
 	}
 	if t.Closed {
 		progress, state, reason = "completed", "completed", ""
-	} else if t.History {
-		state, reason = "paused", "歷史匯入"
 	} else if processor == "ai" {
 		state, reason = "waiting_agent", "等待代理處理"
 	}
@@ -104,7 +102,7 @@ func Create(ctx context.Context, tx pgx.Tx, org, ws string, t Ticket) error {
  display_key,source_revision,input_revision,control,write_blocked,progress)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,'i1',CASE WHEN $9 THEN 'paused' ELSE 'active' END,$9,$10)`,
 		org, ws, t.ID, version, t.SourceRef, t.Receipt, t.DisplayKey, t.Revision, t.Closed, progress)
-	if err != nil {
+	if err != nil || t.History {
 		return err
 	}
 	item, visit := id(), id()

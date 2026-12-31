@@ -89,7 +89,7 @@ func (q *request) readTicket(tid string) object {
 			m["review"] = review
 		}
 	}
-	q.tag(m, q.actor, q.kind)
+	q.tag(m, q.actor, q.kind, q.deliveryStamp(tid))
 	return m
 }
 
@@ -205,9 +205,9 @@ func (q *request) allowedActions(m object, detail bool) []string {
 			actions = append(actions, "supplement")
 		}
 		if canWrite && reporter {
-			actions = append(actions, "resolved", "help")
+			actions = append(actions, "help")
 			if m["status"] == "waiting" {
-				actions = append(actions, "unresolved")
+				actions = append(actions, "resolved", "unresolved")
 			}
 		}
 	}
@@ -215,11 +215,23 @@ func (q *request) allowedActions(m object, detail bool) []string {
 }
 
 func (q *request) present(m object, detail bool) object {
+	if !q.team() || q.rpcID != nil {
+		return q.publicTicket(m)
+	}
+	if detail && q.kind != "session" {
+		delete(m, "workflowVersionId")
+	}
 	if m["sourceKind"] != "builtin" {
+		if detail && q.kind == "session" {
+			q.projectDelivery(m)
+		}
 		return m
 	}
 	waiting, next := ticketWaiting(m)
 	m["allowedActions"] = q.allowedActions(m, detail)
+	if detail && q.kind == "session" {
+		q.projectDelivery(m)
+	}
 	if detail {
 		if m["latest"] != nil && hash(m["latest"]) != hash(m["original"]) {
 			m["currentReport"] = m["latest"]
@@ -319,8 +331,8 @@ func tickets(q *request) {
 		position := row["updatedAt"].(string) + "|" + row["ticketId"].(string)
 		q.output["nextCursor"] = base64.RawURLEncoding.EncodeToString([]byte(position + "|" + bind(position)))
 	}
-	for _, item := range items {
-		q.present(item, false)
+	for i, item := range items {
+		items[i] = q.present(item, false)
 	}
 	if items == nil {
 		items = []object{}

@@ -35,7 +35,7 @@ func testInspection(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, rep
 		for _, item := range rows {
 			row := item.(object)
 			if row["ticketId"] == tid {
-				if len(row) != 6 || row["displayKey"] == nil || row["status"] == nil || row["latestActivityAt"] == nil || row["replyNeeded"] == nil {
+				if len(row) != 7 || row["publicProgress"] == nil || row["displayKey"] == nil || row["status"] == nil || row["latestActivityAt"] == nil || row["replyNeeded"] == nil {
 					t.Fatal("inspection projection")
 				}
 				return row["etag"].(string)
@@ -84,24 +84,26 @@ func testInspection(t *testing.T, pool *pgxpool.Pool, q *request, devID, ws, rep
 	call(412, "POST", actions, reply, "", v, edit)
 	call(200, "POST", actions, reply, "", version(), edit)
 	call(200, "POST", actions, reply, "", version(), object{"action": "withdraw", "commentId": mid})
-	answer := call(200, "POST", actions, confirm, "", version(), ask)["resourceId"]
-	if call(200, "GET", ticket, reporter, "", "", nil)["progress"] != "waiting_confirmation" {
+	call(409, "POST", actions, confirm, "", version(), ask)
+	manualConfirmation(t, ws, ticket, team, tag, call)
+	answer := call(200, "GET", ticket+"/messages", reporter, "", "", nil)["items"].([]any)[0].(object)["commentId"]
+	if call(200, "GET", ticket, reporter, "", "", nil)["publicProgress"].(object)["stage"] != "waiting_confirmation" {
 		t.Fatal("missing confirmation")
 	}
 	call(200, "POST", actions, reply, "", version(), object{"action": "withdraw", "commentId": answer})
-	if call(200, "GET", ticket, reporter, "", "", nil)["progress"] != "received" {
+	if call(200, "GET", ticket, reporter, "", "", nil)["publicProgress"].(object)["stage"] != "received" {
 		t.Fatal("withdrawn answer still waiting")
 	}
 	call(202, "POST", ticket+"/acceptance", reporter, "", *tag, object{"outcome": "help"})
 	call(409, "POST", actions, reply, "", version(), msg)
 	call(200, "GET", ticket, reporter, "", "", nil)
-	call(202, "POST", ticket+"/acceptance", reporter, "", *tag, object{"outcome": "resolved"})
+	call(409, "POST", ticket+"/acceptance", reporter, "", *tag, object{"outcome": "resolved"})
 	call(409, "POST", actions, confirm, "", version(), ask)
 	if err := transaction(q, pool, func() {
 		q.scope(devID)
 		var reads, writes int
 		check(q.row(`SELECT count(*) FILTER(WHERE action='inspectTickets'),count(*) FILTER(WHERE action='inspectTicketAction' AND target_ref=$1) FROM audit_logs`, tid).Scan(&reads, &writes))
-		if reads != 8 || writes != 5 {
+		if reads != 8 || writes != 4 {
 			t.Errorf("inspection audits %d/%d", reads, writes)
 		}
 		q.exec("UPDATE api_tokens SET revoked_at=clock_timestamp() WHERE digest=$1", digest(reply))

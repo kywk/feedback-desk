@@ -69,6 +69,7 @@ func readChanges(q *request) {
 		ok  bool
 	}
 	seen := map[string]access{}
+	progress := map[string]object{}
 	for _, e := range events {
 		if e.Remote {
 			c.External = e.Seq
@@ -83,6 +84,9 @@ func readChanges(q *request) {
 		if !a.ok || e.Remote != (a.ext != nil) {
 			continue
 		}
+		if !q.team() && e.Kind == "analysis.requested" {
+			continue
+		}
 		item := object{"eventId": e.ID, "ticketId": e.Ticket, "sourceRevision": e.Revision, "kind": e.Kind, "occurredAt": e.At}
 		if e.Comment != "" {
 			if a.ext != nil && e.Kind != "comment.deleted" && !slices.ContainsFunc(a.ext.issue.Messages, func(m tracker.Message) bool { return m.ID == e.Comment }) {
@@ -93,6 +97,10 @@ func readChanges(q *request) {
 			}
 			item["commentId"] = e.Comment
 		}
+		if progress[e.Ticket] == nil {
+			progress[e.Ticket] = q.publicProgress(e.Ticket, a.ext)
+		}
+		item["publicProgress"] = progress[e.Ticket]
 		items = append(items, item)
 	}
 	c.Binding = hash(q.ws, q.actor, q.kind, c.Native, c.External)

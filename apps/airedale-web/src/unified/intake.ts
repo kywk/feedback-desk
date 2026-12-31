@@ -1,6 +1,7 @@
 import { defineComponent, h, nextTick, onUnmounted, ref, shallowRef, type PropType } from 'vue'
 import { acceptanceSender, ApiError, id, publicDetail, reportSender, ticketRequest, uuid, type Schema, type WorkspaceRequest } from './api.ts'
-import { ReportForm, button, field, nextStep, publishedSummary, ticketProgress, time, timeline } from './controls.ts'
+import { ReportForm, button, field, origins, time } from './controls.ts'
+import { publicStages } from './ticket-view.ts'
 import { Thread } from './thread.ts'
 import { Album } from './album.ts'
 import { uploadFiles } from './upload.ts'
@@ -11,16 +12,16 @@ export type { WorkspaceRequest } from './api.ts'
 
 type Outcome = Schema['AcceptanceInput']['outcome']
 const choices: [Outcome, string, string][] = [
-  ['resolved', '確認解決', '送出後會結案。'],
+  ['resolved', '確認解決', '送出後記錄驗收，正式結案依原單來源。'],
   ['unresolved', '尚未解決', '團隊會沿用原單繼續處理。'],
-  ['help', '需要真人協助', '將暫停自動處理並通知團隊接手。執行中的 AI 任務仍須等待停止確認。'],
+  ['help', '需要真人協助', '將停止整單自動處理並通知團隊接手。執行中的 AI 任務仍須等待停止確認。'],
 ]
 const denied = (e: unknown) => e instanceof ApiError && [401, 403, 404].includes(e.status)
 const retry = '未能確認結果，請稍後以相同內容重試。'
 
 export const Acceptance = defineComponent({
   props: {
-    ticket: { type: Object as PropType<Schema['TicketDetail']>, required: true },
+    ticket: { type: Object as PropType<Schema['TicketDetail'] | Schema['PublicTicket']>, required: true },
     request: { type: Function as PropType<WorkspaceRequest>, required: true },
     etag: { type: String, required: true },
     signal: { type: Object as PropType<AbortSignal>, required: true },
@@ -32,54 +33,46 @@ export const Acceptance = defineComponent({
     onUnmounted(() => controller.abort())
     const submit = acceptanceSender(p.request, p.ticket, p.etag, signal)
     const selected = ref<Outcome>()
-    const stale = ref(false)
+    const returned = ref<string[]>([])
     const comment = ref('')
     const busy = ref(false)
-    const error = ref('')
     let trigger: HTMLElement | null = null
     function cancel() {
       if (busy.value) return
-      if (stale.value) {
-        emit('reload', '案件已更新，請確認最新內容後再操作。')
-        return
-      }
       selected.value = undefined
-      comment.value = error.value = ''
+      returned.value = []
+      comment.value = ''
       nextTick(() => trigger?.focus())
     }
     async function accept() {
-      if (!selected.value || busy.value || stale.value || signal.aborted) return
+      if (!selected.value || busy.value || signal.aborted) return
       busy.value = true
-      error.value = ''
       try {
-        const state = await submit({ outcome: selected.value, comment: comment.value.trim() || undefined })
+        const state = await submit({ outcome: selected.value,
+          publicResultIds: selected.value === 'unresolved' && returned.value.length ? returned.value : undefined, comment: comment.value.trim() || undefined })
         if (signal.aborted) return
         const message = selected.value === 'help' ? '人工協助請求已受理。' : '驗收回覆已受理。'
         emit('reload', message + (state === 'stopping' ? 'AI 停止中。' : state === 'reconciling' ? '等待對帳。' : ''))
       } catch (e) {
         if (signal.aborted) return
         if (denied(e)) emit('denied')
-        else if (e instanceof ApiError && [409, 412, 428].includes(e.status)) {
-          stale.value = true
-          busy.value = false
-          error.value = '案件已更新，無法送出。請先複製需要保留的說明，關閉後會重新讀取。'
-        } else {
-          error.value = retry
-          busy.value = false
-        }
+        else emit('reload', e instanceof ApiError && [409, 412, 428].includes(e.status)
+          ? '案件已更新，請核對最新內容。' : '驗收結果未確認，請先查核原單及收據，勿重送。')
       }
     }
     return () => {
       const t = p.ticket
-      if (t.sourceKind !== 'builtin') return null
-      const actions = choices.filter(([value]) => t.allowedActions.includes(value) &&
-        !(value === 'help' && (t.control === 'awaiting_human' || t.control === 'manual_takeover')))
+      const projected = 'publicProgress' in t
+      const allowed = projected ? t.publicProgress.allowedActions : t.allowedActions
+      const closure = projected ? undefined : t.closureReason
+      const actions = choices.filter(([value]) => allowed.includes(value) &&
+        !(value === 'help' && !projected && (t.control === 'awaiting_human' || t.control === 'manual_takeover')))
       const choice = actions.find(([value]) => value === selected.value)
-      if (!actions.length && !t.closureReason) return null
+      if (!actions.length && !closure) return null
       return h('section', { class: 'ds-panel stack' }, [
         h('h2', '報案驗收與人工協助'),
-        t.closureReason && h('strong', { expired: '逾期結案，尚未確認解決', confirmed: '已確認解決',
-          manual: '人工結案', source: '來源已結案' }[t.closureReason]),
+        closure && h('strong', { expired: '逾期結案，尚未確認解決', confirmed: '已確認解決',
+          manual: '人工結案', source: '來源已結案' }[closure]),
         actions.length > 0 && h('div', { class: 'row' }, actions.map(([value, label]) =>
           h('button', { type: 'button', disabled: busy.value, 'aria-pressed': selected.value === value,
             onClick: (e: Event) => { trigger = e?.currentTarget as HTMLElement | null; selected.value = value } }, label))),
@@ -91,14 +84,22 @@ export const Acceptance = defineComponent({
           h('div', { class: 'stack' }, [
             h('h2', t.displayKey + ' · ' + choice[1]),
             h('strong', choice[2]),
-            stale.value ? h('p', comment.value) : h('fieldset', { disabled: busy.value }, [
-              field(selected.value === 'help' ? '協助說明（選填）' : '驗收說明（選填）', comment.value,
+            h('fieldset', { disabled: busy.value }, [
+              projected && selected.value === 'unresolved' && t.publicProgress.results.length > 0 && [
+                h('p', '選取要退回的公開成果。未選取時退回整單。'),
+                ...t.publicProgress.results.map(r => h('label', { class: 'ds-check' }, [
+                  h('input', { type: 'checkbox', checked: returned.value.includes(r.publicId), onChange(e: Event) {
+                    returned.value = (e.target as HTMLInputElement).checked ? [...returned.value, r.publicId]
+                      : returned.value.filter(k => k !== r.publicId)
+                  } }), r.summary.text,
+                ])),
+              ],
+              field(returned.value.length ? '局部退回理由（必填）' : selected.value === 'help' ? '協助說明（選填）' : '驗收說明（選填）', comment.value,
                 v => { comment.value = v }, true),
             ]),
-            error.value && h('p', { role: 'alert' }, error.value),
             h('div', { class: 'row' }, [
-              button(stale.value ? '關閉並重新讀取' : '取消', cancel, false, busy.value),
-              !stale.value && button(selected.value === 'help' ? '送出人工請求' : '送出驗收', accept, true, busy.value),
+              button('取消', cancel, false, busy.value),
+              button(selected.value === 'help' ? '送出人工請求' : '送出驗收', accept, true, busy.value || (!!returned.value.length && !comment.value.trim())),
             ]),
             busy.value && h('p', { role: 'status' }, '送出中…'),
           ]),
@@ -110,6 +111,36 @@ export const Acceptance = defineComponent({
 
 const result = { class: 'ds-panel stack', tabindex: -1, 'data-result': '' }
 const noAccess = '服務尚未開放，或您無權存取。請確認工作區、案件與憑證。'
+
+export const PublicProgress = defineComponent({
+  props: {
+    ticket: { type: Object as PropType<Schema['PublicTicket']>, required: true },
+    messages: { type: Array as PropType<Schema['ReportingMessage'][]>, required: true },
+    request: { type: Function as PropType<WorkspaceRequest>, required: true },
+    etag: { type: String, required: true },
+    signal: { type: Object as PropType<AbortSignal>, required: true },
+  },
+  emits: ['reload', 'denied'],
+  setup(p, { emit }) {
+    const text = (entry: Schema['PublicText']) => h('div', [h('small', origins[entry.origin]), h('p', entry.text)])
+    return () => {
+      const t = p.ticket, progress = t.publicProgress
+      const shared = { request: p.request, signal: p.signal, onDenied: () => emit('denied') }
+      const actions = { ...shared, ticket: t, etag: p.etag, onReload: (message?: string) => emit('reload', message) }
+      return [
+        h('section', result, [
+          h('h2', t.displayKey + ' · ' + publicStages[progress.stage]), h('small', time(t.updatedAt)),
+          progress.approvedSummary && [h('h3', '核准摘要'), text(progress.approvedSummary)],
+          !!progress.questions.length && [h('h3', '待回答問題'), ...progress.questions.map(text)],
+          !!progress.results.length && [h('h3', '公開成果'), ...progress.results.map(r => text(r.summary))],
+          h(Album, { ...shared, ticketId: t.ticketId }),
+        ]),
+        h(Thread, { ...actions, messages: p.messages.filter(m => m.visibility === 'public'), team: false }),
+        h(Acceptance, actions),
+      ]
+    }
+  },
+})
 
 export const Intake = defineComponent({
   props: {
@@ -177,7 +208,9 @@ export const Intake = defineComponent({
       return run(async () => {
         detail.value = undefined
         await nextTick()
-        detail.value = await publicDetail(read!, number.value)
+        const active = scope!
+        const current = await publicDetail(read!, number.value)
+        if (!active.signal.aborted && !signal.aborted) detail.value = current
       })
     }
     function track(ticketId: string, token: string) {
@@ -197,27 +230,7 @@ export const Intake = defineComponent({
     function tracking() {
       const data = detail.value
       if (!data) return null
-      const { ticket: t, etag, messages } = data
-      const shared = { request: read!, signal: scope!.signal, onDenied: revoke }
-      const actions = { ...shared, ticket: t, etag, onReload: reload }
-      return [
-        h('section', result, [
-          h('h2', t.displayKey + ' · ' + t.summary),
-          ...ticketProgress(t),
-        ]),
-        nextStep(t),
-        h('details', { class: 'ds-panel' }, [h('summary', '處理時間軸'), ...timeline(t)]),
-        h('section', { class: 'ds-panel stack' }, [
-          h('h2', '報案原文'), h('strong', t.original.summary), h('p', t.original.description),
-          t.original.steps && h('p', '重現步驟 · ' + t.original.steps),
-          t.original.expectedResult && h('p', '預期結果 · ' + t.original.expectedResult),
-          t.original.impact && h('p', '影響範圍 · ' + t.original.impact),
-          t.attachmentCount !== 0 && h(Album, { ...shared, ticketId: t.ticketId }),
-        ]),
-        publishedSummary(t),
-        h(Thread, { ...actions, messages, team: false }),
-        h(Acceptance, actions),
-      ]
+      return h(PublicProgress, { ...data, request: read!, signal: scope!.signal, onDenied: revoke, onReload: reload })
     }
     return () => {
       const r = receipt.value

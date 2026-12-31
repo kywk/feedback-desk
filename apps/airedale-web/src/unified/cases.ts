@@ -10,7 +10,7 @@ type Group = CasePage['items'][number]
 type Create = operations['createCase']['requestBody']['content']['application/json']
 type Receipt = operations['createCase']['responses'][202]['content']['application/json']
 type TicketPage = operations['listTickets']['responses'][200]['content']['application/json']
-type Ticket = Schema['TicketSummary']
+type Ticket = import('./desk-data.ts').Row
 type Resolution = Schema['ResolutionResolution']
 const context = { type: Object as PropType<PageContext>, required: true } as const
 const guidance = '只顯示你有權讀取的原單。人工確認根因相同後可共用修復，對話、驗收與結案仍由各原單獨立處理。'
@@ -154,7 +154,7 @@ export const Cases = defineComponent({
       })
     }
     function picker(data: TicketPage) {
-      const available = data.items.filter(t => active(t) && !selected.value.some(s => s.ticketId === t.ticketId))
+      const available = data.items.filter((t): t is Schema['TicketSummary'] => !('publicProgress' in t)).filter(t => active(t) && !selected.value.some(s => s.ticketId === t.ticketId))
       return h('section', { class: 'ds-panel stack narrow' }, [
         h('h2', '選擇至少兩張處理中的原單'),
         ...available.map(t => button('加入 ' + t.displayKey + ' · ' + t.summary, () => selected.value.push(t))),

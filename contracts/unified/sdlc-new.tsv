@@ -5,7 +5,7 @@ validateWorkflowDraft	POST	流程編輯器	S1	D01,D03,D04	診斷綁定受驗草�
 publishWorkflowVersion	POST	流程編輯器	S1	D01,D03,D04	僅發布驗證通過的同版草稿，鎖定技能、規範及分合路徑，舊單不換版
 previewWorkflowTransfer	POST	流程管理	S1	D01,D03,D04	預覽節點映射、待辦、失效成果及核准，不改在途項目
 transferTicketWorkflow	POST	流程管理	S1	D01,D03,D04	核對預覽、相依項目、原單修訂與停止證據，拒絕未映射階段
-readBoard	GET	工作區看板	S1	D01,D02,D03	只計可見卡片，搜尋與待我處理或異常取交集，同階段同處理者類型共欄，舊欄清空才收起
+readBoard	GET	工作區看板	S1	D01,D02,D03,WA03,WA04	逐卡驗權與搜尋，保留 mine 可操作範圍，requires_me 依本人責任去重排序，選用 include=responsibility
 readWorkItem	GET	卡片詳情	S1	D01,D02,D04,D05	依角色裁切造訪、執行、成果引用及分支群組，停止不明只供查核
 createWorkItem	POST	工作區看板	S1	D01,D02,D04	同單同階段可有獨立項目，前置相依不得成環，重播不重建
 transitionWorkItem	POST	工作區看板	S1	D01,D02,D04	重驗造訪及移轉權限，同輪只匯合一次，退回建立新造訪

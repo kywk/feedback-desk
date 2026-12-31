@@ -11511,10 +11511,16 @@ paths:
     get:
       operationId: readBoard
       summary: 讀取授權看板
-      description: 逐單重驗來源後才篩選及計數。mine 為待本人處理，exception 為異常或警告。search 比對代號、標題與處理者，與 filter 取交集。按流程順序回傳，保留空欄。相同節點及處理者類型可共欄，舊欄保留至清空。控制節點不占欄。
+      description: |
+        每次先驗有效人員、組織、工作區、來源、逐庫可見性及最新造訪，再與 search（代號、標題、處理者）取交集、計數。
+        mine 仍指 allowedActions 非空，exception 為失敗或警告。requires_me 只取本人現在有責任的卡，不依操作清單推算。
+        include=responsibility 才附本人責任，與 filter 獨立。無責任省略。每區每工作項目目前造訪一件，處理後重算。
+        保留流程欄序及空欄，同節點同處理者類型可共欄，舊欄保留至清空，控制節點不占欄。
+        requires_me 欄內及平鋪依 P0/critical、P1/high、P2/normal（含其他）、P3/low，
+        再按 waitingSince 由早到晚（未知最後）、workspaceId、workItemId 升冪。其餘篩選維持原序。
       x-status: local
       x-wave: S2
-      x-acceptance: [D01, D02, D03]
+      x-acceptance: [D01, D02, D03, WA03, WA04]
       x-access: workspace-member-filtered
       x-callers: [web, api]
       x-idempotency: read
@@ -11522,7 +11528,17 @@ paths:
         - $ref: "#/components/parameters/workspaceId"
         - name: filter
           in: query
-          schema: { type: string, enum: [all, mine, exception], default: all }
+          schema: { type: string, enum: [all, mine, exception, requires_me], default: all }
+        - name: include
+          in: query
+          description: 單一逗號分隔清單，空值、未知值、重複項或重複參數回 400。
+          style: form
+          explode: false
+          schema:
+            type: array
+            minItems: 1
+            uniqueItems: true
+            items: { type: string, enum: [responsibility] }
         - name: search
           in: query
           schema: { type: string, pattern: '\S', maxLength: 200 }
@@ -14583,8 +14599,11 @@ components:
               contextSummary: { $ref: '#/components/schemas/WorkText' }
               evidenceIds: { $ref: '#/components/schemas/SdlcIds' }
     WorkItem:
+      allOf:
+        - $ref: '#/components/schemas/WorkItemFields'
+      unevaluatedProperties: false
+    WorkItemFields:
       type: object
-      additionalProperties: false
       required: [workspaceId, ticket, current, displayKey, title, priority, processor, state, summary, nextStep, warnings, dependencies, nextSteps, allowedActions, updatedAt]
       properties:
         workspaceId: { $ref: '#/components/schemas/SdlcId' }
@@ -14674,6 +14693,54 @@ components:
       allOf:
         - $ref: '#/components/schemas/WorkItem'
         - properties: { detail: false }
+    BoardResponsibility:
+      description: |
+        限目前可回答且綁本次造訪的有效決策。指定本人、已生效指定本人升級或必投優先於人工直接受派。
+        必投須含本人仍可能達標，排除本人即不可能。重驗獨立性、自審限制、有效票、順序與現有資格。
+        共用候選、已投、失效、待查、缺資格證據皆排除。多筆按本人責任生效時間升冪（未知最後），再按 decisionId 升冪取第一筆。
+        無決策才取直接受派且能推進的人工回覆、執行或審查。僅可接手、通知或等待相依不算。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, waitingSince, target, decisionId, decisionCount]
+          properties:
+            kind: { type: string, enum: [direct, escalated, required_vote] }
+            waitingSince: { $ref: '#/components/schemas/ResponsibilityStart' }
+            target: { const: decision, description: 以 decisionId 重讀 readDecision }
+            decisionId: { $ref: '#/components/schemas/SdlcId' }
+            decisionCount: { type: integer, minimum: 1, description: 本卡仍需本人回答的相異決策數 }
+        - type: object
+          additionalProperties: false
+          required: [kind, waitingSince, target, decisionCount]
+          properties:
+            kind: { type: string, enum: [reply, execute, review] }
+            waitingSince: { $ref: '#/components/schemas/ResponsibilityStart' }
+            target: { const: work_item, description: 以同卡 current.workItemId 重讀 readWorkItem 並核對 visitId }
+            decisionCount: { const: 0 }
+    ResponsibilityStart:
+      description: 本次個人責任實際生效時間。無可靠時間證據必回 null，禁止用 updatedAt 或 enteredAt 推估。
+      type: [string, 'null']
+      format: date-time
+    BoardCard:
+      type: object
+      allOf:
+        - $ref: '#/components/schemas/WorkItemFields'
+        - if: { required: [responsibility] }
+          then:
+            properties:
+              state: { enum: [waiting_human, human_running, waiting_approval, needs_help] }
+              warnings: { items: { not: { enum: [stop_unconfirmed, result_unknown] } } }
+            if:
+              properties:
+                responsibility: { properties: { target: { const: work_item } } }
+            then:
+              required: [assignee]
+              properties:
+                processor: { const: human }
+      properties:
+        detail: false
+        responsibility: { $ref: '#/components/schemas/BoardResponsibility' }
+      unevaluatedProperties: false
     WorkItemBoard:
       type: object
       additionalProperties: false
@@ -14701,7 +14768,7 @@ components:
               count: { type: integer, minimum: 0 }
               cards:
                 type: array
-                items: { $ref: '#/components/schemas/WorkItemCard' }
+                items: { $ref: '#/components/schemas/BoardCard' }
     SdlcEvent:
       description: 僅供內部 outbox 使用，依 eventId 去重，不含工單內容或憑證。
       type: object

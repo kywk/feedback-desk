@@ -392,7 +392,50 @@ module.exports = ({ doc, ops, compile, resolve }) => {
     }
     const boardParams = ops.get('readBoard').parameters.map(resolve)
     const [filter, search] = ['filter', 'search'].map(name => compile(boardParams.find(p => p.name === name).schema))
-    for (const mode of ['all', 'mine', 'exception']) valid(filter, mode)
+    for (const mode of ['all', 'mine', 'exception', 'requires_me']) valid(filter, mode)
+    assert.equal(boardParams.find(p => p.name === 'filter').schema.default, 'all')
+    const expansion = boardParams.find(p => p.name === 'include')
+    assert.equal(expansion.in, 'query')
+    assert.equal(expansion.style, 'form')
+    assert.equal(expansion.explode, false)
+    assert(!expansion.required)
+    const include = compile(expansion.schema)
+    valid(include, ['responsibility'])
+    for (const value of [[], [''], ['health'], ['responsibility', 'responsibility']]) reject(include, value)
+
+    // WA03–04. Legacy cards stay closed outside the board projection.
+    const assigned = { ...item, assignee: '工程師甲', waitingReason: '待處理', allowedActions: ['submit', 'answer', 'transition'] }
+    const duty = { kind: 'execute', target: 'work_item', decisionCount: 0, waitingSince: null }
+    const voteDuty = { kind: 'required_vote', target: 'decision', decisionId: id(81), decisionCount: 2, waitingSince: at }
+    const approvalCard = { ...item, state: 'waiting_approval', waitingReason: '待核准', nextSteps: [], allowedActions: [] }
+    const withCards = (...cards) => ({ ...board, columns: [{ ...column, cards, count: cards.length }] })
+    valid(boardRead, withCards(assigned, sibling))
+    valid(boardRead, withCards({ ...approvalCard, priority: 'P0', responsibility: voteDuty },
+      { ...sibling, assignee: '工程師甲', responsibility: duty }))
+    for (const kind of ['reply', 'execute', 'review']) {
+      valid(boardRead, withCards({ ...assigned, responsibility: { ...duty, kind } }))
+    }
+    for (const kind of ['direct', 'escalated']) {
+      const help = { ...approvalCard, processor: 'ai', state: 'needs_help', waitingReason: '待回答',
+        responsibility: { ...voteDuty, kind, decisionCount: 1, waitingSince: null } }
+      valid(boardRead, { ...board, columns: [{ ...column, processor: 'ai', count: 1, cards: [help] }] })
+      reject(schema('BoardCard'), { ...help, assignee: '工程師甲', responsibility: duty })
+    }
+    for (const responsibility of [null, { ...voteDuty, decisionId: undefined }, { ...voteDuty, decisionId: 'invalid' },
+      { ...voteDuty, decisionCount: 0 }, { ...voteDuty, decisionCount: 1.5 }, { ...voteDuty, target: 'work_item' },
+      { ...voteDuty, kind: 'candidate' }, { ...voteDuty, waitingSince: 'unknown' }, { ...voteDuty, voters: [] },
+      { ...duty, waitingSince: undefined }, { ...duty, decisionCount: 1 }, { ...duty, decisionId: id(81) }]) {
+      reject(boardRead, withCards({ ...assigned, responsibility }))
+    }
+    reject(boardRead, withCards({ ...item, responsibility: duty }))
+    reject(boardRead, withCards({ ...approvalCard, responsibility: voteDuty, warnings: ['result_unknown'] }))
+    for (const state of ['waiting_dependency', 'paused', 'completed', 'stopping', 'reconciliation_required', 'agent_running']) {
+      const card = { ...approvalCard, state, processor: state === 'agent_running' ? 'ai' : 'human' }
+      valid(schema('BoardCard'), card)
+      reject(schema('BoardCard'), { ...card, responsibility: voteDuty })
+    }
+    reject(read, { ...assigned, responsibility: duty })
+    reject(schema('WorkItemCard'), { ...assigned, responsibility: duty })
     reject(filter, 'other')
     valid(search, item.displayKey)
     reject(search, ' ')

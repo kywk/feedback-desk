@@ -133,6 +133,7 @@ func handlerWithVault(p *pgxpool.Pool, vault *secrets.Vault) http.Handler {
 	registerControl(route)
 	registerTickets(route)
 	registerSDLC(route)
+	registerWorkflowEditor(route)
 	registerUploads(route)
 	registerRetention(route)
 	registerConversation(route)
@@ -297,6 +298,8 @@ func (q *request) parse(w http.ResponseWriter) {
 	for k, v := range query {
 		require(len(v) == 1 && strings.TrimSpace(v[0]) != "", 400)
 		switch k {
+		case "compareVersionId":
+			require(q.op == "readWorkflowDraft" && uuid7.MatchString(v[0]), 400)
 		case "from", "until":
 			require(q.op == "readReport", 400)
 		case "limit":
@@ -356,7 +359,13 @@ func (q *request) parse(w http.ResponseWriter) {
 	}
 	if r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" {
 		dec := json.NewDecoder(bytes.NewReader(b))
-		q.input = readObject(dec, 0, rpc)
+		switch q.op {
+		case "saveWorkflowDraft", "validateWorkflowDraft", "publishWorkflowVersion", "previewWorkflowTransfer", "transferTicketWorkflow":
+			dec.UseNumber()
+			q.input = workflowObject(workflowValue(dec, 0))
+		default:
+			q.input = readObject(dec, 0, rpc)
+		}
 		_, e = dec.Token()
 		require(e == io.EOF, 400)
 	} else {

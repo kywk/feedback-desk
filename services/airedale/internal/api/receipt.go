@@ -151,10 +151,20 @@ func readAuthorizedOperation(q *request) {
 	var action, target string
 	check(q.row(`SELECT action,target_ref,jsonb_build_object('operationId',operation_id,'receiptId',id,
  'resourceId',CASE WHEN action IN ('createWorkItem','transitionWorkItem','actOnWorkItem') THEN result#>>'{item,current,workItemId}'
+ WHEN action='publishWorkflowVersion' THEN result->>'workflowVersionId'
+ WHEN action IN ('saveWorkflowDraft','validateWorkflowDraft','previewWorkflowTransfer','transferTicketWorkflow') THEN target_ref
  ELSE result->>'resourceId' END,'actorRef',actor_ref,'action',action,'updatedAt',updated_at) || `+operationStatus+`
  FROM operation_receipts o WHERE operation_id=$1 AND actor_ref=$2
- AND (result?'resourceId' OR action IN ('createWorkItem','transitionWorkItem','actOnWorkItem'))`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
+ AND (result?'resourceId' OR action IN ('createWorkItem','transitionWorkItem','actOnWorkItem','saveWorkflowDraft','validateWorkflowDraft','publishWorkflowVersion','previewWorkflowTransfer','transferTicketWorkflow'))`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
 	switch action {
+	case "saveWorkflowDraft", "validateWorkflowDraft", "publishWorkflowVersion":
+		require(q.kind == "session" && q.admin(), 404)
+		return
+	case "previewWorkflowTransfer", "transferTicketWorkflow":
+		require(q.kind == "session" && q.admin() && q.editor(), 404)
+		q.workflowAccess(target)
+		q.output["ticketId"] = target
+		return
 	case "createWorkItem", "transitionWorkItem", "actOnWorkItem":
 		q.itemReceipt(action, target)
 		return

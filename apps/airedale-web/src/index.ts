@@ -26,6 +26,7 @@ const loadPages = () => styled(import('./unified/views.ts'))
 const loadEntry = () => styled(import('./unified/intake.ts'))
 const PageContent = defineAsyncComponent({ ...states, loader: () => loadPages().then(m => m.PageContent) })
 const PublicEntry = defineAsyncComponent({ ...states, loader: () => loadEntry().then(m => m.PublicEntry) })
+const OrganizationMembers = defineAsyncComponent({ ...states, loader: () => styled(import('./unified/members.ts')).then(m => m.Members) })
 const WorkspaceSetup = defineAsyncComponent({ ...states, loader: () => styled(import('./unified/workspace.ts')).then(m => m.WorkspaceSetup) })
 
 // A page that cannot render, such as on an unexpected response, is replaced by
@@ -70,10 +71,13 @@ const Shell = defineComponent({
     const hub = shallowRef<ReturnType<typeof createHub>>()
     let memory: HubMemory = {}
     const memberships: AdminContext['memberships'] = new Map()
+    const groupReceipts: SetupContext['groupReceipts'] = new Map()
+    const showMembers = ref(false)
     let dirty = false
     type Choice = {
       space: string
       initial: boolean
+      member?: string
       node?: NodeTarget
       item?: { ticketId: string; workItemId: string; visitId: string; decisionId?: string }
     }
@@ -82,6 +86,7 @@ const Shell = defineComponent({
       return !dirty || window.confirm(labels.discard)
     }
     function edited(event: Event) {
+      if ((event.target as Element).closest('.access-panel')) return
       if (frame.value && !['overview', 'spaces'].includes(frame.value.page) &&
           (event.target as Element).matches('input,textarea,select,[contenteditable]')) dirty = true
     }
@@ -104,6 +109,7 @@ const Shell = defineComponent({
       scope = new AbortController()
       context.value = undefined
       setup.value = undefined
+      showMembers.value = false
       checking = 0
       if (hold !== 'frame') {
         desk = {}
@@ -120,6 +126,7 @@ const Shell = defineComponent({
       if (session) account = ''
       memory = {}
       memberships.clear()
+      groupReceipts.clear()
       session = undefined
       orgs.value = []
       spaces.value = []
@@ -161,7 +168,10 @@ const Shell = defineComponent({
       const sendOrg = organization && scopedRequest(signal, session!, '/organizations/' + id(organization.organizationId), denied)
       const blocked: WorkspaceRequest = async () => { throw new ApiError(403) }
       return {
-        principal, organization, orgAdmin, signal,
+        principal, organization, orgAdmin, signal, groupReceipts,
+        editInWorkspace: (space, userId) => {
+          if (!signal.aborted && orgAdmin) enter(id(space), undefined, undefined, id(userId))
+        },
         orgRequest: (path, options) => sendOrg && (orgAdmin || (principal.platformAdmin && path === ''))
           ? sendOrg(path, options) : blocked(path, options),
         platformRequest: principal.platformAdmin ? scopedRequest(signal, session!, '', denied) : blocked,
@@ -186,6 +196,7 @@ const Shell = defineComponent({
       if (org.value !== organizationId) {
         memory = {}
         memberships.clear()
+        groupReceipts.clear()
       }
       org.value = organizationId
       spaces.value = listed?.rows.filter(row => row.organizationId === organizationId && uuid.test(row.workspaceId)) ?? []
@@ -257,9 +268,9 @@ const Shell = defineComponent({
     }
     // A sent exchange owns the credential until its response arrives. Later choices
     // replace only the destination, never the in-flight request.
-    function enter(space: string, item?: Schema['OverviewItem'], node?: NodeTarget) {
+    function enter(space: string, item?: Schema['OverviewItem'], node?: NodeTarget, member?: string) {
       if (!spaces.value.some(row => row.workspaceId === space) || !canLeave()) return
-      const choice: Choice = { space, node, initial: phase.value === 'choose', item: item && {
+      const choice: Choice = { space, node, member, initial: phase.value === 'choose', item: item && {
         ticketId: item.ticketId, workItemId: item.workItemId, visitId: item.visitId,
         decisionId: item.responsibility.target === 'decision' ? id(item.responsibility.decisionId) : undefined,
       } }
@@ -296,7 +307,8 @@ const Shell = defineComponent({
             throw e
           }
           if (target !== switching.value) continue
-          const hash = target.initial ? link : target.node ? '#/' + target.space + '/tasks' : '#/' + target.space + '/board' +
+          const hash = target.member ? '#/' + target.space + '/settings?filter=members'
+            : target.initial ? link : target.node ? '#/' + target.space + '/tasks' : '#/' + target.space + '/board' +
             (target.item ? '/' + id(target.item.workItemId) : '')
           try {
             await open(signal, target.space, hash, target)
@@ -325,6 +337,7 @@ const Shell = defineComponent({
       const { principal, workspace, orgAdmin } = await verify(signal, current, org.value, space)
       signal.throwIfAborted()
       if (target && target !== switching.value) return
+      if (target?.member && (!orgAdmin || !workspace.roles.includes('workspace_admin'))) throw new ApiError(403)
       const previous = frame.value
       if (previous && (previous.orgAdmin !== orgAdmin || previous.platformAdmin !== principal.platformAdmin ||
           previous.workspace.roles.join() !== workspace.roles.join()))
@@ -364,7 +377,7 @@ const Shell = defineComponent({
           history.pushState(null, '', '#/' + space + '/tasks')
           route(target)
         },
-        memberships,
+        memberships, memberTarget: target?.member,
         workspaceAdmin: workspace.roles.includes('workspace_admin'),
         reload: () => { if (!signal.aborted) route() },
         go: (...args) => { if (!signal.aborted) go(...args) },
@@ -487,6 +500,19 @@ const Shell = defineComponent({
         spaces.value.length ? h('section', { class: 'ds-panel stack choices' },
           spaces.value.map(s => button(s.name + ' · ' + s.slug, () => enter(s.workspaceId))))
           : h('p', setup.value?.orgAdmin ? copy.createBelow : copy.noWorkspace),
+        setup.value?.orgAdmin && setup.value.organization && [
+          button(copy.people, () => { showMembers.value = !showMembers.value }),
+          showMembers.value && h(Guard, () => h(OrganizationMembers, { ctx: {
+            ...setup.value!, organization: setup.value!.organization!, page: 'choose', memberships,
+            reload: () => {
+              if (setup.value?.signal.aborted !== false) return
+              transition(async signal => {
+                await loadDirectory(signal)
+                if (!signal.aborted) showMembers.value = true
+              })
+            },
+          } })),
+        ],
         setup.value && (setup.value.orgAdmin || setup.value.principal.platformAdmin) &&
           h(Guard, () => h(WorkspaceSetup, { ctx: setup.value! })),
         button(copy.signOut, logout),

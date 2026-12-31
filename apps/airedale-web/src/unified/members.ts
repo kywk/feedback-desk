@@ -1,9 +1,12 @@
 import { defineComponent, h, nextTick, onBeforeUnmount, ref, shallowRef, type PropType } from 'vue'
-import type { AdminContext } from './views.ts'
+import type { AdminContext, SetupContext } from './views.ts'
 import { ApiError, id, readAll, uuid, type Schema } from './api.ts'
 import { button, field } from './controls.ts'
 import { viewSwitch } from './layout.ts'
 import { MemberEditor, summary, type Account, type Change, type Scope } from './members-editor.ts'
+import { AccessMatrix } from './access-matrix.ts'
+import { Groups } from './groups.ts'
+import { labels } from '../locales/organization.ts'
 import './members.css'
 import { roles } from '../locales/members-editor.ts'
 import { copy, names } from '../locales/members.ts'
@@ -25,11 +28,15 @@ function confirmed(data: Account | Schema['Receipt'], target: string, change?: C
 
 const path = (scope: Scope) => scope === 'service' ? '/service-accounts' : '/members'
 
+type DirectoryContext = AdminContext | (SetupContext & Pick<AdminContext, 'organization' | 'memberships' | 'reload' | 'setDirty'> & { page: 'choose' })
+type Section = 'organization' | 'service' | 'matrix' | 'groups'
+
 export const Members = defineComponent({
-  props: { ctx: { type: Object as PropType<AdminContext>, required: true } },
+  props: { ctx: { type: Object as PropType<DirectoryContext>, required: true } },
   setup(p) {
     const { ctx } = p
     const workspace = ctx.page === 'settings'
+    const section = ref<Section>('organization')
     const area = workspace ? ctx.workspace.name + ' · ' + ctx.workspace.workspaceId
       : ctx.organization.name + ' · ' + ctx.organization.organizationId
     const key = workspace ? 'workspace/' + ctx.workspace.workspaceId : 'organization/' + ctx.organization.organizationId
@@ -46,11 +53,15 @@ export const Members = defineComponent({
     const message = note(), lookup = ref(''), query = ref('')
     const lifetime = new AbortController()
     const signal = AbortSignal.any([ctx.signal, lifetime.signal])
-    const permitted = () => !signal.aborted && ctx.principal.kind === 'human' &&
-      ctx.principal.organizationId === ctx.organization.organizationId && ctx.principal.workspaceId === ctx.workspace.workspaceId &&
-      ctx.organization.state === 'active' && ctx.organization.organizationId === ctx.workspace.organizationId &&
-      (workspace ? ctx.workspaceAdmin && ctx.workspace.state === 'active' && ctx.workspace.roles.includes('workspace_admin')
-        : ctx.page === 'system' && ctx.orgAdmin)
+    function permitted() {
+      if (signal.aborted || ctx.principal.kind !== 'human' || ctx.organization.state !== 'active') return false
+      if (ctx.page === 'choose') return ctx.orgAdmin
+      if (ctx.principal.organizationId !== ctx.organization.organizationId ||
+          ctx.principal.workspaceId !== ctx.workspace.workspaceId ||
+          ctx.organization.organizationId !== ctx.workspace.organizationId) return false
+      return workspace ? ctx.workspaceAdmin && ctx.workspace.state === 'active' && ctx.workspace.roles.includes('workspace_admin')
+        : ctx.page === 'system' && ctx.orgAdmin
+    }
 
     function clear() {
       ctx.setDirty?.(false)
@@ -100,7 +111,14 @@ export const Members = defineComponent({
       stale.value = false
       message.value = notice
     }
-    function switchTo(next: Scope) {
+    function switchTo(next: Section) {
+      if (busy.value || !permitted()) return
+      section.value = next
+      if (next === 'matrix' || next === 'groups') {
+        reset()
+        scope.value = 'organization'
+        return
+      }
       void run(async () => {
         scope.value = next
         await list()
@@ -108,11 +126,13 @@ export const Members = defineComponent({
     }
     function cancel() {
       clear()
+      if (workspace && ctx.memberTarget && !rows.value.length) void run(() => list())
       void nextTick(() => {
         const panel = directoryPanel.value
-        if (!panel?.querySelector) return
+        if (!panel?.querySelectorAll) return
         const selector = trigger ? '[data-member="' + trigger + '"] button' : 'input'
-        panel.querySelector<HTMLElement>(selector)?.focus()
+        const buttons = panel.querySelectorAll<HTMLElement>(selector)
+        Array.from(buttons).find(el => el.getClientRects().length)?.focus()
       })
     }
     async function read(userId: string) {
@@ -127,16 +147,17 @@ export const Members = defineComponent({
       return { data, etag }
     }
     function open(userId: string, fromList = false) {
-      void run(async () => {
-        trigger = fromList ? id(userId) : ''
-        clear()
-        const { data, etag } = await read(userId)
-        if ('kind' in data && data.kind === 'service' && scope.value === 'organization') {
-          message.value = () => copy.useServiceList
-          return
-        }
-        detail.value = { row: data, match: etag }
-      })
+      void run(() => inspect(userId, fromList))
+    }
+    async function inspect(userId: string, fromList = false) {
+      trigger = fromList ? id(userId) : ''
+      clear()
+      const { data, etag } = await read(userId)
+      if ('kind' in data && data.kind === 'service' && scope.value === 'organization') {
+        message.value = () => copy.useServiceList
+        return
+      }
+      detail.value = { row: data, match: etag }
     }
     async function reconcile() {
       const lookup = pending.value
@@ -260,6 +281,7 @@ export const Members = defineComponent({
     if (permitted()) void run(async () => {
       if (pending.value) return reconcile()
       memory.delete(key)
+      if (workspace && ctx.memberTarget && !previous) return inspect(ctx.memberTarget)
       await list(typeof previous === 'string' ? () => copy[previous] : '')
     })
     return () => {
@@ -267,8 +289,13 @@ export const Members = defineComponent({
       return h('div', { class: 'stack' }, [
         // Stays mounted while the next list loads, so arrow keys keep their focus.
         !workspace && !pending.value && !stale.value && !detail.value && !creating.value && viewSwitch(copy.type,
-          (['organization', 'service'] as const).map(key => ({ key, label: names[key] })), scope.value as 'organization' | 'service', switchTo),
+          (['organization', 'matrix', 'groups', 'service'] as const).map(key => ({
+            key, label: key === 'groups' || key === 'matrix' ? labels[key] : names[key],
+          })), section.value, switchTo, busy.value),
         (busy.value || message.value) && h('p', { role: 'status' }, busy.value ? common.working : message.value),
+        section.value === 'matrix' && !stale.value && !pending.value && h('div', {
+          ref: directoryPanel, hidden: busy.value || !!detail.value,
+        }, [h(AccessMatrix, { ctx, manage: (userId: string) => open(userId, true) })]),
         !busy.value && (stale.value ? button(common.reload, () => ctx.reload())
           : pending.value ? h('div', { role: 'alert', class: 'row' }, [
             copy.pending, button(copy.checkReceipt, () => void run(reconcile)),
@@ -276,6 +303,8 @@ export const Members = defineComponent({
           : detail.value ? h(MemberEditor, { area, row: detail.value.row, scope: scope.value,
             self: detail.value.row.userId === ctx.principal.userId, save, close: cancel })
           : creating.value ? creation()
+          : section.value === 'matrix' ? null
+          : section.value === 'groups' ? h(Groups, { ctx })
           : directory()),
       ])
     }

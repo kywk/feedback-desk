@@ -32,7 +32,8 @@ export type Options = {
 
 function isWrite(method: Options['method'], path: string) {
   return !!method && method !== 'GET' && !(method === 'POST' &&
-    (path.endsWith('/me/favorites/receipt-lookup') || path.endsWith('/membership-receipt-lookup')))
+    (path.endsWith('/me/favorites/receipt-lookup') || path.endsWith('/membership-receipt-lookup') ||
+      path.endsWith('/group-receipt-lookup')))
 }
 
 export async function request<T>(signal: AbortSignal, path: string, options: Options = {}) {

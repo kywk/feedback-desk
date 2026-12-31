@@ -315,3 +315,69 @@ test('組織撤員只揭露已辨識的阻擋區，切換語言後仍提示接�
     ui.controller.abort()
   }
 })
+
+test('矩陣依欄序整頁驗證，換視窗重設游標，僅可管理格交給 W5 重讀', async t => {
+  const spaces = Array.from({ length: 5 }, (_, i) => ({
+    workspaceId: id(), organizationId, state: 'active', name: '區' + i, slug: 's' + i,
+  }))
+  let target, broken = false
+  const ui = await mount(t, 'system', url => {
+    if (url === '/workspaces') return page(...spaces)
+    if (!url.startsWith('/access-matrix?')) return page()
+    const params = new URLSearchParams(url.split('?')[1])
+    const workspaceIds = params.get('workspaceIds').split(',')
+    const cells = workspaceIds.map((workspaceId, i) => ({ workspaceId, canManage: i === 0, state: 'none' }))
+    return result({ organizationId, workspaceIds, nextCursor: params.has('cursor') ? undefined : 'a+b',
+      items: [{ member: human, groupIds: [], cells: broken ? cells.reverse() : cells }] })
+  }, { editInWorkspace: (...args) => { target = args } })
+  await ui.click('權限矩陣')
+  assert.match(ui.text(), /無授權唯讀/)
+  assert.ok(!ui.find('切換至 區1 管理 測試員'))
+  await ui.click('下一頁')
+  assert.match(ui.calls.at(-1).url, /cursor=a%2Bb/)
+  await ui.click('下一組工作區')
+  assert.ok(ui.calls.at(-1).url.endsWith(spaces[4].workspaceId))
+  await ui.click('切換至 區4 管理 測試員')
+  assert.deepEqual(target, [spaces[4].workspaceId, userId])
+  broken = true
+  await ui.click('上一組工作區')
+  assert.doesNotMatch(ui.text(), /測試員/)
+  assert.match(ui.text(), /無法取得完整資料/)
+  const dest = await mount(t, 'settings', () => result(member), { memberTarget: userId })
+  assert.equal(dest.calls[0].url, '/members/' + userId)
+  assert.ok(dest.find('更新角色').props.disabled)
+})
+
+test('群組不送無差異更新，刪除失聯後以原鍵查核，不重送也不改角色', async t => {
+  const groupId = id(), path = '/groups/' + groupId
+  const group = { groupId, name: '合成群組', userIds: [userId] }
+  const groupReceipts = new Map()
+  let deleted = false, match = false
+  const ui = await mount(t, 'system', (url, opts) => {
+    if (url === '/members') return page(human)
+    if (opts.method === 'DELETE') { deleted = true; throw new TypeError() }
+    if (url === path) {
+      if (deleted) throw new ApiError(404)
+      return result(group)
+    }
+    if (url === '/group-receipt-lookup') return result({ operation: 'deleteOrganizationGroup',
+      target: match ? groupId : id(), receiptId: id(), status: 'committed' })
+    return deleted ? page() : page({ ...group, memberCount: 1 })
+  }, { groupReceipts })
+  await ui.click('群組')
+  await ui.click('管理 合成群組')
+  assert.ok(ui.find('預覽變更').props.disabled)
+  await ui.click('刪除群組')
+  assert.match(ui.text(), /移出名冊測試員/)
+  await ui.click('確認刪除群組')
+  const [write, read, lookup] = ui.calls.slice(-3)
+  assert.equal(write.match, '"v3"')
+  assert.equal(write.body, undefined)
+  assert.equal(read.url, path)
+  assert.deepEqual(lookup.body, { operation: 'deleteOrganizationGroup', target: groupId, idempotencyKey: write.key })
+  assert.match(ui.text(), /待對帳/)
+  match = true
+  await ui.click('查核收據')
+  assert.equal(groupReceipts.size, 0)
+  assert.equal(ui.calls.filter(c => c.method && c.url !== '/group-receipt-lookup').length, 1)
+})

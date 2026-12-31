@@ -51,6 +51,8 @@ export type PageContext = Destination & {
 }
 
 export type SetupContext = {
+  groupReceipts: Map<string, Schema['OrganizationGroupReceiptLookup']>
+  editInWorkspace: (space: string, userId: string) => void
   principal: Schema['Principal']
   organization?: Schema['Organization']
   orgAdmin: boolean
@@ -63,6 +65,7 @@ export type SetupContext = {
 
 export type AdminContext = PageContext & SetupContext & {
   organization: Schema['Organization']
+  memberTarget?: string
   memberships: MembershipMemory
   workspaceAdmin: boolean
   reload: () => void

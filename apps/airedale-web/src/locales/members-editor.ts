@@ -17,7 +17,7 @@ const zh = {
   enable: '重新啟用',
   revoke: '撤銷成員資格',
   tokensRevoked: '此操作會撤銷該成員在本工作區的既有 API 權杖。',
-  orgDisabled: '此操作會停用該帳號在此組織的所有工作區資格，並撤銷相關 API 權杖。重新啟用後須另行加入工作區。',
+  orgDisabled: '此操作會停用該帳號在此組織的所有工作區資格，並撤銷相關 API 權杖。群組名冊與收藏也會清除。重新啟用不會還原原有授權。',
   selfChange: '你正在變更自己的權限。完成後將重新驗證存取權。',
   back: '返回編輯',
 }
@@ -39,7 +39,7 @@ const en: typeof zh = {
   enable: 'Reactivate',
   revoke: 'Remove membership',
   tokensRevoked: 'This revokes the member’s existing API tokens for this workspace.',
-  orgDisabled: 'This disables the account in every workspace of this organization and revokes the related API tokens. After reactivation, add it to each workspace again.',
+  orgDisabled: 'This disables the account in every workspace of this organization and revokes the related API tokens. It also clears group memberships and favorites. Reactivation does not restore access.',
   selfChange: 'You are changing your own permissions. Your access is verified again afterwards.',
   back: 'Back to editing',
 }

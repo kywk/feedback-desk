@@ -28,3 +28,53 @@
 .members-editor {
   overflow-wrap: anywhere;
 }
+.access-panel, .access-table, .access-person, .access-panel .filters {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.access-panel .filters {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.access-panel select {
+  min-width: 0;
+  max-width: 100%;
+}
+.access-table {
+  overflow: auto;
+}
+.access-table table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+}
+.access-table :is(th, td) {
+  min-width: 12rem;
+  padding: 12px;
+  text-align: start;
+  vertical-align: top;
+  border-bottom: 1px solid var(--color-border);
+}
+.access-table th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--color-surface);
+  border-right: 1px solid var(--color-border);
+}
+.access-table button, .access-person button {
+  white-space: normal;
+  height: auto;
+}
+.group-roster {
+  min-width: 0;
+  max-height: 40vh;
+  overflow: auto;
+}
+@media (width > 752px) {
+  .access-panel .access-person { display: none; }
+}
+@media (width <= 752px) {
+  .access-table { display: none; }
+}

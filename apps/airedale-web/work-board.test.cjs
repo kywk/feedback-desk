@@ -180,3 +180,81 @@ suite('WA01～02 同批工作切換分組、移轉重驗與撤權', async ({ pag
   assert.equal(await titles.count(), 0)
   assert.deepEqual(requests, [null, '核對', item, pending, item, item])
 })
+
+suite('WA03～04 本人責任跨欄平鋪、保留分組與投票後重算', async ({ page, login, button, tickets, workspace, responses, session }) => {
+  const { workspaceId } = workspace, root = '/workspaces/' + workspaceId
+  const { item, summary, detail, receipt } = require('./decision-fixture.mjs').example(workspaceId, session.userId)
+  const { detail: work, ...card } = item
+  const activeVersionId = item.ticket.workflowVersionId
+  const next = structuredClone(detail)
+  next.summary.ref.decisionId = crypto.randomUUIDv7()
+  next.help.question = '是否建立索引？'
+  work.pendingDecisions.unshift(next.summary)
+  let pending = [summary, next.summary]
+  function task(title, priority, waitingSince) {
+    const current = { ...card.current, workItemId: crypto.randomUUIDv7(),
+      visit: { ...card.current.visit, nodeId: 'manual', visitId: crypto.randomUUIDv7() } }
+    return { ...card, title, current, priority, state: 'human_running', allowedActions: ['submit'],
+      responsibility: { target: 'work_item', kind: 'execute', waitingSince, decisionCount: 0 } }
+  }
+  const urgent = task('緊急處理', 'critical', null)
+  const older = task('先受派', 'high', '2026-12-30T23:00:00Z')
+  const unknown = task('時間不明', 'P1', null)
+  const candidate = task('僅可接手', 'P1', null)
+  delete candidate.responsibility
+  candidate.allowedActions = ['takeover']
+  const lane = (nodeId, cards) => ({ nodeId, name: nodeId, processor: 'human', processorName: '工程師',
+    legacy: false, versionIds: [activeVersionId], count: cards.length, cards })
+  responses[root + '/board'] = req => {
+    const params = new URL(req.url()).searchParams
+    assert.equal(params.get('include'), 'responsibility')
+    const responsibility = { target: 'decision', kind: 'required_vote', decisionId: pending[0].ref.decisionId,
+      decisionCount: pending.length, waitingSince: summary.openedAt }
+    assert.ok(['mine', 'requires_me'].includes(params.get('filter')))
+    const columns = params.get('filter') === 'mine' ? [lane('manual', [candidate, urgent, older])]
+      : [lane('dba', [{ ...card, responsibility }]), lane('manual', [urgent, older, unknown])]
+    return { json: { workspaceId, activeVersionId, columns } }
+  }
+  responses[root + '/work-items/' + item.current.workItemId] = item
+  for (const d of [detail, next]) responses[root + '/decisions/' + d.summary.ref.decisionId] = d
+  responses[root + '/decisions/' + summary.ref.decisionId + '/votes'] = req => {
+    assert.equal(req.postDataJSON().vote, 'approve')
+    pending = [next.summary]
+    work.pendingDecisions = pending
+    return { json: { decision: detail, receipt } }
+  }
+  await login('tickets', () => ({ json: { items: [tickets[0]] } }))
+  await page.evaluate(id => { location.hash = '#/' + id + '/board?filter=mine' }, workspaceId)
+  await button(candidate.title).waitFor()
+  await button('清單').click()
+  const group = page.getByLabel('分組', { exact: true })
+  await group.selectOption('owner')
+  await button('等我處理').click()
+  await page.getByText('待我決策 2 件').waitFor()
+  assert.equal(await group.inputValue(), 'flat')
+  assert.deepEqual(await page.getByRole('button', { name: /^(緊急處理|先受派|資料庫|僅可接手|時間不明)$/ }).allTextContents(),
+    [urgent.title, older.title, item.title, unknown.title])
+  assert.equal(await page.getByText('等待時間未知').count(), 2)
+  await group.selectOption('state')
+  await button('可操作（含接手）').click()
+  await button(candidate.title).waitFor()
+  assert.equal(await group.inputValue(), 'owner')
+  await button('看板').click()
+  await button('等我處理').click()
+  await button('我須投票').click()
+  await page.getByText(detail.help.question).waitFor()
+  await button('檢視證據與決策影響').click()
+  await page.getByLabel('答覆或操作理由').fill('核對完成')
+  await button('核准').click()
+  await page.getByText('待我決策 1 件').waitFor()
+  await button('清單').click()
+  assert.equal(await group.inputValue(), 'state')
+  await button('我須投票').click()
+  await page.getByText(next.help.question).waitFor()
+  await button('返回清單').click()
+  work.pendingDecisions = structuredClone(pending)
+  next.summary.ref.revision++
+  await button('我須投票').click()
+  await page.getByText(/版本或狀態已變更/).waitFor()
+  assert.equal(await button(item.title).count(), 0)
+})

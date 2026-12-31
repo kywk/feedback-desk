@@ -9,7 +9,7 @@ import { available, checking, draft, inspect, kinds, labels, modes, submit, targ
   type Action, type DecisionOrigin, type Review, type Summary, type Target } from './decision-data.ts'
 import { targetField } from './decision-fields.ts'
 import { facts } from './layout.ts'
-import { failure, incomplete, sameTicket, sameVersion } from './work-data.ts'
+import { failure, incomplete, sameTicket, sameVersion, type Snapshot } from './work-data.ts'
 import type { PageContext } from './views.ts'
 
 const number = numbers()
@@ -39,7 +39,7 @@ function mergedStops({ detail, card }: Review) {
 }
 
 export function decisionPanel(ctx: PageContext, signal: AbortSignal, failed: (e: unknown) => void,
-  done: (message: string) => void, embedded = false) {
+  done: (message: string) => void, embedded = false, snapshot?: Snapshot) {
   const current = shallowRef<Review>(), selected = ref(''), saving = ref(false), error = note()
   const policyOpen = ref(false), expanded = ref(false), heading = ref<HTMLElement>(), runId = ref('')
   const drafts = new Map<string, { version: string; form: ReturnType<typeof draft> }>()
@@ -77,6 +77,14 @@ export function decisionPanel(ctx: PageContext, signal: AbortSignal, failed: (e:
     try {
       const review = await inspect(ctx, ticketId, summary, active)
       active.throwIfAborted()
+      if (snapshot) {
+        const { decision, ticket, current } = review.detail.binding
+        const pending = snapshot.item.detail?.pendingDecisions?.find(d => d.ref.decisionId === key)
+        if (!pending || pending.state !== review.detail.summary.state || snapshot.etag !== review.card?.etag ||
+          !sameTicket(ticket, snapshot.item.ticket) || !sameVersion(current, snapshot.item.current) ||
+          !sameVersion(current, pending.current) || decision.round !== pending.ref.round ||
+          decision.revision !== pending.ref.revision) throw new ApiError(412)
+      }
       if (source) {
         review.runPending = pending(source) || !!source.stop && incomplete(source.stop)
         const b = review.detail.binding

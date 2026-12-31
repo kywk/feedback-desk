@@ -2,6 +2,44 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
+## W2-C 本區等我處理
+
+基準 `e78adc245b686f508e4eb73cb375dde287f464dc`。[WA03、WA04](../../docs/tracking/acceptance-w.md) 只擴充 [readBoard](sdlc-new.tsv)，仍為 216 項 HTTP 操作及 1 個外送 Webhook。沿用 S 系列 Q36～43、[責任投影](../../docs/architecture/workspace-hub.md)與 [RBAC](../../docs/architecture/workspace-rbac.md)。以下為契約，服務與 Web 待整合。
+
+### 查詢與相容性
+
+| GET /api/v1/workspaces/{workspaceId}/board 的查詢 | 結果 |
+| --- | --- |
+| 省略參數或 `filter=all` | 原可見卡、原序、原格式。 |
+| `filter=mine` | 原 allowedActions 非空，僅可接手仍列入。 |
+| `filter=exception&search=AD-1` | 原失敗或警告與搜尋交集。 |
+| `filter=requires_me` | 嚴格本人子集，依責任排序，維持舊卡格式。 |
+| `include=responsibility` | 全部可見卡，只對有責任者加 responsibility。亦可搭配 mine、exception，不改原篩選及順序。 |
+| `filter=requires_me&include=responsibility&search=AD-1` | 與搜尋取交集，每卡必有責任。 |
+
+include 為單一 query 參數，採 form、explode=false，項目以逗號分隔。W2 只收 responsibility，空項、未知項、重複項或重複參數回 400。W4 可擴充為 `include=responsibility,health`，本批不送 health。缺少擴充能力時不可退回 mine 充當嚴格範圍。強 ETag 須反映本人、授權及所選投影，回應 no-store。
+
+### B 的判定與排序
+
+1. 每次先驗主體、組織、工作區及 developer／reviewer／viewer，再驗原單來源、各必要庫與最新造訪。管理權不授予讀卡權。失權者連搜尋命中、計數及相依提示都不可見。以同一快照批次判定全部和子集，每個 (workspaceId, current.workItemId, current.visit.visitId) 一卡，欄 count 等於篩後卡數。保留流程順序、空欄與舊欄規則。
+2. 只取綁本次造訪、輸入與控制版本有效、現在有權回答的 pending 決策。核准只依必投規則列 required_vote。其他決策明確指定本人列 direct，已生效且明確轉給本人的升級列 escalated，單純提醒不算。排除已投、待查、停止未明、已解決、過期失效、共用候選及資格證據不足者。原單補件、未綁卡待辦及既有決策佇列沿用原入口。
+3. 必投須本人有資格且輪到本人，計入有效票後存在能達標的合法投票組合，且所有達標組合都需要本人。依政策重驗現存資格、禁止自審、獨立審查與票序，人工審查另需 reviewer。指定一人只列該人，兩人任一皆不列，全取列兩位未投者，依序只列下一人。三取二已有一票且另外兩人皆可補足時，兩人都不列。資格撤回使原輪失效時不得縮小分母重算。
+4. 以相異 decisionId 計 decisionCount，已知 waitingSince 最早者為首要目標，未知排後，同時或皆未知按 decisionId 升冪。決策優先於受派，AI 求助也須有明確決策。沒有本人決策才列直接受派本人且能推進的人工回覆 reply、執行 execute 或審查 review。回覆及執行重驗 developer，排除僅可接手、相依未滿、AI 執行、暫停、停止待查、完成與通知。
+5. waitingSince 為該責任本次開始可處理的瞬間。指派、升級、輪到投票或解除阻擋才生效時，取該次生效事件。無可靠來源時同交易補記新事件，舊資料時間不明必回 null，不拿 updatedAt、決策開立時間或節點 enteredAt 代替。重新造訪不沿用舊責任。
+6. requires_me 每欄與跨欄平鋪共用排序。P0／critical、P1／high、P2／normal（其他值同級）、P3／low 依序，同級按 waitingSince 時刻升冪，未知最後，再按 workspaceId、workItemId 字典升冪。P0 未知仍先於 P1 已知。節點停留另用 current.visit.enteredAt。
+
+### F 的入口與重驗
+
+看板和清單共用 BoardCard。首次進入等我處理的清單預設平鋪，合併各欄後依上列排序。無責任省略整個欄位，不從 assignee、候選、通知或 allowedActions 推估。例，同卡兩筆必投只計一卡，首筆如下。
+
+```json
+{"kind":"required_vote","waitingSince":"2026-12-27T01:00:00Z","target":"decision","decisionId":"01900000-0000-7000-8000-000000000081","decisionCount":2}
+```
+
+target=decision 用同區 readDecision(decisionId) 取問題與下一步，核對 summary.ref、binding、目前造訪與可用操作。單卡詳情從 readWorkItem 的 detail.pendingDecisions 列全部可見待決，可能含共用候選。target=work_item 則以同卡 current.workItemId 讀 readWorkItem，例如 `{"kind":"execute","waitingSince":null,"target":"work_item","decisionCount":0}`。時間未知顯示「未知」。
+
+操作前重新驗權並使用對應資源的強 ETag 和冪等鍵。看板不能授權寫入。處理後重讀重算數量與首要目標，結果不明先對帳。切區、失權或版本過期清除舊內容並丟棄晚到回應。[合成正反例](examples.cjs)只驗參數與回應形狀。實際授權、搜尋、去重、時間及排序由 B、F 與獨立 QA 驗證。
+
 ## S9-01 通知與營運報表
 
 基準 `6e02279`。依[產品 Q68、Q69](../../docs/requirements/ai-sdlc.md)、[視覺 V28](../../docs/requirements/ai-sdlc-visual.md)及[D12](../../docs/tracking/tasks/ai-sdlc.md)。[新增三項操作](sdlc-new.tsv)均已在本機掛載。相對路徑以 `/api/v1/workspaces/{workspaceId}` 為根。限本機合成資料，禁止正式外送。
@@ -263,7 +301,7 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 - `createTicket`、`createPublicTicket` 正式受理時鎖定工作區發布版，依入口建立首卡。修錯預設初判，完整開發從訪談開始，純人工不需要模型或供應商。來源、工作區及分析政策只能限制 AI。歷史 `importSource` 使用 `ticket.imported`，不自動建卡、分析或派工。
 - 外部 `SourceEvent` 僅提示重讀。先驗綁定與來源權限，再依組織、工作區、綁定及 eventId 去重。同事件異內容回 409。不同事件或不同操作鍵指向同綁定與 externalId 時沿用同一原單，不重建首卡。舊事件不得倒寫新修訂，重讀失敗不另建副本。
 - `listTickets` 一單一列。內部 `readTicket` 有流程讀權時一併回傳 workflowVersionId、workItems、delivery。從 current.workItemId 進入 `readWorkItem`，用 ticket.ticketId 回到原單。delivery 分別追蹤必要開發、指定交付、驗證及驗收。單卡 completed 只表示該卡完成，正式結案看 sourceState。
-- `readBoard` 依流程排序，欄首用 name、processor、processorName 和 count。先驗權，再把 filter（all、mine 待我處理、exception 異常）與 search（代號、標題、處理者）取交集。各欄只計符合條件的卡片。桌面保留空欄，手機篩選時可略過。精簡、摘要與預設按需展開共用 WorkItemCard。顯示一個 state 並保留 warnings。展開時讀單卡，依權限查看相依、下一步、成果、決策、執行證據及 Context。未授權內容省略，切區或失權即清空。
+- `readBoard` 依流程排序，欄首用 name、processor、processorName 和 count。先驗權，再把 filter（all、mine 可操作、exception 異常）與 search（代號、標題、處理者）取交集。各欄只計符合條件的卡片。桌面保留空欄，手機篩選時可略過。精簡、摘要與預設按需展開共用 WorkItemCard。顯示一個 state 並保留 warnings。展開時讀單卡，依權限查看相依、下一步、成果、決策、執行證據及 Context。未授權內容省略，切區或失權即清空。
 
 ### 人工操作順序
 

@@ -42,10 +42,11 @@ const click = async (ui, text) => { await ui.click(text); await settle() }
 
 test('D02 看板交集篩選與角色限制，跨工作區、錯欄或失效計數拒讀', async () => {
   const ctx = context(async path => {
-    assert.equal(path, '/board?filter=mine&search=A%2BB')
+    assert.equal(path, '/board?filter=mine&include=responsibility&search=A%2BB')
     return { data: board }
   })
   assert.equal(await readBoard(ctx, 'mine', ' A+B ', signal), board)
+  await assert.rejects(readBoard(context(async () => ({ data: board })), 'requires_me', '', signal), { status: 412 })
   for (const bad of [{ workspaceId: uuid() }, { columns: [{ ...lane, count: 4 }] },
     { columns: [{ ...lane, nodeId: 'else' }] }, { columns: [lane, lane] }])
     await assert.rejects(readBoard(context(async () => ({ data: { ...board, ...bad } })), 'all', '', signal), { status: 403 })

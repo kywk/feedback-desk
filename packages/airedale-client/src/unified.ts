@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 72cf66cc021f36a013bb1d905996b25749aa032275e9258b10a376dfed23ff62
+// SHA-256: 511d1568c4b6de9a88a0db29a4f81c22b3ebae51e6b3c04b6a03c8e039642a07
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -2397,7 +2397,12 @@ export interface paths {
         };
         /**
          * 讀取授權看板
-         * @description 逐單重驗來源後才篩選及計數。mine 為待本人處理，exception 為異常或警告。search 比對代號、標題與處理者，與 filter 取交集。按流程順序回傳，保留空欄。相同節點及處理者類型可共欄，舊欄保留至清空。控制節點不占欄。
+         * @description 每次先驗有效人員、組織、工作區、來源、逐庫可見性及最新造訪，再與 search（代號、標題、處理者）取交集、計數。
+         *     mine 仍指 allowedActions 非空，exception 為失敗或警告。requires_me 只取本人現在有責任的卡，不依操作清單推算。
+         *     include=responsibility 才附本人責任，與 filter 獨立。無責任省略。每區每工作項目目前造訪一件，處理後重算。
+         *     保留流程欄序及空欄，同節點同處理者類型可共欄，舊欄保留至清空，控制節點不占欄。
+         *     requires_me 欄內及平鋪依 P0/critical、P1/high、P2/normal（含其他）、P3/low，
+         *     再按 waitingSince 由早到晚（未知最後）、workspaceId、workItemId 升冪。其餘篩選維持原序。
          */
         get: operations["readBoard"];
         put?: never;
@@ -3610,7 +3615,8 @@ export interface components {
                 evidenceIds?: components["schemas"]["SdlcIds"];
             }[];
         };
-        WorkItem: {
+        WorkItem: components["schemas"]["WorkItemFields"];
+        WorkItemFields: {
             workspaceId: components["schemas"]["SdlcId"];
             ticket: components["schemas"]["TicketWorkflow"];
             current: components["schemas"]["WorkItemVersion"];
@@ -3643,6 +3649,45 @@ export interface components {
         WorkItemCard: components["schemas"]["WorkItem"] & {
             detail?: never;
         };
+        /**
+         * @description 限目前可回答且綁本次造訪的有效決策。指定本人、已生效指定本人升級或必投優先於人工直接受派。
+         *     必投須含本人仍可能達標，排除本人即不可能。重驗獨立性、自審限制、有效票、順序與現有資格。
+         *     共用候選、已投、失效、待查、缺資格證據皆排除。多筆按本人責任生效時間升冪（未知最後），再按 decisionId 升冪取第一筆。
+         *     無決策才取直接受派且能推進的人工回覆、執行或審查。僅可接手、通知或等待相依不算。
+         */
+        BoardResponsibility: {
+            /** @enum {string} */
+            kind: "direct" | "escalated" | "required_vote";
+            waitingSince: components["schemas"]["ResponsibilityStart"];
+            /**
+             * @description 以 decisionId 重讀 readDecision
+             * @constant
+             */
+            target: "decision";
+            decisionId: components["schemas"]["SdlcId"];
+            /** @description 本卡仍需本人回答的相異決策數 */
+            decisionCount: number;
+        } | {
+            /** @enum {string} */
+            kind: "reply" | "execute" | "review";
+            waitingSince: components["schemas"]["ResponsibilityStart"];
+            /**
+             * @description 以同卡 current.workItemId 重讀 readWorkItem 並核對 visitId
+             * @constant
+             */
+            target: "work_item";
+            /** @constant */
+            decisionCount: 0;
+        };
+        /**
+         * Format: date-time
+         * @description 本次個人責任實際生效時間。無可靠時間證據必回 null，禁止用 updatedAt 或 enteredAt 推估。
+         */
+        ResponsibilityStart: string | null;
+        BoardCard: {
+            detail?: never;
+            responsibility?: components["schemas"]["BoardResponsibility"];
+        } & (components["schemas"]["WorkItemFields"] & unknown);
         WorkItemBoard: {
             workspaceId: components["schemas"]["SdlcId"];
             activeVersionId: components["schemas"]["SdlcId"];
@@ -3656,7 +3701,7 @@ export interface components {
                 legacy: boolean;
                 versionIds: components["schemas"]["SdlcId"][];
                 count: number;
-                cards: components["schemas"]["WorkItemCard"][];
+                cards: components["schemas"]["BoardCard"][];
             }[];
         };
         /** @description 僅供內部 outbox 使用，依 eventId 去重，不含工單內容或憑證。 */
@@ -15129,7 +15174,9 @@ export interface operations {
     readBoard: {
         parameters: {
             query?: {
-                filter?: "all" | "mine" | "exception";
+                filter?: "all" | "mine" | "exception" | "requires_me";
+                /** @description 單一逗號分隔清單，空值、未知值、重複項或重複參數回 400。 */
+                include?: "responsibility"[];
                 search?: string;
             };
             header?: never;

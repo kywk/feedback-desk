@@ -1,4 +1,6 @@
 .work, .work-evidence { overflow-wrap: anywhere }
+.work-duty { margin-top: 8px }
+.work-duty button { max-width: 100%; height: auto; white-space: normal }
 .work-actions { margin-block: 12px 4px }
 .work :is(input, textarea, select, fieldset), .work-evidence :is(input, textarea, select, fieldset) {
   min-width: 0;

@@ -15,11 +15,15 @@ func (q *request) projectDelivery(m object) {
 	m["workItems"] = cards
 	actions, _ := m["allowedActions"].([]string)
 	native := m["sourceKind"] == "builtin"
-	if q.editor() && !s.blocked && m["sourceState"] != "closed" && m["status"] != "waiting" && s.flow.node(s.flow.EntryNodeID).human() && (native || q.external.canTakeover()) {
+	entry := s.flow.Node(s.flow.EntryNodeID)
+	if entry.Processor.Type == "ai" && s.manual() {
+		entry = s.flow.Node(entry.Processor.ManualNodeID)
+	}
+	if q.editor() && !s.blocked && m["sourceState"] != "closed" && m["status"] != "waiting" && entry.Human() && slices.Contains(q.roles, entry.Processor.Role) && q.eligibleStage(entry) && (native || q.external.canTakeover()) {
 		actions = append(actions, "create_work_item")
 	}
 	ready := s.ready()
-	manual := s.flow.node(s.flow.EntryNodeID).human()
+	manual := s.manual()
 	if s.engineering || s.blocked || manual && (!ready || len(cards) != len(s.cards)) || !manual && len(s.cards) != 1 {
 		actions = slices.DeleteFunc(actions, func(a string) bool { return a == "request_confirmation" })
 	}

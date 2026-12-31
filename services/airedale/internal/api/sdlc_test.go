@@ -10,6 +10,7 @@ import (
 	"slices"
 	"testing"
 
+	"airedale/internal/flow"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -22,32 +23,23 @@ func TestSDLCManualFlow(t *testing.T) {
 	if err := json.Unmarshal([]byte(manualWorkflow), &f); err != nil {
 		t.Fatal(err)
 	}
-	visits := map[string]int{"work": 1}
-	if got := f.steps(f.EntryNodeID, visits); len(got) != 1 || got[0]["event"] != "complete" || got[0]["targetNodeId"] != "end" {
+	x := flow.Facts{Submitted: true}
+	if got := f.Select("work", "complete", x); len(got) != 1 || got[0].To != "end" {
 		t.Fatal(got)
 	}
-	blocked := func() {
-		t.Helper()
-		if len(f.steps("work", visits)) != 0 {
-			t.Fatal("unsafe transition")
-		}
-	}
 	*f.Nodes[0].Processor.ApprovalRequired = true
-	blocked()
-	*f.Nodes[0].Processor.ApprovalRequired = false
-	f.Nodes[0].Outputs = []string{"evidence"}
-	blocked()
-	f.Nodes[0].Outputs = nil
-	f.Edges[0].Event = "skip"
-	blocked()
-	f.Edges[0].Event = "return"
-	f.Edges[0].To = "work"
-	f.Edges[0].MaxVisits = 2
-	if len(f.steps("work", visits)) != 1 {
-		t.Fatal("bounded return")
+	if f.Nodes[0].Complete(x) || len(f.Select("work", "complete", x)) > 0 {
+		t.Fatal("approval bypass")
 	}
-	visits["work"] = 2
-	blocked()
+	*f.Nodes[0].Processor.ApprovalRequired = false
+	f.Nodes[0].Outputs = []flow.Output{{Key: "evidence", Required: true}}
+	if f.Nodes[0].Complete(x) {
+		t.Fatal("missing evidence")
+	}
+	f.Edges[0].Event = "skip"
+	if len(f.Select("work", "skip", x)) > 0 {
+		t.Fatal("unprivileged skip")
+	}
 }
 
 type sdlcFixture struct {

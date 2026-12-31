@@ -6,78 +6,12 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"airedale/internal/flow"
 )
 
-type manualFlow struct {
-	EntryNodeID string
-	Nodes       []manualStage
-	Edges       []struct {
-		From, To, Event string
-		Condition       any
-		MaxVisits       int
-	}
-}
-type manualStage struct {
-	NodeID, Kind, Name string
-	Processor          struct {
-		Type, Role       string
-		Roles            []string
-		ApprovalRequired *bool
-	}
-	Completion              any
-	Outputs, RuleVersionIDs []string
-}
-
-func (f manualFlow) node(key string) manualStage {
-	for _, n := range f.Nodes {
-		if n.NodeID == key {
-			return n
-		}
-	}
-	return manualStage{}
-}
-func (n manualStage) human() bool {
-	return n.Kind == "stage" && n.Processor.Type == "human" && n.Processor.Role == "developer" && n.Processor.ApprovalRequired != nil
-}
-
-// Approval, skip grants and arbitrary conditions require a workflow evaluator.
-// Only expose unambiguous manual edges whose prerequisites we can prove.
-func (f manualFlow) steps(from string, visits map[string]int) []object {
-	steps := []object{}
-	n := f.node(from)
-	if !n.human() || *n.Processor.ApprovalRequired || n.Completion != nil || len(n.Outputs)+len(n.RuleVersionIDs) > 0 {
-		return steps
-	}
-	count := map[string]int{}
-	for _, e := range f.Edges {
-		if e.From == from {
-			count[e.Event]++
-		}
-	}
-	for _, e := range f.Edges {
-		if e.From != from || count[e.Event] != 1 || e.Condition != nil {
-			continue
-		}
-		target := f.node(e.To)
-		if !target.human() && target.Kind != "end" {
-			continue
-		}
-		if e.MaxVisits > 0 && visits[e.To] >= e.MaxVisits {
-			continue
-		}
-		switch e.Event {
-		case "complete":
-		case "return":
-			if !target.human() || e.MaxVisits < 1 || visits[e.To] == 0 {
-				continue
-			}
-		default:
-			continue
-		}
-		steps = append(steps, object{"event": e.Event, "targetNodeId": e.To})
-	}
-	return steps
-}
+type manualFlow = flow.Definition
+type manualStage = flow.Node
 
 var sdlcRevision = regexp.MustCompile(`^i[1-9][0-9]*$`)
 var sdlcNode = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,63}$`)

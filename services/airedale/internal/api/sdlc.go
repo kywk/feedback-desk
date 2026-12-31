@@ -16,7 +16,7 @@ func registerSDLC(add routes) {
 }
 
 type itemTicket struct {
-	id, key, priority       string
+	id, key, priority, ref  string
 	version                 object
 	flow                    manualFlow
 	writable, overdue, help bool
@@ -62,7 +62,7 @@ func (q *request) loadItemTicket(tid string) itemTicket {
 	}
 	check(q.row(`SELECT jsonb_build_object('ticketId',t.id,'workflowVersionId',v.id,
  'sourceRevision',t.source_revision,'inputRevision',t.input_revision,'controlVersion',t.control_version,'round',t.round),
- v.definition,t.display_key,coalesce(nullif(r.priority,''),'normal'),
+ v.definition,t.source_ref_id,t.display_key,coalesce(nullif(r.priority,''),'normal'),
  coalesce(t.due_at<now(),false),t.control='awaiting_human',
  NOT t.write_blocked AND t.control='active' AND t.progress<>'waiting_confirmation' AND
  CASE WHEN s.kind='native' THEN r.completed_at IS NULL AND r.confirmation_started_at IS NULL AND r.status IN ('open','in_progress','reopened','waiting') AND r.revision::text=t.source_revision
@@ -70,7 +70,7 @@ func (q *request) loadItemTicket(tid string) itemTicket {
  FROM tickets t JOIN workflow_versions v ON v.id=t.workflow_version_id
  JOIN source_refs s ON s.id=t.source_ref_id JOIN source_bindings b ON b.id=s.binding_id AND b.enabled LEFT JOIN reports r ON r.id=s.report_id
  WHERE t.id=$1 AND s.binding_id=$2 AND (s.kind='native')=$3 AND ((s.kind='native' AND r.id=t.id AND r.deleted_at IS NULL)
- OR (s.kind<>'native' AND NOT s.external_deleted))`+lock, t.id, q.binding, q.external == nil).Scan(&t.version, &t.flow, &t.key, &t.priority, &t.overdue, &t.help, &t.writable))
+ OR (s.kind<>'native' AND NOT s.external_deleted))`+lock, t.id, q.binding, q.external == nil).Scan(&t.version, &t.flow, &t.ref, &t.key, &t.priority, &t.overdue, &t.help, &t.writable))
 	if q.external != nil {
 		t.writable = t.writable && !q.external.issue.Closed && q.external.issue.Revision == t.version["sourceRevision"]
 	}
@@ -149,6 +149,16 @@ func (q *request) projectItem(t itemTicket, item string, full bool) object {
 	if full && (q.editor() || q.humanReviewer()) {
 		detail := q.itemHistory(item)
 		q.projectHistory(t, view, detail)
+		// Membership can outlive repository grants or a workflow transfer.
+		for _, raw := range asList(detail["joins"]) {
+			ids := stringList(raw.(object)["memberIds"])
+			q.itemRepositories(collect[string](q, "SELECT DISTINCT repository_id FROM item_repositories WHERE work_item_id=ANY($1::uuid[]) ORDER BY repository_id", ids))
+		}
+		for k := range detail {
+			if len(k) > 0 && k[0] == '_' {
+				delete(detail, k)
+			}
+		}
 		detail["requirements"] = view["title"]
 		detail["acceptanceCriteria"] = "核對本輪成果與驗證紀錄，交由原單驗收"
 		view["detail"] = detail
@@ -177,9 +187,11 @@ func (q *request) itemReceipt(action, target string) {
 	q.etag = ""
 }
 
-func (q *request) enterItem(t itemTicket, item, visit, node string) {
-	q.exec(`INSERT INTO stage_visits(organization_id,workspace_id,id,work_item_id,workflow_version_id,node_id,sequence)
- SELECT $1,$2,$3,$4,$5,$6,coalesce(max(sequence),0)+1 FROM stage_visits WHERE work_item_id=$4 AND node_id=$6`, q.org, q.ws, visit, item, t.version["workflowVersionId"], node)
+func (q *request) enterItem(t itemTicket, item, visit, node string) time.Time {
+	var entered time.Time
+	check(q.row(`INSERT INTO stage_visits(organization_id,workspace_id,id,work_item_id,workflow_version_id,node_id,sequence)
+ SELECT $1,$2,$3,$4,$5,$6,coalesce(max(sequence),0)+1 FROM stage_visits WHERE work_item_id=$4 AND node_id=$6 RETURNING entered_at`, q.org, q.ws, visit, item, t.version["workflowVersionId"], node).Scan(&entered))
+	return entered
 }
 
 func createWorkItem(q *request) {
@@ -202,8 +214,9 @@ func createWorkItem(q *request) {
 	}
 	q.precondition()
 	require(hash(m["ticket"]) == hash(t.version), 412)
-	node := t.flow.EntryNodeID
-	require(t.writable && t.flow.node(node).human(), 409)
+	entry := q.destination(t, t.flow.Node(t.flow.EntryNodeID))
+	node := entry.NodeID
+	require(t.writable && entry.Human() && slices.Contains(q.roles, entry.Processor.Role), 409)
 	item, visit := id(), id()
 	state, reason := "waiting_human", "等待人工處理"
 	if !ready {
@@ -239,20 +252,26 @@ func transitionWorkItem(q *request) {
 	require(hash(q.input["ticket"], q.input["expected"]) == hash(t.version, view["current"]), 412)
 	step := q.input["transition"].(object)
 	require(slices.ContainsFunc(view["nextSteps"].([]object), func(s object) bool { return s["event"] == step["event"] && s["targetNodeId"] == step["targetNodeId"] }), 409)
-	if step["event"] == "return" {
-		detail := q.itemHistory(item)
-		recordDecision(detail, view["current"].(object), "return", q.input["reason"].(string))
-		invalidateResults(detail)
+	detail := q.itemHistory(item)
+	q.projectHistory(t, view, detail)
+	x, _, ready := q.itemFacts(t, view, detail)
+	detail = q.itemHistory(item)
+	require(ready, 409)
+	event := step["event"].(string)
+	key := step["targetNodeId"].(string)
+	current := view["current"].(object)
+	if event == "return" || event == "skip" {
+		if event == "return" {
+			from := current["visit"].(object)["nodeId"].(string)
+			edge := t.flow.Select(from, event, x)[0]
+			require(q.returnTarget(t, item, edge, detail, x, true) == key, 409)
+			q.invalidateReferences(t, item, returnSeeds(detail, edge.To))
+			q.fenceDependants(item)
+		}
+		recordDecision(detail, current, event, q.input["reason"].(string))
 		q.saveDetail(item, detail)
 	}
-	node := step["targetNodeId"].(string)
-	state, reason := "waiting_human", "等待人工處理"
-	if t.flow.node(node).Kind == "end" {
-		state, reason = "completed", ""
-	}
-	visit := id()
-	q.exec(`UPDATE work_items SET current_visit_id=$2,control_version=control_version+1,state=$3,waiting_reason=nullif($4,'') WHERE id=$1`, item, visit, state, reason)
-	q.enterItem(t, item, visit, node)
+	q.advance(t, item, t.flow.Resolve(key, x), x)
 	q.finishItem(t, item, "work_item.transitioned", nil)
 }
 

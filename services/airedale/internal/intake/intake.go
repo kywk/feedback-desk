@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"airedale/internal/flow"
 	"airedale/internal/platform"
 	"github.com/jackc/pgx/v5"
 )
@@ -79,16 +80,31 @@ type Ticket struct {
 // Create pins the publication before inserting the ticket. Later publications
 // never change the node or version of an existing item.
 func Create(ctx context.Context, tx pgx.Tx, org, ws string, t Ticket) error {
-	var version, node, processor string
-	err := tx.QueryRow(ctx, `SELECT v.id,n->>'nodeId',n#>>'{processor,type}'
+	var version string
+	var definition flow.Definition
+	err := tx.QueryRow(ctx, `SELECT v.id,v.definition
  FROM workflows w JOIN workflow_versions v
  ON (v.organization_id,v.workspace_id,v.workflow_id,v.id)=(w.organization_id,w.workspace_id,w.id,w.active_version_id)
  CROSS JOIN LATERAL jsonb_array_elements(v.definition->'nodes') n
  WHERE (w.organization_id,w.workspace_id)=($1,$2) AND n->>'nodeId'=v.definition->>'entryNodeId'
- AND n->>'kind'='stage' FOR SHARE OF w`, org, ws).Scan(&version, &node, &processor)
+ AND n->>'kind'='stage' FOR SHARE OF w`, org, ws).Scan(&version, &definition)
 	if err != nil {
 		return err
 	}
+	entry := definition.Node(definition.EntryNodeID)
+	if !t.History && entry.Processor.Type == "ai" {
+		enabled, err := flow.AIEnabled(ctx, tx, org, ws, t.SourceRef)
+		if err != nil {
+			return err
+		}
+		if !enabled {
+			entry = definition.Node(entry.Processor.ManualNodeID)
+			if !entry.Human() {
+				return fmt.Errorf("missing manual entry")
+			}
+		}
+	}
+	node, processor := entry.NodeID, entry.Processor.Type
 	progress, state, reason := "received", "waiting_human", "等待人工處理"
 	if t.External {
 		progress = "manual"
@@ -114,10 +130,17 @@ func Create(ctx context.Context, tx pgx.Tx, org, ws string, t Ticket) error {
 	if priority == "" {
 		priority = "P2"
 	}
+	eligible, err := flow.Eligible(ctx, tx, org, ws, entry)
+	if err != nil {
+		return err
+	}
+	if !eligible && !t.Closed {
+		state, reason = "paused", "階段資格已失效"
+	}
 	_, err = tx.Exec(ctx, `INSERT INTO work_items(organization_id,workspace_id,id,ticket_id,workflow_version_id,current_visit_id,
  display_key,title,priority,processor,state,waiting_reason,write_blocked)
  VALUES($1,$2,$3,$4,$5,$6,$7,left($8,300),$9,$10,$11,nullif($12,''),$13)`,
-		org, ws, item, t.ID, version, visit, t.DisplayKey+"-1", title, priority, processor, state, reason, t.Closed)
+		org, ws, item, t.ID, version, visit, t.DisplayKey+"-1", title, priority, processor, state, reason, t.Closed || !eligible)
 	if err != nil {
 		return err
 	}
@@ -127,8 +150,14 @@ func Create(ctx context.Context, tx pgx.Tx, org, ws string, t Ticket) error {
 	if err != nil {
 		return err
 	}
-	return record(ctx, tx, org, ws, t.Receipt, item, "createWorkItem", "work_item.created", map[string]any{
-		"ticket": map[string]any{"ticketId": t.ID, "workflowVersionId": version, "sourceRevision": t.Revision, "inputRevision": "i1", "controlVersion": 1, "round": 1},
+	return RecordItem(ctx, tx, org, ws, t.Receipt, item, map[string]any{"ticketId": t.ID, "workflowVersionId": version, "sourceRevision": t.Revision, "inputRevision": "i1", "controlVersion": 1, "round": 1}, visit, node, entered)
+}
+
+// RecordItem includes each fork child in the initiating operation's audit
+// trail and outbox, just like the initial card.
+func RecordItem(ctx context.Context, tx pgx.Tx, org, ws, receipt, item string, ticket map[string]any, visit, node string, entered time.Time) error {
+	return record(ctx, tx, org, ws, receipt, item, "createWorkItem", "work_item.created", map[string]any{
+		"ticket": ticket,
 		"current": map[string]any{"workItemId": item, "inputRevision": "i1", "controlVersion": 1,
 			"visit": map[string]any{"visitId": visit, "nodeId": node, "sequence": 1, "enteredAt": entered.UTC()}},
 	})

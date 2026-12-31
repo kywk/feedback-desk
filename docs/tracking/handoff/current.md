@@ -1,14 +1,12 @@
 # Airedale 開發交接
 
-## AI SDLC 下一步從 S1-01 開工
+## AI SDLC 進行中，首張未完成卡 S1-01
 
-2026-12-31，`feature/ai-sdlc`。S0 已完成需求、視覺與技術訪談。使用者同意所有必要的 breaking changes。S1～S9 尚未實作。先做下列任務，無須重跑訪談或等待舊版發行。
+2026-12-31，從 `feature/ai-sdlc` 的 S0 提交 `d7feba9` 開出 `feature/sdlc-waves`，目前在 `wave/s1` 整合。使用者已授權本機分批提交與合併。各波獨立驗收後併入整合分支，S9 完整驗收後才回到 `feature/ai-sdlc`。不動 `main`、`ui/bilingual` 與既有資料庫，不推送、部署或外送。
 
-1. 在 `~/workspace/worktrees/airedale/ai-sdlc` 核對 `pwd -P`、`git branch --show-current`、`git status -sb`、`git rev-parse HEAD` 與 `git worktree list`。從本分支最新狀態繼續，勿切換其他工作樹的分支。`5c21903` 是設計前基準。主線與 `ui/bilingual` 有其他人負責，整合前先核對差異。
-2. 依 [AGENTS.md](../../../AGENTS.md) 讀個人規則、[重建規格](../../../SPECS.md)、[詞彙](../../../GLOSSARY.md)、[需求](../../requirements/ai-sdlc.md)、[視覺](../../requirements/ai-sdlc-visual.md)、[架構](../../architecture/ai-sdlc.md)、[流程圖](../../workflows/ai-sdlc.md)、[ADR 索引與樣稿紀錄](../devlog/ai-sdlc.md)及[分工與驗收](../tasks/ai-sdlc.md)。本機六輪互動樣稿入口為 `~/workspace/tests/airedale/sdlc-design-review/index.html`，正式規格均已入庫，樣稿僅供對照。
-3. **S1-01** 讀[唯一契約](../../../contracts/unified/README.md)。以 `openapi.yaml` 的 paths 與 `inventory.cjs` 核對基準 170 個操作（主服務 158、中繼 7、維運 5），另列外送 `notifyTicketStatus`。在契約目錄新增 S 系列對照表，逐項記錄 operationId、沿用／修改／取代／移除、替代項、使用端、波次與測試。新操作另列。保留 U 系列歷史對照。
-4. 先改 `contracts/unified/openapi.yaml`，定義工作區流程版本、工單、工作項目、造訪、移轉與看板投影。逐一列出權限、輸入版本、冪等鍵、強 ETag、收據、事件與錯誤。在 `examples.cjs` 及 `verify.cjs` 等契約檢查納入成功、錯區、失權、重播、同鍵異內容及過期版本。未掛載的操作不得標示 local。按[驗證規則](../../../.agent-rules/verification.md)準備隔離工具鏈，跑 `make generate`、`make test-contracts`、`make check-generated`，核對產生碼及使用端差異。禁止手改產生碼。
-5. S1-01 完成後依相依表推進 S1-02～04，S1-QA 通過再做 S2。每次交接更新此節首個未完成編號、實際改動、驗證命令及結果、待驗與阻礙，同步到分波 devlog。保留單一 V1，只用隔離空庫與合成資料。此批授權限 S0 文件提交，未授權後續提交、推送、部署或外送。
+- 依 [任務與驗收](../tasks/ai-sdlc.md) 和 [分波紀錄](../devlog/ai-sdlc.md) 接續。S1-01 先核對 [唯一契約](../../../contracts/unified/README.md) 的 170 項操作與獨立外送，再完成流程、工單、卡片、造訪、移轉和看板契約。新增操作未掛載時須標為 `planned`。
+- 待跑 `make generate`、`make test-contracts`、`make check-generated`。型別定案後並行 S1-02 與 S1-04。S1-03 等資料庫驗收，S1-QA 固定同一 SHA 驗 E01、D01 及 D02 授權與交易部分。
+- 開工先核對 `pwd -P`、`git status -sb`、`git rev-parse HEAD`、`git worktree list` 與 Herdr 子終端。遵循 [AGENTS.md](../../../AGENTS.md)、[重建規格](../../../SPECS.md) 與[驗證規則](../../../.agent-rules/verification.md)。只用隔離空庫與合成資料。六輪樣稿入口在 ~/workspace/tests/airedale/sdlc-design-review/index.html。
 
 ## U 系列基準與發行現況
 

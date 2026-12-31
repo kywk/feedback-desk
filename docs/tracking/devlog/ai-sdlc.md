@@ -7,3 +7,15 @@
 - 模擬：六輪互動樣稿以合成資料演示，瀏覽器操作不會建立 Git、代理或部署任務。預覽使用當地 DogStack 資源，未改共用元件。
 - 本機：分輪以 Chromium 進行不同寬度、語系、主題與樣稿操作檢查。既有 U0 文件檢查只涵蓋整併版，S0 以 `python3 -B scripts/verify-s0.py` 核對決策、波次、任務依賴及文件連結。樣稿保留於 ~/workspace/tests/airedale/ 的 sdlc-visual-01 至 06，各有 KEEP.md。
 - 待驗：新 API、資料庫、Worker、正式 Web、跨產品回歸與外部服務均待驗。既有 U 系列交付限制仍依[目前交接](../handoff/current.md)。
+
+## S1 契約與隔離
+
+2026-12-31，S1-01 依賴 S0，起點 `d7feba96fd2d3f4650ca362ec9cc5404a14ffd41`。工作樹均在 ~/workspace/worktrees/airedale/。主代理在 ai-sdlc 的 `wave/s1` 維護交接、契約說明與整合，通過後快轉 `feature/sdlc-waves`。
+
+| Herdr 任務 | 分支 | 責任 |
+| --- | --- | --- |
+| s1-01-map | sdlc/s1-map | 既有與新增操作對照、對照檢查器 |
+| s1-01-api | sdlc/s1-contract | OpenAPI、正反例、契約驗證與產生碼 |
+| s1-preflight | wave/s1 | 隔離工具鏈準備，無版控寫入 |
+
+模擬、本機契約與實站驗收均待驗。未發布 Issue。

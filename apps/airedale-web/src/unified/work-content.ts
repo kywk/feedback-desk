@@ -7,7 +7,7 @@ import { computed, h, reactive, ref } from 'vue'
 import { badge, button, field, mark, select, time } from './controls.ts'
 import { tabList, tabPanel, type Tab } from './layout.ts'
 import { actions, writeCard, type Item, type Snapshot } from './work-data.ts'
-import { id, type Schema } from './api.ts'
+import { ApiError, id, type Schema } from './api.ts'
 import type { PageContext } from './views.ts'
 
 const number = numbers()
@@ -87,7 +87,7 @@ export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal
   const tab = ref('work')
   const allowed = actions(item, ctx.workspace.roles)
   const choice = ref<typeof allowed[number]>()
-  const panel = decisionPanel(ctx, signal, failed, done)
+  const panel = decisionPanel(ctx, signal, failed, done, false, snapshot)
   const help = reactive({ background: '', suggestion: '', impact: '', options: '', waiting: '' })
   const busy = ref(false)
   const form = reactive({ text: '', changes: '', tests: '', evidence: '', step: '' })
@@ -113,6 +113,11 @@ export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal
       await writeCard(ctx, snapshot, body, signal)
       if (!signal.aborted) done()
     } catch (e) { if (!signal.aborted) failed(e) }
+  }
+  async function openDecision(decisionId: string) {
+    const summary = item.detail?.pendingDecisions?.find(d => d.ref.decisionId === decisionId)
+    if (!summary || summary.state !== 'pending') throw new ApiError(412)
+    await panel.open(item.ticket.ticketId, summary)
   }
   function controls() {
     if (claim.active.value) return claim.render()
@@ -169,5 +174,5 @@ export function editor(ctx: PageContext, snapshot: Snapshot, signal: AbortSignal
       ]), controls(),
     ]
   }
-  return { busy: computed(() => busy.value || claim.busy.value || panel.saving.value), controls, content }
+  return { busy: computed(() => busy.value || claim.busy.value || panel.saving.value), controls, content, openDecision }
 }

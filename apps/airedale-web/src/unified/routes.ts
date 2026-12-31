@@ -9,7 +9,7 @@ export type Page = keyof typeof pages
 export const queues = { todo: 'todo', handoffs: 'handover', reviews: 'review' } as const
 export const deskPages = ['reports', 'tickets', ...Object.keys(queues)]
 type BoardFilter = NonNullable<operations['readBoard']['parameters']['query']>['filter']
-const boardFilters: readonly BoardFilter[] = ['all', 'mine', 'exception']
+const boardFilters: readonly BoardFilter[] = ['all', 'requires_me', 'mine', 'exception']
 export type Destination = {
   page: Page
   ticketId?: string

@@ -4,6 +4,7 @@ import type { PageContext } from './views.ts'
 
 export type Item = Schema['WorkItem']
 export type Board = Schema['WorkItemBoard']
+export type BoardCard = Schema['BoardCard']
 export type Snapshot = { item: Item; etag: string }
 type Binding = Schema['TicketWorkflow']
 type Ticket = Schema['TicketDetail']
@@ -72,7 +73,7 @@ export async function readCard(ctx: PageContext, key: string, signal: AbortSigna
 
 export async function readBoard(ctx: PageContext, filter: string, search: string, signal: AbortSignal) {
   signal.throwIfAborted()
-  const query = new URLSearchParams({ filter })
+  const query = new URLSearchParams({ filter, include: 'responsibility' })
   if (search.trim()) query.set('search', search.trim())
   const { data } = await ctx.request<Board>('/board?' + query, { signal })
   signal.throwIfAborted()
@@ -85,6 +86,17 @@ export async function readBoard(ctx: PageContext, filter: string, search: string
       if (seen.has(key) || card.workspaceId !== data.workspaceId || card.processor !== lane.processor ||
         card.current.visit.nodeId !== lane.nodeId || !lane.versionIds.includes(card.ticket.workflowVersionId))
         throw new ApiError(403)
+      const r = card.responsibility
+      if (!r && filter === 'requires_me') throw new ApiError(412)
+      if (r) {
+        if (r.waitingSince !== null && !Number.isFinite(Date.parse(r.waitingSince))) throw new ApiError(412)
+        if (r.target === 'decision') {
+          id(r.decisionId)
+          if (!['direct', 'escalated', 'required_vote'].includes(r.kind) ||
+            !Number.isInteger(r.decisionCount) || r.decisionCount < 1) throw new ApiError(412)
+        } else if (r.target !== 'work_item' || !['reply', 'execute', 'review'].includes(r.kind) ||
+          r.decisionCount !== 0) throw new ApiError(412)
+      }
       seen.add(key)
     }
   }

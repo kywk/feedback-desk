@@ -5,14 +5,14 @@ import { ApiError } from './api.ts'
 import { button, select, time } from './controls.ts'
 import { icon } from './icons.ts'
 import { iconButton, searchDraft, viewSwitch } from './layout.ts'
-import { actions, failure, readBoard, readCard, type Board, type Item } from './work-data.ts'
+import { actions, failure, readBoard, readCard, type Board, type BoardCard, type Item } from './work-data.ts'
 import { groupBoard, type GroupMode } from './work-groups.ts'
 import { alerts, dependencies, editor, evidence, state } from './work-content.ts'
 import type { PageContext } from './views.ts'
 import './work.css'
 
 const densities = ['onDemand', 'compact', 'summary'] as const
-const filters = () => (['all', 'mine', 'exception'] as const).map(key => ({ key, label: copy[key] }))
+const filters = () => (['all', 'requires_me', 'mine', 'exception'] as const).map(key => ({ key, label: copy[key] }))
 const modes = () => (['details', 'panel', 'page'] as const).map(key => ({ key, label: copy[key] }))
 const number = numbers()
 type Entry = { dirty?: boolean; controller: AbortController; item?: Item; edit?: ReturnType<typeof editor> }
@@ -30,9 +30,11 @@ export const WorkBoard = defineComponent({
     const filter = ref(ctx.filter || 'all'), search = searchDraft(), applied = ref('')
     const board = shallowRef<Board>()
     const view = ref<'board' | 'list'>('board')
-    const grouping = ref<GroupMode>('node')
+    const strict = computed(() => filter.value === 'requires_me')
+    const generalGroup = ref<GroupMode>('node'), personalGroup = ref<GroupMode>('flat')
+    const grouping = computed(() => strict.value ? personalGroup.value : generalGroup.value)
     const collapsed = shallowReactive(new Set<string>())
-    const groups = computed(() => board.value ? groupBoard(board.value, grouping.value) : [])
+    const groups = computed(() => board.value ? groupBoard(board.value, grouping.value, strict.value) : [])
     const lanes = computed(() => {
       const index = new Map<string, Lane>()
       for (const lane of board.value?.columns ?? [])
@@ -90,7 +92,7 @@ export const WorkBoard = defineComponent({
       detail.value = undefined
       nextTick(() => trigger?.focus())
     }
-    async function open(key: string, inline = false, card?: Item, target?: string) {
+    async function open(key: string, inline = false, card?: Item, target?: { nodeId: string } | { decisionId: string }) {
       if (ctx.signal.aborted || cycle.signal.aborted) return
       const previous = expanded.get(key)
       if (previous && !canDiscard([previous])) return
@@ -112,8 +114,9 @@ export const WorkBoard = defineComponent({
         const edit = editor(editorContext, snapshot, signal, () => load(() => copy.recorded), e => {
           failed(e)
           if (!(e instanceof ApiError) || e.status >= 500) receiptTicket.value = snapshot.item.ticket.ticketId
-        }, target)
+        }, target && 'nodeId' in target ? target.nodeId : undefined)
         set({ controller, edit, item: snapshot.item })
+        if (target && 'decisionId' in target) await edit.openDecision(target.decisionId)
       } catch (e) { if (!signal.aborted) failed(e) }
     }
     function query(scope = filter.value, reset = false) {
@@ -159,7 +162,7 @@ export const WorkBoard = defineComponent({
         h('div', { class: 'ds-toolbar-end' }, [
           view.value === 'list' && select(copy.group, grouping.value,
             Object.entries(copy.grouping).map(([value, label]) => ({ value, label })),
-            value => { grouping.value = value as GroupMode }),
+            value => { (strict.value ? personalGroup : generalGroup).value = value as GroupMode }),
           select(copy.density, density.value, densities.map(value => ({ value, label: copy[value] })), value => {
             density.value = value
             try { window.localStorage.setItem(pref, value) } catch { /* Only keep this session. */ }
@@ -181,10 +184,23 @@ export const WorkBoard = defineComponent({
     function identity(item: Item) {
       return h('small', { class: 'work-id', title: item.current.workItemId }, item.current.workItemId)
     }
-    function card(item: Item) {
-      const key = item.current.workItemId
+    function responsibility(card: BoardCard) {
+      const r = card.responsibility
+      if (!r) return
+      const since = r.waitingSince
+      return h('div', { class: 'row work-duty' }, [
+        button(copy.duty[r.kind], () => open(card.current.workItemId, false, card,
+          r.target === 'decision' ? r : undefined)),
+        r.target === 'decision' && h('small', copy.decisionCount(r.decisionCount)),
+        since
+          ? h('time', { datetime: since, title: time(since) }, copy.waitDuration(Math.max(0, Math.floor((now.value - Date.parse(since)) / 60_000))))
+          : h('small', copy.unknownWait),
+      ])
+    }
+    function card(source: BoardCard) {
+      const key = source.current.workItemId
       const entry = expanded.get(key)
-      item = entry?.item ?? item
+      const item = entry?.item ?? source
       const movable = actions(item, ctx.workspace.roles).includes('transition') && !entry
       const show = () => open(key, false, item)
       return h('li', { key, class: 'ds-card', draggable: movable, 'data-dragging': drag.value === item || undefined,
@@ -209,7 +225,7 @@ export const WorkBoard = defineComponent({
           h('div', { class: 'ds-card-status' }, [state(item), ...alerts(item)]),
           h('span', item.assignee || copy.unassigned), dwell(item),
         ]),
-        itemActions(item, entry, movable), inlineContent(entry),
+        responsibility(source), itemActions(item, entry, movable), inlineContent(entry),
       ])
     }
     function itemActions(item: Item, entry: Entry | undefined, movable: boolean) {
@@ -217,7 +233,7 @@ export const WorkBoard = defineComponent({
       return h('div', { class: 'row work-actions' }, [
         (density.value === 'onDemand' || !!entry) && h('button', { 'aria-expanded': !!entry,
           onClick: () => open(key, true, item) }, entry ? copy.collapse : copy.expand),
-        movable && button(copy.transition, () => open(key, false, item, item.nextSteps[0].targetNodeId)),
+        movable && button(copy.transition, () => open(key, false, item, { nodeId: item.nextSteps[0].targetNodeId })),
       ])
     }
     function inlineContent(entry?: Entry) {
@@ -229,7 +245,7 @@ export const WorkBoard = defineComponent({
         entry.edit?.controls(), button(copy.ticket, () => editorContext.go('tickets', undefined, item.ticket.ticketId)),
       ])
     }
-    function listRow(card: Item) {
+    function listRow(card: BoardCard) {
       const key = card.current.workItemId
       const column = lanes.value.get(key)!
       const entry = expanded.get(key)
@@ -250,7 +266,7 @@ export const WorkBoard = defineComponent({
         ],
         h('div', { class: 'row' }, [state(item), ...alerts(item)]),
         item.assignee || copy.unassigned,
-        [item.nextStep, waiting && h('small', { class: 'work-wait' }, copy.waiting(waiting))],
+        [item.nextStep, responsibility(card), waiting && h('small', { class: 'work-wait' }, copy.waiting(waiting))],
         dwell(item),
         itemActions(item, entry, !entry && actions(item, ctx.workspace.roles).includes('transition')),
       ]
@@ -293,7 +309,7 @@ export const WorkBoard = defineComponent({
           e.preventDefault()
           drag.value = undefined
           if (e.dataTransfer?.getData('application/x-work-item') === 'move')
-            open(item.current.workItemId, false, item, column.nodeId)
+            open(item.current.workItemId, false, item, { nodeId: column.nodeId })
         } } }, [
         h('header', { class: 'ds-lane-head' }, [
           h('div', { class: 'ds-lane-title' }, [h('h2', column.name), h('span', { class: 'ds-lane-count' }, number(column.count))]),

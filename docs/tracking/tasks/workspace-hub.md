@@ -2,7 +2,7 @@
 
 [Issue #1](https://github.com/kywk/airedale/issues/1) · [規格](../../requirements/workspace-hub.md) · [畫面](../../requirements/workspace-hub-visual.md) · [架構](../../architecture/workspace-hub.md) · [流程](../../workflows/workspace-hub.md) · [RBAC](../../architecture/workspace-rbac.md) · [驗收](../acceptance-w.md)
 
-W0 文件已備。W1 可開工，W2～W6 待前批 QA。基線 b213bd799339e50b90a44b1ae891d40d8c44fd5e。實作從包含本文件的整合 HEAD 開始，每次記錄實際 SHA。Issue 為規格追蹤，以下是本機分工，尚未指派。
+W0 規格完成。W1 實作與 QA 證據已整合至 `feature/workspace-hub`。W2 進入契約階段，W3～W6 各待前批 QA。接手時核對並記錄任務卡的實際基準 SHA。[目前交接](../handoff/current.md)
 
 ## 依賴與交付
 
@@ -26,15 +26,15 @@ W0 文件已備。W1 可開工，W2～W6 待前批 QA。基線 b213bd799339e50b9
 
 ## 工作清單
 
-### W1　先交付單區雙檢視
+### W1　單區雙檢視
 
-- W1-F1 先擴充 work-board.test.cjs。合成同原單雙卡、舊版同名節點、空欄、停止待查、無負責人、失權。斷言顯示及請求數。以 src/unified/work-data.ts 的 readBoard 驗證後結果為唯一來源，提取純分組邏輯。
-- W1-F2 在 work-board.ts 加共用 viewSwitch，保留原篩選及密度偏好。清單共用 state、alerts、詳情、移動選單與重驗，支援四種分組、收合、鍵盤與窄版。切檢視保留搜尋草稿；已有未送出編輯不得靜默消失。更新 work.css、雙語和說明。
-- W1-QA 核對 WA01～02。此批不得改 mine 語意、偽造健康資料、增加主庫欄位或替換原單四欄。
+- **W1-F1（已整合）** 擴充 `work-board.test.cjs`，涵蓋同原單雙卡、舊版同名節點、空欄、停止待查、無負責人與失權，核對顯示及請求數。純分組邏輯使用 `work-data.ts` 的 `readBoard` 驗證結果。
+- **W1-F2（已整合）** `work-board.ts` 提供看板與四種清單檢視，共用篩選、密度偏好、狀態、警示、詳情、移轉選單與重驗。支援收合、鍵盤、窄版與雙語，切換後保有搜尋草稿與未送出編輯。
+- **W1-QA（通過）** WA01、WA02 通過，涵蓋 `mine`、原單四欄、撤權與移轉回歸。[W1 獨立 QA](../devlog/w1.md)
 
 ### W2　本人責任
 
-- W2-C 凍結 requires_me、責任類型、等待起點、目標、未知值及舊客戶端相容例。
+- **W2-C（開發中，`w2/c`）** 凍結 `requires_me`、責任類型、等待起點、目標、未知值及舊客戶端相容例。W2-B、W2-F 待契約凍結。
 - W2-B 整合 sdlc_board.go、sdlc_actions.go、queue.go、decision_policy.go，提供同一責任判定與批次投影。若無可靠時間依架構補事件，不可用 updatedAt 代替。
 - W2-F 看板、清單及決策入口共用責任資料，區分可接手與本人待辦。W2-QA 核對 WA03～04。
 

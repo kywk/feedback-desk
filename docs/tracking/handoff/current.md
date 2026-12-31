@@ -1,13 +1,13 @@
 # Airedale 開發交接
 
-## 下一批從 W1 開工
+## W1 已整合，W2-C 開發中
 
-使用者已核定第二版設計、六批方向及 RBAC 實作規格，正式程式尚未開始。[Issue #1](https://github.com/kywk/airedale/issues/1) 為規格追蹤，ready-for-agent。W0 前基準 b213bd799339e50b90a44b1ae891d40d8c44fd5e。先核對 git status、git rev-parse HEAD 與本文件所在提交，從含 W0 的整合版本開工，勿切回舊基準。
+W1-F1、W1-F2 已整合至 `feature/workspace-hub`，WA01、WA02 通過獨立 QA。受測整合 SHA 為 `e78adc245b686f508e4eb73cb375dde287f464dc`，證據提交 `67bd50ea55662521a21fabef15bf9bc7f67a7c68` 已快轉至整合分支。[W1 獨立 QA](../devlog/w1.md)
 
-1. 讀 [AGENTS.md](../../../AGENTS.md) 及個人規則，再讀 [W 任務卡](../tasks/workspace-hub.md)、[規格](../../requirements/workspace-hub.md)、[圖稿 02、03](../../requirements/workspace-hub-visual.md) 與 [WA01～02](../acceptance-w.md)。介面先讀 DogStack DESIGN、專案 DESIGN、Web SHELL 及重建規格。所有圖稿已入庫，無須本機原型。
-2. 本次領取 W1-F1、W1-F2，從 apps/airedale-web/work-board.test.cjs 與 src/unified/work-board.ts 入手。以 readBoard 已驗證欄位共用看板和可分組清單，保留卡片狀態、詳情與移動。只改工作看板，保留原單四欄與舊 mine。W1 無契約或資料庫異動。
-3. 依[驗證規則](../../../.agent-rules/verification.md)在 ~/workspace/ 隔離副本跑 Web 建置、單元及[瀏覽器回歸](../../../tests/e2e/README.md)。交獨立 W1-QA，記錄基準、實測、待驗、清理及下一張卡。完成本批即交接，未另授權不提交、推送、部署或對外寫入。
-4. 後續依[架構](../../architecture/workspace-hub.md)、[流程圖](../../workflows/workspace-hub.md)及 [RBAC 判定與交易](../../architecture/workspace-rbac.md)實作。W2 起先凍結契約。W3 即須驗跨區隔離，不得等到 W5 才補授權。詳見 [W0 紀錄](../devlog/workspace-hub.md)。
+W1 的 Chromium、WebKit 模擬回歸、本機整合建置與驗證、兩項 PostgreSQL 案例均通過。實站外部身分撤權、來源回寫與實機手機待驗。[W 系列驗收](../acceptance-w.md)
+
+1. W2-C 正在 `w2/c` 開發。W2-B、W2-F 待契約凍結，W2-QA 驗 WA03、WA04。接手前先核對 `git status`、`git rev-parse HEAD` 與任務卡基準。[W 任務卡](../tasks/workspace-hub.md) · [工作台規格](../../requirements/workspace-hub.md)
+2. W3 起驗證跨區隔離。後續依工作台架構、流程和 RBAC 判定與交易實作。[架構](../../architecture/workspace-hub.md) · [流程圖](../../workflows/workspace-hub.md) · [RBAC](../../architecture/workspace-rbac.md)
 
 ## 前一輪維護基準
 

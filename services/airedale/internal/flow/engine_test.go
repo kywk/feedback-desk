@@ -25,11 +25,6 @@ func TestConditionsAndRoutes(t *testing.T) {
 	if f.Resolve("pick", x).Kind != "" {
 		t.Fatal("ambiguous branch")
 	}
-	f.Nodes[0].Kind = "fork"
-	if len(f.Select("pick", "complete", x)) != 2 {
-		t.Fatal("fork lost a path")
-	}
-	f.Nodes[0].Kind = "branch"
 	f.Edges[0].To = "pick"
 	if f.Resolve("pick", Facts{}).Kind != "" {
 		t.Fatal("unbounded branch cycle")
@@ -53,5 +48,39 @@ func TestOutputVerification(t *testing.T) {
 	output.Source = "changes"
 	if output.Present(result, true) {
 		t.Fatal("format mismatch")
+	}
+}
+
+func TestSelectPriorityAndForkOrder(t *testing.T) {
+	f := Definition{Nodes: []Node{{NodeID: "pick", Kind: "branch"}}, Edges: []Edge{
+		{From: "pick", Event: "complete", To: "a", Priority: 9},
+		{From: "pick", Event: "complete", To: "b", Priority: 9},
+		{From: "pick", Event: "complete", To: "best", Priority: 1},
+		{From: "pick", Event: "complete", To: "hidden", Condition: &Condition{Artifact: "absent"}},
+		{From: "pick", Event: "skip", To: "other"},
+		{From: "elsewhere", Event: "complete", To: "other"},
+	}}
+	if got := f.Select("pick", "complete", Facts{}); len(got) != 1 || got[0].To != "best" {
+		t.Fatalf("late winner: %v", got)
+	}
+	f.Nodes[0].Kind = "fork"
+	if got := f.Select("pick", "complete", Facts{}); len(got) != 3 || got[0].To != "best" || got[1].To != "a" || got[2].To != "b" {
+		t.Fatalf("stable fork order: %v", got)
+	}
+	if f.Select("pick", "approve", Facts{}) != nil {
+		t.Fatal("expected nil without matches")
+	}
+}
+
+func BenchmarkSelectBranch(b *testing.B) {
+	f := Definition{Nodes: []Node{{NodeID: "pick", Kind: "branch"}}}
+	for i := int64(64); i > 0; i-- {
+		f.Edges = append(f.Edges, Edge{From: "pick", Event: "complete", Priority: i})
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if got := f.Select("pick", "complete", Facts{}); len(got) != 1 || got[0].Priority != 1 {
+			b.Fatal(got)
+		}
 	}
 }

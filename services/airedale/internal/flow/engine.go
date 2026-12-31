@@ -148,20 +148,43 @@ func (f Definition) Select(from, event string, x Facts) []Edge {
 			}
 		}
 	}
+	if n.Kind != "fork" {
+		return f.singleRoute(from, event, x)
+	}
 	var edges []Edge
-	for _, e := range f.Edges {
-		if e.From == from && e.Event == event && e.Condition.Match(x) {
-			edges = append(edges, e)
+	for i := range f.Edges {
+		e := &f.Edges[i]
+		if e.matches(from, event, x) {
+			edges = append(edges, *e)
 		}
 	}
 	slices.SortStableFunc(edges, func(a, b Edge) int { return cmp.Compare(a.Priority, b.Priority) })
-	if n.Kind != "fork" && len(edges) > 1 {
-		if edges[0].Priority == edges[1].Priority {
-			return nil
-		}
-		return edges[:1]
-	}
 	return edges
+}
+
+func (e *Edge) matches(from, event string, x Facts) bool {
+	return e.From == from && e.Event == event && e.Condition.Match(x)
+}
+
+// Only ties at the lowest matching priority are ambiguous.
+func (f Definition) singleRoute(from, event string, x Facts) []Edge {
+	var best *Edge
+	tied := false
+	for i := range f.Edges {
+		e := &f.Edges[i]
+		if !e.matches(from, event, x) {
+			continue
+		}
+		if best == nil || e.Priority < best.Priority {
+			best, tied = e, false
+		} else if e.Priority == best.Priority {
+			tied = true
+		}
+	}
+	if best == nil || tied {
+		return nil
+	}
+	return []Edge{*best}
 }
 
 // Resolve traverses pure decisions. Forks and joins require transactional state.

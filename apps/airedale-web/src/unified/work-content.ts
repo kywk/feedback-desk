@@ -66,6 +66,10 @@ export function dependencies(ctx: PageContext, item: Item) {
   const { mode, itemIds } = item.dependencies
   return h('div', { class: 'row' }, [
     h('strong', !itemIds.length ? '無相依項目' : mode === 'all' ? '須全部完成' : '任一完成即可'),
+    ...item.detail?.joins?.map(j => h('span', [
+      (j.mode === 'all' ? '全部匯合' : '任一匯合') + ' · ' + j.joinNodeId + ' · 第 ' + j.round + ' 輪 · ' +
+        j.completedIds.length + '/' + j.memberIds.length + (j.joined ? ' 已匯合' : ' 等待匯合') + ' · ' + j.groupId,
+    ])) ?? [],
     ...itemIds.map(key => button(key, () => ctx.go('board', ctx.filter, key))),
   ])
 }

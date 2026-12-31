@@ -164,7 +164,7 @@ export const WorkBoard = defineComponent({
       const item = drag.value
       const drop = item && column.versionIds.includes(item.ticket.workflowVersionId)
         && item.nextSteps.some(s => s.targetNodeId === column.nodeId)
-      return h('section', { class: ['ds-lane', { 'work-empty': !column.count && (filter.value !== 'all' || applied.value) }],
+      return h('section', { class: ['ds-lane', { 'work-empty': !column.legacy && !column.count && (filter.value !== 'all' || applied.value) }],
         'aria-label': column.name, 'data-ink': column.processor === 'ai' ? 'blue' : 'amber',
         ...drop && { 'data-drop': '', onDragover: (e: DragEvent) => e.preventDefault(), onDrop(e: DragEvent) {
           e.preventDefault()

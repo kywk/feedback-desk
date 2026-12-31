@@ -46,6 +46,9 @@ export async function readCard(ctx: PageContext, key: string, signal: AbortSigna
   if (item.workspaceId !== ctx.workspace.workspaceId || item.current.workItemId !== key ||
       (card && item.ticket.ticketId !== card.ticket.ticketId)) throw new ApiError(403)
   if (card && !sameCard(item, card)) throw new ApiError(412)
+  for (const join of item.detail?.joins ?? []) {
+    if (join.completedIds.some(key => !join.memberIds.includes(key))) throw new ApiError(403)
+  }
   for (const record of item.detail?.results ?? []) {
     if (record.ticket.ticketId !== item.ticket.ticketId || record.current.workItemId !== key) throw new ApiError(403)
   }

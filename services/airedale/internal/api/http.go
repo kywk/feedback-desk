@@ -27,6 +27,7 @@ import (
 
 type object = map[string]any
 type request struct {
+	board                            *boardBatch
 	operations                       map[string]bool
 	external                         *externalTicket
 	afterCommit                      func()
@@ -201,7 +202,11 @@ func transaction(q *request, p *pgxpool.Pool, fn func(), writer ...http.Response
 		q.parse(writer[0])
 	}
 	run := func(step func()) error {
-		return pgx.BeginTxFunc(q.ctx, p, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		isolation := pgx.ReadCommitted
+		if q.op == "readBoard" {
+			isolation = pgx.RepeatableRead
+		}
+		return pgx.BeginTxFunc(q.ctx, p, pgx.TxOptions{IsoLevel: isolation}, func(tx pgx.Tx) error {
 			q.tx = tx
 			q.exec("SET LOCAL TIME ZONE 'UTC'")
 			step()
@@ -349,7 +354,9 @@ func (q *request) parse(w http.ResponseWriter) {
 			require(q.op == "listTicketReceipts" && uuid7.MatchString(v[0]), 400)
 		case "filter":
 			require(q.op == "readBoard", 400)
-			choices(v, "all mine exception")
+			choices(v, "all mine exception requires_me")
+		case "include":
+			require(q.op == "readBoard" && v[0] == "responsibility", 400)
 		case "search":
 			require(q.op == "readBoard" && utf8.RuneCountInString(v[0]) <= 200 && utf8.ValidString(v[0]) && !strings.ContainsRune(v[0], 0), 400)
 		case "keyword":

@@ -63,7 +63,7 @@ func (x *runRecord) fence(q *request, intent string) {
 		return
 	}
 	x.refresh(q)
-	if intent == "help" && x.ticket.writable && q.activeDecision(x.item) == nil {
+	if intent == "help" && x.ticket.writable && len(q.activeDecisions(x.item)) == 0 {
 		node := dispatchMap(dispatchMap(x.context, "current"), "visit")["nodeId"].(string)
 		reason := "執行中斷，請查核停止、容量與副作用"
 		if x.Incident != nil {
@@ -192,7 +192,7 @@ func (x *runRecord) release(q *request) {
 	case "pause", "stop":
 		q.exec("UPDATE work_items SET state='paused',waiting_reason='已核實停止' WHERE id=$1", x.item)
 	case "help":
-		d := q.activeDecision(x.item)
+		d := q.findDecision(x.item, "runId", x.id)
 		if d == nil || d["runId"] != x.id {
 			return
 		}

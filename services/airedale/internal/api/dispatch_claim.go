@@ -196,7 +196,7 @@ func claimWorkItem(q *request) {
 		reason := "必要輸入無法載入，請核對規範、來源與預算"
 		q.exec("UPDATE work_items SET state='needs_help',waiting_reason=$1 WHERE id=$2", reason, x.item)
 		v := q.projectItem(t, x.item, false)
-		if q.activeDecision(x.item) == nil {
+		if len(q.activeDecisions(x.item)) == 0 {
 			q.openDecision(t, x.item, dispatchMap(dispatchMap(v, "current"), "visit")["nodeId"].(string), "assistance", itemQuestion(v, reason), nil, false)
 		}
 		q.output = object{"decision": decision}

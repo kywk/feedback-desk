@@ -11,8 +11,18 @@ func requiresApproval(n flow.Node) bool {
 }
 
 func (q *request) eligibleStage(n flow.Node) bool {
+	var key string
+	if q.board != nil && (len(n.RuleVersionIDs) > 0 || len(n.Processor.SkillVersionIDs) > 0) {
+		key = hash(n)
+		if ok, known := q.board.eligible[key]; known {
+			return ok
+		}
+	}
 	ok, err := flow.Eligible(q.ctx, q.tx, q.org, q.ws, n)
 	check(err)
+	if key != "" {
+		q.board.eligible[key] = ok
+	}
 	return ok
 }
 

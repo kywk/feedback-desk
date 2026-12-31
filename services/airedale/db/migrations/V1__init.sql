@@ -1753,6 +1753,7 @@ CREATE TABLE work_items (
         'waiting_approval','waiting_dependency','paused','failed','completed','stopping','reconciliation_required','needs_help')),
     waiting_reason text CHECK (waiting_reason ~ '\S'),
     manual_detail jsonb NOT NULL DEFAULT '{"results":[],"runs":[],"decisions":[]}',
+    responsibility_since timestamptz,
     dependency_mode text NOT NULL DEFAULT 'all' CHECK (dependency_mode IN ('all','any')),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
@@ -2405,6 +2406,7 @@ CREATE TABLE decisions (
     schedule jsonb NOT NULL,
     snapshot jsonb NOT NULL,
     confirmed_current jsonb,
+    responsibility_since timestamptz,
     revision bigint NOT NULL DEFAULT 1 CHECK (revision>0),
     state text NOT NULL CHECK (state IN ('pending','checking','approved','returned','rejected','invalidated','resolved')),
     assignee jsonb NOT NULL,
@@ -2412,8 +2414,39 @@ CREATE TABLE decisions (
     PRIMARY KEY (organization_id,workspace_id,id),
     FOREIGN KEY (organization_id,workspace_id,work_item_id,visit_id) REFERENCES stage_visits(organization_id,workspace_id,work_item_id,id)
 );
-CREATE UNIQUE INDEX active_decision ON decisions(organization_id,workspace_id,work_item_id)
+CREATE INDEX active_decision ON decisions(organization_id,workspace_id,work_item_id,id)
     WHERE state IN ('pending','checking');
+-- A stop or takeover owns the execution fence, even with multiple questions.
+CREATE UNIQUE INDEX decision_fence ON decisions(organization_id,workspace_id,work_item_id)
+    WHERE state='checking' OR (state='pending' AND snapshot->>'taken'='true');
+
+-- Record the event boundary in the writing transaction. Ordinary edits,
+-- reminders and parallel ballots must not restart another person's wait.
+CREATE FUNCTION item_responsibility() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+    IF TG_OP='INSERT' OR (NEW.assignee_id,NEW.current_visit_id,NEW.state,NEW.write_blocked,NEW.input_revision)
+        IS DISTINCT FROM (OLD.assignee_id,OLD.current_visit_id,OLD.state,OLD.write_blocked,OLD.input_revision) THEN
+        NEW.responsibility_since := clock_timestamp();
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER responsibility BEFORE INSERT OR UPDATE ON work_items
+    FOR EACH ROW EXECUTE FUNCTION item_responsibility();
+
+CREATE FUNCTION decision_responsibility() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+    IF NEW.state <> 'pending' THEN
+        NEW.responsibility_since := NULL;
+    ELSIF TG_OP='INSERT' OR OLD.state <> 'pending'
+        OR (NEW.snapshot#>'{policy,approval}' IS NULL AND NEW.assignee IS DISTINCT FROM OLD.assignee)
+        OR (NEW.snapshot#>>'{policy,approval,mode}'='sequential' AND NEW.history IS DISTINCT FROM OLD.history
+            AND NEW.history#>>'{-1,action}'='approve') THEN
+        NEW.responsibility_since := clock_timestamp();
+    END IF;
+    RETURN NEW;
+END $$;
+CREATE TRIGGER responsibility BEFORE INSERT OR UPDATE ON decisions
+    FOR EACH ROW EXECUTE FUNCTION decision_responsibility();
 CREATE TABLE decision_votes (
     organization_id uuid NOT NULL,
     workspace_id uuid NOT NULL,

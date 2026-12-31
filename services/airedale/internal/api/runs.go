@@ -70,7 +70,7 @@ func (x *runRecord) refresh(q *request) {
 	x.context = object{"ticket": x.ticket.version, "current": x.view["current"]}
 	x.controller = q.editor() && !x.adapter(q) && dispatchMap(x.source, "permissions")["acceptSession"] != q.session && (x.view["assignee"] == nil || x.view["assignee"] == q.user)
 	x.decision = nil
-	if d := q.activeDecision(x.item); d != nil && d["runId"] == x.id {
+	if d := q.findDecision(x.item, "runId", x.id); d != nil && d["runId"] == x.id {
 		x.decision = decisionRef(d)
 	}
 }

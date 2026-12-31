@@ -200,8 +200,8 @@ func (q *request) escalations(e, policy object, now time.Time) []object {
 	if item == "" {
 		return nil
 	}
-	d := q.activeDecision(item)
-	if d == nil || d["id"] != e["decision"] {
+	d := q.findDecision(item, "id", e["decision"])
+	if d == nil {
 		return nil
 	}
 	var result []object

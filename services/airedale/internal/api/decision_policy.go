@@ -7,6 +7,10 @@ import (
 )
 
 func (q *request) decisionResource(kind string, key any) object {
+	if q.board != nil {
+		id, _ := key.(string)
+		return q.board.resources[[2]string{kind, id}]
+	}
 	return q.one(`SELECT coalesce((SELECT data FROM decision_resources WHERE kind=$1 AND id=$2 FOR SHARE),'{}')`, kind, key)
 }
 
@@ -66,36 +70,58 @@ func (q *request) schedule(policy object, now time.Time) (time.Time, []object) {
 	return at(policy["dueMinutes"]), notices
 }
 
-func (q *request) decisionCandidates(item string, target object, voter bool) []string {
-	kind, _ := target["type"].(string)
-	var ids []string
-	switch kind {
-	case "group", "repository_maintainer", "agent_owner":
-		key := target["id"]
-		if kind == "agent_owner" {
-			key = item
-		}
-		ids = stringList(q.decisionResource(kind, key)["userIds"])
-	}
-	return collect[string](q, `SELECT u.id FROM users u JOIN organization_members o ON o.user_id=u.id
- JOIN workspace_members w ON w.member_id=o.id JOIN work_items i ON i.id=$1
+// Resolve a set of targets with exactly the same membership and role
+// predicates for single-decision writes and batch projections.
+type candidateSet map[string][]string
+
+func candidateKey(item string, target object, voter, review bool) string {
+	return hash(item, target, voter, review)
+}
+
+func (q *request) resolveCandidates(targets map[string]object) candidateSet {
+	result := candidateSet{}
+	var key, user string
+	q.boardRows(`SELECT x.key,u.id FROM jsonb_each($1::jsonb) x(key,value)
+ JOIN work_items i ON i.id=(x.value->>'item')::uuid
  LEFT JOIN reports r ON r.id=i.ticket_id
+ CROSS JOIN LATERAL (SELECT x.value->'target' AS target) t
+ CROSS JOIN users u JOIN organization_members o ON o.user_id=u.id
+ JOIN workspace_members w ON w.member_id=o.id
  WHERE u.kind='human' AND u.disabled_at IS NULL AND w.state='active' AND o.state='active'
  AND EXISTS(SELECT FROM member_roles m WHERE m.member_id=w.id AND
- (m.role='developer' OR ($2 AND m.role='reviewer')))
- AND CASE $3::text WHEN 'person' THEN u.id::text=$4
- WHEN 'role' THEN EXISTS(SELECT FROM member_roles m WHERE m.member_id=w.id AND m.role=$5)
+ (m.role='developer' OR ((x.value->>'voter')::boolean AND m.role='reviewer')))
+ AND (NOT (x.value->>'review')::boolean OR EXISTS(SELECT FROM member_roles m WHERE m.member_id=w.id AND m.role='reviewer'))
+ AND CASE target->>'type' WHEN 'person' THEN u.id::text=target->>'id'
+ WHEN 'role' THEN EXISTS(SELECT FROM member_roles m WHERE m.member_id=w.id AND m.role=target->>'role')
  WHEN 'workspace_admin' THEN EXISTS(SELECT FROM member_roles m WHERE m.member_id=w.id AND m.role='workspace_admin')
  WHEN 'item_owner' THEN i.assignee_id=w.id WHEN 'ticket_owner' THEN r.assignee_id=w.id
  WHEN 'reporter' THEN r.reporter_id=w.id
- WHEN 'repository_maintainer' THEN u.id::text=ANY($6::text[]) AND EXISTS(SELECT FROM item_repositories WHERE work_item_id=i.id AND repository_id::text=$4)
- ELSE u.id::text=ANY($6::text[]) END ORDER BY u.id FOR SHARE OF u,o,w`, item, voter, kind, target["id"], target["role"], ids)
+ ELSE target->>'type' IN ('group','agent_owner','repository_maintainer')
+ AND (target->>'type'<>'repository_maintainer' OR EXISTS(SELECT FROM item_repositories WHERE work_item_id=i.id AND repository_id::text=target->>'id'))
+ AND EXISTS(SELECT FROM decision_resources res WHERE res.kind=target->>'type'
+ AND res.id=CASE WHEN target->>'type'='agent_owner' THEN i.id ELSE (target->>'id')::uuid END
+ AND res.data->'userIds' ? u.id::text FOR SHARE)
+ END ORDER BY u.id FOR SHARE OF u,o,w`, []any{targets}, []any{&key, &user}, func() { result[key] = append(result[key], user) })
+	return result
 }
 
-func (q *request) electorate(item string, rule object) []string {
+func (q *request) decisionCandidates(item string, target object, voter bool) []string {
+	return q.policyCandidates(item, target, voter, false)
+}
+
+func (q *request) policyCandidates(item string, target object, voter, review bool) []string {
+	key := candidateKey(item, target, voter, review)
+	if q.board != nil {
+		return q.board.candidates[key]
+	}
+	return q.resolveCandidates(map[string]object{key: {"item": item, "target": target, "voter": voter, "review": review}})[key]
+}
+
+func (q *request) electorate(item string, policy object) []string {
+	rule := policy["approval"].(object)
 	voters := []string{}
 	for _, raw := range asList(rule["targets"]) {
-		candidates := q.decisionCandidates(item, raw.(object), true)
+		candidates := q.policyCandidates(item, raw.(object), true, policy["kind"] == "review")
 		if rule["mode"] == "all" && len(candidates) == 0 || rule["mode"] == "sequential" && len(candidates) != 1 {
 			return []string{}
 		}
@@ -112,7 +138,15 @@ func (q *request) electorate(item string, rule object) []string {
 
 func (q *request) bases(item string) ([]object, bool) {
 	bases := []object{}
-	for _, r := range collect[object](q, `SELECT jsonb_build_object('id',r.id,'stamp',r.row_version) FROM item_repositories i JOIN repositories r ON r.id=i.repository_id WHERE work_item_id=$1 ORDER BY r.id FOR SHARE OF r`, item) {
+	var rows []object
+	if q.board != nil {
+		for _, id := range q.board.items[item].repos {
+			rows = append(rows, object{"id": id, "stamp": q.board.resources[[2]string{"stamp", id}]["stamp"]})
+		}
+	} else {
+		rows = collect[object](q, `SELECT jsonb_build_object('id',r.id,'stamp',r.row_version) FROM item_repositories i JOIN repositories r ON r.id=i.repository_id WHERE work_item_id=$1 ORDER BY r.id FOR SHARE OF r`, item)
+	}
+	for _, r := range rows {
 		data := q.decisionResource("base", r["id"])
 		rev, _ := data["revision"].(string)
 		if rev == "" || data["stamp"] != r["stamp"] {
@@ -125,13 +159,19 @@ func (q *request) bases(item string) ([]object, bool) {
 
 func (q *request) approvalStatus(item string, snap object) (object, bool) {
 	rule := snap["policy"].(object)["approval"].(object)
-	voters := q.electorate(item, rule)
+	voters := q.electorate(item, snap["policy"].(object))
 	original := stringList(snap["voters"])
 	valid := slices.Equal(voters, original) && snap["voterStamp"] == q.voterStamp(voters)
 	approved := []string{}
 	independent := rule["independentReview"] == true
-	for _, v := range collect[string](q, `SELECT o.user_id FROM decision_votes d JOIN workspace_members w ON w.id=d.voter_id
- JOIN organization_members o ON o.id=w.member_id WHERE decision_id=$1 AND vote='approve' ORDER BY revision`, snap["id"]) {
+	var votes []string
+	if q.board != nil {
+		votes = q.board.votes[snap["id"].(string)]
+	} else {
+		votes = collect[string](q, `SELECT o.user_id FROM decision_votes d JOIN workspace_members w ON w.id=d.voter_id
+ JOIN organization_members o ON o.id=w.member_id WHERE decision_id=$1 AND vote='approve' ORDER BY revision`, snap["id"])
+	}
+	for _, v := range votes {
 		if !slices.Contains(voters, v) || v == snap["proposer"] && rule["prohibitSelfApproval"] == true {
 			valid = false
 			continue
@@ -165,11 +205,22 @@ func (q *request) approvalStatus(item string, snap object) (object, bool) {
 
 // A user rejoining under the same public ID must not recover an old vote.
 func (q *request) voterStamp(voters []string) string {
-	return hash(collect[object](q, `SELECT jsonb_build_object('user',u.id,'identity',u.row_version,
+	if q.board != nil {
+		ids := slices.Clone(voters)
+		slices.Sort(ids)
+		rows := []object{}
+		for _, id := range ids {
+			rows = append(rows, q.board.stamps[id])
+		}
+		return hash(rows)
+	}
+	return hash(collect[object](q, memberStampSQL+` WHERE u.id=ANY($1::uuid[])
+ ORDER BY u.id FOR SHARE OF u,o,w`, voters))
+}
+
+const memberStampSQL = `SELECT jsonb_build_object('user',u.id,'identity',u.row_version,
  'org',o.row_version,'member',w.id,'membership',w.row_version,
  'roles',(SELECT jsonb_agg(jsonb_build_array(m.id,m.role,m.row_version) ORDER BY m.id)
  FROM member_roles m WHERE m.member_id=w.id))
  FROM users u JOIN organization_members o ON o.user_id=u.id
- JOIN workspace_members w ON w.member_id=o.id WHERE u.id=ANY($1::uuid[])
- ORDER BY u.id FOR SHARE OF u,o,w`, voters))
-}
+ JOIN workspace_members w ON w.member_id=o.id`

@@ -236,6 +236,10 @@ func TestSDLCD01Postgres(t *testing.T) {
 	}
 	created := f.call(201, f.dev, path, "create", tag, body)
 	card := f.card(created)
+	f.board(f.dev, "?filter=requires_me&include=responsibility&search=internal", 1)
+	f.sql("UPDATE repositories SET config=jsonb_set(config,'{rules,0,effect}',to_jsonb('deny'::text)) WHERE id=$1", repo)
+	f.board(f.dev, "?filter=requires_me&include=responsibility&search=internal", 0)
+	f.sql("UPDATE repositories SET config=$2 WHERE id=$1", repo, config)
 	f.checkTicketCards(2)
 	if hash(created) != hash(f.call(201, f.dev, path, "create", tag, body)) {
 		t.Fatal("create replay")

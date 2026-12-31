@@ -60,16 +60,7 @@ func (q *request) loadItemTicket(tid string) itemTicket {
 	if q.r.Method == "GET" {
 		lock = " FOR SHARE OF t"
 	}
-	check(q.row(`SELECT jsonb_build_object('ticketId',t.id,'workflowVersionId',v.id,
- 'sourceRevision',t.source_revision,'inputRevision',t.input_revision,'controlVersion',t.control_version,'round',t.round),
- v.definition,t.source_ref_id,t.display_key,coalesce(nullif(r.priority,''),'normal'),
- coalesce(t.due_at<now(),false),t.control='awaiting_human',
- NOT t.write_blocked AND t.control='active' AND t.progress<>'waiting_confirmation' AND
- CASE WHEN s.kind='native' THEN r.completed_at IS NULL AND r.confirmation_started_at IS NULL AND r.status IN ('open','in_progress','reopened','waiting') AND r.revision::text=t.source_revision
- ELSE NOT s.external_closed END
- FROM tickets t JOIN workflow_versions v ON v.id=t.workflow_version_id
- JOIN source_refs s ON s.id=t.source_ref_id JOIN source_bindings b ON b.id=s.binding_id AND b.enabled LEFT JOIN reports r ON r.id=s.report_id
- WHERE t.id=$1 AND s.binding_id=$2 AND (s.kind='native')=$3 AND ((s.kind='native' AND r.id=t.id AND r.deleted_at IS NULL)
+	check(q.row("SELECT "+ticketProjection+` WHERE t.id=$1 AND s.binding_id=$2 AND (s.kind='native')=$3 AND ((s.kind='native' AND r.id=t.id AND r.deleted_at IS NULL)
  OR (s.kind<>'native' AND NOT s.external_deleted))`+lock, t.id, q.binding, q.external == nil).Scan(&t.version, &t.flow, &t.ref, &t.key, &t.priority, &t.overdue, &t.help, &t.writable))
 	if q.external != nil {
 		t.writable = t.writable && !q.external.issue.Closed && q.external.issue.Revision == t.version["sourceRevision"]
@@ -82,15 +73,34 @@ func (q *request) itemRepositories(ids []string) {
 		var config object
 		check(q.row("SELECT config FROM repositories WHERE id=$1 FOR SHARE", rid).Scan(&config))
 		c, ok := repository.Decode(config)
-		require(ok && slices.ContainsFunc(c.Rules, func(r repository.Rule) bool {
-			return r.Action == "read" && r.Effect == "allow" && (len(r.Sources) == 0 || slices.Contains(r.Sources, q.binding)) && len(r.Modules) == 0 && len(r.Keywords) == 0
-		}), 404)
+		require(ok, 404)
+		allowed := false
+		for _, r := range c.Rules {
+			if r.Action != "read" || len(r.Sources) > 0 && !slices.Contains(r.Sources, q.binding) || len(r.Modules) > 0 || len(r.Keywords) > 0 {
+				continue
+			}
+			require(r.Effect == "allow" || r.Pattern != "**", 404)
+			allowed = allowed || r.Effect == "allow"
+		}
+		require(allowed, 404)
 		_, err := repository.LockSource(q.ctx, q.tx, q.org, q.ws, c, "")
 		require(err == nil, 404)
 	}
 }
 
 func (q *request) dependenciesReady(tid, mode string, ids []string) bool {
+	if q.board != nil && len(ids) > 0 {
+		done := 0
+		for _, id := range ids {
+			r := q.board.items[id]
+			require(r != nil && r.tid == tid, 404)
+			q.board.requireRepositories(q, id)
+			if r.view["state"] == "completed" && !r.blocked {
+				done++
+			}
+		}
+		return done == len(ids) || mode == "any" && done > 0
+	}
 	if len(ids) == 0 {
 		return mode == "all"
 	}
@@ -117,22 +127,19 @@ func (q *request) projectItem(t itemTicket, item string, full bool) object {
 	var blocked, submitted bool
 	var mode, assignee string
 	var deps []string
-	check(q.row(`SELECT jsonb_strip_nulls(jsonb_build_object('workspaceId',i.workspace_id,
- 'current',jsonb_build_object('workItemId',i.id,'inputRevision',i.input_revision,'controlVersion',i.control_version,
- 'visit',jsonb_build_object('visitId',v.id,'nodeId',v.node_id,'sequence',v.sequence,'enteredAt',v.entered_at)),
- 'displayKey',i.display_key,'title',i.title,'priority',i.priority,'processor',i.processor,'state',i.state,
- 'waitingReason',i.waiting_reason,'updatedAt',i.updated_at)),
- i.write_blocked, EXISTS(SELECT FROM jsonb_array_elements(i.manual_detail->'results') result
- WHERE result->'valid'='true'::jsonb AND result->'ticket'=$4::jsonb
- AND result#>>'{current,visit,visitId}'=v.id::text AND result#>>'{current,inputRevision}'=i.input_revision
- AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(result#>'{result,evidenceIds}') e(id)
- WHERE NOT EXISTS(SELECT 1 `+itemEvidenceSQL+` AND a.report_id=i.ticket_id AND a.id=e.id::uuid))),
- i.dependency_mode,coalesce((SELECT o.user_id::text FROM workspace_members w JOIN organization_members o ON o.id=w.member_id WHERE w.id=i.assignee_id),''),
- ARRAY(SELECT depends_on_id::text FROM item_dependencies WHERE work_item_id=i.id ORDER BY depends_on_id)
- FROM work_items i JOIN stage_visits v ON v.id=i.current_visit_id AND v.work_item_id=i.id AND v.workflow_version_id=i.workflow_version_id
- WHERE i.ticket_id=$1 AND i.id=$2 AND i.workflow_version_id=$3`+lock, t.id, item, t.version["workflowVersionId"], t.version).Scan(&view, &blocked, &submitted, &mode, &assignee, &deps))
-	q.itemRepositories(collect[string](q, "SELECT repository_id FROM item_repositories WHERE work_item_id=$1 ORDER BY repository_id", item))
+	if q.board != nil {
+		row := q.board.items[item]
+		view, blocked, submitted, mode, assignee, deps = row.view, row.blocked, row.submitted, row.mode, row.assignee, row.deps
+		q.board.requireRepositories(q, item)
+	} else {
+		check(q.row(`SELECT p.* FROM (SELECT $4::jsonb AS version) parent CROSS JOIN LATERAL (`+itemProjection+` WHERE i.ticket_id=$1 AND i.id=$2 AND i.workflow_version_id=$3`+lock+") p", t.id, item, t.version["workflowVersionId"], t.version).Scan(&view, &blocked, &submitted, &mode, &assignee, &deps))
+		q.itemRepositories(collect[string](q, "SELECT repository_id FROM item_repositories WHERE work_item_id=$1 ORDER BY repository_id", item))
+	}
 	ready := q.dependenciesReady(t.id, mode, deps)
+	if q.board != nil {
+		r := q.board.items[item]
+		q.board.ready[item] = !slices.ContainsFunc(q.board.active[item], func(d object) bool { return d["state"] == "checking" }) && t.writable && ready && !blocked && !r.busy && !r.stopping && !r.unknown && !slices.Contains([]any{"completed", "paused", "failed", "stopping", "reconciliation_required", "agent_running"}, view["state"])
+	}
 	if q.op == "readAgentClaim" || q.op == "claimWorkItem" || q.op == "confirmAgentAcceptance" {
 		require(ready, 409)
 	}
@@ -279,7 +286,7 @@ func transitionWorkItem(q *request) {
 		recordDecision(detail, current, event, q.input["reason"].(string))
 		q.saveDetail(item, detail)
 	}
-	if d := q.activeDecision(item); d != nil {
+	for _, d := range q.activeDecisions(item) {
 		require(d["taken"] == true, 409)
 		target := q.destination(t, t.flow.Resolve(key, x))
 		require(target.Kind == "end" || target.Human(), 409)
@@ -320,3 +327,29 @@ func (q *request) finishItem(t itemTicket, item, kind string, extra object) {
  VALUES($1,$2,$3,$4,$5,$6,$7,now(),0,0)`, event, q.org, q.ws, q.receipt, event, kind, payload)
 	q.etag = ""
 }
+
+const ticketProjection = `jsonb_build_object('ticketId',t.id,'workflowVersionId',v.id,
+ 'sourceRevision',t.source_revision,'inputRevision',t.input_revision,'controlVersion',t.control_version,'round',t.round),
+ v.definition,t.source_ref_id,t.display_key,coalesce(nullif(r.priority,''),'normal'),
+ coalesce(t.due_at<now(),false),t.control='awaiting_human',
+ NOT t.write_blocked AND t.control='active' AND t.progress<>'waiting_confirmation' AND
+ CASE WHEN s.kind='native' THEN r.completed_at IS NULL AND r.confirmation_started_at IS NULL AND r.status IN ('open','in_progress','reopened','waiting') AND r.revision::text=t.source_revision
+ ELSE NOT s.external_closed END
+ FROM tickets t JOIN workflow_versions v ON v.id=t.workflow_version_id
+ JOIN source_refs s ON s.id=t.source_ref_id JOIN source_bindings b ON b.id=s.binding_id AND b.enabled LEFT JOIN reports r ON r.id=s.report_id
+`
+
+const itemProjection = `SELECT jsonb_strip_nulls(jsonb_build_object('workspaceId',i.workspace_id,
+ 'current',jsonb_build_object('workItemId',i.id,'inputRevision',i.input_revision,'controlVersion',i.control_version,
+ 'visit',jsonb_build_object('visitId',v.id,'nodeId',v.node_id,'sequence',v.sequence,'enteredAt',v.entered_at)),
+ 'displayKey',i.display_key,'title',i.title,'priority',i.priority,'processor',i.processor,'state',i.state,
+ 'waitingReason',i.waiting_reason,'updatedAt',i.updated_at)),
+ i.write_blocked, EXISTS(SELECT FROM jsonb_array_elements(i.manual_detail->'results') result
+ WHERE result->'valid'='true'::jsonb AND result->'ticket'=parent.version
+ AND result#>>'{current,visit,visitId}'=v.id::text AND result#>>'{current,inputRevision}'=i.input_revision
+ AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(result#>'{result,evidenceIds}') e(id)
+ WHERE NOT EXISTS(SELECT 1 ` + itemEvidenceSQL + ` AND a.report_id=i.ticket_id AND a.id=e.id::uuid))),
+ i.dependency_mode,coalesce((SELECT o.user_id::text FROM workspace_members w JOIN organization_members o ON o.id=w.member_id WHERE w.id=i.assignee_id),''),
+ ARRAY(SELECT depends_on_id::text FROM item_dependencies WHERE work_item_id=i.id ORDER BY depends_on_id)
+ FROM work_items i JOIN stage_visits v ON v.id=i.current_visit_id AND v.work_item_id=i.id AND v.workflow_version_id=i.workflow_version_id
+`

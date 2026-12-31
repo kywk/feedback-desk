@@ -66,11 +66,11 @@ func validateItemAction(m object) string {
 }
 
 func (q *request) itemExecution(item string) (busy, stopping, unknown bool) {
-	check(q.row(`SELECT count(*)>0 OR EXISTS(SELECT FROM dispatch_runs WHERE work_item_id=$1 AND released_at IS NULL), count(*) FILTER(WHERE a.phase='stopping')>0,
- EXISTS(SELECT FROM dispatch_runs WHERE work_item_id=$1 AND released_at IS NULL AND acceptance->>'state'='sent_unknown') OR
- count(*) FILTER(WHERE a.phase IN ('sent_unknown','committed_unacked') OR a.phase IN ('claimed','running') AND a.lease_until<=clock_timestamp())>0
- FROM tasks k LEFT JOIN task_attempts a ON a.task_id=k.id
- WHERE k.work_item_id=$1 AND ((a.id IS NULL AND NOT k.write_blocked) OR a.phase NOT IN ('completed','not_sent','released'))`, item).Scan(&busy, &stopping, &unknown))
+	if q.board != nil {
+		r := q.board.items[item]
+		return r.busy, r.stopping, r.unknown
+	}
+	check(q.row("SELECT x.* FROM (SELECT $1::uuid AS id) w CROSS JOIN LATERAL ("+executionSQL+") x", item).Scan(&busy, &stopping, &unknown))
 	return
 }
 
@@ -163,6 +163,9 @@ const itemEvidenceSQL = ` FROM attachments a JOIN objects o ON o.id=a.object_id
  WHERE a.draft_id IS NULL AND o.state='available' AND o.deleted_at IS NULL AND o.expires_at IS NULL`
 
 func (q *request) itemHistory(item string) object {
+	if q.board != nil {
+		return q.board.items[item].history()
+	}
 	return q.one("SELECT manual_detail FROM work_items WHERE id=$1", item)
 }
 
@@ -176,9 +179,13 @@ func (q *request) projectHistory(t itemTicket, v, detail object) {
 			return true
 		}
 		if visible == nil {
-			visible = map[string]bool{}
-			for _, id := range collect[string](q, "SELECT a.id "+itemEvidenceSQL+" AND a.report_id=$1", t.id) {
-				visible[id] = true
+			if q.board != nil {
+				visible = q.board.evidence[t.id]
+			} else {
+				visible = map[string]bool{}
+				for _, id := range collect[string](q, "SELECT a.id "+itemEvidenceSQL+" AND a.report_id=$1", t.id) {
+					visible[id] = true
+				}
 			}
 		}
 		kept := slices.DeleteFunc(ids, func(raw any) bool { return !visible[raw.(string)] })
@@ -299,11 +306,31 @@ func actOnWorkItem(q *request) {
 	q.precondition()
 	current := v["current"].(object)
 	require(hash(q.input["ticket"], q.input["expected"]) == hash(t.version, current), 412)
-	d := q.activeDecision(item)
+	ds := q.activeDecisions(item)
+	var d object
+	if ref, ok := q.input["decision"].(object); ok {
+		for _, candidate := range ds {
+			if candidate["id"] == ref["decisionId"] {
+				d = candidate
+			}
+		}
+	} else if len(ds) > 0 {
+		require(len(ds) == 1, 412)
+		d = ds[0]
+	}
 	if q.input["decision"] != nil || d != nil && (d["taken"] != true || action == "reconcile" || action == "return_ai") {
 		require(d != nil && hash(q.input["decision"]) == hash(decisionRef(d)), 412)
 	}
 	require(slices.Contains(v["allowedActions"].([]string), action) || slices.Contains(v["decisionActions"].([]string), action), 409)
+	if len(ds) > 1 {
+		// The card is a union of actions, never permission for another decision.
+		view := q.decisionView(t, v, d)
+		allowed := view["allowedActions"].([]string)
+		if view["summary"].(object)["state"] == "invalidated" && action == "takeover" {
+			allowed = []string{"takeover"}
+		}
+		require(slices.Contains(allowed, action) && !(action == "request_evidence" && d["policy"].(object)["approval"] != nil), 409)
+	}
 	event := object{"action": action}
 	if q.decisionAction(t, item, action, v, d, event) {
 		q.finishItem(t, item, "work_item.acted", event)
@@ -440,7 +467,7 @@ func actOnWorkItem(q *request) {
  'visit',jsonb_build_object('visitId',v.id,'nodeId',v.node_id,'sequence',v.sequence,'enteredAt',v.entered_at))
  FROM work_items i JOIN stage_visits v ON v.id=i.current_visit_id WHERE i.id=$1`, item)
 		q.exec("UPDATE decisions SET confirmed_current=$2 WHERE id=$1", d["id"], fresh)
-		event["decision"] = decisionRef(q.activeDecision(item))
+		event["decision"] = decisionRef(q.findDecision(item, "id", d["id"]))
 	} else if opening != "" {
 		if result != nil {
 			results := asList(q.itemHistory(item)["results"])
@@ -450,3 +477,9 @@ func actOnWorkItem(q *request) {
 	}
 	q.finishItem(t, item, "work_item.acted", event)
 }
+
+const executionSQL = `SELECT count(*)>0 OR EXISTS(SELECT FROM dispatch_runs WHERE work_item_id=w.id AND released_at IS NULL), count(*) FILTER(WHERE a.phase='stopping')>0,
+ EXISTS(SELECT FROM dispatch_runs WHERE work_item_id=w.id AND released_at IS NULL AND acceptance->>'state'='sent_unknown') OR
+ count(*) FILTER(WHERE a.phase IN ('sent_unknown','committed_unacked') OR a.phase IN ('claimed','running') AND a.lease_until<=clock_timestamp())>0
+ FROM tasks k LEFT JOIN task_attempts a ON a.task_id=k.id
+ WHERE k.work_item_id=w.id AND ((a.id IS NULL AND NOT k.write_blocked) OR a.phase NOT IN ('completed','not_sent','released'))`

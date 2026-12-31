@@ -18,7 +18,8 @@ suite('登入失敗保留帳號並清除密碼，換頁保留側欄', async ({ l
     await button('收合側欄').press('Enter')
     await checkPanel(page, false)
     await button('設定').press('Enter')
-    assert.deepEqual(await page.locator('.rail-menu button').allTextContents(), ['個人設定'])
+    assert.deepEqual(await page.locator('.rail-menu > button').allTextContents(), ['個人設定'])
+    assert.deepEqual(await page.locator('.rail-menu .ds-option').allTextContents(), ['系統', '淺色', '深色'])
     await page.keyboard.press('Escape')
     await button('展開側欄').press('Enter')
   }

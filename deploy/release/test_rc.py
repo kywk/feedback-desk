@@ -88,6 +88,7 @@ def smoke(sha, work):
         target = source / artifact["source"]
         if artifact["path"].startswith("web/"):
             write(target / "index.html", b"<html>Synthetic RC</html>\n")
+            write(target / "theme.js", blob("apps/airedale-web/public/theme.js"))
             write(target / "assets/synthetic-12345678.js", b"console.log('synthetic');\n")
         elif artifact["path"].startswith("cli/"):
             write(target / "index.js", b"#!/usr/bin/env node\nconsole.log('synthetic');\n")
@@ -202,6 +203,9 @@ def smoke(sha, work):
         invoke("rehashed artifact", "verify", sha, release, record, rc_id, reason="candidate-rc-mismatch")
     with changed(db_file, db_file.read_bytes() + b"\n-- synthetic change\n"):
         invoke("rehashed database file", "freeze", sha, release, work / "rejected.json", reason="artifact-source-mismatch")
+    theme = release / "web/airedale/theme.js"
+    with changed(theme, theme.read_bytes() + b"\n// synthetic change\n"):
+        invoke("rehashed theme script", "freeze", sha, release, work / "rejected.json", reason="artifact-source-mismatch")
     contract = release / contract
     with changed(contract, contract.read_bytes() + b"\nsynthetic change\n"):
         invoke("rehashed contract file", "freeze", sha, release, work / "rejected.json", reason="artifact-source-mismatch")
@@ -211,7 +215,7 @@ def smoke(sha, work):
         del incomplete[field][key]
         with changed(inputs, json.dumps(incomplete).encode()):
             invoke(f"missing {key}", "freeze", sha, release, work / "rejected.json", reason="build-inputs-mismatch")
-    for name in ("ops/build-inputs.json", "bin/airedale-worker", "db/receiver/manifest.json"):
+    for name in ("ops/build-inputs.json", "bin/airedale-worker", "db/receiver/manifest.json", "web/airedale/theme.js"):
         original = release / name
         saved = work / "saved"
         original.rename(saved)

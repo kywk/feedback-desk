@@ -7,6 +7,7 @@ import logo from '../brand/mark.svg'
 import { Sidebar, groups } from '../unified/navigation.ts'
 import { ReportForm, badge, button, field, mark, progress, select, nextStep, ticketState, origins, taskState } from '../unified/controls.ts'
 import { icon, type Icon } from '../unified/icons.ts'
+import { LoginPreferences } from '../unified/preferences.ts'
 import { facts, tabList, tabPanel } from '../unified/layout.ts'
 import { layoutSwitch, ticketBoard, ticketCard, ticketList, ticketRow } from '../unified/ticket-view.ts'
 import { DecisionPreview } from './decision-preview.ts'
@@ -217,6 +218,7 @@ function publicPage() {
   if (state.page === '登入')
     return h('main', { class: 'login-shell' }, [
       loginPoster('Airedale', '報案、追蹤與團隊協作', art),
+      h(LoginPreferences),
       h('section', { class: 'login-card' }, [
         tools(),
         title('登入 Airedale'),

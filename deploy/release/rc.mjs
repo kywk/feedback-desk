@@ -390,6 +390,9 @@ function candidate(sha, directory) {
     if (name.startsWith('web/')) {
       web.push(name);
       required.set(name + '/index.html', { mode: 0o644 });
+      // The theme script runs before the first paint, so it is not a hashed asset.
+      required.set(name + '/theme.js', { mode: 0o644,
+        source: source.read(artifact.source.replace(/dist\/$/, 'public/theme.js')) });
     } else if (name.startsWith('cli/')) {
       required.set(name + '/index.js', { mode: 0o755 });
     } else {

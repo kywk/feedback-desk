@@ -40,7 +40,7 @@ function suite(name, run) {
         await page.route('**/*', async route => {
           const req = route.request()
           const { pathname, searchParams } = new URL(req.url())
-          if (pathname === '/' || /^\/assets\/[\w.-]+$/.test(pathname))
+          if (pathname === '/' || /^\/(theme\.js|assets\/[\w.-]+)$/.test(pathname))
             return route.fulfill({ path: path.join(__dirname, 'dist', pathname === '/' ? 'index.html' : pathname) })
           const key = pathname.slice('/api/v1'.length)
           const known = responses[key]

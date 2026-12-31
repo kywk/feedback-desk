@@ -47,3 +47,11 @@
 - 狀態符號字元改為線性圖示，`controls.ts` 拆成 `ticketState()`／`taskState()`（圖示、文字、色調）與 `status()`（只有文字）。瀏覽器測試改驗 `ds-status` 內同時有圖示與文字。
 - 高風險提示移出分頁限制，固定列在下一步列並標記於分析分頁。「證據與缺口」內的同一提示也改為危險色。
 - 本機合成回歸通過 202 項 Node、120 項 Chromium／WebKit，新增 `layout.test.cjs`。真實 API、部署站與實機待驗。
+
+## 2026-12-31 深色主題
+
+- 正式版與展示版支援系統、淺色、深色，淺色外觀不變。規則與例外見 [DESIGN](../../../DESIGN.md#深色主題)。官網與內嵌展示維持淺色。
+- `theme.js` 放在 `apps/airedale-web/public/`。`.gitignore` 原本忽略所有 `public/`，只為這個檔案開例外。發行檢查 `rc.mjs` 原本拒收 `assets/` 以外的網頁檔案，改為要求 `theme.js` 與原始碼相同。
+- 修正 Safari 在抽屜內點選設定選單時，焦點退回抽屜而提早關閉選單。
+- 新增 `theme.test.cjs`，逐頁核對文字 4.5:1、欄位框線 3:1 與殘留淺色區塊。
+- 本機合成回歸通過 202 項 Node、145 項 Chromium／WebKit。真實 API、部署站、實機與發行自測待驗。

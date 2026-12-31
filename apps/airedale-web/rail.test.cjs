@@ -6,7 +6,7 @@ suite('共用側欄尺寸、設定權限與鍵盤', async ({ page, width }) => {
   const preview = path.resolve(__dirname, '../../local/u104-preview')
   await page.route('**/*', route => {
     const { pathname } = new URL(route.request().url())
-    return /^\/(preview\.html|assets\/[\w.-]+)$/.test(pathname)
+    return /^\/(preview\.html|theme\.js|assets\/[\w.-]+)$/.test(pathname)
       ? route.fulfill({ path: path.join(preview, pathname) }) : route.abort()
   })
   await page.goto('https://airedale.invalid/preview.html')
@@ -36,7 +36,8 @@ suite('共用側欄尺寸、設定權限與鍵盤', async ({ page, width }) => {
       assert.equal(box.x, 14)
       assert.equal((await trigger.boundingBox()).width, box.width)
     }
-    assert.deepEqual(await menu.locator('button').allTextContents(), ['個人設定'])
+    assert.deepEqual(await menu.locator(':scope > button').allTextContents(), ['個人設定'])
+    assert.deepEqual(await menu.locator('.ds-option').allTextContents(), ['系統', '淺色', '深色'])
     assert.deepEqual(await menu.evaluate(el => {
       const style = getComputedStyle(el)
       return [style.backgroundColor, style.color]
@@ -68,7 +69,7 @@ suite('共用側欄尺寸、設定權限與鍵盤', async ({ page, width }) => {
     assert.equal(box.x, compact ? 76 : 14)
     assert.ok(box.y >= 0 && box.y + box.height <= 170)
     assert.ok(await menu.evaluate(el => el.scrollHeight > el.clientHeight))
-    assert.deepEqual(await menu.locator('button').allTextContents(), ['工作區設定', '整合與來源', '系統管理', '個人設定'])
+    assert.deepEqual(await menu.locator(':scope > button').allTextContents(), ['工作區設定', '整合與來源', '系統管理', '個人設定'])
     await page.keyboard.press('ArrowUp')
     assert.equal(await menu.locator(':focus').innerText(), '個人設定')
     assert.ok(await menu.evaluate(el => el.scrollTop > 0))

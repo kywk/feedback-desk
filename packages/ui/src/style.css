@@ -1,10 +1,30 @@
+/* The login page paints before dogstack.css arrives. These copies hold until then.
+   :where() lets DogStack win, and layout.test.cjs keeps the values equal. */
+:where(:root) {
+  color-scheme: light dark;
+  --ds-dark-ground: #11161b;
+  --ds-dark-surface: #1a2128;
+  --ds-dark-hover: #242d36;
+  --ds-dark-line: #2d3741;
+  --ds-dark-card-line: #35414d;
+  --ds-dark-field: #6c7c8c;
+  --ds-dark-text: #e4eaf0;
+  --ds-dark-muted: #a4b1be;
+  --ds-on-accent: light-dark(#fff, #11161b);
+}
+:where(:root[data-theme="light"]) { color-scheme: light }
+:where(:root[data-theme="dark"]) { color-scheme: dark }
+
 :root {
-  --color-surface: #fff;
-  --color-background: #f5f7fa;
-  --color-text-primary: #1c293b;
-  --color-text-secondary: #58677a;
-  --color-border: #dfe5ec;
-  --color-navigation: color-mix(in srgb, var(--color-brand-primary) 34%, #091629);
+  --color-surface: light-dark(#fff, var(--ds-dark-surface));
+  --color-background: light-dark(#f5f7fa, var(--ds-dark-ground));
+  --color-text-primary: light-dark(#1c293b, var(--ds-dark-text));
+  --color-text-secondary: light-dark(#58677a, var(--ds-dark-muted));
+  --color-border: light-dark(#dfe5ec, var(--ds-dark-line));
+  /* The dark rail keeps the brand hue but stays below the panel lightness. */
+  --color-navigation: light-dark(
+    color-mix(in srgb, var(--color-brand-primary) 34%, #091629),
+    color-mix(in srgb, var(--color-brand-primary) 6%, #0b1319));
   --sidebar-width: 248px;
   --sidebar-collapsed-width: 68px;
   --header-height: 64px;
@@ -37,10 +57,15 @@ body {
   align-content: center;
   gap: 12px;
   padding: 24px;
-  background: linear-gradient(145deg, color-mix(in srgb, var(--color-brand-subtle), white 50%), var(--color-brand-subtle));
+  /* .ds-art reads the same ground. The dark one is a mid grey that keeps the line art legible. */
+  --ds-art-ground: linear-gradient(145deg,
+    light-dark(color-mix(in srgb, var(--color-brand-subtle), white 50%), var(--ds-dark-art, #7f979b)),
+    light-dark(var(--color-brand-subtle), var(--ds-dark-art, #7f979b)));
+  background: var(--ds-art-ground);
   color: var(--color-navigation);
   font-size: 18px;
 }
+.login-poster.ds-art { color: light-dark(var(--color-navigation), #11161b) }
 .login-poster img {
   width: min(100%, 670px);
   height: min(48svh, 430px);
@@ -69,11 +94,11 @@ body {
   right: 16px;
   max-width: calc(100vw - 32px);
   padding: 12px 16px;
-  color: #14552d;
-  background: #e6f5ec;
-  border: 1px solid #a5d6b4;
+  color: light-dark(#14552d, #74d3a9);
+  background: light-dark(#e6f5ec, #17342a);
+  border: 1px solid light-dark(#a5d6b4, #2f6650);
   border-radius: var(--radius-md);
-  box-shadow: 0 6px 18px #10203420;
+  box-shadow: 0 6px 18px light-dark(#10203420, #0009);
 }
 @media (max-width: 800px) {
   .login-shell { grid-template-columns: 100%; grid-template-rows: auto 1fr }

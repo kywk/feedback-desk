@@ -6,7 +6,7 @@
 }
 /* Fixed widths keep the row still when a choice changes. */
 .ds-toolbar div.ds-toolbar-end select { width: 132px }
-.ds-toolbar div.ds-toolbar-end :is(input, select) { border-color: var(--color-control) }
+.ds-toolbar div.ds-toolbar-end :is(input, select) { border-color: light-dark(var(--color-control), var(--color-field)) }
 .ds-toolbar div.ds-toolbar-end .icon-button { width: 36px }
 .pager { justify-content: flex-end }
 .pager .page-summary { color: var(--color-text-secondary); font-size: 13px; font-weight: 400 }
@@ -52,7 +52,7 @@
   height: 8px;
   margin-inline-end: 6px;
   border-radius: 50%;
-  background: #175bb8;
+  background: light-dark(#175bb8, #7db4f5);
   vertical-align: 1px;
 }
 .ds-card-key .unread { margin: 0 }

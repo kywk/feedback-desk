@@ -11,6 +11,9 @@ dist/
 bootstrap/
 database/
 public/
+!/apps/airedale-web/public/
+/apps/airedale-web/public/*
+!/apps/airedale-web/public/theme.js
 storage/
 vendor/
 /local/

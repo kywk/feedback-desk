@@ -8,7 +8,7 @@ suite('人工決策鍵盤流程', async ({ page, button, width }) => {
   const blocked = []
   await page.route('**/*', route => {
     const { origin, pathname } = new URL(route.request().url())
-    if (origin === 'https://airedale.invalid' && /^\/(preview\.html|assets\/[\w.-]+)$/.test(pathname))
+    if (origin === 'https://airedale.invalid' && /^\/(preview\.html|theme\.js|assets\/[\w.-]+)$/.test(pathname))
       return route.fulfill({ path: path.join(preview, pathname) })
     blocked.push(pathname)
     return route.abort()

@@ -1,6 +1,7 @@
 import { computed, defineComponent, h, nextTick, onMounted, onUnmounted, ref, type PropType } from 'vue'
 import { button, select, type Option } from './controls.ts'
 import { icon, type Icon } from './icons.ts'
+import { Preferences } from './preferences.ts'
 import mark from '../brand/mark.svg'
 
 const panelPaths = {
@@ -45,7 +46,10 @@ export const Sidebar = defineComponent({
     const settings = ref<HTMLElement>()
     const settingsOpen = ref(false)
     function dismiss(event: Event) {
-      if (!settings.value?.contains(event.target as Node)) settingsOpen.value = false
+      const target = event.target as Node
+      // Safari does not focus a clicked button. Focus falls back to the drawer around the menu.
+      if (event.type === 'focusin' && target.contains(settings.value ?? null)) return
+      if (!settings.value?.contains(target)) settingsOpen.value = false
     }
     function escape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || !settingsOpen.value) return
@@ -89,9 +93,10 @@ export const Sidebar = defineComponent({
     }
     function moveFocus(event: KeyboardEvent) {
       if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-      event.preventDefault()
-      const items = Array.from((event.currentTarget as HTMLElement).querySelectorAll('button'))
+      const items = Array.from((event.currentTarget as HTMLElement).querySelectorAll<HTMLButtonElement>(':scope > button'))
       const index = items.indexOf(event.target as HTMLButtonElement)
+      if (index < 0) return
+      event.preventDefault()
       items.at((index + (event.key === 'ArrowDown' ? 1 : -1)) % items.length)?.focus()
     }
     function link(label: string, click: (event: MouseEvent) => void, small: boolean) {
@@ -152,7 +157,7 @@ export const Sidebar = defineComponent({
         !!p.groups.設定?.length && h('div', { class: 'rail-footer', ref: settings }, [
           link('設定', toggleSettings, small),
           settingsOpen.value && h('div', { class: 'rail-menu', onKeydown: moveFocus, role: 'group', 'aria-label': '設定' },
-            p.groups.設定.map(item => link(item, () => emit('go', item), false))),
+            [...p.groups.設定.map(item => link(item, () => emit('go', item), false)), h(Preferences)]),
         ]),
       ])
     return () =>

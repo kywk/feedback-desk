@@ -23,6 +23,7 @@ node --test --test-concurrency=4 *.test.cjs
 | `board.test.cjs`、`albums.test.cjs` | 看板移動與衝突、搜尋不凍結、附件延遲載入與鍵盤 |
 | `layout.test.cjs` | 工具列等高、拖放標示、狀態圖示、詳情與設定分頁 |
 | `rail.test.cjs` | 共用側欄、品牌圖、頂列切換、設定選單與手機焦點 |
+| `theme.test.cjs` | 主題切換與保存、跟隨系統、列印淺色、正式頁與合成預覽各情境的深色對比 |
 | `decisions.test.cjs` | 人工決策，使用合成預覽 |
 
 共用工具為 [desk-browser.cjs](../../apps/airedale-web/desk-browser.cjs)。

@@ -1,7 +1,7 @@
 .policy { overflow-wrap: anywhere; min-width: 0 }
 .policy h2 { font-size: 18px; margin: 0 }
 .policy form, .policy fieldset { min-width: 0; max-width: 690px; width: 100%; box-sizing: border-box }
-.policy fieldset { margin: 0; padding: 16px; border: 1px solid var(--line, #ccd9d7); border-radius: 8px }
+.policy fieldset { margin: 0; padding: 16px; border: 1px solid light-dark(#ccd9d7, var(--color-border)); border-radius: 8px }
 .policy fieldset.policy-body { padding: 0; border: none }
 .policy .policy-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 252px), 1fr)); gap: 12px }
 .policy label { margin: 0 }

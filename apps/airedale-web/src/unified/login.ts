@@ -3,6 +3,7 @@ import { loginPoster } from '@airedale/ui'
 import art from '../brand/login-art.webp'
 import mark from '../brand/mark.svg'
 import type { Schema } from './api.ts'
+import { LoginPreferences } from './preferences.ts'
 
 export const title = (label: string) => h('h1', { tabindex: -1 }, label)
 export type LoginState = { error: string; account: string; busy: boolean }
@@ -10,6 +11,7 @@ export type LoginState = { error: string; account: string; busy: boolean }
 export function loginView({ error, account, busy }: LoginState, submit: (body: Schema['LocalLogin']) => void, oidc: (providerId: string) => void) {
   return h('main', { class: 'login-shell' }, [
     loginPoster('Airedale', '報案、追蹤與團隊協作', art),
+    h(LoginPreferences),
     h('section', { class: 'login-card' }, [
       h('img', { src: mark, alt: '', width: 44 }),
       title('登入 Airedale'),

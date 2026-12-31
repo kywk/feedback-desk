@@ -371,7 +371,7 @@ func TestRunLimits(t *testing.T) {
 		n      int
 		reason string
 	}{
-		{"sameErrors", 3, "repeated_error"}, {"unchangedFailures", 2, "unchanged_test"}, {"roundTrips", 2, "round_trips"}, {"toolCalls", 2, "tools"}, {"depth", 3, "depth"}, {"retries", 3, "retries"}, {"tokens", 20, "tokens"}, {"costMicros", 500, "cost"},
+		{"sameErrors", 3, "repeated_error"}, {"roundTrips", 2, "round_trips"}, {"toolCalls", 2, "tools"}, {"depth", 3, "depth"}, {"retries", 3, "retries"}, {"tokens", 20, "tokens"}, {"costMicros", 500, "cost"},
 	} {
 		m := newMonitor(p, nil, id())
 		m.Usage[tc.field] = tc.n
@@ -381,14 +381,14 @@ func TestRunLimits(t *testing.T) {
 	}
 	m := newMonitor(p, nil, id())
 	m.accept(now, id())
-	for i := 0; i < 2; i++ {
+	for i, want := range []string{"", "unchanged_test"} {
 		changed := m.account(now, object{"kind": "progress", "source": "test", "evidenceId": id()}, object{"content": "same", "failed": true})
 		if changed != (i == 0) {
 			t.Fatal("duplicate progress")
 		}
-	}
-	if _, why := m.limit(); why != "unchanged_test" {
-		t.Fatal(why)
+		if _, why := m.limit(); why != want {
+			t.Fatalf("failure %d: got %q, want %q", i+1, why, want)
+		}
 	}
 }
 

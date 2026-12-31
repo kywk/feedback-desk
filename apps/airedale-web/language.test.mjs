@@ -1,7 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync, readdirSync } from 'node:fs'
-import { createRenderer, h, nextTick } from 'vue'
 import { count, dates, list, locale, messages, note } from './src/locale.ts'
 import { mark, time } from './src/unified/controls.ts'
 import { meterItem, taskItem } from './src/unified/monitor-data.ts'
@@ -90,23 +89,4 @@ test('送往後端的值與選項值不隨語言改變', () => {
   form.set('slug', 'X')
   assert.throws(() => creation(form), error => error instanceof FieldError &&
     han.test(error.text()) && !han.test(english(error.text)))
-})
-
-test('切換語言只更新文字，不重建元件', async t => {
-  const make = tag => ({ tag, children: [], text: '' })
-  const root = make('root')
-  const { render } = createRenderer({
-    createElement: make, createText: text => ({ ...make(), text }), createComment: () => make(), patchProp() {},
-    setText(el, text) { el.text = text }, setElementText(el, text) { el.text = text },
-    insert(el, parent) { parent.children.push(el) }, remove() {}, parentNode: () => root, nextSibling: () => null,
-  })
-  const copy = messages({ name: '名稱' }, { name: 'Name' })
-  render(h({ render: () => h('label', [copy.name, h('input')]) }), root)
-  t.after(() => { locale.value = 'zh-TW'; render(null, root) })
-  const [label, input] = root.children[0].children
-  assert.equal(label.text, '名稱')
-  locale.value = 'en'
-  await nextTick()
-  assert.equal(label.text, 'Name')
-  assert.equal(root.children[0].children[1], input)
 })

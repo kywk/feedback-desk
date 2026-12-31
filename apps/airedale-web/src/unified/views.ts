@@ -59,6 +59,9 @@ const partitionIcons: Record<Partition, Icon> = {
 
 export function content(ctx: AdminContext) {
   const { page, workspace, principal, allowed, go } = ctx
+  // The S1 contracts are planned. Never fall through to the ticket desk or request data.
+  if (page === 'board' || page === 'workflow')
+    return h('p', { class: 'ds-empty', role: 'status' }, page === 'board' ? '工作看板尚未開放。' : '工作流程尚未開放。')
   if (page === 'metrics') return h(Metrics, { ctx })
   if (page === 'tasks' || page === 'runs') return h(Monitor, { ctx })
   if (page === 'settings' || page === 'system') {

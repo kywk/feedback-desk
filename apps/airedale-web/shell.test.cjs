@@ -68,3 +68,46 @@ suite('頁面無法呈現時改顯示提示，導覽仍可使用', async ({ logi
   await page.locator('[data-ticket]').first().waitFor()
   assert.equal(await alert.count(), 0)
 })
+
+suite('V25 看板和流程未掛載時不讀資料，撤權後清空並拒收舊驗權結果', async ({ login, tickets, page, workspace, responses }) => {
+  workspace.roles = ['developer', 'workspace_admin']
+  await login('tickets', () => ({ json: { items: tickets } }))
+  const root = '/workspaces/' + workspace.workspaceId
+  const calls = []
+  page.on('request', req => {
+    const path = new URL(req.url()).pathname
+    if (path.startsWith('/api/v1' + root + '/')) calls.push(path)
+  })
+  for (const [path, label] of [['board/' + crypto.randomUUID(), '工作看板'], ['workflow', '工作流程']]) {
+    await page.evaluate(hash => { location.hash = hash }, '#/' + workspace.workspaceId + '/' + path)
+    await page.getByText(label + '尚未開放。').waitFor()
+    assert.equal(await page.locator('[data-ticket]').count(), 0)
+  }
+  assert.deepEqual(calls, [])
+
+  const pending = Promise.withResolvers()
+  responses[root] = async () => {
+    responses[root] = { ...workspace, roles: ['reporter'] }
+    return pending.promise
+  }
+  const checking = page.waitForRequest(req => new URL(req.url()).pathname === '/api/v1' + root)
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await checking
+  await page.evaluate(() => { location.hash = '#/choose' })
+  await page.getByRole('heading', { name: '選擇工作區' }).waitFor()
+  pending.resolve({ json: workspace })
+  await page.getByRole('button', { name: '測試 · qa' }).click()
+  await page.getByRole('heading', { name: '首頁' }).waitFor()
+  await page.evaluate(id => { location.hash = '#/' + id + '/workflow' }, workspace.workspaceId)
+  await page.waitForURL('**/#/' + workspace.workspaceId + '/home')
+  assert.equal(await page.getByText('工作流程尚未開放。').count(), 0)
+  responses[root] = { ...workspace, roles: ['viewer'] }
+  await page.evaluate(id => { location.hash = '#/' + id + '/board' }, workspace.workspaceId)
+  await page.getByRole('heading', { name: '選擇工作區' }).waitFor()
+  await page.getByRole('button', { name: '測試 · qa' }).click()
+  await page.getByRole('heading', { name: '首頁' }).waitFor()
+  responses[root] = () => ({ status: 403, json: {} })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  await page.getByRole('heading', { name: '選擇工作區' }).waitFor()
+  assert.equal(await page.locator('nav.rail, header.bar, [data-ticket]').count(), 0)
+})

@@ -2,7 +2,7 @@
 BEGIN READ ONLY;
 SET LOCAL search_path = pg_catalog;
 SELECT system_identifier::text || '|' || CASE
-    WHEN current_setting('server_version_num') <> '160011' THEN 'wrong-postgres'
+    WHEN current_setting('server_version_num') <> '160016' THEN 'wrong-postgres'
     WHEN current_database() <> :'db' OR current_user <> 'postgres' THEN 'wrong-database'
     WHEN current_setting('data_directory') <> :'pg_mount'
          AND NOT starts_with(current_setting('data_directory'), :'pg_mount' || '/')

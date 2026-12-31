@@ -82,12 +82,18 @@ SELECT current_database()=$2::text AND current_user=session_user
          AND NOT (relrowsecurity AND relforcerowsecurity
              AND EXISTS (SELECT FROM pg_policy WHERE polrelid=b.oid AND polqual IS NOT NULL)
              AND EXISTS (SELECT FROM pg_policy WHERE polrelid=b.oid AND polwithcheck IS NOT NULL))))
- -- An old reporting-only V1 cannot be trusted even with its matching old manifest.
+ -- A pre-SDLC V1 cannot be trusted even with its matching old manifest.
  AND ($1<>'airedale' OR (
-     (SELECT count(*)=15 FROM business WHERE relname IN
+     (SELECT count(*)=21 FROM business WHERE relname IN
         ('organizations','reports','source_bindings','source_refs','tickets','tasks',
          'task_attempts','operation_receipts','outbox_events','vault_secrets','vault_versions',
-         'vault_master','connections','connection_grants','repositories'))
+         'vault_master','connections','connection_grants','repositories',
+         'workflows','workflow_versions','work_items','stage_visits','item_dependencies','item_repositories'))
+     AND NOT EXISTS (SELECT FROM business WHERE relname IN
+         ('workflows','workflow_versions','work_items','stage_visits','item_dependencies','item_repositories')
+         AND (NOT has_table_privilege(oid,'SELECT') OR NOT has_table_privilege(oid,'INSERT')
+           OR has_table_privilege(oid,'UPDATE,DELETE')
+           OR (relname NOT IN ('workflows','work_items') AND has_any_column_privilege(oid,'UPDATE'))))
      AND NOT EXISTS (SELECT FROM pg_proc p WHERE pronamespace='public'::regnamespace
        AND (prosecdef OR pg_get_userbyid(proowner)<>'airedale_migrator'
             OR EXISTS (SELECT FROM aclexplode(coalesce(proacl,acldefault('f',proowner))) WHERE grantee=0)))

@@ -6,7 +6,10 @@ const check = 'M4 12l5 5L20 6'
 const clock = 'M12 3a9 9 0 1 0 .01 0M12 7v6l4 2'
 const person = 'M12 3a4 4 0 1 0 .01 0M4 21a8 8 0 0 1 16 0'
 const spark = 'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z'
+const board = 'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v12h-4z'
 const paths = {
+  工作看板: board,
+  工作流程: 'M3 3h7v6H3zM14 15h7v6h-7zM10 6h7v9',
   首頁: 'M3 10l9-7 9 7v11h-6v-7H9v7H3z',
   我要報案: 'M12 4v16M4 12h16',
   我的報案: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h4',
@@ -28,7 +31,7 @@ const paths = {
   切換組織與工作區: 'M4 8h16l-4-4M20 16H4l4 4',
   alert,
   back: 'M19 12H5M11 6l-6 6 6 6',
-  board: 'M4 5h4v14H4zM10 5h4v9h-4zM16 5h4v12h-4z',
+  board,
   chat: 'M4 5h16v11h-9l-4 4v-4H4z',
   check,
   clock,

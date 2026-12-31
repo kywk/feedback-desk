@@ -5,8 +5,8 @@ import { ApiError, directory, id, identity, organizationAdmin, request, scopedRe
 import { button, select } from './unified/controls.ts'
 import type { WorkspaceRequest } from './unified/intake.ts'
 import { loginView, title } from './unified/login.ts'
-import { Sidebar, groups } from './unified/navigation.ts'
-import { defaultKey, pages, pageFor, permitted, preferredPage, publicRoute, resolve, type Page } from './unified/routes.ts'
+import { Sidebar } from './unified/navigation.ts'
+import { defaultKey, pages, pageFor, permitted, preferredPage, publicRoute, resolve, taskMenu, type Page } from './unified/routes.ts'
 import type { AdminContext, SetupContext } from './unified/views.ts'
 
 const Loading = () => h('p', { role: 'status', class: 'pending' }, '載入中…')
@@ -42,7 +42,7 @@ const Guard = defineComponent({
   },
 })
 
-type Frame = Pick<AdminContext, 'page' | 'workspace' | 'allowed' | 'orgAdmin'>
+type Frame = Pick<AdminContext, 'page' | 'workspace' | 'allowed' | 'orgAdmin'> & { platformAdmin: boolean }
 
 const Shell = defineComponent({
   setup() {
@@ -64,7 +64,7 @@ const Shell = defineComponent({
     let scope = new AbortController()
     let expiry: number | undefined
     let pending = location.hash
-    let checking = false
+    let checking = 0
 
     function replace(hash: string) {
       history.replaceState(null, '', location.pathname + hash)
@@ -81,8 +81,11 @@ const Shell = defineComponent({
       scope = new AbortController()
       context.value = undefined
       setup.value = undefined
-      checking = false
-      if (hold !== 'frame') frame.value = undefined
+      checking = 0
+      if (hold !== 'frame') {
+        desk = {}
+        frame.value = undefined
+      }
       signing.value = hold === 'login'
       if (!hold) phase.value = 'busy'
       error.value = ''
@@ -92,7 +95,6 @@ const Shell = defineComponent({
       resetPage()
       clearTimeout(expiry)
       if (session) account = ''
-      desk = {}
       session = undefined
       orgs.value = []
       spaces.value = []
@@ -143,17 +145,12 @@ const Shell = defineComponent({
       }
     }
     async function loadDirectory(signal: AbortSignal) {
-      if (frame.value) {
-        frame.value = undefined
-        phase.value = 'busy'
-      }
       const rows = await directory<Schema['Organization']>(signal, '/organizations', session!.accessToken)
       signal.throwIfAborted()
       orgs.value = rows
       await choose(signal, rows.find(o => o.organizationId === org.value)?.organizationId ?? rows[0]?.organizationId ?? '')
     }
     async function choose(signal: AbortSignal, organizationId: string) {
-      desk = {}
       const [{ principal }, orgAdmin, listed] = await Promise.all([
         identity(signal, session!),
         organizationAdmin(signal, session!, organizationId),
@@ -222,8 +219,10 @@ const Shell = defineComponent({
         } catch (e) {
           if (signal.aborted || !(e instanceof ApiError) || ![403, 404].includes(e.status)) throw e
           pending = ''
-          await loadDirectory(signal)
-          if (!signal.aborted) error.value = '工作區權限已變更或無法進入，請重新選擇。'
+          await transition(async next => {
+            await loadDirectory(next)
+            if (!next.aborted) error.value = '工作區權限已變更或無法進入，請重新選擇。'
+          })
         }
       }, hold)
     }
@@ -253,6 +252,10 @@ const Shell = defineComponent({
       const current = session!
       const { principal, workspace, orgAdmin } = await verify(signal, current, org.value, space)
       signal.throwIfAborted()
+      const previous = frame.value
+      if (previous && (previous.orgAdmin !== orgAdmin || previous.platformAdmin !== principal.platformAdmin ||
+          previous.workspace.roles.join() !== workspace.roles.join()))
+        throw new ApiError(403)
       const common = access(signal, principal, orgAdmin)
       if (!common.organization) throw new ApiError(403)
       const allowed = permitted(workspace.roles, principal.platformAdmin, orgAdmin)
@@ -272,7 +275,7 @@ const Shell = defineComponent({
         reload: () => { if (!signal.aborted) route() },
         go: (...args) => { if (!signal.aborted) go(...args) },
         request: scopedRequest(signal, current, '/workspaces/' + id(space), denied) }
-      frame.value = { page: destination.page, workspace, allowed, orgAdmin }
+      frame.value = { page: destination.page, workspace, allowed, orgAdmin, platformAdmin: principal.platformAdmin }
       phase.value = 'workspace'
     }
     function route() {
@@ -299,8 +302,8 @@ const Shell = defineComponent({
     async function refresh(force = false) {
       const active = context.value
       const ctx = active ?? setup.value
-      if (!ctx || checking || (!force && document.hidden)) return
-      checking = true
+      if (!ctx || (!force && (checking || document.hidden))) return
+      checking++
       try {
         const { principal, workspace, orgAdmin } = active
           ? await verify(ctx.signal, session!, org.value, active.workspace.workspaceId)
@@ -316,7 +319,7 @@ const Shell = defineComponent({
         if (e instanceof ApiError && [403, 404].includes(e.status)) transition(loadDirectory)
         else fail(e)
       } finally {
-        if (!ctx.signal.aborted) checking = false
+        if (!ctx.signal.aborted) checking--
       }
     }
     const onFocus = () => refresh()
@@ -372,10 +375,8 @@ const Shell = defineComponent({
       ])
       const at = frame.value!
       const ctx = context.value
-      const menu = Object.fromEntries(Object.entries(groups(true, true)).map(([group, items]) =>
-        [group, items.filter(label => at.allowed.has(pageFor(label)!))]))
       return h(Sidebar, {
-        page: pages[at.page], org: org.value, organizations: organizations(), groups: menu,
+        page: pages[at.page], org: org.value, organizations: organizations(), groups: taskMenu(at.allowed),
         space: at.workspace.workspaceId, spaceName: at.workspace.name,
         spaces: spaces.value.map(s => ({ value: s.workspaceId, label: s.name })),
         canChoose: at.allowed.has('system'),

@@ -2,15 +2,11 @@ import { defineComponent, h, onBeforeUnmount, ref, watch, type PropType } from '
 import { ApiError, id, uuid, type Schema } from './api.ts'
 import { button, field } from './controls.ts'
 import type { PageContext } from './views.ts'
+import { copy, labels, riskText } from '../locales/review.ts'
 
 type Ticket = Schema['TicketDetail']
 type Action = Schema['PendingReview']['actions'][number]
 const actions = ['request_changes', 'reject', 'approve'] as const
-const labels = { request_changes: '要求修改', reject: '拒絕', approve: '核准' }
-const riskText = {
-  R0: '僅限唯讀', R1: '低風險', R2: '需獨立審查', R3: '高風險，需人工核准及獨立審查',
-  R4: '僅限分析及建議，禁止核准',
-}
 
 function available(ticket: Ticket, action: Action) {
   const r = ticket.review
@@ -87,14 +83,14 @@ export const Review = defineComponent({
         signal.throwIfAborted()
         if (data.ticketId !== ticket.ticketId || data.resourceId !== planId) throw new ApiError(403)
         controller.abort()
-        emit('reload', '已記錄「' + labels[action] + '」。此決策不會啟動修復。')
+        emit('reload', () => copy.recorded(labels[action]))
       } catch (error) {
         if (signal.aborted) return
         controller.abort()
         const status = error instanceof ApiError ? error.status : 0
         if ([401, 403, 404].includes(status)) emit('denied')
         else emit('reload', [409, 412, 428].includes(status)
-          ? '方案或權限已變更，請重新檢視。' : '無法確認審查結果，請核對最新狀態。')
+          ? () => copy.changed : () => copy.uncertain)
       }
     }
 
@@ -103,21 +99,21 @@ export const Review = defineComponent({
       const allowed = actions.filter(action => available(ticket, action))
       if (!allowed.length) return null
       return h('section', { class: 'stack narrow' }, [
-        h('h2', '待審查方案'),
-        h('p', [h('strong', r.risk + ' · ' + riskText[r.risk]), '　', r.summary]),
+        h('h2', copy.title),
+        h('p', [h('strong', r.risk + ' · ' + riskText[r.risk]), copy.gap, r.summary]),
         h('button', { type: 'button', 'aria-expanded': expanded.value, disabled: busy.value, onClick: toggle },
-          expanded.value ? '收合並清除審查理由' : '展開風險依據與決策影響'),
+          expanded.value ? copy.collapse : copy.expand),
         expanded.value && h('fieldset', { class: 'stack', disabled: busy.value }, [
-          h('legend', '審查依據'),
+          h('legend', copy.basisTitle),
           h('ul', r.evidence.map(e => h('li', e))),
-          h('p', [h('strong', '決策影響　'), r.impact]),
-          h('p', '方案 ' + r.planRevision + ' · 輸入 ' + r.inputRevision + ' · 政策 ' + r.policyRevision),
-          ...r.bases.map(b => h('p', '儲存庫 ' + b.repositoryId + ' · 基準 ' + b.revision)),
-          h('p', '僅記錄內部決策，不會啟動修復。'),
-          field('審查理由（必填）', reason.value, value => { reason.value = value }, true),
+          h('p', [h('strong', copy.impact), r.impact]),
+          h('p', copy.versions(r.planRevision, r.inputRevision, r.policyRevision)),
+          ...r.bases.map(b => h('p', copy.basis(b.repositoryId, b.revision))),
+          h('p', copy.internalOnly),
+          field(copy.reason, reason.value, value => { reason.value = value }, true),
           h('div', { class: 'row' }, allowed.map(a =>
             button(labels[a], () => decide(a), false, busy.value || !reason.value.trim()))),
-          busy.value && h('p', { role: 'status' }, '正在核對權限與方案版本…'),
+          busy.value && h('p', { role: 'status' }, copy.checking),
         ]),
       ])
     }

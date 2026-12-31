@@ -14,27 +14,30 @@ import {
   type Case,
   type Space,
 } from './model.ts'
+import { copy } from '../locales/preview-operations.ts'
+import { common } from '../locales/common.ts'
+import { list, type Text } from '../locale.ts'
 
-export function simulation(s: Space, t: Case, notify: (text: string) => void, team: boolean) {
+export function simulation(s: Space, t: Case, notify: (text: Text) => void, team: boolean) {
   const a = t.tasks[0]
   const running = a?.state === 'running'
   const valid = ready(s, t) && (!running || current(t) === t.executionVersion)
   return h('section', { class: 'ds-panel stack' }, [
-    h('h2', '合成事件'),
+    h('h2', copy.events),
     h('div', { class: 'row' }, [
-      a?.state === 'queued' && button('Worker 領件', () => claim(s, t), true, !valid),
-      running && button('完成分析', () => publish(s, t, current(t)), true, !valid),
-      running && button('AI 追問', () => publish(s, t, current(t), true), false, !valid),
-      button('模擬晚到結果', () => notify(publish(s, t, '舊版本') ? '已發布' : '已拒絕晚到結果，未發布或重派')),
-      a?.state === 'stopping' && button('收到停止收據', () => stopReceipt(t)),
-      a?.state === 'stopping' && button('停止失聯', () => restart(t, 'stopping')),
-      team && t.recovery && button('取得對帳收據', () => reconcile(t), true),
+      a?.state === 'queued' && button(copy.claim, () => claim(s, t), true, !valid),
+      running && button(copy.finish, () => publish(s, t, current(t)), true, !valid),
+      running && button(copy.ask, () => publish(s, t, current(t), true), false, !valid),
+      button(copy.late, () => notify(publish(s, t, 'outdated') ? () => copy.published : () => copy.lateRejected)),
+      a?.state === 'stopping' && button(copy.stopReceived, () => stopReceipt(t)),
+      a?.state === 'stopping' && button(copy.stopLost, () => restart(t, 'stopping')),
+      team && t.recovery && button(copy.reconciled, () => reconcile(t), true),
     ]),
-    running && !valid && h('strong', '版本或權限已變更，請由工程師接手。'),
-    t.recovery && badge(mark('question', '待對帳 · 禁止重試與發布', 'warning')),
+    running && !valid && h('strong', copy.changed),
+    t.recovery && badge(mark('question', copy.recovery, 'warning')),
     team &&
       a?.state === 'stopped' &&
-      h('small', '停止收據 ' + a.stopReceiptId + ' · 釋放收據 ' + a.releaseReceiptId),
+      h('small', copy.receipts(a.stopReceiptId, a.releaseReceiptId)),
   ])
 }
 
@@ -42,72 +45,72 @@ export function analysis(s: Space, t: Case) {
   const c = t.classification
   const stale = t.evaluated !== current(t)
   return h('section', { class: 'ds-panel stack' }, [
-    h('h2', 'AI 分析'),
-    h('span', s.ai ? '協作模式 · 可追問、提案，缺少程式寫入權' : 'AI 已停用 · 僅人工處理'),
+    h('h2', copy.analysis),
+    h('span', s.ai ? copy.modeOn : copy.modeOff),
     !c
-      ? '尚無分析結果'
+      ? copy.noAnalysis
       : [
-          h('strong', origins[c.origin] + ' · 資訊不足 · ' + c.severity + ' · ' + c.priority),
+          h('strong', origins[c.origin] + copy.insufficient + c.severity + ' · ' + c.priority),
           h('details', [
-            h('summary', '信心、風險與證據'),
-            h('p', '信心 ' + c.confidence * 10 + '/10 · ' + c.rationale),
-            h('p', 'R3 權限變更 · ' + c.impact),
-            h('p', '假設 · 群組權限未同步。缺證 · ' + c.gaps.join('、')),
-            h('p', '引用 · 原始描述 ' + t.displayKey + (s.knowledge ? '、權限排查指南 §2' : '')),
-            h('small', '分析員 A · 模擬模型 01 · 輸入版本 ' + t.evaluated),
+            h('summary', copy.evidence),
+            h('p', copy.confidence(c.confidence * 10) + ' · ' + c.rationale),
+            h('p', copy.risk + c.impact),
+            h('p', copy.assumption('群組權限未同步。') + copy.gaps(list(c.gaps))),
+            h('p', copy.references(list([copy.original(t.displayKey), ...(s.knowledge ? ['權限排查指南 §2'] : [])]))),
+            h('small', '分析員 A · 模擬模型 01' + copy.input(t.evaluated ?? '')),
           ]),
           stale || t.recovery || t.sourceState !== 'open'
-            ? h('p', { class: 'notice' }, '結果已過期，拒絕套用。請重讀最新輸入並重新分析。')
+            ? h('p', { class: 'notice' }, copy.stale)
             : h('label', [
-                '覆寫優先度',
-                select('優先度', t.priorityOverride ?? c.priority, ['P0', 'P1', 'P2', 'P3'], (v) => {
+                copy.overrideLabel,
+                select(common.priority, t.priorityOverride ?? c.priority, ['P0', 'P1', 'P2', 'P3'], (v) => {
                   if (t.evaluated !== current(t) || t.recovery) return
                   t.priorityOverride = v as typeof c.priority
                   t.log.push('人工覆寫優先度 ' + v)
                 }),
               ]),
-          t.priorityOverride && h('strong', '人工覆寫 · ' + t.priorityOverride),
+          t.priorityOverride && h('strong', copy.overridden(t.priorityOverride)),
           t.sourceState === 'open' &&
-            button('模擬來源更新', () => {
+            button(copy.sourceUpdate, () => {
               t.sourceRevision = String(Number(t.sourceRevision) + 1)
               if (t.source) t.source.sourceRevision = t.sourceRevision
             }),
           stale &&
             t.sourceState === 'open' &&
             (t.control === 'manual_takeover'
-              ? button('依最新輸入重新分析', () => resume(s, t), true, !canResume(s, t))
-              : button('重讀最新輸入並接手', () => pause(t, 'manual_takeover'), false, !!t.recovery)),
+              ? button(copy.again, () => resume(s, t), true, !canResume(s, t))
+              : button(copy.rereadAndTake, () => pause(t, 'manual_takeover'), false, !!t.recovery)),
         ],
   ])
 }
 
 export function review(s: Space, t: Case, admin: boolean) {
-  const decide = (value: string) => {
+  const decide = (value: 'approved' | 'returned') => {
     if (!ready(s, t) || current(t) !== t.evaluated || t.decision) return
     t.decision = value
-    t.log.push(value)
+    t.log.push(value === 'approved' ? '方案已核准' : '方案已退回')
     t.waitingFor = 'team'
-    t.nextStep = value === '方案已核准' ? '等待獨立 AI 審查' : '由團隊修訂方案'
+    t.nextStep = value === 'approved' ? '等待獨立 AI 審查' : '由團隊修訂方案'
   }
   return h('section', { class: 'ds-panel stack' }, [
-    h('h2', '人工審查'),
+    h('h2', copy.review),
     h('div', { class: 'row' }, [
       t.sourceState === 'open' &&
         t.control !== 'manual_takeover' &&
-        button('接手', () => pause(t, 'manual_takeover'), true),
-      t.control === 'manual_takeover' && button('交回 AI', () => resume(s, t), true, !canResume(s, t)),
+        button(copy.takeOver, () => pause(t, 'manual_takeover'), true),
+      t.control === 'manual_takeover' && button(copy.returnToAi, () => resume(s, t), true, !canResume(s, t)),
     ]),
-    t.control === 'manual_takeover' && !canResume(s, t) && '需啟用 AI、完成停止及對帳後才能交回。',
-    t.decision ||
+    t.control === 'manual_takeover' && !canResume(s, t) && copy.returnHint,
+    t.decision ? copy[t.decision] :
       (t.progress === 'waiting_review' &&
         h('details', [
-          h('summary', 'R3 高風險方案 · 展開證據與決策影響'),
+          h('summary', copy.plan),
           h('p', 'AI 草擬 · 調整群組授權。依據為原單重現步驟，可能影響所有成員。核准後仍須獨立 AI 審查。'),
           current(t) !== t.evaluated || !ready(s, t)
-            ? '已阻擋決策，請重讀並確認授權。'
+            ? copy.blocked
             : h('div', { class: 'row' }, [
-                button('退回方案', () => decide('方案已退回')),
-                admin ? button('確認核准方案', () => decide('方案已核准')) : '缺少高風險核准權限',
+                button(copy.returnPlan, () => decide('returned')),
+                admin ? button(copy.approve, () => decide('approved')) : copy.noApproval,
               ]),
         ])),
   ])
@@ -116,34 +119,34 @@ export function review(s: Space, t: Case, admin: boolean) {
 export function monitor(t: Case) {
   const a = t.tasks[0]
   return h('section', { class: 'ds-panel stack' }, [
-    h('h2', '任務監控'),
-    t.tasks.length > 1 && '平行任務與歷次執行',
-    h('span', '成本未知 · 無計費收據'),
+    h('h2', copy.monitor),
+    t.tasks.length > 1 && copy.parallel,
+    h('span', copy.cost),
     ...t.tasks.map((task) =>
       h('div', { class: 'row' }, [
         h('strong', task.taskId.slice(0, 8)),
         badge(taskState(task)),
-        task.state === 'failed' && '測試環境無回應，尚無安全重派證明',
-        'receiptId' in task && h('small', '收據 ' + task.receiptId),
-        task.state === 'failed' && h('button', { disabled: true }, '重試'),
+        task.state === 'failed' && copy.noProof,
+        'receiptId' in task && h('small', copy.receipt(task.receiptId)),
+        task.state === 'failed' && h('button', { disabled: true }, copy.retry),
       ]),
     ),
     h('div', { class: 'row' }, [
       !t.recovery &&
         a?.state === 'running' && [
-          button('領件後重啟', () => restart(t, 'claimed')),
-          button('已送未回重啟', () => restart(t, 'sent_unknown')),
+          button(copy.restartClaimed, () => restart(t, 'claimed')),
+          button(copy.restartSent, () => restart(t, 'sent_unknown')),
         ],
-      !t.recovery && a?.state === 'stopping' && button('取消中重啟', () => restart(t, 'stopping')),
+      !t.recovery && a?.state === 'stopping' && button(copy.restartStopping, () => restart(t, 'stopping')),
       !t.recovery &&
         a?.state === 'completed' &&
-        button('提交未 ACK 重啟', () => restart(t, 'committed_unacked')),
-      button('錯版復工', () => {
+        button(copy.restartCommitted, () => restart(t, 'committed_unacked')),
+      button(copy.wrongVersion, () => {
         t.blockedVersion = true
       }),
     ]),
-    t.recovery && h('button', { disabled: true }, '待對帳，禁止重試'),
-    h('h2', '執行紀錄'),
+    t.recovery && h('button', { disabled: true }, copy.noRetry),
+    h('h2', copy.log),
     ...t.log.map((line) => h('small', line)),
   ])
 }

@@ -6,25 +6,21 @@ import { available, canTrial, capabilities, detail, kinds, pairable, protocols, 
   type Definition, type Target } from './providers-data.ts'
 import { check, Define, positive, Register } from './providers-forms.ts'
 import './providers.css'
+import { copy, instances, modes, reasons, sync } from '../locales/providers.ts'
+import { common } from '../locales/common.ts'
+import { list, note } from '../locale.ts'
 
 const binding = {
-  pending: mark('clock', '待授權'), active: mark('check', '已啟用', 'success'),
-  disabled: mark('pause', '已停用'), reconciling: mark('question', '待對帳', 'warning'),
+  pending: mark('clock', () => copy.pending), active: mark('check', () => common.enabled, 'success'),
+  disabled: mark('pause', () => common.disabled), reconciling: mark('question', () => copy.reconciling, 'warning'),
 }
-const sync = { never: '尚未同步', syncing: '同步中', ready: '同步完成', stale: '目錄過期', failed: '同步失敗' }
 const states = {
-  available: mark('check', '可用', 'success'), unavailable: mark('alert', '無法使用', 'danger'),
-  stale: mark('clock', '已過期', 'warning'), denied: mark('lock', '缺少派工權限', 'warning'),
+  available: mark('check', () => copy.available, 'success'), unavailable: mark('alert', () => common.unavailable, 'danger'),
+  stale: mark('clock', () => copy.expired, 'warning'), denied: mark('lock', () => copy.denied, 'warning'),
 }
-const modes = { consultation: '諮詢草稿，須人工確認', execution: '執行', disabled: '停用', manual: '人工處理' }
-const instances = { pending: '待配對', expired: '已過期', paired: '已配對', revoked: '已撤銷' }
-const reasons = new Map(Object.entries({
-  synthetic_completed: '完成', synthetic_draft: '取得草稿', synthetic_failed: '失敗', synthetic_running: '執行中，請先對帳',
-  synthetic_unsent: '未送出', synthetic_cancelled: '已取消', synthetic_unknown: '結果不明，請先對帳',
-}))
-const time = (v: string | null) => v ? at(v) : '無紀錄'
-const names = (items: string[]) => items.map(c => Object.hasOwn(capabilities, c)
-  ? capabilities[c as keyof typeof capabilities] : c).join('、') || '無'
+const time = (v: string | null) => v ? at(v) : copy.noRecord
+const names = (items: string[]) => list(items.map(c => Object.hasOwn(capabilities, c)
+  ? capabilities[c as keyof typeof capabilities] : c)) || common.none
 type Instance = Schema['RegistryInstance']
 type Sample = Schema['AgentTrial']['sampleId']
 
@@ -34,7 +30,7 @@ export const Providers = defineComponent({
     const rows = shallowRef<Awaited<ReturnType<typeof registry>>>()
     const current = shallowRef<Awaited<ReturnType<typeof detail>>>()
     const pairingHeading = ref<HTMLElement>()
-    const busy = ref(false), notice = ref(''), error = ref(''), code = ref('')
+    const busy = ref(false), notice = note(), error = note(), code = ref('')
     const parent = ref(''), confirmed = ref(false), selected = ref(''), sample = ref<Sample>('synthetic_basic')
     const name = ref(''), concurrency = ref('1'), revoke = shallowRef<{ instance: Instance; match: string }>()
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -90,13 +86,13 @@ export const Providers = defineComponent({
         if ([409, 412, 428].includes(status)) {
           try {
             await load()
-            error.value = '版本已變更或操作衝突，已重讀清單。請重新選擇服務。'
+            error.value = () => copy.changed
           } catch {
-            if (!signal.aborted) error.value = '無法重讀清單，請確認權限。'
+            if (!signal.aborted) error.value = () => copy.rereadFailed
           }
-        } else error.value = [401, 403, 404].includes(status) ? '授權或資料已變更，請確認權限並重新讀取。' :
-          [400, 422].includes(status) ? '設定不符，請重新讀取並確認角色、能力與授權。' :
-            '無法確認結果，請重新讀取並對帳，避免重複送出。'
+        } else error.value = [401, 403, 404].includes(status) ? () => copy.accessChanged :
+          [400, 422].includes(status) ? () => copy.invalid :
+            () => copy.uncertain
       } finally {
         busy.value = false
       }
@@ -114,7 +110,7 @@ export const Providers = defineComponent({
       void run(async () => {
         const { data } = await send<Schema['AgentResource']>('/agent-providers', { method: 'POST', body })
         await load(id(data.resourceId))
-        notice.value = '已登記服務，請確認授權後啟用。'
+        notice.value = () => copy.registered
       })
     }
     function configure(action: 'binding' | 'sync', body: Schema['AgentBindingInput'] | Schema['AgentRevision']) {
@@ -123,14 +119,15 @@ export const Providers = defineComponent({
         await send(view.path + '/' + action, { method: 'POST', match: view.etag, body })
         await load(view.provider.providerId)
         const provider = current.value?.provider
-        if (provider) notice.value = binding[provider.binding.state].text + ' · ' + sync[provider.sync.state]
+        if (provider) notice.value = () => binding[provider.binding.state].text + ' · ' + sync[provider.sync.state]
       })
     }
     function define(body: Schema['RegistryDefinitionInput']) {
       void run(async () => {
         const { data } = await send<Schema['RegistryResource']>('/agents', { method: 'POST', body })
+        const resource = id(data.resourceId)
         await load(body.providerId)
-        notice.value = '已登記 Agent，定義 ID ' + id(data.resourceId)
+        notice.value = () => copy.defined(resource)
       })
     }
     async function definition(d: Definition) {
@@ -146,7 +143,7 @@ export const Providers = defineComponent({
       void run(async () => {
         const { match } = await definition(d)
         const { data } = await send<Schema['AgentDecision']>('/agent-trials', { method: 'POST', match, body })
-        notice.value = '合成試跑 · ' + (reasons.get(data.reason) ?? '請查核收據') + ' · ' + modes[data.mode]
+        notice.value = () => [copy.trialRun, reasons[data.reason as keyof typeof reasons] ?? copy.checkReceipt, modes[data.mode]].join(' · ')
       })
     }
     function pair(d: Definition) {
@@ -160,8 +157,8 @@ export const Providers = defineComponent({
         if (pending && data.code && expires > Date.now()) {
           code.value = data.code
           timer = setTimeout(hide, expires - Date.now())
-          notice.value = '已建立實例 ' + body.instanceName
-        } else notice.value = '實例已登記，配對碼無法再次顯示。請查核實例狀態。'
+          notice.value = () => copy.instanceCreated(body.instanceName)
+        } else notice.value = () => copy.codeHidden
       })
     }
     function inspect(i: Instance) {
@@ -177,47 +174,47 @@ export const Providers = defineComponent({
       void run(async () => {
         await send('/agent-instances/' + id(i.id), { method: 'DELETE', match })
         await load(providerId)
-        notice.value = '已撤銷實例 ' + i.instanceName
+        notice.value = () => copy.instanceRevoked(i.instanceName)
       })
     }
 
     function instanceRow(i: Instance) {
       const pending = revoke.value
       return h('div', { key: i.id, class: 'stack providers-line' }, [
-        h('p', i.instanceName + ' · ' + instances[i.state] + ' · 並行上限 ' + i.concurrency + ' · 最後連線 ' + time(i.lastSeenAt)),
+        h('p', i.instanceName + ' · ' + instances[i.state] + copy.instance(i.concurrency, time(i.lastSeenAt))),
         h('code', i.id),
         i.state !== 'revoked' && (pending?.instance.id === i.id ? [
-          h('p', '撤銷後配對碼及實例授權立即失效，執行中的任務將停止。'),
+          h('p', copy.revokeHint),
           h('div', { class: 'row' }, [
-            button('確認撤銷', () => remove(i, pending.match)), button('取消', reset),
+            button(copy.confirmRevoke, () => remove(i, pending.match)), button(common.cancel, reset),
           ]),
-        ] : button('撤銷實例', () => inspect(i))),
+        ] : button(copy.revoke, () => inspect(i))),
       ])
     }
     function agent(d: Definition, pairing: boolean, trialAllowed: boolean) {
       const valid = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,62}$/.test(name.value.trim()) && positive(concurrency.value)
       return h('article', { class: 'stack providers-line', key: d.id }, [
-        h('strong', [roles[d.role], ' · ', d.targetAlias || '領件實例', ' · 指令版本 ' + d.instructionRevision]),
+        h('strong', [roles[d.role], ' · ', d.targetAlias || copy.claimInstance, copy.revision(d.instructionRevision)]),
         h('p', names(d.capabilities)),
-        h('p', ['定義 ID ', h('code', d.id)]),
-        selected.value !== d.id ? (pairing || trialAllowed) && button(pairing ? '配對實例' : '設定試跑', () => {
+        h('p', [copy.definitionId, h('code', d.id)]),
+        selected.value !== d.id ? (pairing || trialAllowed) && button(pairing ? copy.pair : copy.setupTrial, () => {
           reset()
           selected.value = d.id
         }) : h('div', { class: 'stack narrow' }, [
           pairing ? [
-            field('實例名稱', name.value, v => name.value = v),
-            h('p', '限 1 至 63 個英數字、句點、底線或連字號，以英數字開頭。'),
-            field('並行上限', concurrency.value, v => concurrency.value = v),
+            field(copy.instanceName, name.value, v => name.value = v),
+            h('p', copy.nameHint),
+            field(copy.concurrency, concurrency.value, v => concurrency.value = v),
           ] : [
-            h('label', ['合成範例', select('合成範例', sample.value, [
-              { value: 'synthetic_basic', label: '基本分析' }, { value: 'synthetic_deep', label: '深入分析' },
+            h('label', [copy.sample, select(copy.sample, sample.value, [
+              { value: 'synthetic_basic', label: copy.basic }, { value: 'synthetic_deep', label: copy.deep },
             ], v => sample.value = v as Sample)]),
-            h('p', '目的地 · ' + kinds[current.value!.provider.registration.kind] + ' / ' + d.targetAlias + ' · ' + d.providerId),
-            h('p', '僅傳送合成範例，可能產生費用。用量另計，目前費用未知，不修改正式工單。'),
+            h('p', copy.destination + ' · ' + kinds[current.value!.provider.registration.kind] + ' / ' + d.targetAlias + ' · ' + d.providerId),
+            h('p', copy.trialHint),
           ],
           h('div', { class: 'row' }, [
-            pairing ? button('核發配對碼', () => pair(d), true, !valid) : button('確認試跑', () => trial(d), true),
-            button('取消', reset),
+            pairing ? button(copy.issueCode, () => pair(d), true, !valid) : button(copy.confirmTrial, () => trial(d), true),
+            button(common.cancel, reset),
           ]),
         ]),
         ...rows.value!.instances.filter(i => i.definitionId === d.id).map(instanceRow),
@@ -228,9 +225,9 @@ export const Providers = defineComponent({
         h('strong', t.name + ' · ' + t.alias),
         h('p', [badge(states[t.state]), ' ' + modes[t.mode] + ' · ' + time(t.lastSuccessAt)]),
         t.description && h('p', t.description),
-        h('p', '角色 ' + (t.roles.map(r => roles[r]).join('、') || '無') + ' ｜ 能力 ' + names(t.capabilities)),
+        h('p', copy.target(list(t.roles.map(r => roles[r])) || common.none, names(t.capabilities))),
         ready && available(t) && h('details', [
-          h('summary', '設定 Agent 角色與能力'), h(Define, { providerId, target: t, save: define }),
+          h('summary', copy.setupAgent), h(Define, { providerId, target: t, save: define }),
         ]),
       ])
     }
@@ -246,69 +243,69 @@ export const Providers = defineComponent({
       return h('div', { class: 'stack', key: providerId + '/' + item.version }, [
         h('section', { class: 'ds-panel stack' }, [
           h('h2', kinds[reg.kind] + ' · ' + protocols[reg.protocol]),
-          h('p', [badge(binding[b.state]), ' ' + sync[s.state] + ' · 最後成功 ' + time(s.lastSuccessAt)]),
-          h('details', [h('summary', '授權識別碼'), h('code', reg.grantId)]),
-          (!ready || !targets.length) && h('p', '派工權限尚未驗證，可繼續人工處理。'),
-          (s.state === 'failed' || s.state === 'stale') && h('p', '請核對組織授權及連線，再重新同步。'),
+          h('p', [badge(binding[b.state]), ' ' + sync[s.state] + ' · ' + copy.succeededAt(time(s.lastSuccessAt))]),
+          h('details', [h('summary', copy.grantId), h('code', reg.grantId)]),
+          (!ready || !targets.length) && h('p', copy.notVerified),
+          (s.state === 'failed' || s.state === 'stale') && h('p', copy.checkGrant),
           corgi && [
-            h('p', '啟用時會在指定母案下建立或取回工作區子專案。'),
-            h('p', '目前母案 ' + (b.parentRef || '未指定') + ' · 子專案 ' + (b.subprojectRef || '尚未綁定')),
-            field('Corgi 母案識別碼', parent.value, v => { parent.value = v; confirmed.value = false }),
-            change && check('確認更換母案，既有角色須重新核對', confirmed.value, v => confirmed.value = v),
+            h('p', copy.enableHint),
+            h('p', copy.projects(b.parentRef || copy.notSet, b.subprojectRef || copy.notBound)),
+            field(copy.parent, parent.value, v => { parent.value = v; confirmed.value = false }),
+            change && check(copy.confirmParent, confirmed.value, v => confirmed.value = v),
           ],
           h('div', { class: 'row' }, [
-            (!active || change) && button(change ? '更換母案' : '授權並啟用', () => configure('binding', {
+            (!active || change) && button(change ? copy.changeParent : copy.enable, () => configure('binding', {
               enabled: true, ...(corgi ? { parentRef } : {}), ...(change ? { confirmParentChange: true } : {}),
             }), true, !valid),
-            active && !local && button('同步目錄', () => configure('sync', { version: item.version }), false, change || s.state === 'syncing'),
+            active && !local && button(copy.syncCatalog, () => configure('sync', { version: item.version }), false, change || s.state === 'syncing'),
           ]),
           (active || b.state === 'reconciling') && h('details', [
-            h('summary', '停用服務'), h('p', '停止新派工，影響 ' + defs.length + ' 筆定義。保留歷史及遠端資料，請另查在途任務。'),
-            button('確認停用', () => configure('binding', { enabled: false })),
+            h('summary', copy.disableService), h('p', copy.disableHint(defs.length)),
+            button(copy.confirmDisable, () => configure('binding', { enabled: false })),
           ]),
         ]),
         local ? ready && h('section', { class: 'ds-panel stack' }, [
-          h('h2', '領件 Agent'), h('p', '登記角色後，為每個實例個別配對。'), h(Define, { providerId, save: define }),
+          h('h2', copy.claiming), h('p', copy.claimingHint), h(Define, { providerId, save: define }),
         ]) : h('section', { class: 'ds-panel stack' }, [
-          h('h2', '目錄與能力'),
-          !ready && h('p', '目錄尚未就緒，舊資料僅供查看。可繼續人工處理。'),
-          ready && !targets.length && h('p', '目前沒有可見目標，請核對探索授權。'),
+          h('h2', copy.catalog),
+          !ready && h('p', copy.notReady),
+          ready && !targets.length && h('p', copy.noTarget),
           ...targets.map(t => target(t, providerId, ready)),
         ]),
         h('section', { class: 'ds-panel stack' }, [
-          h('h2', 'Agent 定義與實例'),
-          !defs.length && h('p', '尚未登記 Agent。'),
-          !local && h('p', '僅能試跑目前目錄中可派工的 PM 定義。'),
+          h('h2', copy.definitions),
+          !defs.length && h('p', copy.noAgent),
+          !local && h('p', copy.trialOnly),
           ...defs.map(d => agent(d, local && ready, !local && ready && canTrial(d, targets))),
-          button('前往派工設定', () => p.ctx.go('settings', 'policy')),
+          button(copy.toRules, () => p.ctx.go('settings', 'policy')),
         ]),
       ])
     }
     return () => {
-      if (!allowed() || signal.aborted) return h('p', '需要有效的工作區管理權限。')
+      if (!allowed() || signal.aborted) return h('p', copy.noPermission)
       const data = rows.value
       return h('div', { class: 'providers stack' }, [
         h('div', { class: 'row' }, [
-          button('重新讀取', () => refresh(current.value?.provider.providerId), false, busy.value),
-          h('p', { role: 'status' }, busy.value ? '處理中…' : notice.value),
+          button(common.reload, () => refresh(current.value?.provider.providerId), false, busy.value),
+          h('p', { role: 'status' }, busy.value ? common.working : notice.value),
         ]),
         error.value && h('p', { role: 'alert', class: 'notice' }, error.value),
         code.value && h('section', { class: 'ds-panel stack' }, [
-          h('h2', { ref: pairingHeading, tabindex: -1 }, '一次性配對碼'), h('p', '有效期 10 分鐘，僅顯示一次。請安全交付實例，關閉後無法取回。'),
-          h('code', code.value), button('關閉配對碼', hide),
+          h('h2', { ref: pairingHeading, tabindex: -1 }, copy.pairingCode), h('p', copy.pairingHint),
+          h('code', code.value), button(copy.closeCode, hide),
         ]),
         data && h('div', { class: 'stack', inert: busy.value }, [
           h('section', { class: 'ds-panel stack' }, [
-            h('h2', '工作區 AI 服務'),
-            !data.providers.length && h('p', '尚未設定 AI，仍可人工處理。'),
+            h('h2', copy.title),
+            !data.providers.length && h('p', copy.noService),
             ...data.providers.map(row => {
               const grant = data.grants.find(g => g.grantId === row.grantId)
               return h('div', { class: 'row providers-line', key: row.id }, [
                 h('span', { class: 'grow' }, [
-                  grant?.serviceName || kinds[row.kind], ' · ', protocols[row.protocol], row.enabled ? ' · 已啟用' : ' · 未啟用',
+                  grant?.serviceName || kinds[row.kind], ' · ', protocols[row.protocol], row.enabled ? copy.enabledNote : copy.notEnabled,
                   h('br'), h('code', row.id),
                 ]),
-                button('管理服務', () => refresh(row.id), current.value?.provider.providerId === row.id),
+                button(copy.manage, () => refresh(row.id), current.value?.provider.providerId === row.id),
               ])
             }),
           ]),

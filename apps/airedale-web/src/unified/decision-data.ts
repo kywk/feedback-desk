@@ -2,8 +2,7 @@ import { ApiError, id, type Schema } from './api.ts'
 import { checkResult, incomplete, post, readCard, sameTicket, sameVersion, uncertain, type Snapshot } from './work-data.ts'
 import type { PageContext } from './views.ts'
 
-export const kinds = { clarification: '釐清', decision: '決策', approval: '核准', review: '審查', assistance: '協助',
-  takeover: '接手', acceptance: '驗收', memory: '記憶提案', exception: '異常' }
+export { kinds } from '../locales/desk.ts'
 export const modes = { single: '指定一人', any: '任一人', all: '全員', quorum: '至少指定人數', sequential: '依序' }
 export const targets = { person: '指定人員', group: '群組', role: '角色', repository_maintainer: '程式庫維護者',
   ticket_owner: '工單負責人', item_owner: '工作項目負責人', agent_owner: 'Agent 所屬工程師', reporter: '提單人', workspace_admin: '工作區管理員' }

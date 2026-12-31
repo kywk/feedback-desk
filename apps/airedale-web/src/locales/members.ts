@@ -1,0 +1,63 @@
+import { messages } from '../locale.ts'
+
+const zh = {
+  created: (name: string, id: string) => '已建立 ' + name + '（' + id + '），請另行指派工作區角色。',
+  none: (name: string) => '目前沒有' + name + '。',
+  manage: (name: string) => '管理 ' + name,
+  denied: '無權存取或帳號不存在，請重新確認權限。',
+  conflict: '資料衝突，組織與工作區都須保留至少一位有效的真人管理員。',
+  changed: '成員資料已變更，請重新讀取後再操作。',
+  invalid: '帳號資料不符合要求，請重新確認輸入。',
+  uncertain: '無法確認結果，請重新讀取名單後再操作。',
+  useServiceList: '請從服務帳號名單管理此帳號。',
+  updated: '已更新成員資料。',
+  revoked: '已撤銷成員資格。',
+  nameRequired: '請填寫顯示名稱。',
+  fieldsRequired: '請填妥欄位，密碼長度須為 12 至 4096 位元組。',
+  addUser: '新增本機使用者',
+  addService: '新增服務帳號',
+  displayName: '顯示名稱',
+  login: '登入帳號',
+  password: '密碼（12 至 4096 位元組）',
+  create: '建立帳號',
+  lookup: '以使用者 ID 查詢或加入',
+  check: '查詢資格',
+  filter: '篩選名稱、ID、角色或狀態',
+  noMatch: '沒有符合條件的成員。',
+  toService: '前往服務帳號',
+  noPermission: '沒有成員管理權限。',
+  type: '成員類型',
+}
+
+const en: typeof zh = {
+  created: (name: string, id: string) => 'Created ' + name + ' (' + id + '). Assign a workspace role separately.',
+  none: (name: string) => 'No ' + name.toLowerCase() + ' yet.',
+  manage: (name: string) => 'Manage ' + name,
+  denied: 'You do not have access, or the account does not exist. Check your permissions.',
+  conflict: 'Data conflict. The organization and the workspace each need at least one active human administrator.',
+  changed: 'The member data changed. Reload before you continue.',
+  invalid: 'The account data does not meet the requirements. Check your input.',
+  uncertain: 'The result could not be confirmed. Reload the list before you continue.',
+  useServiceList: 'Manage this account from the service account list.',
+  updated: 'Member updated.',
+  revoked: 'Membership removed.',
+  nameRequired: 'Enter a display name.',
+  fieldsRequired: 'Fill in all fields. The password must be 12 to 4096 bytes long.',
+  addUser: 'Add local user',
+  addService: 'Add service account',
+  displayName: 'Display name',
+  login: 'Sign-in account',
+  password: 'Password (12 to 4096 bytes)',
+  create: 'Create account',
+  lookup: 'Find or add by user ID',
+  check: 'Check eligibility',
+  filter: 'Filter by name, ID, role or status',
+  noMatch: 'No matching members.',
+  toService: 'Go to service accounts',
+  noPermission: 'You do not have permission to manage members.',
+  type: 'Member type',
+}
+
+export const copy = messages(zh, en)
+
+export const names = messages({ workspace: '工作區成員', organization: '組織成員', service: '服務帳號' }, { workspace: 'Workspace members', organization: 'Organization members', service: 'Service accounts' })

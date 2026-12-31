@@ -8,7 +8,7 @@ import { checks, contexts, events, fields, formats, kinds, limits, sources,
 const tabs: Tab<string>[] = [
   { key: 'basic', label: '基本設定', icon: 'edit' }, { key: 'agent', label: 'Agent 與 Skills', icon: 'spark' },
   { key: 'rules', label: 'AGENTS.md 與 Context', icon: 'link' }, { key: 'io', label: '輸入及成果', icon: 'list' },
-  { key: 'paths', label: '路徑與條件', icon: '工作流程' }, { key: 'limits', label: '心跳及停損', icon: 'clock' },
+  { key: 'paths', label: '路徑與條件', icon: 'workflow' }, { key: 'limits', label: '心跳及停損', icon: 'clock' },
 ]
 function pick<T extends string>(label: string, value: T, choices: readonly T[], change: (v: T) => void) {
   const options = choices.includes(value) ? [...choices] : [{ value, label: value || '請選擇' }, ...choices]

@@ -1,5 +1,6 @@
 import { ApiError, id, type Schema, type WorkspaceRequest } from './api.ts'
 import { list } from './sources-data.ts'
+import { capabilities, kinds, protocols } from '../locales/providers-data.ts'
 
 export type Provider = Schema['AgentProvider']
 export type Target = Schema['AgentTarget']
@@ -8,15 +9,9 @@ export type Definition = Schema['RegistryDefinition']
 export type Role = Definition['role']
 export type Capability = Definition['capabilities'][number]
 export const roles = { pm: 'PM', rd: 'RD', reviewer: 'Reviewer', qa: 'QA' }
-export const capabilities = {
-  text: '文字', image: '圖片', structured: '結構化輸出', read: '讀取', search: '搜尋',
-  command: '指令', test: '測試', modify: '修改', commit: '提交', mr: '合併請求',
-}
-export const protocols = {
-  responses: 'Responses', chat_completions: 'Chat Completions', mcp: '互動 MCP',
-  bridge: '常駐 Bridge', 'a2a_1.0': 'A2A 1.0',
-}
-export const kinds = { managed: '代管模型', external: '外部 Agent', corgi: 'Corgi' }
+export { capabilities }
+export { protocols }
+export { kinds }
 export const services = {
   llm: ['responses', 'chat_completions'], mcp: ['mcp'], bridge: ['bridge'], a2a: ['a2a_1.0'], corgi: ['a2a_1.0'],
 } as const

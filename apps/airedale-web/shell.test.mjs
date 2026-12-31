@@ -1,3 +1,5 @@
+import { locale } from './src/locale.ts'
+import { sections } from './src/locales/navigation.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { acceptanceSender, ApiError, directory, organizationAdmin, scopedRequest, publicDetail, readAll, reportSender, request, ticketRequest, verify } from './src/unified/api.ts'
@@ -418,11 +420,11 @@ test('V25 任務導覽、預設頁與直連共用角色限制，卡片識別與�
   for (const role of ['reporter', 'developer', 'viewer', 'reviewer', 'workspace_admin']) {
     const allowed = permitted([role], true, true)
     const menu = taskMenu(allowed)
-    assert.deepEqual(Object.keys(menu), ['', '報案中心', '日常工作', '開發與驗證', '工作區管理', '設定'])
-    assert.deepEqual(Object.values(menu).flat().sort(), [...allowed].map(key => pages[key]).sort())
+    assert.deepEqual(Object.keys(menu).map(key => sections[key]), ['', '報案中心', '日常工作', '開發與驗證', '工作區管理', '設定'])
+    assert.deepEqual(Object.values(menu).flat().sort(), [...allowed].sort())
     const team = ['developer', 'reviewer', 'viewer'].includes(role)
-    assert.equal(menu.日常工作.includes('工作看板'), team)
-    assert.equal(menu.工作區管理.includes('工作流程'), role === 'workspace_admin')
+    assert.equal(menu.daily.includes('board'), team)
+    assert.equal(menu.administration.includes('workflow'), role === 'workspace_admin')
     assert.equal(!!resolve(root + 'workflow', space, allowed), role === 'workspace_admin')
     assert.equal(preferredPage(allowed, 'workflow'), role === 'workspace_admin' ? 'workflow' : 'home')
     assert.deepEqual(resolve(root + 'board/' + card + '?filter=mine', space, allowed),
@@ -450,4 +452,20 @@ test('D01 工作階段在解析回應期間到期，拒收晚到內容與後續�
   await assert.rejects(send('/tickets', { method: 'POST' }), { status: 401 })
   assert.deepEqual(denied, [401, 401])
   assert.equal(fetch.mock.callCount(), 1)
+})
+
+test('V25 切換語言只改分組與頁名，權限、網址和捷徑保持不變', t => {
+  const allowed = permitted(['developer', 'workspace_admin'], false)
+  const menu = taskMenu(allowed)
+  const targets = () => homeSections(allowed).flatMap(s => s.actions.map(([, ...target]) => target))
+  const before = targets()
+  t.after(() => { locale.value = 'zh-TW' })
+  locale.value = 'en'
+  assert.deepEqual(taskMenu(allowed), menu)
+  assert.deepEqual(targets(), before)
+  assert.deepEqual(Object.keys(menu).map(key => sections[key]),
+    ['', 'Reporting', 'Daily work', 'Development and verification', 'Workspace administration', 'Settings'])
+  assert.deepEqual([pages.board, pages.workflow, pages.context], ['Work board', 'Workflow', 'Rules and memory'])
+  for (const key of allowed) assert.equal(resolve('#/' + space + '/' + key, space, allowed)?.page, key)
+  assert.equal(resolve('#/' + space + '/reviews', space, allowed), undefined)
 })

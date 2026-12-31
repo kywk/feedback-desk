@@ -20,6 +20,8 @@
   gap: 4px 16px;
   padding: 12px 20px;
 }
+/* English states and dates are longer. */
+.ticket:lang(en) { grid-template-columns: minmax(0, 1fr) 172px minmax(96px, 20%) 136px }
 .ticket:not(.headings) { cursor: pointer }
 .ticket:not(.headings):hover { background: var(--ds-hover) }
 .ticket + .ticket { border-top: 1px solid var(--color-border) }
@@ -68,6 +70,7 @@
   font-weight: 600;
 }
 .ds-card-meta select.card-control { width: 96px }
+.ds-card-meta select.card-control:lang(en) { width: 108px }
 .ds-card .attachments { margin-top: 8px }
 
 .attachments { min-height: 40px }
@@ -116,6 +119,8 @@ dialog.floating {
   border-radius: 8px;
   padding: 10px 16px;
 }
+/* A long warning wraps instead of leaving the panel. */
+.next-step .ds-status, .ds-detail .ds-status, .ticket-detail .ds-status { white-space: normal }
 .tab-alert { display: inline-flex; color: var(--ds-danger) }
 @media (min-height: 600px) {
   .next-step {
@@ -142,7 +147,7 @@ dialog.floating {
 @media (max-width: 960px) {
   .progress { grid-row: 1 }
   .ticket.headings { display: none }
-  .ticket { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 16px }
+  .ticket, .ticket:lang(en) { grid-template-columns: minmax(0, 1fr) auto; padding-inline: 16px }
   .ticket > div:first-child { grid-column: 1 / -1 }
   .ticket > div:nth-child(2) { grid-column: 1 / -1 }
 }

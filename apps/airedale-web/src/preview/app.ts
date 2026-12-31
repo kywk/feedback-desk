@@ -7,42 +7,35 @@ import logo from '../brand/mark.svg'
 import { Sidebar, groups } from '../unified/navigation.ts'
 import { ReportForm, badge, button, field, mark, progress, select, nextStep, ticketState, origins, taskState } from '../unified/controls.ts'
 import { icon, type Icon } from '../unified/icons.ts'
-import { LoginPreferences } from '../unified/preferences.ts'
+import { DisplayButton } from '../unified/preferences.ts'
 import { facts, tabList, tabPanel } from '../unified/layout.ts'
 import { layoutSwitch, ticketBoard, ticketCard, ticketList, ticketRow } from '../unified/ticket-view.ts'
+import { pages, type Page } from '../unified/routes.ts'
 import { DecisionPreview } from './decision-preview.ts'
 import { analysis, monitor, review, simulation } from './operations.ts'
 import { lookup, pause, record, seed, submit, supplement, type Case, type Space, type Report } from './model.ts'
 import '@airedale/ui/dogstack.css'
+import { copy, places, roleNames, scenarios, tabs } from '../locales/preview.ts'
+import { common } from '../locales/common.ts'
+import { type Text, note } from '../locale.ts'
 
-const scenarios = [
-  '01 登入與公開入口',
-  '02 首頁與我的報案',
-  '03 新增報案',
-  '04 詳情與對話',
-  '05 處理工作台',
-  '06 AI 分析',
-  '07 人工審查',
-  '08 任務監控',
-  '09 工作區與 AI',
-  '10 知識與報表',
-  '11 人工決策中心',
-]
-const roles = ['報案人', '工程師', '管理者']
-const key = 'airedale.preview.u104.v1'
+const roles = ['reporter', 'engineer', 'admin'] as const
+const roleOptions = () => roles.map(value => ({ value, label: roleNames[value] }))
+const pageName = (page: string) => Object.hasOwn(pages, page) ? pages[page as Page] : places[page as keyof typeof places] ?? ''
+const key = 'airedale.preview.u104.v2'
 function initial() {
   return {
     role: '',
     org: '晨光實驗室',
     workspace: '星港',
     spaces: { 星港: seed('星港') } as Record<string, Space>,
-    page: '登入',
+    page: 'login',
     ticket: '',
-    back: '首頁',
-    tab: '對話',
-    scenario: scenarios[0],
+    back: 'home',
+    tab: 'chat',
+    scenario: 0,
     token: '',
-    list: { filter: '全部來源', query: '', board: false, page: 0, scroll: 0 },
+    list: { filter: 'all', query: '', board: false, page: 0, scroll: 0 },
   }
 }
 const state = reactive<ReturnType<typeof initial>>(
@@ -52,14 +45,14 @@ const state = reactive<ReturnType<typeof initial>>(
 watch(state, () => sessionStorage.setItem(key, JSON.stringify(state)), { flush: 'post', immediate: true })
 const teamNotes = reactive(new Map<string, string[]>())
 const space = () => state.spaces[state.workspace]
-const team = () => ['工程師', '管理者'].includes(state.role)
-const admin = () => state.role === '管理者'
+const team = () => ['engineer', 'admin'].includes(state.role)
+const admin = () => state.role === 'admin'
 const menu = () => groups(team(), admin())
-const pages = () => Object.values(menu()).flat()
+const allowed = () => Object.values(menu()).flat() as string[]
 const visible = () => (!space().access ? [] : space().cases.filter((t) => team() || (state.role && t.own)))
-const notice = ref('')
+const notice = note()
 const epoch = ref(0)
-const draft = reactive({ number: '', token: '', reply: '', note: '', login: roles[0] })
+const draft = reactive({ number: '', token: '', reply: '', note: '', login: roles[0] as string })
 function clear() {
   Object.assign(draft, { number: '', token: '', reply: '', note: '' })
   notice.value = ''
@@ -70,8 +63,8 @@ function go(page: string) {
   state.page = page
   state.ticket = ''
   state.token = ''
-  state.tab = '對話'
-  state.list = { filter: '全部來源', query: '', board: false, page: 0, scroll: 0 }
+  state.tab = 'chat'
+  state.list = { filter: 'all', query: '', board: false, page: 0, scroll: 0 }
   if (typeof window !== 'undefined')
     nextTick(() => {
       window.scrollTo(0, 0)
@@ -84,13 +77,13 @@ function enter(role: string, workspace = state.workspace) {
   state.workspace = workspace
   state.spaces[workspace] ??= seed(workspace)
   const home = space().home[role]
-  go(role ? (pages().includes(home) ? home : '首頁') : '登入')
+  go(role ? (allowed().includes(home) ? home : 'home') : 'login')
 }
-function openTicket(t: Case, tab = '對話', token = '') {
+function openTicket(t: Case, tab = 'chat', token = '') {
   clear()
   state.list.scroll = globalThis.scrollY ?? 0
   state.back = state.page
-  state.page = '工單詳情'
+  state.page = 'ticket'
   state.ticket = t.ticketId
   state.token = token
   state.tab = tab
@@ -117,11 +110,11 @@ export function reset(index = 0) {
   teamNotes.clear()
   draft.login = roles[0]
   Object.assign(state, initial())
-  state.scenario = scenarios[index]
+  state.scenario = index
   if (!index || index === 10) return
   enter(index < 4 ? roles[0] : index >= 8 ? roles[2] : roles[1])
   go(
-    ['', '首頁', '我要報案', '首頁', '全部工單', '全部工單', '待審查', 'AI 任務', '工作區設定', '問題知識'][
+    ['', 'home', 'new', 'home', 'tickets', 'tickets', 'reviews', 'tasks', 'settings', 'knowledge'][
       index
     ],
   )
@@ -135,36 +128,36 @@ export function reset(index = 0) {
     )
     openTicket(queued)
   }
-  if (index === 5) openTicket(tickets[1], 'AI 分析')
-  if (index === 6) openTicket(tickets[1], '人工審查')
-  if (index === 7) openTicket(tickets[3], '任務監控')
+  if (index === 5) openTicket(tickets[1], 'analysis')
+  if (index === 6) openTicket(tickets[1], 'review')
+  if (index === 7) openTicket(tickets[3], 'monitor')
 }
 function tools() {
   const s = space()
   return h('div', { class: 'tools row' }, [
-    h('strong', '合成預覽 · 切換即重置'),
-    select('情境（切換即重置）', state.scenario, scenarios, (v) => reset(scenarios.indexOf(v))),
-    button('重置', () => {
+    h('strong', copy.synthetic),
+    select(copy.scenario, String(state.scenario), scenarios.map((label, i) => ({ value: String(i), label })), (v) => reset(Number(v))),
+    button(copy.reset, () => {
       sessionStorage.removeItem('airedale.preview.sidebar')
       reset()
     }),
     state.role &&
-      select('切換角色', state.role, roles, (v) => {
+      select(copy.switchRole, state.role, roleOptions(), (v) => {
         const t = selected()
         enter(v)
         if (t && visible().includes(t)) {
-          go(team() ? '全部工單' : '我的報案')
+          go(team() ? 'tickets' : 'reports')
           openTicket(t)
         }
       }),
     state.role &&
-      button(s.access ? '模擬撤權' : '恢復授權', () => {
+      button(s.access ? copy.revoke : copy.restore, () => {
         s.access = !s.access
         if (!s.access) {
           teamNotes.clear()
           for (const t of s.cases) if (t.control === 'active' && t.sourceState === 'open') pause(t, 'paused')
         }
-        go('首頁')
+        go('home')
       }),
   ])
 }
@@ -174,12 +167,12 @@ const panel = (...children: VNodeChild[]) => h('section', { class: 'ds-panel sta
   children.map((child) => typeof child === 'string' ? h('p', child) : child))
 const title = (text: string) => h('h1', { tabindex: -1 }, text)
 const heading = (text: string) => h('h2', text)
-const notify = (message: string) => {
+const notify = (message: Text) => {
   notice.value = message
 }
 function create(original: Report, files: string[]) {
   const t = submit(space(), crypto.randomUUID(), original, files, !state.role)
-  go('已受理')
+  go('accepted')
   state.ticket = t.ticketId
   if ('ticketToken' in t.receipt) state.token = t.receipt.ticketToken
 }
@@ -190,68 +183,69 @@ function selected() {
   )
 }
 function intake() {
-  if (!space().access) return panel('無權存取此工作區')
-  if (state.page === '已受理') {
+  if (!space().access) return panel(copy.noAccess)
+  if (state.page === 'accepted') {
     const t = selected()
-    if (!t) return panel('限單憑證無效或已過期')
+    if (!t) return panel(copy.tokenInvalid)
     return panel(
-      title('已受理 · ' + t.displayKey),
+      title(copy.acceptedKey(t.displayKey)),
       h('div', [badge(ticketState(t))]),
-      '收據 ' + t.receipt.receiptId,
-      state.token && h('strong', '限單憑證（僅本次顯示） ' + state.token),
+      copy.receipt(t.receipt.receiptId),
+      state.token && h('strong', copy.token(state.token)),
       row(
-        button('查看工單', () => openTicket(t, '對話', state.token), true),
-        button('重送相同報案', () => {
+        button(copy.openTicket, () => openTicket(t, 'chat', state.token), true),
+        button(copy.resend, () => {
           const old = submit(space(), t.receipt.operationId, t.original, t.files, !state.role)
-          notify('沿用 ' + old.displayKey + ' · 未重複建單或派工')
+          notify(() => copy.reused(old.displayKey))
         }),
       ),
     )
   }
   return [
-    title(state.page),
-    h('p', state.workspace + ' ／ 雲端主控台 · 請僅使用合成資料'),
-    h(ReportForm, { send: create, attachmentHint: '貼上截圖或拖放影片、附件（僅記錄合成檔名）' }),
+    title(pageName(state.page)),
+    h('p', state.workspace + copy.place),
+    h(ReportForm, { send: create, attachmentHint: copy.dropHint }),
   ]
 }
 function publicPage() {
-  if (state.page === '登入')
+  if (state.page === 'login')
     return h('main', { class: 'login-shell' }, [
-      loginPoster('Airedale', '報案、追蹤與團隊協作', art),
-      h(LoginPreferences),
+      loginPoster('Airedale', copy.poster, art),
+      h(DisplayButton),
       h('section', { class: 'login-card' }, [
         tools(),
-        title('登入 Airedale'),
-        h('label', ['合成身分', select('合成身分', draft.login, roles, (v) => (draft.login = v))]),
-        button('登入', () => enter(draft.login), true),
+        title(copy.signInTitle),
+        h('label', [copy.identity, select(copy.identity, draft.login, roleOptions(), (v) => (draft.login = v))]),
+        button(pageName('login'), () => enter(draft.login), true),
         row(
-          button('公開報案', () => go('公開報案')),
-          button('限單查詢', () => go('限單查詢')),
+          button(pageName('public'), () => go('public')),
+          button(pageName('lookup'), () => go('lookup')),
         ),
       ]),
     ])
   return h('main', { class: 'public stack' }, [
+    h(DisplayButton),
     row(
       h('img', { src: logo, width: 32, alt: 'Airedale' }),
-      ...['登入', '公開報案', '限單查詢'].map((v) => button(v, () => go(v))),
+      ...['login', 'public', 'lookup'].map((v) => button(pageName(v), () => go(v))),
     ),
     tools(),
-    state.page === '限單查詢'
+    state.page === 'lookup'
       ? panel(
-          title('限單查詢'),
-          field('單號', draft.number, (v) => (draft.number = v)),
-          field('限單憑證', draft.token, (v) => (draft.token = v)),
+          title(pageName('lookup')),
+          field(copy.number, draft.number, (v) => (draft.number = v)),
+          field(copy.credential, draft.token, (v) => (draft.token = v)),
           button(
-            '查詢',
+            copy.lookUp,
             () => {
               const t = lookup(space(), draft.number, draft.token)
-              if (t) openTicket(t, '對話', draft.token)
-              else notify('單號或憑證無效')
+              if (t) openTicket(t, 'chat', draft.token)
+              else notify(() => copy.lookupFailed)
             },
             true,
           ),
         )
-      : state.page === '工單詳情'
+      : state.page === 'ticket'
         ? detail()
         : intake(),
     feedback(),
@@ -260,44 +254,44 @@ function publicPage() {
 function feedback() {
   return h('div', { role: 'status', class: 'notice' }, notice.value)
 }
-const failed = (t: Case) => team() && t.tasks.some((a) => a.state === 'failed') && badge(mark('alert', 'AI 任務失敗', 'danger'))
+const failed = (t: Case) => team() && t.tasks.some((a) => a.state === 'failed') && badge(mark('alert', copy.taskFailed, 'danger'))
 const view = (t: Case, tab: string) => ({
   open: () => openTicket(t, tab),
-  note: ['附件 ' + t.files.length, ...t.files].join(' · '),
+  note: [copy.files(t.files.length), ...t.files].join(' · '),
 })
-const ticket = (t: Case, tab = '對話') => ticketRow(t, { ...view(t, tab), extra: failed(t) })
+const ticket = (t: Case, tab = 'chat') => ticketRow(t, { ...view(t, tab), extra: failed(t) })
 function home() {
   const all = visible()
   const needs = team()
     ? all.filter((t) => t.sourceState === 'open')
     : all.filter((t) => t.waitingFor === 'reporter')
   return [
-    title('首頁'),
+    title(pages.home),
     row(
-      button('我要報案', () => go('我要報案'), true),
-      button('我的報案', () => go('我的報案')),
-      button('設定預設首頁', () => go('個人設定')),
+      button(pages.new, () => go('new'), true),
+      button(pages.reports, () => go('reports')),
+      button(copy.setHome, () => go('profile')),
     ),
     team() &&
       row(
-        button('待人工介入', () => go('待人工介入')),
-        button('待審查', () => go('待審查')),
-        button('AI 任務', () => go('AI 任務')),
+        button(pages.handoffs, () => go('handoffs')),
+        button(pages.reviews, () => go('reviews')),
+        button(pages.tasks, () => go('tasks')),
       ),
     panel(
-      heading(team() ? '我的待辦' : '待補件與待驗收'),
+      heading(team() ? pages.todo : copy.needsReporter),
       h('div', needs.map((t) => ticket(t))),
-      !needs.length && '目前無待辦',
+      !needs.length && copy.nothingToDo,
     ),
     admin() &&
       panel(
-        heading('工作區概況'),
-        '來源正常 · ' + all.length + ' 張工單 · AI 成本未知',
-        button('查看報表', () => go('工作區營運與 AI 成效')),
+        heading(copy.spaceOverview),
+        copy.overview(all.length),
+        button(copy.viewReport, () => go('metrics')),
       ),
     !team() &&
       panel(
-        heading('最近報案'),
+        heading(copy.recent),
         h('div', all.filter((t) => !needs.includes(t)).slice(0, 3).map((t) => ticket(t))),
       ),
   ]
@@ -305,16 +299,16 @@ function home() {
 function list() {
   const l = state.list
   const p = state.page
-  const tasks = ['AI 任務', '執行紀錄'].includes(p)
+  const tasks = ['tasks', 'runs'].includes(p)
   const items = visible().filter((t) => {
-    if (p === '我的報案' && !t.own) return false
-    if (p === '待人工介入' && !['awaiting_human', 'paused'].includes(t.control)) return false
-    if (p === '待審查' && (t.progress !== 'waiting_review' || t.decision)) return false
-    if (p === '我的待辦' && t.sourceState !== 'open') return false
-    if (p === '問題案例' && t.sourceState !== 'closed') return false
+    if (p === 'reports' && !t.own) return false
+    if (p === 'handoffs' && !['awaiting_human', 'paused'].includes(t.control)) return false
+    if (p === 'reviews' && (t.progress !== 'waiting_review' || t.decision)) return false
+    if (p === 'todo' && t.sourceState !== 'open') return false
+    if (p === 'cases' && t.sourceState !== 'closed') return false
     if (tasks && !t.tasks.length) return false
     return (
-      (l.filter === '全部來源' || l.filter === (t.sourceKind === 'builtin' ? '內建' : t.sourceKind)) &&
+      (l.filter === 'all' || l.filter === t.sourceKind) &&
       (t.summary + t.displayKey).includes(l.query)
     )
   })
@@ -330,28 +324,28 @@ function list() {
         h(
           'strong',
           { id: 'count', tabindex: -1, class: 'grow page-summary' },
-          '第 ' + (l.page + 1) + ' 頁 · 本頁 ' + batch.length + ' 筆' + (l.board ? ' · 各欄僅計本頁' : ''),
+          copy.page(l.page + 1, batch.length) + (l.board ? copy.boardNote : ''),
         ),
-      l.page > 0 && button('上一頁', () => move(-1)),
-      (l.page + 1) * 3 < items.length && button('下一頁', () => move(1)),
+      l.page > 0 && button(common.previousPage, () => move(-1)),
+      (l.page + 1) * 3 < items.length && button(common.nextPage, () => move(1)),
     ])
-  const target = tasks ? '任務監控' : p === '待審查' || p === '待人工介入' ? '人工審查' : '對話'
+  const target = tasks ? 'monitor' : p === 'reviews' || p === 'handoffs' ? 'review' : 'chat'
   return [
-    title(p),
+    title(pageName(p)),
     h('div', { class: 'ds-toolbar' }, [
       layoutSwitch(l.board, (board) => (l.board = board)),
       h('div', { class: 'ds-toolbar-end' }, [
         h('input', {
           type: 'search',
-          'aria-label': '搜尋單號或標題',
-          placeholder: '搜尋單號或標題',
+          'aria-label': copy.searchLabel,
+          placeholder: copy.searchLabel,
           value: l.query,
           onInput: (e: Event) => {
             l.query = (e.target as HTMLInputElement).value
             l.page = 0
           },
         }),
-        select('來源', l.filter, ['全部來源', '內建', 'jira', 'gitlab'], (v) => {
+        select(common.source, l.filter, [{ value: 'all', label: copy.allSources }, { value: 'builtin', label: common.builtin }, 'jira', 'gitlab'], (v) => {
           l.filter = v
           l.page = 0
         }),
@@ -359,7 +353,7 @@ function list() {
     ]),
     pager(true),
     !batch.length
-      ? h('p', { class: 'ds-empty' }, '沒有符合條件的工單')
+      ? h('p', { class: 'ds-empty' }, copy.noMatch)
       : l.board
         ? ticketBoard(batch, (t) => ticketCard(t, { ...view(t, target), extra: failed(t) }))
         : ticketList(batch.map((t) => ticket(t, target))),
@@ -370,21 +364,21 @@ function conversation(t: Case) {
   const s = space()
   const report = t.original
   return panel(
-    heading('報案原文'),
+    heading(copy.original),
     h('p', report.description),
     ...[report.occurredAt, report.steps, report.expectedResult, report.impact, ...t.files]
       .filter(Boolean)
       .map((v) => h('small', v)),
-    t.publishedSummary && h('div', { class: 'summary-note' }, [origins[t.publishedSummary.origin] + ' · 摘要', h('p', t.publishedSummary.text)]),
-    heading('公開對話'),
+    t.publishedSummary && h('div', { class: 'summary-note' }, [origins[t.publishedSummary.origin] + copy.summary, h('p', t.publishedSummary.text)]),
+    heading(copy.conversation),
     ...t.timeline.map((line) =>
       h('article', [h('strong', origins[line.origin]), h('p', line.text)]),
     ),
     t.sourceState === 'open' && [
-      field('正式回覆 · 報案人與處理團隊可見', draft.reply, (v) => (draft.reply = v), true),
+      field(copy.replyLabel, draft.reply, (v) => (draft.reply = v), true),
       row(
         button(
-          team() ? '送出正式回覆' : '回覆並補件',
+          team() ? copy.sendReply : copy.sendInfo,
           () => {
             if (team()) record(t, draft.reply)
             else supplement(s, t, draft.reply)
@@ -393,16 +387,16 @@ function conversation(t: Case) {
           true,
           !draft.reply.trim(),
         ),
-        !team() && t.control === 'active' && button('要求真人', () => pause(t, 'awaiting_human')),
+        !team() && t.control === 'active' && button(copy.askPerson, () => pause(t, 'awaiting_human')),
         !team() &&
           t.control !== 'manual_takeover' &&
-          button('提出異議', () => {
+          button(copy.dispute, () => {
             record(t, '對處理結果提出異議')
             pause(t, 'awaiting_human')
           }),
         t.progress === 'waiting_confirmation' &&
           !team() &&
-          button('確認解決', () => {
+          button(copy.confirmFixed, () => {
             t.progress = 'completed'
             t.sourceState = 'closed'
             t.closureReason = 'confirmed'
@@ -415,23 +409,23 @@ function conversation(t: Case) {
   )
 }
 const caseTabs: { key: string; label: string; icon: Icon }[] = [
-  { key: '對話', label: '對話', icon: 'chat' },
-  { key: '內部討論', label: '內部討論', icon: 'lock' },
-  { key: 'AI 分析', label: 'AI 分析', icon: 'spark' },
-  { key: '人工審查', label: '人工審查', icon: 'review' },
-  { key: '任務監控', label: '任務監控', icon: 'clock' },
+  { key: 'chat', get label() { return tabs.chat }, icon: 'chat' },
+  { key: 'internal', get label() { return tabs.internal }, icon: 'lock' },
+  { key: 'analysis', get label() { return tabs.analysis }, icon: 'spark' },
+  { key: 'review', get label() { return tabs.review }, icon: 'review' },
+  { key: 'monitor', get label() { return tabs.monitor }, icon: 'clock' },
 ]
 function detail() {
   const t = selected()
-  if (!t) return panel('無權讀取此工單')
+  if (!t) return panel(copy.ticketDenied)
   const s = space()
-  const leave = () => (state.back === '已受理' ? go(state.role ? '我的報案' : '限單查詢') : back())
+  const leave = () => (state.back === 'accepted' ? go(state.role ? 'reports' : 'lookup') : back())
   if (t.blockedVersion)
-    return panel(title('版本不符，已停止復工'), '保留原始資料與收據，禁止寫入。', button('返回', leave))
-  const internal = team() && state.tab !== '對話'
+    return panel(title(copy.versionTitle), copy.versionHint, button(copy.back, leave))
+  const internal = team() && state.tab !== 'chat'
   return [
     row(
-      h('button', { type: 'button', onClick: leave }, [icon('back'), '返回']),
+      h('button', { type: 'button', onClick: leave }, [icon('back'), copy.back]),
       h('span', { class: 'ticket-key' }, t.displayKey),
       badge(ticketState(t)),
       t.tasks[0] && badge(taskState(t.tasks[0])),
@@ -440,14 +434,14 @@ function detail() {
     t.classification &&
       h(
         'small',
-        origins[t.classification.origin] + ' · 分級 ' +
+        origins[t.classification.origin] + copy.severity +
           t.classification.severity +
-          ' ／ ' +
+          copy.slash +
           t.classification.priority +
-          (t.priorityOverride ? ' · 人工覆寫 ' + t.priorityOverride : ''),
+          (t.priorityOverride ? copy.override(t.priorityOverride) : ''),
       ),
     nextStep(t),
-    team() && tabList('case', '案件內容', caseTabs, state.tab, (tab) => {
+    team() && tabList('case', copy.caseContent, caseTabs, state.tab, (tab) => {
       state.tab = tab
       notice.value = ''
     }),
@@ -455,7 +449,7 @@ function detail() {
       team() ? tabPanel('case', state.tab, work(s, t, internal)) : h('div', { class: 'stack' }, work(s, t, internal)),
       h('div', { class: 'stack' }, [
         h('details', { class: 'ds-panel progress', open: matchMedia('(min-width:961px)').matches }, [
-          h('summary', '進度與責任'),
+          h('summary', copy.progress),
           ...progress(t),
         ]),
         state.role && t.sourceState === 'open' && simulation(s, t, notify, team()),
@@ -465,23 +459,23 @@ function detail() {
 }
 function work(s: Space, t: Case, internal: boolean): VNodeChild[] {
   if (!internal) return [conversation(t)]
-  if (state.tab === 'AI 分析') return [analysis(s, t)]
-  if (state.tab === '任務監控') return [monitor(t)]
-  if (state.tab === '人工審查')
+  if (state.tab === 'analysis') return [analysis(s, t)]
+  if (state.tab === 'monitor') return [monitor(t)]
+  if (state.tab === 'review')
     return [
       review(s, t, admin()),
       row(
-        button('查看待接手工單', () => go('待人工介入')),
-        button('待審查佇列', () => go('待審查')),
+        button(copy.toHandoffs, () => go('handoffs')),
+        button(copy.toReviews, () => go('reviews')),
       ),
     ]
   return [
     panel(
-      heading('內部討論 · 僅處理團隊可見'),
+      heading(copy.internalTitle),
       ...(teamNotes.get(t.ticketId) ?? []).map((n) => h('p', n)),
-      field('內部草稿', draft.note, (v) => (draft.note = v), true),
+      field(copy.internalDraft, draft.note, (v) => (draft.note = v), true),
       button(
-        '新增內部筆記',
+        copy.addNote,
         () => {
           if (!team() || selected() !== t || !draft.note.trim()) return
           teamNotes.set(t.ticketId, [...(teamNotes.get(t.ticketId) ?? []), draft.note])
@@ -496,87 +490,88 @@ function work(s: Space, t: Case, internal: boolean): VNodeChild[] {
 function settings() {
   const s = space()
   const p = state.page
-  if (p === '個人設定')
+  if (p === 'profile')
     return panel(
-      title(p),
-      '預設首頁',
-      select('預設首頁', s.home[state.role] ?? '首頁', pages(), (v) => (s.home[state.role] = v)),
-      button('前往預設首頁', () => enter(state.role)),
+      title(pageName(p)),
+      copy.defaultHome,
+      select(copy.defaultHome, s.home[state.role] ?? 'home', allowed().map(value => ({ value, label: pageName(value) })), (v) => (s.home[state.role] = v)),
+      button(copy.openHome, () => enter(state.role)),
     )
-  if (p === '工作區設定')
+  if (p === 'settings')
     return panel(
-      title('工作區與 AI'),
+      title(copy.spaceAndAi),
       facts([
-        ['協作模式', '分析、追問與提案'],
-        ['連線', badge(s.ai ? mark('check', '正常', 'success') : mark('pause', '停用'))],
-        ['預算', '每月 500 點，成本未知'],
-        ['缺少授權', '儲存庫寫入，人工流程可用'],
+        [copy.mode, copy.modeValue],
+        [copy.connection, badge(s.ai ? mark('check', copy.ok, 'success') : mark('pause', common.disable))],
+        [copy.budget, copy.budgetValue],
+        [copy.missing, copy.missingValue],
       ]),
-      row(button(s.ai ? '停用 AI' : '啟用 AI', () => {
+      row(button(s.ai ? copy.disableAi : copy.enableAi, () => {
         s.ai = !s.ai
         if (!s.ai)
           for (const t of s.cases) if (t.control === 'active' && t.sourceState === 'open') pause(t, 'paused')
       }),
-      button('前往人工處理', () => go('待人工介入'))),
+      button(copy.toManual, () => go('handoffs'))),
     )
-  if (p === '整合與來源') return panel(title(p), '內建 · 正常', 'Jira、GitLab · 僅合成資料')
-  if (p === '系統管理')
+  if (p === 'sources') return panel(title(pageName(p)), copy.builtinOk, copy.externalNote)
+  if (p === 'system')
     return panel(
-      title(p),
-      '工作區管理者 · 高風險方案核准',
-      '工程師 · 人工接手及退回方案',
-      '報案人 · 僅本人報案',
+      title(pageName(p)),
+      copy.adminScope,
+      copy.engineerScope,
+      copy.reporterScope,
     )
-  if (p === '問題知識' || p === '文件與規格')
+  if (p === 'knowledge' || p === 'documents')
     return panel(
-      title(p),
+      title(pageName(p)),
       s.knowledge
         ? [
             heading('權限排查指南'),
-            h('div', [badge(s.confirmed ? mark('check', '已確認知識', 'success') : mark('spark', 'AI 產生 · 知識候選', 'accent'))]),
+            h('div', [badge(s.confirmed ? mark('check', copy.confirmed, 'success') : mark('spark', copy.candidate, 'accent'))]),
             h('p', '先核對群組成員，再比對來源授權。引用 · AD-106'),
           ]
-        : '無權查看引用與內容',
-      row(s.knowledge && !s.confirmed && button('確認候選', () => (s.confirmed = true), true),
-      button(s.knowledge ? '撤銷知識權限' : '恢復知識權限', () => (s.knowledge = !s.knowledge)),
-      button('查看報表', () => go('工作區營運與 AI 成效'))),
+        : copy.noKnowledge,
+      row(s.knowledge && !s.confirmed && button(copy.confirmCandidate, () => (s.confirmed = true), true),
+      button(s.knowledge ? copy.revokeKnowledge : copy.restoreKnowledge, () => (s.knowledge = !s.knowledge)),
+      button(copy.viewReport, () => go('metrics'))),
     )
-  if (p === '工作區營運與 AI 成效')
+  if (p === 'metrics')
     return panel(
-      title(p),
-      '統計範圍 · 目前工作區全部可見工單',
+      title(pageName(p)),
+      copy.scope,
       facts([
-        ['逾期未回覆', visible().filter((t) => t.closureReason === 'expired').length + ' 張'],
-        ['確認解決', visible().filter((t) => t.closureReason === 'confirmed').length + ' 張'],
-        ['AI 完成分析', visible().filter((t) => t.classification).length + ' 張，成本未知'],
+        [copy.expired, copy.tickets(visible().filter((t) => t.closureReason === 'expired').length)],
+        [copy.confirmFixed, copy.tickets(visible().filter((t) => t.closureReason === 'confirmed').length)],
+        [copy.analyzedLabel, copy.analyzed(visible().filter((t) => t.classification).length)],
       ]),
-      '逾期結案不計入確認解決。',
+      copy.expiredHint,
     )
   return list()
 }
 function screen() {
-  if (!space().access) return panel(title('無權存取此工作區'), '已清除畫面，請切換工作區或恢復授權。')
+  if (!space().access) return panel(title(copy.noAccess), copy.cleared)
   switch (state.page) {
-    case '首頁':
+    case 'home':
       return home()
-    case '已受理':
-    case '我要報案':
+    case 'accepted':
+    case 'new':
       return intake()
-    case '工單詳情':
+    case 'ticket':
       return detail()
     default:
-      return pages().includes(state.page) ? settings() : panel('無權存取')
+      return allowed().includes(state.page) ? settings() : panel(copy.forbidden)
   }
 }
 export const Preview = defineComponent({
   setup() {
-    return () => state.scenario === scenarios[10]
+    return () => state.scenario === 10
       ? h(DecisionPreview, { onExit: () => reset() }, { default: tools })
       : state.role
         ? h(
             Sidebar,
             {
               page: state.page,
+              pageTitle: pageName(state.page),
               org: state.org,
               space: state.workspace,
               groups: space().access ? menu() : {},

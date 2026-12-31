@@ -4,15 +4,14 @@ import type { AdminContext, SetupContext } from './views.ts'
 import { creation, FieldError, names, reporting, reportingFields, stateFields, update, value } from './workspace-fields.ts'
 import { preview, templateFields, templateInput } from './workspace-template.ts'
 import './workspace.css'
+import { copy, gaps } from '../locales/workspace.ts'
+import { common } from '../locales/common.ts'
+import { list, type Text, note } from '../locale.ts'
 
 type Context = AdminContext | SetupContext
 type Template = Schema['Template']
 type Space = Schema['Workspace']
 type Organization = Schema['Organization']
-const gaps = {
-  credentials: '憑證', grants: '授權', members: '成員', sources: '來源',
-  repositories: '程式庫', agents: 'Agent', verification: '驗證',
-}
 
 function templates(request: WorkspaceRequest, signal: AbortSignal) {
   return readAll<Template>(request, '/templates', signal)
@@ -36,7 +35,7 @@ const Editor = defineComponent({
     const selected = ref('')
     const busy = ref(false)
     const ready = ref(false)
-    const message = ref('')
+    const message = note()
     const revision = ref(0)
     let orgTag = '', spaceTag = ''
     let retry: { payload: string; key: string } | undefined
@@ -53,22 +52,22 @@ const Editor = defineComponent({
     function failure(error: unknown) {
       if (signal.aborted) return
       if (error instanceof FieldError) {
-        message.value = error.message
+        message.value = error.text
         return
       }
       const status = error instanceof ApiError ? error.status : 0
       if ([401, 403, 404].includes(status)) {
         clear()
-        message.value = '已無法存取，請重新選擇工作區。'
+        message.value = () => copy.denied
       } else if ([400, 422].includes(status) && ready.value) {
-        message.value = '請檢查代號、產品 ID、天數與範本設定。'
+        message.value = () => copy.invalid
       } else {
-        message.value = ready.value ? '無法確認寫入結果，請先重新讀取。' : '無法讀取設定，請重試。'
+        message.value = ready.value ? () => copy.uncertain : () => copy.failed
         clear()
       }
     }
 
-    async function load(notice = '') {
+    async function load(notice: Text = '') {
       if (signal.aborted) return
       clear()
       busy.value = true
@@ -113,16 +112,18 @@ const Editor = defineComponent({
       signal.throwIfAborted()
       retry = undefined
       if ('templateId' in result.data && !('workspaceId' in result.data)) {
-        await load('已建立範本「' + result.data.name + '」第 ' + result.data.version + ' 版。')
+        const { name, version } = result.data
+        await load(() => copy.published(name, version))
       } else {
         clear()
         ctx.refreshDirectory()
       }
     }
 
-    function form(title: string, fields: VNodeChild[], action: (data: FormData) => Promise<void>) {
+    // The id keeps a form and its input in place when the language changes its title.
+    function form(id: string, title: string, fields: VNodeChild[], action: (data: FormData) => Promise<void>) {
       const version = revision.value
-      const node = h('form', { key: title + version, class: 'ds-panel stack', async onSubmit(e: Event) {
+      const node = h('form', { key: id + version, class: 'ds-panel stack', async onSubmit(e: Event) {
         e.preventDefault()
         if (signal.aborted || busy.value || !ready.value || version !== revision.value) return
         busy.value = true
@@ -132,7 +133,7 @@ const Editor = defineComponent({
         } catch (error) {
           if (error instanceof ApiError && [409, 412, 428].includes(error.status)) {
             retry = undefined
-            await load('代號或版本衝突，已重讀設定。請確認後再送出。')
+            await load(() => copy.conflict)
           } else failure(error)
         } finally {
           busy.value = false
@@ -140,28 +141,28 @@ const Editor = defineComponent({
       } }, [
         h('h2', title), ...fields, h('button', { class: 'primary', type: 'submit', disabled: busy.value }, title),
       ])
-      if (page && title === '修改工作區') return node
-      return h('details', { key: title + version, class: 'ws-action' }, [
+      if (page && id === 'edit-workspace') return node
+      return h('details', { key: id + version, class: 'ws-action' }, [
         h('summary', title), node,
       ])
     }
 
     function createSpace() {
       const chosen = available.value.find(t => t.templateId === selected.value)
-      return form('建立工作區', [
-        ...names('工作區'),
-        h('label', ['套用組織範本', h('select', { name: 'templateId', value: selected.value,
+      return form('create-workspace', copy.createWorkspace, [
+        ...names('workspace'),
+        h('label', [copy.applyTemplate, h('select', { name: 'templateId', value: selected.value,
           onChange(e: Event) { selected.value = (e.target as HTMLSelectElement).value },
         }, [
-          h('option', { value: '' }, '不套用範本'),
-          ...available.value.map(t => h('option', { value: t.templateId }, t.name + ' · 第 ' + t.version + ' 版')),
+          h('option', { value: '' }, copy.noTemplate),
+          ...available.value.map(t => h('option', { value: t.templateId }, copy.template(t.name, t.version))),
         ])]),
         chosen && preview(chosen.defaults),
-        h('p', '建立後無法更換範本。成員、憑證、來源與授權需另行設定。'),
+        h('p', copy.templateHint),
         ...reportingFields(),
       ], data => {
         const templateId = value(data, 'templateId')
-        if (templateId && templateId !== chosen?.templateId) throw new FieldError('請重新選取範本。')
+        if (templateId && templateId !== chosen?.templateId) throw new FieldError(() => copy.chooseTemplate)
         const body: Schema['WorkspaceInput'] = { ...creation(data), ...reporting(data), ...(templateId && { templateId }) }
         return save(ctx.orgRequest, '/workspaces', body)
       })
@@ -170,20 +171,20 @@ const Editor = defineComponent({
     function current(w: Space) {
       return [
         h('section', { class: 'ds-panel stack' }, [
-          h('h2', w.name), h('p', '待確認項目　' + (w.missing.map(k => gaps[k]).join('、') || '無')),
-          h('p', '自動初判' + (w.autoTriage ? '已開啟' : '已停用') + '，預設產品　' + (w.defaultProductId || '未設定')),
+          h('h2', w.name), h('p', copy.missing(list(w.missing.map(k => gaps[k])) || common.none)),
+          h('p', copy.triage(w.autoTriage, w.defaultProductId || copy.notSet)),
           w.publicReporting && w.defaultProductId && uuid.test(w.defaultProductId)
             ? h('a', { href: '#/public/' + w.workspaceId + '/' + w.defaultProductId, target: '_blank', rel: 'noopener noreferrer' },
-              '開啟公開報案入口（新分頁）')
-            : h('p', w.publicReporting ? '公開報案尚缺預設產品。' : '公開報案已關閉。'),
-          w.defaults && h('details', [h('summary', '已套用範本'), preview(w.defaults)]),
-          h('p', '公告功能尚未開放，目前無法讀取或發布公告。'),
-          !manage && h('p', '報案與工作區設定由組織管理員修改。'),
+              copy.openPublic)
+            : h('p', w.publicReporting ? copy.needProduct : copy.publicOff),
+          w.defaults && h('details', [h('summary', copy.applied), preview(w.defaults)]),
+          h('p', copy.announcements),
+          !manage && h('p', copy.orgOnly),
         ]),
-        manage && page && form('修改工作區', [
-          ...names('工作區', w), ...reportingFields(w), stateFields('工作區', w),
+        manage && page && form('edit-workspace', copy.editWorkspace, [
+          ...names('workspace', w), ...reportingFields(w), stateFields('workspace', w),
         ], data => save(page.request, '', { ...update(data, w), ...reporting(data, w) } satisfies Schema['UpdateWorkspace'], spaceTag)),
-        publish && page && form('建立範本', templateFields(), data => save(page.request, '/templates', templateInput(data))),
+        publish && page && form('create-template', copy.createTemplate, templateFields(), data => save(page.request, '/templates', templateInput(data))),
       ]
     }
 
@@ -196,14 +197,14 @@ const Editor = defineComponent({
       const organization = org.value
       return h('div', { class: 'workspace-admin narrow stack', 'aria-busy': busy.value }, [
         message.value && h('p', { class: 'notice', role: 'alert' }, message.value),
-        busy.value && h('p', { role: 'status' }, '正在處理設定…'),
-        !busy.value && !ready.value && h('button', { type: 'button', onClick: () => ctx.refreshDirectory() }, '重新讀取組織與工作區'),
+        busy.value && h('p', { role: 'status' }, copy.processing),
+        !busy.value && !ready.value && h('button', { type: 'button', onClick: () => ctx.refreshDirectory() }, copy.reloadAll),
         ready.value && h('div', { class: 'stack', inert: busy.value, key: revision.value }, [
           space.value && current(space.value),
           system && manage && createSpace(),
-          organization && form('修改組織', [...names('組織', organization), stateFields('組織', organization)],
+          organization && form('edit-organization', copy.editOrganization, [...names('organization', organization), stateFields('organization', organization)],
             data => save(ctx.orgRequest, '', update(data, organization), orgTag)),
-          platform && form('建立組織', names('組織'), data => save(ctx.platformRequest, '/organizations', creation(data))),
+          platform && form('create-organization', copy.createOrganization, names('organization'), data => save(ctx.platformRequest, '/organizations', creation(data))),
         ]),
       ])
     }

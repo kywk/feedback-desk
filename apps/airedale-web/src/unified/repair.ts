@@ -4,12 +4,13 @@ import { button, field, select } from './controls.ts'
 import { readTicket } from './desk-data.ts'
 import { repairEvidence } from './repair-evidence.ts'
 import type { PageContext } from './views.ts'
+import { copy, labels, states } from '../locales/repair.ts'
+import { common } from '../locales/common.ts'
+import { note } from '../locale.ts'
 
 type Resolution = Schema['ResolutionResolution']
 type Check = Resolution['checks'][number]
 type Mode = Check['mode'] | 'invite'
-const labels = { inspect: '核對部署版本', manual: '登錄人工驗證', whippet: '核對 Whippet 收據', invite: '邀請報案人驗收' }
-const states = { deployed: '已部署', passed: '已通過', failed: '未通過', inconclusive: '無法判定', blocked: '已阻擋', verifying: '驗證中' }
 const digest = /^sha256:[a-f0-9]{64}$/
 const uuid7 = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 const strong = /^"[^"\s]+"$/
@@ -19,16 +20,16 @@ const lines = (value: string) => [...new Set(value.split('\n').map(v => v.trim()
 
 function checkView(c: Check, latest: boolean) {
   return h('details', { open: latest, key: c.planId + c.environmentId }, [
-    h('summary', (latest ? '目前' : '歷史') + ' · ' + labels[c.mode] + ' · ' + states[c.state]),
-    !latest && h('p', '方案 · ' + c.planId),
-    h('p', '環境 · ' + c.environmentId), h('p', '記錄時間 · ' + c.createdAt),
-    h('p', '部署版本 · ' + c.deploymentDigest),
+    h('summary', (latest ? copy.current : copy.past) + ' · ' + labels[c.mode] + ' · ' + states[c.state]),
+    !latest && h('p', copy.planId(c.planId)),
+    h('p', copy.environment(c.environmentId)), h('p', copy.recordedAt(c.createdAt)),
+    h('p', copy.version(c.deploymentDigest)),
     ...c.targets.map(t => h('div', { key: t.repositoryId }, [
-      h('strong', '程式庫 · ' + t.repositoryId), h('p', '交付 · ' + t.headCommit),
-      h('p', '合併 · ' + t.mergedCommit), h('p', '部署 · ' + t.deployedCommit), h('p', '部署時間 · ' + t.deployedAt),
+      h('strong', copy.repository(t.repositoryId)), h('p', copy.delivered(t.headCommit)),
+      h('p', copy.merged(t.mergedCommit)), h('p', copy.deployed(t.deployedCommit)), h('p', copy.deployedAt(t.deployedAt)),
     ])),
-    c.proofId && h('p', '證明編號 · ' + c.proofId), c.evidenceDigest && h('p', '驗證證據 · ' + c.evidenceDigest),
-    c.invited && h('strong', '已邀請報案人驗收'),
+    c.proofId && h('p', copy.proof(c.proofId)), c.evidenceDigest && h('p', copy.evidence(c.evidenceDigest)),
+    c.invited && h('strong', copy.invited),
   ])
 }
 
@@ -53,7 +54,7 @@ export const Repair = defineComponent({
     const signal = AbortSignal.any([controller.signal, ctx.signal, p.signal])
     const hidden = ref(signal.aborted)
     const current = shallowRef<{ data: Resolution; etag: string }>()
-    const error = ref('')
+    const error = note()
     const mode = ref<Mode>()
     const draft = ref(blank())
     const busy = ref(false)
@@ -94,7 +95,7 @@ export const Repair = defineComponent({
       current.value = undefined
       if (mode.value) edit()
       error.value = [409, 412, 428].includes(status)
-        ? '版本已變更或證據不足，請重新讀取工單。' : '無法確認交付狀態，請重新讀取工單並核對紀錄。'
+        ? () => copy.changed : () => copy.uncertain
     }
     onMounted(async () => {
       if ((!plan && !history) || !authorized() || signal.aborted) return
@@ -169,7 +170,7 @@ export const Repair = defineComponent({
         signal.throwIfAborted()
         if (data.resourceId !== ticket.ticketId) throw new ApiError(403)
         controller.abort()
-        emit('reload', data.state === 'reconciling' ? '操作待對帳，請核對紀錄。' : '已受理「' + labels[action] + '」，請核對最新紀錄。')
+        emit('reload', data.state === 'reconciling' ? () => copy.reconcile : () => copy.accepted(labels[action]))
       } catch (e) { fail(e) }
       finally { busy.value = false }
     }
@@ -179,26 +180,26 @@ export const Repair = defineComponent({
       return h('div', { class: 'stack', inert: busy.value }, [
         h('strong', labels[action]),
         action === 'inspect' && [
-          h('p', '核對所有程式庫並開啟新一輪驗證，先前的證據將無法再邀請驗收。'),
-          field('環境編號（UUIDv7）', f.environment, v => f.environment = v),
+          h('p', copy.inspectHint),
+          field(copy.environmentId, f.environment, v => f.environment = v),
         ],
         action === 'manual' && [
-          h('p', '請依人工測試證明填寫，執行時間不得早於本輪部署核對時間。所有欄位皆必填。'),
-          field('證明編號（UUIDv7）', f.proof, v => f.proof = v),
-          field('執行時間（UTC，例如 2026-12-27T08:00:00Z）', f.executedAt, v => f.executedAt = v),
-          field('測試範圍（每行一項）', f.coverage, v => f.coverage = v, true),
-          h('label', ['測試結果', select('測試結果', f.result, [{ value: '', label: '請選擇' },
+          h('p', copy.manualHint),
+          field(copy.proofId, f.proof, v => f.proof = v),
+          field(copy.executedAt, f.executedAt, v => f.executedAt = v),
+          field(copy.coverage, f.coverage, v => f.coverage = v, true),
+          h('label', [copy.result, select(copy.result, f.result, [{ value: '', label: copy.choose },
             ...results.map(value => ({ value, label: states[value] }))], v => f.result = v)]),
         ],
-        action === 'whippet' && h('p', '僅讀取已有的測試與 QA 收據。'),
+        action === 'whippet' && h('p', copy.whippetHint),
         action === 'invite' && [
-          h('p', '摘要、部署版本與驗收步驟將公開給報案人，請勿包含內部資訊。'),
-          field('修復摘要', f.summary, v => f.summary = v, true),
-          field('驗收步驟（每行一步）', f.steps, v => f.steps = v, true),
+          h('p', copy.inviteHint),
+          field(copy.summary, f.summary, v => f.summary = v, true),
+          field(copy.steps, f.steps, v => f.steps = v, true),
         ],
         h('div', { class: 'row' }, [
-          button('確認' + labels[action], submit, true, busy.value || !payload(action)),
-          button('取消', () => edit(), false, busy.value),
+          button(copy.confirm(labels[action]), submit, true, busy.value || !payload(action)),
+          button(common.cancel, () => edit(), false, busy.value),
         ]),
       ])
     }
@@ -208,17 +209,17 @@ export const Repair = defineComponent({
       const checks = current.value?.data.checks
       const records = current.value?.data.deliveries ?? []
       if (history && !error.value && !records.length && !checks?.length && !analysis.engineeringSteps?.length) return null
-      return h('section', { class: 'stack', 'aria-label': '修復詳情' }, [
-        h('h2', '修復詳情'),
+      return h('section', { class: 'stack', 'aria-label': copy.title }, [
+        h('h2', copy.title),
         !error.value && repairEvidence(analysis, history ? records : deliveries()),
         error.value ? h('p', { role: 'alert' }, error.value)
-          : plan && !checks && h('p', { role: 'status' }, '讀取交付紀錄中…'),
-        checks && h('strong', '部署驗證'),
+          : plan && !checks && h('p', { role: 'status' }, copy.readingDelivery),
+        checks && h('strong', copy.verification),
         checks?.map((c, i) => (history || c.planId === plan?.planId) && checkView(c, !history && i === 0)),
-        plan && checks && !checks.some(c => c.planId === plan?.planId) && h('p', '尚無本方案的部署驗證。'),
+        plan && checks && !checks.some(c => c.planId === plan?.planId) && h('p', copy.noVerification),
         mode.value ? editor(mode.value) : h('div', { class: 'row' },
           (Object.keys(labels) as Mode[]).filter(a => available(a)).map(a => button(labels[a], () => edit(a)))),
-        busy.value && h('p', { role: 'status' }, '正在重驗權限與版本…'),
+        busy.value && h('p', { role: 'status' }, copy.rechecking),
       ])
     }
   },

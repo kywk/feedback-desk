@@ -149,7 +149,7 @@ test('我的報案標讀後換新版本，掛載驗收，失權清除原文', as
       throw new ApiError(403)
     },
   }
-  const view = mount(t, Detail, { ctx, ticketId, mode: '單頁' })
+  const view = mount(t, Detail, { ctx, ticketId, mode: 'page' })
   await settle()
   assert.match(view.text(), /報案驗收/)
   assert.doesNotMatch(view.text(), /內部內容|草稿/)
@@ -365,7 +365,7 @@ test('U7 外部公開純文字留言只送一次，待對帳用原操作強版�
     [op, undefined, undefined], [op, undefined, undefined],
     [op + '/reconcile', '"op"', { reason: '核對來源原單的公開留言' }],
   ])
-  assert.match(notice, /已記錄/)
+  assert.match(notice(), /已記錄/)
   assert.equal(comments.size, 0)
 })
 
@@ -443,7 +443,7 @@ test('U7 原報案人不見驗收、代關與內部留言，查詢收據撤權�
         return receipt.promise
       },
     }
-    const view = mount(t, Detail, { ctx, ticketId, mode: '單頁', onDenied: () => { denied = true } })
+    const view = mount(t, Detail, { ctx, ticketId, mode: 'page', onDenied: () => { denied = true } })
     await settle()
     assert.match(view.text(), /GitLab 原單/)
     assert.doesNotMatch(view.text(), /報案驗收|人工結案|來源對帳|內部內容|留言對帳/)
@@ -472,7 +472,7 @@ test('U7 外部詳情依團隊角色掛載案例與知識，撤權清除原文�
         throw new ApiError(403)
       },
     }
-    const view = mount(t, Detail, { ctx, ticketId, mode: '單頁' })
+    const view = mount(t, Detail, { ctx, ticketId, mode: 'page' })
     await settle()
     assert.match(view.text(), /工單知識引用/)
     assert.equal(view.text().includes('問題案例'), role === 'developer')
@@ -511,7 +511,7 @@ test('U7 外部當期初判限團隊，摘要與本機接手限開發者，重�
         return { data: { items: [] } }
       },
     }
-    const view = mount(t, Detail, { ctx, ticketId, mode: '單頁' })
+    const view = mount(t, Detail, { ctx, ticketId, mode: 'page' })
     await settle()
     assert.equal(view.text().includes('合成初判'), role !== 'reporter')
     assert.equal(analyses, Number(role === 'developer'))

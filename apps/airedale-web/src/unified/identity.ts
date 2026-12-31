@@ -3,15 +3,13 @@ import { ApiError, id, uuid, type Schema, type WorkspaceRequest } from './api.ts
 import { button, field, select, time } from './controls.ts'
 import { notifications } from './identity-notifications.ts'
 import type { AdminContext as PageContext } from './views.ts'
+import { copy, kinds, labels } from '../locales/identity.ts'
+import { common } from '../locales/common.ts'
+import { list, note, type Text } from '../locale.ts'
 
 type Token = Schema['Token']
 type Kind = Token['kind']
 type Scope = Token['scopes'][number]
-const kinds = { api: 'API', cli: 'CLI', inspection: '巡檢', service: '服務' }
-const labels = {
-  'tickets:read': '讀取工單', 'tickets:write': '寫入工單', mcp: '使用 MCP',
-  'inspection:read': '巡檢讀取', 'inspection:reply': '巡檢管理留言', 'inspection:confirm': '巡檢請求確認',
-}
 
 export function scopesFor(kind: Kind, roles: Schema['Member']['roles']): Scope[] {
   const developer = roles.includes('developer')
@@ -36,7 +34,7 @@ export const Identity = defineComponent({
     if (service ? !ctx.workspaceAdmin : ctx.page !== 'profile') return () => null
 
     const alive = ref(!ctx.signal.aborted)
-    const busy = ref(false), message = ref(''), secret = ref('')
+    const busy = ref(false), message = note(), secret = ref('')
     const account = ref(''), member = shallowRef<Schema['Member']>()
     const kind = ref<Kind>(service ? 'service' : 'api')
     const selected = ref<Scope[]>([]), expiry = ref('')
@@ -69,7 +67,7 @@ export const Identity = defineComponent({
       ctx.signal.removeEventListener('abort', stop)
     })
 
-    async function run(action: () => Promise<string | void>, refresh?: () => Promise<void>) {
+    async function run(action: () => Promise<Text | void>, refresh?: () => Promise<void>) {
       if (!alive.value || busy.value || secret.value) return
       busy.value = true
       message.value = ''
@@ -80,16 +78,16 @@ export const Identity = defineComponent({
         if (error instanceof ApiError && [409, 412, 428].includes(error.status) && refresh) {
           try {
             await refresh()
-            message.value = '版本已變更，請檢查最新資料後再操作。'
+            message.value = () => copy.changed
           } catch {
             clearAccess()
-            message.value = '無法重讀，請重新查詢。'
+            message.value = () => copy.rereadFailed
           }
         } else if (error instanceof ApiError && [401, 403, 404].includes(error.status)) {
           clearAccess()
-          message.value = '找不到資料或已無權存取，請確認身分與識別碼。'
+          message.value = () => copy.notFound
         } else {
-          message.value = '無法確認結果，請重新查詢後再操作。'
+          message.value = () => copy.uncertain
         }
       } finally {
         busy.value = false
@@ -121,12 +119,12 @@ export const Identity = defineComponent({
       // member view provides roles but no kind. Issuance verifies both on the server.
       if (ctx.orgAdmin) {
         const { data } = await ctx.orgRequest<Schema['ServiceAccount']>('/service-accounts/' + userId)
-        if (!alive.value || data.userId !== userId || data.state !== 'active') return '服務帳號未啟用。'
+        if (!alive.value || data.userId !== userId || data.state !== 'active') return () => copy.inactive
       }
       const { data } = await send<Schema['MemberView']>('/members/' + userId)
-      if (data.userId !== userId || !('roles' in data)) return '此帳號尚未加入工作區。'
+      if (data.userId !== userId || !('roles' in data)) return () => copy.notMember
       member.value = data
-      if (!choices.value.length) return '此成員沒有可授予的工單權限。'
+      if (!choices.value.length) return () => copy.noScope
     }
 
     const ready = computed(() => selected.value.length > 0 && selected.value.every(s => choices.value.includes(s))
@@ -134,7 +132,7 @@ export const Identity = defineComponent({
     let pending: { payload: string; key: string } | undefined
     async function issue() {
       if (!ready.value) return
-      if (!(Date.parse(expiry.value) > Date.now())) return '請重新選擇未來的到期時間。'
+      if (!(Date.parse(expiry.value) > Date.now())) return () => copy.pastExpiry
       const userId = service ? member.value?.userId : principal.userId
       if (!userId || (service && (userId !== account.value || userId === principal.userId))) return
       const body = { kind: kind.value, userId, scopes: [...selected.value], expiresAt: new Date(expiry.value).toISOString() }
@@ -166,28 +164,28 @@ export const Identity = defineComponent({
       confirm.value = undefined
       await send('/tokens/' + id(token.tokenId), { method: 'DELETE', match })
       await load()
-      return '已撤銷 Token。'
+      return () => copy.tokenRevoked
     }
 
     function editor() {
       return [
         service ? [
-          field('服務帳號 ID', account.value, v => {
+          field(copy.accountId, account.value, v => {
             account.value = v.trim().toLowerCase()
             member.value = undefined
             selected.value = []
           }),
-          button('核對工作區成員', () => run(checkMember), false,
+          button(copy.checkMember, () => run(checkMember), false,
             !uuid.test(account.value) || account.value === principal.userId),
-          member.value && h('p', '工作區成員 · ' + member.value.displayName + '（頒發時驗證服務帳號身分）'),
-        ] : personal.length ? h('label', ['用途', select('用途', kind.value,
+          member.value && h('p', copy.memberName(member.value.displayName)),
+        ] : personal.length ? h('label', [copy.purpose, select(copy.purpose, kind.value,
           personal.map(value => ({ value, label: kinds[value] })), v => {
             kind.value = v as Kind
             selected.value = []
-          })]) : h('p', '目前角色沒有可授予的個人權限。'),
+          })]) : h('p', copy.noPersonal),
         choices.value.length > 0 && [
           h('fieldset', { class: 'row' }, [
-            h('legend', '授予權限'),
+            h('legend', copy.scopes),
             ...choices.value.map(scope => h('label', { key: scope, class: 'row' }, [
               h('input', { type: 'checkbox', checked: selected.value.includes(scope),
                 onChange(e: Event) {
@@ -197,9 +195,9 @@ export const Identity = defineComponent({
               labels[scope],
             ])),
           ]),
-          h('label', ['到期時間（本地時間）', h('input', { type: 'datetime-local', value: expiry.value,
+          h('label', [copy.expiry, h('input', { type: 'datetime-local', value: expiry.value,
             onInput: (e: Event) => { expiry.value = (e.target as HTMLInputElement).value } })]),
-          button('頒發 Token', () => run(issue, load), true, !ready.value),
+          button(copy.issue, () => run(issue, load), true, !ready.value),
         ],
       ]
     }
@@ -209,33 +207,33 @@ export const Identity = defineComponent({
       const token = current ?? row
       const expired = Date.parse(token.expiresAt) <= Date.now()
       return h('div', { key: token.tokenId, class: 'stack' }, [
-        h('strong', kinds[token.kind] + ' · ' + (token.revokedAt ? '已撤銷' : expired ? '已到期' : '使用中')),
+        h('strong', kinds[token.kind] + ' · ' + (token.revokedAt ? common.revoked : expired ? copy.expired : copy.active)),
         h('span', 'Token ID ' + token.tokenId),
-        service && h('span', '服務帳號 ' + token.userId),
-        h('span', token.scopes.map(s => labels[s]).join('、') + ' · 到期 ' + time(token.expiresAt)),
+        service && h('span', copy.account(token.userId)),
+        h('span', list(token.scopes.map(s => labels[s])) + ' · ' + copy.expiresAt(time(token.expiresAt))),
         !token.revokedAt && !expired && h('div', { class: 'row' }, current ? [
-          button('確認撤銷 Token', () => run(revoke, load)),
-          button('取消', () => { confirm.value = undefined }),
-        ] : [button('撤銷 Token', () => run(() => inspect(row), load))]),
+          button(copy.confirmRevoke, () => run(revoke, load)),
+          button(common.cancel, () => { confirm.value = undefined }),
+        ] : [button(copy.revoke, () => run(() => inspect(row), load))]),
       ])
     }
 
     return () => !alive.value ? null : h('div', { class: 'stack narrow' }, [
-      h('p', { role: 'status' }, busy.value ? '處理中…' : message.value),
+      h('p', { role: 'status' }, busy.value ? common.working : message.value),
       secret.value ? h('section', { class: 'ds-panel stack' }, [
-        h('h2', { tabindex: -1, onVnodeMounted: node => node.el?.focus?.() }, 'Token 只顯示這一次'),
-        h('p', '請立即保存到安全位置，關閉後無法再次查看。'),
+        h('h2', { tabindex: -1, onVnodeMounted: node => node.el?.focus?.() }, copy.onlyOnce),
+        h('p', copy.saveNow),
         h('code', { translate: 'no' }, secret.value),
-        button('已保存並關閉', () => { secret.value = ''; run(load) }, true),
+        button(copy.saved, () => { secret.value = ''; run(load) }, true),
       ]) : h('div', { class: 'stack', inert: busy.value }, [
         h('section', { class: 'ds-panel stack' }, [
-          h('h2', service ? '服務 Token' : '個人 Token'),
+          h('h2', service ? copy.serviceTokens : copy.personalTokens),
           ...editor(),
           h('div', { class: 'row' }, [
-            button('重新查詢 Token', () => run(load)),
-            cursor.value && button('下一頁 Token', () => run(() => load(cursor.value!))),
+            button(copy.refresh, () => run(load)),
+            cursor.value && button(copy.nextTokens, () => run(() => load(cursor.value!))),
           ]),
-          !busy.value && !rows.value.length && h('p', '此頁沒有符合的 Token。'),
+          !busy.value && !rows.value.length && h('p', copy.empty),
           ...rows.value.map(item),
         ]),
         !service && personal.length > 0 && notice.render(),

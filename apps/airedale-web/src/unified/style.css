@@ -397,6 +397,17 @@ main.public,
 .narrow {
   max-width: 690px;
 }
+/* Keep the first line clear of the Display button in the top corner. */
+@media (max-width: 960px) {
+  main.public > .ds-prefs + * {
+    padding-right: 120px;
+  }
+}
+@media (max-width: 760px) {
+  main.public > .ds-prefs + * {
+    padding-right: 52px;
+  }
+}
 /* A column, not a one-track grid. Stacks nest deeply, and WebKit 27 lays out
    grid items twice per level, which froze the board when its search was focused. */
 .stack {
@@ -436,6 +447,9 @@ main.stack {
 }
 .tools select:first-of-type:not(:first-child) {
   width: 176px;
+}
+.tools:lang(en) select:first-of-type:not(:first-child) {
+  width: 248px;
 }
 article:not(.ds-panel, .ticket) {
   padding-block: 12px;

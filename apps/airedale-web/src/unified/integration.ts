@@ -5,14 +5,17 @@ import { badge, button, mark, time } from './controls.ts'
 import { list } from './sources-data.ts'
 import { actions, connectionForm, grantForm, kinds, modes, repositoryForm, repoModes } from './integration-forms.ts'
 import './integration.css'
+import { checks, copy, reasons, results } from '../locales/integration.ts'
+import { common } from '../locales/common.ts'
+import { list as words, note } from '../locale.ts'
 
 type Connection = Schema['Connection']
 type Summary = Omit<Connection, 'secretRef' | 'endpoint' | 'instanceKey'>
 type Grant = Schema['Grant']
 type Repo = Schema['AnalysisRepository']
 type Editor = {
-  title: string
-  submit: string
+  title: () => string
+  submit: () => string
   render: () => VNodeChild[]
   body?: () => unknown
   org?: boolean
@@ -21,17 +24,13 @@ type Editor = {
 }
 const connections = '/connections', grants = '/connection-grants', repositories = '/repositories'
 const health = {
-  healthy: mark('check', '正常', 'success'), unknown: mark('question', '尚未確認'), failed: mark('alert', '探測失敗', 'danger'),
+  healthy: mark('check', () => copy.healthy, 'success'), unknown: mark('question', () => copy.unknown), failed: mark('alert', () => copy.failed, 'danger'),
 }
-const reasons = { timeout: '逾時', unauthorized: '驗證失敗', unavailable: '服務無法使用', denied: '拒絕存取' }
-const checks = { transport: '傳輸', identity: '身分', discover: '探索', invoke: '呼叫', read: '讀取',
-  cancel: '取消', createSubproject: '建立子專案' }
-const results = { allowed: '允許', denied: '拒絕', unknown: '未知', unavailable: '無法使用' }
 function status(c: Summary) {
   return h('div', [
-    h('p', [badge(c.enabled ? health[c.health] : mark('pause', '已停用')), c.failureReason && ' · ' + reasons[c.failureReason],
-      c.checkedAt && ' · 最近探測 ' + time(c.checkedAt), c.lastSuccessAt && ' · 最近成功 ' + time(c.lastSuccessAt)]),
-    c.checks && h('details', [h('summary', '能力檢查'),
+    h('p', [badge(c.enabled ? health[c.health] : mark('pause', common.disabled)), c.failureReason && ' · ' + reasons[c.failureReason],
+      c.checkedAt && ' · ' + copy.checkedAt(time(c.checkedAt)), c.lastSuccessAt && ' · ' + copy.succeededAt(time(c.lastSuccessAt))]),
+    c.checks && h('details', [h('summary', copy.abilities),
       ...(Object.keys(checks) as (keyof typeof checks)[]).map(key => h('p', checks[key] + ' · ' + results[c.checks![key]]))]),
   ])
 }
@@ -57,7 +56,7 @@ function scope(ctx: AdminContext) {
 export const Integration = defineComponent({
   props: { ctx: { type: Object as PropType<AdminContext>, required: true } },
   setup(p) {
-    const busy = ref(false), message = ref(''), error = ref('')
+    const busy = ref(false), message = note(), error = note()
     const data = shallowRef<{ links: Summary[]; access: Grant[]; repos: Repo[] }>()
     const editor = shallowRef<Editor>()
     let controller: AbortController
@@ -76,9 +75,9 @@ export const Integration = defineComponent({
         if (signal.aborted) return
         const code = e instanceof ApiError ? e.status : 0
         if (![400, 422].includes(code)) clear()
-        error.value = [409, 412, 428].includes(code) ? '版本已過期或操作衝突，請重新讀取。' :
-          [401, 403, 404].includes(code) ? '權限或可用資源已變更，請重新讀取。' :
-          [400, 422].includes(code) ? '請核對設定、授權及規則內容。' : '無法確認結果，請重新讀取後再操作。'
+        error.value = [409, 412, 428].includes(code) ? () => copy.changed :
+          [401, 403, 404].includes(code) ? () => copy.denied :
+          [400, 422].includes(code) ? () => copy.invalid : () => copy.uncertain
       } finally {
         if (!signal.aborted) busy.value = false
       }
@@ -123,16 +122,16 @@ export const Integration = defineComponent({
             return s
           })
           signal.throwIfAborted()
-          editor.value = { title: c ? '維護連線' : '新增連線', submit: '儲存連線', org: true, path,
+          editor.value = { title: () => c ? copy.editConnection : copy.addConnection, submit: () => copy.saveConnection, org: true, path,
             options: detail ? { method: 'PUT', match: requireMatch(detail.etag) } : { method: 'POST' },
             ...connectionForm(space, secrets, c) }
         } else {
           if (!c?.enabled || !detail) throw new ApiError(409)
           editor.value = action === 'probe'
-            ? { title: '探測連線 · ' + c.name, submit: '確認探測', org: true, path: path + '/probe',
+            ? { title: () => copy.probeTitle(c.name), submit: () => copy.confirmProbe, org: true, path: path + '/probe',
               options: { method: 'POST', match: requireMatch(detail.etag) },
-              render: () => [status(c), h('p', '將使用保管庫憑證連往已核准端點 ' + c.endpoint)] }
-            : { title: '授權「' + ctx.workspace.name + '」使用 ' + c.name, submit: '確認授權',
+              render: () => [status(c), h('p', copy.probeHint(c.endpoint))] }
+            : { title: () => copy.grantTitle(ctx.workspace.name, c.name), submit: () => copy.confirmGrant,
               path: grants, options: { method: 'POST' }, ...grantForm(c) }
         }
       })
@@ -143,9 +142,9 @@ export const Integration = defineComponent({
         const { data: g, etag } = await ctx.request<Grant>(path, { signal })
         signal.throwIfAborted()
         if (checkGrant(g, space).grantId !== gid || g.revokedAt) throw new ApiError(409)
-        editor.value = { title: '撤銷「' + ctx.workspace.name + '」的授權', submit: '確認撤銷',
+        editor.value = { title: () => copy.revokeTitle(ctx.workspace.name), submit: () => copy.confirmRevoke,
           path, options: { method: 'DELETE', match: requireMatch(etag) },
-          render: () => [grantSummary(g), h('p', '依賴此授權的來源、程式庫或服務將失去存取權。')] }
+          render: () => [grantSummary(g), h('p', copy.revokeHint)] }
       })
     }
     function repository(rid?: string) {
@@ -154,7 +153,7 @@ export const Integration = defineComponent({
         const detail = rid ? await ctx.request<Repo>(path, { signal }) : undefined
         signal.throwIfAborted()
         if (rid && detail?.data.repositoryId !== rid) throw new ApiError(403)
-        editor.value = { title: rid ? '編輯基底與規則' : '新增程式庫', submit: '儲存程式庫', path,
+        editor.value = { title: () => rid ? copy.editRepository : copy.addRepository, submit: () => copy.saveRepository, path,
           options: detail ? { method: 'PUT', match: requireMatch(detail.etag) } : { method: 'POST', expected: 201 },
           ...repositoryForm(data.value!.access, data.value!.repos, detail?.data) }
       })
@@ -164,8 +163,8 @@ export const Integration = defineComponent({
         if (editor.value !== edit) return
         const body = edit.body?.()
         if (edit.body && !body) {
-          error.value = edit.path.startsWith(repositories) ? '請確認名稱、用途、位置、基底分支、存取授權及每條規則的路徑。' :
-            edit.path === grants ? '請填寫資源識別並選擇至少一項操作。' : '請確認名稱、HTTPS 端點及保管庫憑證。'
+          error.value = edit.path.startsWith(repositories) ? () => copy.repositoryInvalid :
+            edit.path === grants ? () => copy.grantInvalid : () => copy.connectionInvalid
           return
         }
         const send = edit.org ? ctx.orgRequest : ctx.request
@@ -174,46 +173,46 @@ export const Integration = defineComponent({
         clear()
         await load(ctx, signal, space)
         signal.throwIfAborted()
-        message.value = '操作完成，已更新清單。'
+        message.value = () => copy.done
       })
     }
     function grantSummary(g: Grant) {
       const name = data.value?.links.find(c => c.connectionId === g.connectionId)?.name ?? g.serviceName
-      return h('div', [h('strong', g.resourceRef + ' · ' + (name ?? '連線末八碼 ' + g.connectionId.slice(-8))),
-        h('p', [modes[g.mode], ' · ', g.actions.map(a => actions[a]).join('、'), ' · 授權末八碼 ', g.grantId.slice(-8)]),
-        h('p', g.revokedAt ? '已撤銷 · ' + time(g.revokedAt) : '未撤銷 · 使用時重新驗證')])
+      return h('div', [h('strong', g.resourceRef + ' · ' + (name ?? copy.connectionTail(g.connectionId.slice(-8)))),
+        h('p', [modes[g.mode], ' · ', words(g.actions.map(a => actions[a])), ' · ', copy.grantTail(g.grantId.slice(-8))]),
+        h('p', g.revokedAt ? copy.revokedAt(time(g.revokedAt)) : copy.notRevoked)])
     }
     function overview() {
       const { links, access, repos } = data.value!
       const org = p.ctx.page === 'system'
       return [
         org && h('section', { class: 'ds-panel stack' }, [
-          h('div', { class: 'row' }, [h('h2', '組織連線'), button('新增連線', () => connection('edit'), true)]),
-          !links.length && h('p', '尚無共用或本工作區專用連線。'),
+          h('div', { class: 'row' }, [h('h2', copy.connections), button(copy.addConnection, () => connection('edit'), true)]),
+          !links.length && h('p', copy.noConnection),
           ...links.map(c => h('article', { key: c.connectionId }, [
-            h('strong', c.name + ' · ' + kinds[c.kind] + (c.privateWorkspaceId ? ' · 本區專用' : ' · 組織共用')),
+            h('strong', c.name + ' · ' + kinds[c.kind] + (c.privateWorkspaceId ? copy.dedicated : copy.shared)),
             status(c), h('div', { class: 'row' }, [
-              button('維護連線', () => connection('edit', c.connectionId)),
-              button('探測', () => connection('probe', c.connectionId), false, !c.enabled),
-              button('授權工作區', () => connection('grant', c.connectionId), false, !c.enabled),
+              button(copy.editConnection, () => connection('edit', c.connectionId)),
+              button(copy.probe, () => connection('probe', c.connectionId), false, !c.enabled),
+              button(copy.grant, () => connection('grant', c.connectionId), false, !c.enabled),
             ]),
           ])),
         ]),
         h('section', { class: 'ds-panel stack' }, [
-          h('h2', '工作區授權 · ' + p.ctx.workspace.name),
-          !access.length && h('p', '尚無授權，請由組織管理員設定。'),
+          h('h2', copy.grants(p.ctx.workspace.name)),
+          !access.length && h('p', copy.noGrant),
           ...access.map(g => h('article', { key: g.grantId }, [grantSummary(g),
-            org && !g.revokedAt && button('撤銷授權', () => revoke(g.grantId))])),
+            org && !g.revokedAt && button(copy.revoke, () => revoke(g.grantId))])),
         ]),
         !org && h('section', { class: 'ds-panel stack' }, [
-          h('div', { class: 'row' }, [h('h2', '程式庫與基底'), button('新增程式庫', () => repository(), true)]),
-          !repos.length && h('p', '尚未設定程式庫。'),
+          h('div', { class: 'row' }, [h('h2', copy.repositories), button(copy.addRepository, () => repository(), true)]),
+          !repos.length && h('p', copy.noRepository),
           ...repos.map(r => h('article', { key: r.repositoryId }, [
             h('strong', r.config.name + ' · ' + repoModes[r.config.mode]),
-            h('p', '基底分支 ' + r.config.baseBranch + ' · 規則版本 ' + r.ruleVersion),
+            h('p', copy.base(r.config.baseBranch, r.ruleVersion)),
             r.config.mode === 'remote' && !access.some(g => g.grantId === r.config.grantId && !g.revokedAt) &&
-              h('p', { class: 'notice' }, '原授權已撤銷或無法取得，請更新授權或停用存取。'),
-            h('p', r.config.purpose), button('編輯基底與規則', () => repository(r.repositoryId)),
+              h('p', { class: 'notice' }, copy.grantLost),
+            h('p', r.config.purpose), button(copy.editRepository, () => repository(r.repositoryId)),
           ])),
         ]),
       ]
@@ -221,15 +220,15 @@ export const Integration = defineComponent({
     return () => {
       const edit = editor.value
       return h('div', { class: 'integration stack' }, [
-        h('div', { role: 'status' }, busy.value ? '處理中…' : message.value),
+        h('div', { role: 'status' }, busy.value ? common.working : message.value),
         error.value && h('p', { role: 'alert', class: 'notice' }, error.value),
         edit ? h('form', { class: 'ds-panel stack narrow', inert: busy.value, autocomplete: 'off',
           onSubmit(e: Event) { e.preventDefault(); save(edit) } }, [
-          h('h2', { tabindex: -1, onVnodeMounted: v => v.el?.focus?.() }, edit.title), ...edit.render(),
-          h('div', { class: 'row' }, [h('button', { type: 'submit', class: 'primary' }, edit.submit),
-            button('取消', () => { editor.value = undefined; error.value = '' })]),
+          h('h2', { tabindex: -1, onVnodeMounted: v => v.el?.focus?.() }, edit.title()), ...edit.render(),
+          h('div', { class: 'row' }, [h('button', { type: 'submit', class: 'primary' }, edit.submit()),
+            button(common.cancel, () => { editor.value = undefined; error.value = '' })]),
         ]) : h('div', { class: 'stack', inert: busy.value }, [
-          button('重新讀取', () => run(load)), ...(data.value ? overview() : []),
+          button(common.reload, () => run(load)), ...(data.value ? overview() : []),
         ]),
       ])
     }

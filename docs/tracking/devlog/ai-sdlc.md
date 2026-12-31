@@ -81,3 +81,10 @@
 
 - S5-01 自 `5a25422` 接續，`fa8bd71` 定義目錄、技能、試跑、領件及受理。九項新增路由待掛載。合成正反例、make generate test-contracts check-generated 及用戶端型別通過。S5-02 分工為 API 與主庫、背景探索及量測。S5-03 負責 Web。
 - 同一基準分派 `sdlc/s5-api`、`sdlc/s5-discovery`、`sdlc/s5-web`。主代理同步掛載及產生碼。整合與實站待驗。
+
+### S5-02、S5-03 與 S5-QA 本機通過
+
+- `645d574` 按綁定範圍合併刷新，預設效期 60 秒、逾時 2 秒。`8869320` 代理目錄、技能審查、預留及受理。限新主庫 V1 或同版復工。`5cebd0d` Web 資源總覽、個人代理與領件查核。合併 `ec2d762`。
+- 獨立驗收 `f0a7b1ba166a727b574f7c56e4a2bdf7fafc216d`。make generate test-contracts check-generated、test-airedale test-dbcheck check-boundaries 及 Web 建置通過。隔離 PostgreSQL 以 sh internal/api/test.sh 驗 TestSDLCD06Postgres、TestSDLCWorkflowPostgres、TestSDLCStopPostgres。缺指定技能不得領件，三方競爭只預留一次，超深度轉人工，受理不明禁止重派。合成瀏覽器 agents.test.cjs、workflow.test.cjs 各 18 組通過。
+- 本機 go test -count=1 -v -run TestD07 ./internal/discovery 單次合成量測，查詢為 Resolve 呼叫，不含 SQL。冷、熱、單端逾時各 256 次，探測 1、0、2 次，吞吐量每秒 207757、527925、9424 筆。總延遲 p95／p99 分別 1.176／1.220、0.335／0.422、27.106／27.131 ms。拒絕 0、0、64 次，模型呼叫均為零。逾時場景健康端 192 筆全數受理。完整六情境見 ~/workspace/tests/airedale/s5-qa-api/RESULTS.md。
+- 子終端、工作樹與容器已回收。首次驗庫漏設權限遭拒，另建空庫通過，原現場見 s5-02-api/KEEP.md。審查證據、執行端、授權來源使用合成資料。未驗正式執行與實站。

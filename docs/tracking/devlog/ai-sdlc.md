@@ -19,3 +19,10 @@
 | s1-preflight | wave/s1 | 隔離工具鏈準備，無版控寫入 |
 
 模擬、本機契約與實站驗收均待驗。未發布 Issue。
+
+### S1-01 完成，S1-02、S1-04 並行
+
+- 契約整合 `de468b0539f39f9a7604ad73e7ea432bdcaae8ca`，含對照 `ceda657` 與 API `3e39f47`。既有 operationId 無移除或取代。新增流程、移轉、造訪、工作項目、看板與事件型別。內部 TicketDetail 可帶 workflowVersionId。Web、API 使用產生碼，未開放新路由。
+- 模擬以合成資料驗證正反例、版本、收據和錯誤格式。共用錯誤格式各保留一例，由逐路由參照檢查覆蓋其餘重複案例。強 ETag 共用既有檢查並補無引號案例。跨請求重播與撤權仍待實庫。
+- 本機 `make bootstrap OFFLINE=1`、`make generate`、`make test-contracts check-generated` 通過。180 項 HTTP 中 170 項已掛載，10 項 planned。外送 1 項另計。U0、S0 文件檢查通過。實站未執行。
+- 盤點與契約兩個子終端、工作樹和分支已回收。隔離工具與紀錄保留於 ~/workspace/tests/airedale/s1-preflight/，見 KEEP.md。以本次整合 SHA 分派 s1-02-db（`sdlc/s1-db`，主庫 V1、manifest、dbcheck）與 s1-04-web（`sdlc/s1-web`，Web 與測試）。兩者只依賴 S1-01。`main`、`ui/bilingual` 開工時均為 `5c21903`。

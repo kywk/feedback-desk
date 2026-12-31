@@ -1,12 +1,12 @@
 # Airedale 開發交接
 
-## AI SDLC 進行中，首張未完成卡 S1-01
+## AI SDLC 首張未完成卡 S1-02，S1-04 並行
 
-2026-12-31，從 `feature/ai-sdlc` 的 S0 提交 `d7feba9` 開出 `feature/sdlc-waves`，目前在 `wave/s1` 整合。使用者已授權本機分批提交與合併。各波獨立驗收後併入整合分支，S9 完整驗收後才回到 `feature/ai-sdlc`。不動 `main`、`ui/bilingual` 與既有資料庫，不推送、部署或外送。
+2026-12-31，整合工作樹為 ~/workspace/worktrees/airedale/ai-sdlc。各波在 `wave/s1` 等分支獨立驗收後併入 `feature/sdlc-waves`，S9 完整驗收後才回到 `feature/ai-sdlc`。僅授權本機提交與合併，不動 `main`、`ui/bilingual`、既有資料庫，不推送、部署或外送。依[任務與驗收](../tasks/ai-sdlc.md)及[分波紀錄](../devlog/ai-sdlc.md)接續。
 
-- 依 [任務與驗收](../tasks/ai-sdlc.md) 和 [分波紀錄](../devlog/ai-sdlc.md) 接續。S1-01 先核對 [唯一契約](../../../contracts/unified/README.md) 的 170 項操作與獨立外送，再完成流程、工單、卡片、造訪、移轉和看板契約。新增操作未掛載時須標為 `planned`。
-- 待跑 `make generate`、`make test-contracts`、`make check-generated`。型別定案後並行 S1-02 與 S1-04。S1-03 等資料庫驗收，S1-QA 固定同一 SHA 驗 E01、D01 及 D02 授權與交易部分。
-- 開工先核對 `pwd -P`、`git status -sb`、`git rev-parse HEAD`、`git worktree list` 與 Herdr 子終端。遵循 [AGENTS.md](../../../AGENTS.md)、[重建規格](../../../SPECS.md) 與[驗證規則](../../../.agent-rules/verification.md)。只用隔離空庫與合成資料。六輪樣稿入口在 ~/workspace/tests/airedale/sdlc-design-review/index.html。
+- S1-01 已整合至 `wave/s1` 的 `de468b0`。[契約](../../../contracts/unified/README.md) 新增 10 項 planned，既有 170 項與外送維持 local。`make generate`、`make test-contracts check-generated` 通過。
+- S1-02 在 s1-db 處理主庫 V1、指紋與隔離，S1-04 在 s1-web 接入型別與角色導覽。先核對工作樹與 Herdr 子終端再續接。S1-03 等資料庫驗收，S1-QA 固定同一 SHA 驗 E01、D01 和 D02 的授權與交易部分。
+- 在各工作樹根目錄載入 `source ~/workspace/tests/airedale/s1-preflight/local/env.sh`，依[驗證規則](../../../.agent-rules/verification.md)用隔離空庫與合成資料。實庫、瀏覽器及實站待驗。
 
 ## U 系列基準與發行現況
 

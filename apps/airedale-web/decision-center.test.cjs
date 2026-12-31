@@ -1,17 +1,19 @@
 const assert = require('node:assert/strict')
 const { randomUUIDv7: uuid } = require('node:crypto')
 const { suite } = require('./desk-browser.cjs')
+const { sample } = require('./run-fixture.mjs')
 const { example } = require('./decision-fixture.mjs')
 
 suite('V12、V14 並排與清單共用草稿，執行返回重驗選取、焦點與位置', async ({ login, page, button, responses, session, workspace }) => {
   const root = '/workspaces/' + workspace.workspaceId
   workspace.roles = ['reviewer']
-  const one = example(workspace.workspaceId, session.userId), two = example(workspace.workspaceId, session.userId)
+  const one = sample(workspace.workspaceId, session.userId), two = example(workspace.workspaceId, session.userId)
   two.row.reason = '核對部署'
   two.detail.help.question = '部署版本正確嗎？'
   two.detail.missingEvidence = ['部署收據']
   two.detail.allowedActions = ['return', 'request_evidence']
   two.detail.nextStep = 'supply_evidence'
+  responses[root + '/runs/' + one.runId] = one.data
   const reads = [], votes = []
   let denied = false
   for (const x of [one, two]) {
@@ -52,6 +54,7 @@ suite('V12、V14 並排與清單共用草稿，執行返回重驗選取、焦點
   const y = await page.evaluate(() => scrollY), count = reads.length
   await run.press('Enter')
   await page.getByRole('dialog').getByText('合成工程師').waitFor()
+  await page.getByRole('dialog').getByText('事件時間軸').waitFor()
   await page.keyboard.press('Escape')
   await page.locator('[data-run]:focus').waitFor()
   assert.equal(reads.length, count + 2)

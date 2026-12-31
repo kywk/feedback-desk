@@ -154,15 +154,17 @@ test('撤權清空、逾時回應不覆蓋新頁，離開工作區立即移除�
 
 test('跨單收據不顯示，重複游標中止且不留下部分計數', async t => {
   const ui = await mount(t, path => {
+    if (path === '/runs') return { data: { runs: [], instances: [], queued: [] } }
     if (path === '/tasks') return page([task])
     if (path.endsWith('/events')) return page([])
     return page([{ ticketId: crypto.randomUUID(), receiptId, operationId: taskId, state: 'accepted' }])
   })
+  await ui.click('全部任務')
   await ui.click('執行與收據')
   await ui.click('工單收據')
   assert.match(ui.text(), /無法讀取/)
   assert.ok(!ui.text().includes(receiptId) && !ui.text().includes(ticketId))
-  const cycle = await mount(t, () => page([task], 'same'))
+  const cycle = await mount(t, () => page([task], 'same'), { filter: 'attention' })
   assert.equal(cycle.calls.length, 2)
   assert.match(cycle.text(), /無法讀取/)
   assert.doesNotMatch(cycle.text(), /本頁/)
@@ -175,7 +177,8 @@ test('失敗和停止分列，停止需雙收據，執行中不顯示外部參�
     { ...task, status: { state: 'failed', receiptId } },
     { ...task, taskId: crypto.randomUUID(), status: { state: 'stopped', stopReceiptId, releaseReceiptId } },
     { ...task, taskId: crypto.randomUUID(), status: { state: 'running', executionRef: hidden, leaseId: hidden } },
-  ]))
+  ]), { filter: 'attention' })
+  await ui.click('全部任務')
   assert.match(ui.text(), /失敗.*已停止.*執行中/)
   assert.ok([receiptId, stopReceiptId, releaseReceiptId].every(value => ui.text().includes(value)))
   assert.ok(!ui.text().includes(hidden))

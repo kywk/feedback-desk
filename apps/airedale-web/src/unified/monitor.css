@@ -33,3 +33,32 @@
     gap: 8px;
   }
 }
+
+.run-center, .run-list > li > *, .decision-run .ds-facts dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.run-center label, .run-center input { max-width: 100%; min-width: 0 }
+.run-list > li {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 16px;
+  align-items: center;
+}
+.run-list > li > button { white-space: normal; height: auto; min-height: var(--ds-control); text-align: start }
+.run-list > li > button[aria-pressed=true] { background: var(--color-brand-subtle) }
+.run-list > li > .ds-status { justify-self: start }
+.decision-run { overscroll-behavior: contain; padding: 20px }
+.decision-run ol { padding-inline-start: 24px }
+.decision-run li + li { margin-top: 12px }
+@media (max-width: 960px) {
+  .run-list > li { grid-template-columns: minmax(0, 1fr) }
+  .decision-run { max-width: calc(100% - 24px); padding: 16px }
+}
+@media (min-width: 961px) {
+  .decision-run { border-radius: 0 }
+}
+@media (min-width: 961px) and (prefers-reduced-motion: no-preference) {
+  .decision-run[open] { animation: run-enter 160ms ease-out }
+  @keyframes run-enter { from { transform: translateX(100%) } }
+}

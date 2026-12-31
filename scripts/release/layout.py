@@ -81,6 +81,7 @@ def _check_files(root, layout, files):
     for artifact in release["artifacts"].values():
         path = artifact["path"]
         if path.startswith("web/"):
+            required.add(path + "theme.js")
             path += "index.html"
         elif path.startswith("cli/"):
             path += "index.js"

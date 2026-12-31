@@ -12367,7 +12367,7 @@ paths:
     get:
       operationId: readRules
       summary: 依層級與來源列出可讀版本、審查及節點預算
-      x-status: planned
+      x-status: local
       x-wave: S7
       x-acceptance: [D10]
       x-access: authorized-rule-reader
@@ -12400,7 +12400,7 @@ paths:
     post:
       operationId: previewRuleChange
       summary: 按節點及實例預覽合成、衝突與影響
-      x-status: planned
+      x-status: local
       x-wave: S7
       x-acceptance: [D10]
       x-access: authorized-rule-editor
@@ -12442,7 +12442,7 @@ paths:
     post:
       operationId: applyRuleChange
       summary: 確認未過期預覽，建立、審核、撤銷規範或調整預算
-      x-status: planned
+      x-status: local
       x-wave: S7
       x-acceptance: [D10]
       x-access: authorized-human-rule-editor
@@ -12484,7 +12484,7 @@ paths:
     get:
       operationId: readMemory
       summary: 按來源重驗正式記憶、版本與審查佇列
-      x-status: planned
+      x-status: local
       x-wave: S7
       x-acceptance: [D10]
       x-access: authorized-memory-reader
@@ -12523,7 +12523,7 @@ paths:
     post:
       operationId: proposeMemory
       summary: 附原單、執行與證據提出變更或疑義
-      x-status: planned
+      x-status: local
       x-wave: S7
       x-acceptance: [D10]
       x-access: authorized-memory-participant
@@ -12565,7 +12565,7 @@ paths:
     post:
       operationId: reviewMemory
       summary: 人工比對提案版本、目標及影響後裁決
-      x-status: planned
+      x-status: local
       x-wave: S7
       x-acceptance: [D10]
       x-access: human-workspace-admin
@@ -12607,7 +12607,7 @@ paths:
     get:
       operationId: listMarkdownSources
       summary: 列出獲准匯出的有效規範、正式記憶與交接版本
-      x-status: planned
+      x-status: local
       x-wave: S7
       x-acceptance: [D09, D10]
       x-access: authorized-human-exporter
@@ -12640,7 +12640,7 @@ paths:
     post:
       operationId: exportMarkdown
       summary: 重新驗權後產生單一版本的本機 Markdown
-      x-status: planned
+      x-status: local
       x-wave: S7
       x-acceptance: [D09, D10]
       x-access: authorized-human-exporter
@@ -12682,7 +12682,7 @@ paths:
     get:
       operationId: readRunContext
       summary: 逐版重驗輸入、引用及預算
-      x-status: planned
+      x-status: local
       x-wave: S7
       x-acceptance: [D09, D10]
       x-access: authorized-run-participant
@@ -12715,7 +12715,7 @@ paths:
     post:
       operationId: supplementRunContext
       summary: 補充後建立新評估，保留原清單且不自動重派
-      x-status: planned
+      x-status: local
       x-wave: S7
       x-acceptance: [D09, D10]
       x-access: authorized-human-run-controller
@@ -12758,7 +12758,7 @@ paths:
     get:
       operationId: readRunHandoff
       summary: 重驗交接、執行版本與停止回收證據
-      x-status: planned
+      x-status: local
       x-wave: S7
       x-acceptance: [D09, D10]
       x-access: authorized-run-participant
@@ -12791,7 +12791,7 @@ paths:
     post:
       operationId: recordRunHandoff
       summary: 保存交接或依最近可信證據重建，不授予執行權
-      x-status: planned
+      x-status: local
       x-wave: S7
       x-acceptance: [D09, D10]
       x-access: authorized-run-participant

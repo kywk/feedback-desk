@@ -4,7 +4,7 @@
 
 ## S7-01 規範、記憶與交接
 
-基準 `651ea0b`。依[產品 Q5、Q25～35、Q75](../../docs/requirements/ai-sdlc.md)、[視覺 V20～24](../../docs/requirements/ai-sdlc-visual.md)、[ADR 0027](../../docs/adr/0027-project-memory.md)、[交接與失效](../../docs/workflows/ai-sdlc.md)及[D09、D10](../../docs/tracking/tasks/ai-sdlc.md)。[新增 12 項](sdlc-new.tsv)均為 `planned`，供 Web 與 API 本機合成驗證。尚未掛載，不得呼叫正式服務、模型、Git 或外部工具。
+基準 `651ea0b`。依[產品 Q5、Q25～35、Q75](../../docs/requirements/ai-sdlc.md)、[視覺 V20～24](../../docs/requirements/ai-sdlc-visual.md)、[ADR 0027](../../docs/adr/0027-project-memory.md)、[交接與失效](../../docs/workflows/ai-sdlc.md)及[D09、D10](../../docs/tracking/tasks/ai-sdlc.md)。[新增 12 項](sdlc-new.tsv)均已在本機掛載，供 Web 與 API 本機合成驗證。不得呼叫正式服務、模型、Git 或外部工具。
 
 路徑相對於 `/api/v1/workspaces/{workspaceId}`，執行 id 為 S5 ClaimReservation.runId。每列 POST 均帶同列 GET 強 ETag 作 If-Match 及 Idempotency-Key。讀取與成功回應均禁止快取。
 
@@ -212,9 +212,9 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 後續波次在 [新增操作表](sdlc-new.tsv) 追加 operationId、方法、使用端、定義波次及案例，並同步 OpenAPI 和正反例。驗證器依表核對新增操作與事件，保留 S1、S2 的路徑、權限和讀取版本檢查。掛載後再改 x-status 及下表。
 
-## S6-02 本機掛載狀態
+## S7-02 本機掛載狀態
 
-208 項 HTTP 操作中，196 項為 `local`，S7 新增 12 項為 `planned`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 184 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+208 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 196 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -222,6 +222,7 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 | 人工決策 | `readDecision`、`voteDecision` |
 | 代理與技能 | `readAgentResources`、`previewAgentChange`、`applyAgentChange`、`listSkills`、`createSkillVersion`、`trialAgentBinding`、`readAgentClaim`、`claimWorkItem`、`confirmAgentAcceptance` |
 | 執行監控與可信回收 | `listRuns`、`readRun`、`reportRunEvent`、`controlRun` |
+| 規範、記憶與交接 | `readRules`、`previewRuleChange`、`applyRuleChange`、`readMemory`、`proposeMemory`、`reviewMemory`、`listMarkdownSources`、`exportMarkdown`、`readRunContext`、`supplementRunContext`、`readRunHandoff`、`recordRunHandoff` |
 | 登入與工作階段 | `loginLocal`、`readSession`、`logout`、`switchWorkspace`、`readPrincipal`、`startOidc`、`finishOidc` |
 | 組織 | `listOrganizations`、`createOrganization`、`readOrganization`、`updateOrganization` |
 | 本機使用者與組織成員 | `createLocalUser`、`listOrganizationMembers`、`readOrganizationMember`、`putOrganizationMember`、`removeOrganizationMember` |

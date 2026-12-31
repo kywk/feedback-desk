@@ -80,7 +80,7 @@ def exercise(group, svc, dest, cid, env, report):
                 time.sleep(1)
         else:
             raise TimeoutError
-        if sql("show server_version_num;") != "160011":
+        if sql("show server_version_num;") != "160016":
             raise ValueError
         report["stage"] = "flyway"
         log = docker("run", "--pull=never", "--network", "container:" + cid,

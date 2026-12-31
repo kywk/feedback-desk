@@ -1434,10 +1434,75 @@ CREATE TABLE notifications (
 );
 CREATE INDEX ON notifications (organization_id, workspace_id, next_attempt_at, id) WHERE state = 'pending';
 
+-- One editable draft and one publication pointer per workspace.
+CREATE TABLE workflows (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    active_version_id uuid,
+    draft_revision bigint NOT NULL DEFAULT 1 CHECK (draft_revision > 0),
+    definition jsonb NOT NULL DEFAULT '{"nodes":[],"edges":[]}'
+        CHECK ((jsonb_typeof(definition->'nodes') = 'array' AND jsonb_typeof(definition->'edges') = 'array') IS TRUE),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id),
+    FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id, id)
+);
+
+CREATE TABLE workflow_versions (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    workflow_id uuid NOT NULL,
+    version bigint NOT NULL CHECK (version > 0),
+    draft_revision bigint NOT NULL CHECK (draft_revision > 0),
+    validation_id uuid NOT NULL CHECK (validation_id::text ~ '^.{14}7...-[89ab]'),
+    definition jsonb NOT NULL,
+    published_at timestamptz NOT NULL DEFAULT now(),
+    receipt_id uuid NOT NULL,
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, workflow_id, id),
+    UNIQUE (organization_id, workspace_id, workflow_id, version),
+    UNIQUE (organization_id, workspace_id, validation_id),
+    UNIQUE (organization_id, workspace_id, receipt_id),
+    FOREIGN KEY (organization_id, workspace_id, workflow_id) REFERENCES workflows,
+    FOREIGN KEY (organization_id, workspace_id, receipt_id)
+        REFERENCES operation_receipts (organization_id, workspace_id, id),
+    CHECK ((jsonb_typeof(definition->'entryNodeId') = 'string'
+        AND definition->>'entryNodeId' ~ '^[A-Za-z][A-Za-z0-9_-]{0,63}$'
+        AND definition->'nodes' @> jsonb_build_array(jsonb_build_object('nodeId',definition->'entryNodeId'))) IS TRUE)
+);
+ALTER TABLE workflows ADD FOREIGN KEY (organization_id, workspace_id, id, active_version_id)
+    REFERENCES workflow_versions (organization_id, workspace_id, workflow_id, id);
+
+CREATE FUNCTION guard_workflow() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF TG_TABLE_NAME = 'workflow_versions' THEN
+        PERFORM FROM workflows
+          WHERE (organization_id, workspace_id, id, draft_revision, definition)
+              = (NEW.organization_id, NEW.workspace_id, NEW.workflow_id, NEW.draft_revision, NEW.definition)
+          FOR UPDATE;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'stale workflow draft' USING ERRCODE = '23514';
+        END IF;
+    ELSIF NEW.draft_revision NOT BETWEEN OLD.draft_revision AND OLD.draft_revision + 1
+       OR (NEW.definition <> OLD.definition AND NEW.draft_revision = OLD.draft_revision)
+       OR (OLD.active_version_id IS NOT NULL AND NEW.active_version_id IS NULL) THEN
+        RAISE EXCEPTION 'invalid workflow revision or pointer' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER guard BEFORE UPDATE ON workflows FOR EACH ROW EXECUTE FUNCTION guard_workflow();
+CREATE TRIGGER publish BEFORE INSERT ON workflow_versions FOR EACH ROW EXECUTE FUNCTION guard_workflow();
+
 CREATE TABLE tickets (
     organization_id uuid NOT NULL,
     workspace_id uuid NOT NULL,
     id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    workflow_version_id uuid NOT NULL,
     source_ref_id uuid NOT NULL,
     receipt_id uuid NOT NULL,
     display_key text NOT NULL CHECK (display_key ~ '[^[:space:]]'),
@@ -1457,6 +1522,8 @@ CREATE TABLE tickets (
     row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
     PRIMARY KEY (organization_id, workspace_id, id),
     UNIQUE (organization_id, workspace_id, display_key),
+    FOREIGN KEY (organization_id, workspace_id, workflow_version_id) REFERENCES workflow_versions,
+    UNIQUE (organization_id, workspace_id, id, workflow_version_id),
     UNIQUE (organization_id, workspace_id, source_ref_id),
     UNIQUE (organization_id, workspace_id, receipt_id),
     FOREIGN KEY (organization_id, workspace_id, source_ref_id) REFERENCES source_refs,
@@ -1646,6 +1713,144 @@ BEGIN
 END
 $$;
 
+CREATE TABLE work_items (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    ticket_id uuid NOT NULL,
+    workflow_version_id uuid NOT NULL,
+    current_visit_id uuid NOT NULL,
+    input_revision text NOT NULL DEFAULT 'i1' CHECK (input_revision ~ '^i[1-9][0-9]*$'),
+    control_version bigint NOT NULL DEFAULT 1 CHECK (control_version > 0),
+    write_blocked boolean NOT NULL DEFAULT false,
+    display_key text NOT NULL CHECK (display_key ~ '\S'),
+    title text NOT NULL CHECK (title ~ '\S' AND length(title) <= 300),
+    priority text NOT NULL CHECK (priority ~ '\S'),
+    processor text NOT NULL CHECK (processor IN ('human','ai')),
+    assignee_id uuid,
+    state text NOT NULL CHECK (state IN ('waiting_agent','agent_running','waiting_human','human_running',
+        'waiting_approval','waiting_dependency','paused','failed','completed','stopping','reconciliation_required','needs_help')),
+    waiting_reason text CHECK (waiting_reason ~ '\S'),
+    dependency_mode text NOT NULL DEFAULT 'all' CHECK (dependency_mode IN ('all','any')),
+    created_at timestamptz NOT NULL DEFAULT now(),
+    updated_at timestamptz NOT NULL DEFAULT now(),
+    row_version bigint NOT NULL DEFAULT 1 CHECK (row_version > 0),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, ticket_id, id),
+    UNIQUE (organization_id, workspace_id, display_key),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id, workflow_version_id)
+        REFERENCES tickets (organization_id, workspace_id, id, workflow_version_id) DEFERRABLE INITIALLY DEFERRED,
+    FOREIGN KEY (organization_id, workspace_id, assignee_id) REFERENCES workspace_members (organization_id, workspace_id, id),
+    CHECK (state NOT IN ('waiting_agent','agent_running') OR processor = 'ai'),
+    CHECK (state NOT IN ('waiting_human','human_running','waiting_approval') OR processor = 'human'),
+    CHECK (state NOT IN ('waiting_agent','waiting_human','waiting_approval','waiting_dependency','stopping',
+        'reconciliation_required','needs_help') OR waiting_reason IS NOT NULL)
+);
+CREATE INDEX ON work_items (organization_id, workspace_id, state, updated_at, id);
+
+CREATE TABLE item_dependencies (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    work_item_id uuid NOT NULL,
+    depends_on_id uuid NOT NULL,
+    PRIMARY KEY (organization_id, workspace_id, work_item_id, depends_on_id),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id, work_item_id)
+        REFERENCES work_items (organization_id, workspace_id, ticket_id, id),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id, depends_on_id)
+        REFERENCES work_items (organization_id, workspace_id, ticket_id, id),
+    CHECK (work_item_id <> depends_on_id)
+);
+
+CREATE FUNCTION guard_dependency() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    PERFORM FROM tickets WHERE (organization_id, workspace_id, id)
+        = (NEW.organization_id, NEW.workspace_id, NEW.ticket_id) FOR UPDATE;
+    IF EXISTS (
+        WITH RECURSIVE upstream(id) AS (
+            SELECT NEW.depends_on_id
+            UNION
+            SELECT d.depends_on_id FROM item_dependencies d JOIN upstream u ON d.work_item_id = u.id
+            WHERE (d.organization_id, d.workspace_id, d.ticket_id) = (NEW.organization_id, NEW.workspace_id, NEW.ticket_id)
+        ) SELECT FROM upstream WHERE id = NEW.work_item_id
+    ) THEN
+        RAISE EXCEPTION 'cyclic work item dependency' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER guard BEFORE INSERT ON item_dependencies FOR EACH ROW EXECUTE FUNCTION guard_dependency();
+
+-- Dependencies are appended after the card in the same transaction.
+CREATE FUNCTION require_dependency() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM item_dependencies WHERE (organization_id, workspace_id, work_item_id)
+        = (NEW.organization_id, NEW.workspace_id, NEW.id)) THEN
+        RAISE EXCEPTION 'any requires a dependency' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE CONSTRAINT TRIGGER require_dependency AFTER INSERT ON work_items DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW WHEN (NEW.dependency_mode = 'any') EXECUTE FUNCTION require_dependency();
+
+-- Set the new pointer first, then append its visit in the same transaction.
+-- Historical visits keep their published version across workflow transfers.
+CREATE TABLE stage_visits (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    work_item_id uuid NOT NULL,
+    workflow_version_id uuid NOT NULL,
+    node_id text NOT NULL CHECK (node_id ~ '^[A-Za-z][A-Za-z0-9_-]{0,63}$'),
+    sequence bigint NOT NULL CHECK (sequence > 0),
+    entered_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    UNIQUE (organization_id, workspace_id, work_item_id, id),
+    UNIQUE (organization_id, workspace_id, work_item_id, workflow_version_id, id),
+    UNIQUE (organization_id, workspace_id, work_item_id, node_id, sequence),
+    FOREIGN KEY (organization_id, workspace_id, work_item_id) REFERENCES work_items,
+    FOREIGN KEY (organization_id, workspace_id, workflow_version_id) REFERENCES workflow_versions
+);
+ALTER TABLE work_items ADD FOREIGN KEY (organization_id, workspace_id, id, workflow_version_id, current_visit_id)
+    REFERENCES stage_visits (organization_id, workspace_id, work_item_id, workflow_version_id, id)
+    DEFERRABLE INITIALLY DEFERRED;
+
+CREATE FUNCTION guard_visit() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    PERFORM FROM work_items i JOIN workflow_versions v
+        ON (v.organization_id,v.workspace_id,v.id) = (i.organization_id,i.workspace_id,i.workflow_version_id)
+        WHERE (i.organization_id,i.workspace_id,i.id,i.current_visit_id,i.workflow_version_id)
+            = (NEW.organization_id,NEW.workspace_id,NEW.work_item_id,NEW.id,NEW.workflow_version_id)
+          AND v.definition->'nodes' @> jsonb_build_array(jsonb_build_object('nodeId',NEW.node_id))
+        FOR UPDATE OF i;
+    IF NOT FOUND OR NEW.sequence <> (SELECT coalesce(max(sequence),0)+1 FROM stage_visits
+        WHERE (organization_id,workspace_id,work_item_id,node_id)
+            = (NEW.organization_id,NEW.workspace_id,NEW.work_item_id,NEW.node_id)) THEN
+        RAISE EXCEPTION 'invalid node or visit sequence' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER enter BEFORE INSERT ON stage_visits FOR EACH ROW EXECUTE FUNCTION guard_visit();
+
+CREATE FUNCTION guard_item() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF substring(NEW.input_revision FROM 2)::numeric < substring(OLD.input_revision FROM 2)::numeric
+       OR NEW.control_version NOT BETWEEN OLD.control_version AND OLD.control_version + 1
+       OR ((NEW.write_blocked, NEW.assignee_id, NEW.processor, NEW.workflow_version_id)
+            IS DISTINCT FROM (OLD.write_blocked, OLD.assignee_id, OLD.processor, OLD.workflow_version_id)
+           AND NEW.control_version = OLD.control_version)
+       OR (NEW.current_visit_id <> OLD.current_visit_id AND EXISTS (
+           SELECT FROM stage_visits WHERE (organization_id,workspace_id,id)
+               = (NEW.organization_id,NEW.workspace_id,NEW.current_visit_id))) THEN
+        RAISE EXCEPTION 'stale work item version or reused visit' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER guard BEFORE UPDATE ON work_items FOR EACH ROW EXECUTE FUNCTION guard_item();
+
 -- One logical dispatch per work key. Attempts retain the version and lease
 -- used for that execution even when the ticket moves on.
 CREATE TABLE tasks (
@@ -1653,6 +1858,11 @@ CREATE TABLE tasks (
     workspace_id uuid NOT NULL,
     id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
     ticket_id uuid NOT NULL,
+    work_item_id uuid NOT NULL,
+    visit_id uuid NOT NULL,
+    subtask_key text NOT NULL CHECK (subtask_key ~ '\S'),
+    item_input_revision text NOT NULL CHECK (item_input_revision ~ '^i[1-9][0-9]*$'),
+    item_control_version bigint NOT NULL CHECK (item_control_version > 0),
     round integer NOT NULL,
     input_revision text NOT NULL,
     source_revision text NOT NULL,
@@ -1663,7 +1873,11 @@ CREATE TABLE tasks (
     write_blocked boolean NOT NULL DEFAULT false,
     dispatched_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (organization_id, workspace_id, id),
-    UNIQUE (organization_id, workspace_id, ticket_id, round, input_revision, stage, target),
+    UNIQUE (organization_id, workspace_id, visit_id, subtask_key),
+    FOREIGN KEY (organization_id, workspace_id, ticket_id, work_item_id)
+        REFERENCES work_items (organization_id, workspace_id, ticket_id, id),
+    FOREIGN KEY (organization_id, workspace_id, work_item_id, visit_id)
+        REFERENCES stage_visits (organization_id, workspace_id, work_item_id, id),
     FOREIGN KEY (organization_id, workspace_id, ticket_id) REFERENCES tickets
 );
 
@@ -1727,8 +1941,7 @@ CREATE TABLE engineering_steps (
     proofs jsonb CHECK (jsonb_typeof(proofs) = 'array'),
     state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','sandbox','passed','failed')),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
-    PRIMARY KEY (organization_id, workspace_id, pm_task_id, stage),
-    UNIQUE (organization_id, workspace_id, attempt_id),
+    PRIMARY KEY (organization_id, workspace_id, attempt_id),
     FOREIGN KEY (organization_id, workspace_id, ticket_id) REFERENCES tickets,
     FOREIGN KEY (organization_id, workspace_id, pm_task_id) REFERENCES tasks,
     FOREIGN KEY (organization_id, workspace_id, task_id) REFERENCES tasks,
@@ -1748,7 +1961,7 @@ BEGIN
         -- Tenant FKs alone would allow mixing unrelated tasks within one workspace.
         IF NOT EXISTS (
             SELECT FROM tasks p
-            JOIN tasks k USING (organization_id, workspace_id, ticket_id)
+            JOIN tasks k USING (organization_id, workspace_id, ticket_id, work_item_id)
             JOIN task_attempts a ON (a.organization_id,a.workspace_id,a.task_id) = (k.organization_id,k.workspace_id,k.id)
             WHERE (p.organization_id,p.workspace_id,p.ticket_id,p.id,k.id,a.id)
                 = (NEW.organization_id,NEW.workspace_id,NEW.ticket_id,NEW.pm_task_id,NEW.task_id,NEW.attempt_id)
@@ -1947,6 +2160,7 @@ BEGIN
         SELECT FROM tasks k
         JOIN task_attempts a ON (a.organization_id,a.workspace_id,a.task_id) = (k.organization_id,k.workspace_id,k.id)
         JOIN tickets t ON (t.organization_id,t.workspace_id,t.id) = (k.organization_id,k.workspace_id,k.ticket_id)
+        JOIN work_items i ON (i.organization_id,i.workspace_id,i.id) = (k.organization_id,k.workspace_id,k.work_item_id)
         JOIN source_refs r ON (r.organization_id,r.workspace_id,r.id) = (t.organization_id,t.workspace_id,t.source_ref_id)
         JOIN source_bindings b ON (b.organization_id,b.workspace_id,b.id) = (r.organization_id,r.workspace_id,r.binding_id)
         WHERE (k.organization_id,k.workspace_id,k.id,k.ticket_id,a.id)
@@ -1955,7 +2169,9 @@ BEGIN
           AND NOT k.write_blocked AND NOT t.write_blocked AND t.control = 'active' AND b.enabled
           AND (t.round,t.input_revision,t.source_revision,t.control_version,b.row_version)
             = (k.round,k.input_revision,a.source_revision,a.control_version,a.binding_version)
-        FOR SHARE OF k,a,t,b
+          AND NOT i.write_blocked AND i.state IN ('waiting_agent','agent_running')
+          AND (i.current_visit_id,i.input_revision,i.control_version) = (k.visit_id,k.item_input_revision,k.item_control_version)
+        FOR SHARE OF k,a,t,i,b
     ) THEN
         RAISE EXCEPTION 'invalid PM result' USING ERRCODE = '23514';
     END IF;
@@ -2123,6 +2339,16 @@ CREATE TABLE repositories (
     FOREIGN KEY (organization_id,workspace_id,instance_id) REFERENCES agent_instances,
     CHECK ((mode='remote') = (grant_id IS NOT NULL)),
     CHECK ((mode='external') = (instance_id IS NOT NULL))
+);
+
+CREATE TABLE item_repositories (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    work_item_id uuid NOT NULL,
+    repository_id uuid NOT NULL,
+    PRIMARY KEY (organization_id, workspace_id, work_item_id, repository_id),
+    FOREIGN KEY (organization_id, workspace_id, work_item_id) REFERENCES work_items,
+    FOREIGN KEY (organization_id, workspace_id, repository_id) REFERENCES repositories
 );
 
 -- A plan and its receipts must identify the same ticket even within one workspace.
@@ -2472,6 +2698,7 @@ DECLARE
 BEGIN
     FOREACH tbl IN ARRAY ARRAY['source_sync','source_imports','source_deliveries','source_changes',
                                'external_accounts','cases','case_links','knowledge_versions',
+                               'workflows','workflow_versions','work_items','stage_visits','item_dependencies','item_repositories',
                                'source_bindings','source_refs','tickets','repair_plans','tasks','task_attempts',
                                'providers','agent_definitions','agent_instances',
                                'analysis_policies','agent_rules','agent_choices','agent_budgets',
@@ -2481,7 +2708,7 @@ BEGIN
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', tbl);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', tbl);
         EXECUTE format('CREATE POLICY tenant ON %I TO airedale_app USING (%s) WITH CHECK (%s)', tbl, predicate, predicate);
-        IF tbl IN ('external_accounts','source_bindings','tickets','repair_deliveries','task_attempts','providers','agent_definitions','agent_instances',
+        IF tbl IN ('workflows','work_items','external_accounts','source_bindings','tickets','repair_deliveries','task_attempts','providers','agent_definitions','agent_instances',
                    'connection_grants','repositories','notification_endpoints','subscriptions','notifications') THEN
             EXECUTE format('CREATE TRIGGER version BEFORE UPDATE ON %I FOR EACH ROW EXECUTE FUNCTION bump_version()', tbl);
         END IF;
@@ -2522,18 +2749,27 @@ END
 $$;
 CREATE TRIGGER guard BEFORE INSERT OR UPDATE ON reports FOR EACH ROW EXECUTE FUNCTION guard_report();
 
-CREATE FUNCTION guard_ticket() RETURNS trigger LANGUAGE plpgsql AS $$
+CREATE FUNCTION guard_ticket() RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 BEGIN
+    IF TG_OP = 'INSERT' THEN
+        PERFORM FROM workflows WHERE (organization_id, workspace_id, active_version_id)
+            = (NEW.organization_id, NEW.workspace_id, NEW.workflow_version_id) FOR SHARE;
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'inactive ticket workflow' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+    END IF;
     IF NEW.round < OLD.round OR substring(NEW.input_revision FROM 2)::numeric < substring(OLD.input_revision FROM 2)::numeric
        OR NEW.control_version NOT BETWEEN OLD.control_version AND OLD.control_version + 1
-       OR ((NEW.control, NEW.write_blocked) IS DISTINCT FROM (OLD.control, OLD.write_blocked)
+       OR ((NEW.control, NEW.write_blocked, NEW.workflow_version_id)
+           IS DISTINCT FROM (OLD.control, OLD.write_blocked, OLD.workflow_version_id)
            AND NEW.control_version = OLD.control_version) THEN
         RAISE EXCEPTION 'stale ticket version' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
 END
 $$;
-CREATE TRIGGER guard BEFORE UPDATE ON tickets FOR EACH ROW EXECUTE FUNCTION guard_ticket();
+CREATE TRIGGER guard BEFORE INSERT OR UPDATE ON tickets FOR EACH ROW EXECUTE FUNCTION guard_ticket();
 
 CREATE FUNCTION guard_task_block() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
@@ -2549,6 +2785,7 @@ CREATE FUNCTION guard_dispatch() RETURNS trigger LANGUAGE plpgsql SET search_pat
 DECLARE
     work tasks%ROWTYPE;
     ticket tickets%ROWTYPE;
+    item work_items%ROWTYPE;
     binding source_bindings%ROWTYPE;
 BEGIN
     IF TG_TABLE_NAME = 'tasks' THEN
@@ -2560,6 +2797,10 @@ BEGIN
     SELECT * INTO STRICT ticket FROM tickets
       WHERE (organization_id, workspace_id, id) = (work.organization_id, work.workspace_id, work.ticket_id)
       FOR SHARE;
+    SELECT * INTO STRICT item FROM work_items
+      WHERE (organization_id, workspace_id, ticket_id, id)
+          = (work.organization_id, work.workspace_id, work.ticket_id, work.work_item_id)
+      FOR SHARE;
     SELECT b.* INTO STRICT binding FROM source_bindings b JOIN source_refs r
       ON (b.organization_id, b.workspace_id, b.id) = (r.organization_id, r.workspace_id, r.binding_id)
       WHERE (r.organization_id, r.workspace_id, r.id) = (ticket.organization_id, ticket.workspace_id, ticket.source_ref_id)
@@ -2570,7 +2811,12 @@ BEGIN
           WHERE (organization_id, workspace_id, id) = (NEW.organization_id, NEW.workspace_id, NEW.task_id)
           FOR SHARE;
     END IF;
-    IF work.write_blocked OR NOT binding.enabled OR ticket.control <> 'active' OR ticket.write_blocked
+    IF item.write_blocked OR item.state NOT IN ('waiting_agent','agent_running')
+       OR (item.workflow_version_id, item.current_visit_id, item.input_revision, item.control_version)
+          IS DISTINCT FROM (ticket.workflow_version_id, work.visit_id, work.item_input_revision, work.item_control_version)
+       OR (work.source_revision, work.control_version, work.binding_version)
+          IS DISTINCT FROM (NEW.source_revision, NEW.control_version, NEW.binding_version)
+       OR work.write_blocked OR NOT binding.enabled OR ticket.control <> 'active' OR ticket.write_blocked
        OR (ticket.round, ticket.input_revision, ticket.source_revision, ticket.control_version, binding.row_version)
           IS DISTINCT FROM (work.round, work.input_revision, NEW.source_revision, NEW.control_version, NEW.binding_version) THEN
         RAISE EXCEPTION 'blocked or stale dispatch' USING ERRCODE = '23514';
@@ -2579,11 +2825,6 @@ BEGIN
         IF NEW.lease_until <= clock_timestamp() OR NOT isfinite(NEW.lease_until)
            OR (TG_OP = 'UPDATE' AND OLD.lease_until <= clock_timestamp()) THEN
             RAISE EXCEPTION 'expired task lease' USING ERRCODE = '23514';
-        END IF;
-        IF TG_OP = 'INSERT' AND NEW.attempt = 1 AND
-           (work.source_revision, work.control_version, work.binding_version)
-           IS DISTINCT FROM (NEW.source_revision, NEW.control_version, NEW.binding_version) THEN
-            RAISE EXCEPTION 'obsolete queued work' USING ERRCODE = '23514';
         END IF;
         IF TG_OP = 'INSERT' AND (NEW.phase <> 'claimed' OR NEW.execution_ref IS NOT NULL OR
            NEW.attempt <> (SELECT coalesce(max(attempt),0)+1 FROM task_attempts
@@ -2671,7 +2912,11 @@ GRANT SELECT, INSERT, UPDATE (state, code_digest, credential_digest, last_seen_a
 GRANT SELECT, INSERT, DELETE ON auth_agent_index TO airedale_app;
 GRANT EXECUTE ON FUNCTION auth_agent_instance(text) TO airedale_app;
 GRANT UPDATE (enabled,config,deleted_at) ON source_bindings TO airedale_app;
-GRANT UPDATE (source_revision, input_revision, round, control, control_version, write_blocked,
+GRANT SELECT, INSERT, UPDATE (active_version_id, draft_revision, definition) ON workflows TO airedale_app;
+GRANT SELECT, INSERT ON workflow_versions, stage_visits, item_dependencies, item_repositories TO airedale_app;
+GRANT SELECT, INSERT, UPDATE (workflow_version_id, current_visit_id, input_revision, control_version,
+    write_blocked, title, priority, processor, assignee_id, state, waiting_reason) ON work_items TO airedale_app;
+GRANT UPDATE (workflow_version_id, source_revision, input_revision, round, control, control_version, write_blocked,
               progress, summary, classification, severity, due_at) ON tickets TO airedale_app;
 GRANT UPDATE (lease_until, execution_ref, started_at, phase, receipt_id, reconciliation_id,
               stop_receipt_id, release_receipt_id) ON task_attempts TO airedale_app;

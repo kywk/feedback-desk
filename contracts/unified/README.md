@@ -4,7 +4,7 @@
 
 ## S9-01 通知與營運報表
 
-基準 `6e02279`。依[產品 Q68、Q69](../../docs/requirements/ai-sdlc.md)、[視覺 V28](../../docs/requirements/ai-sdlc-visual.md)及[D12](../../docs/tracking/tasks/ai-sdlc.md)。[新增三項操作](sdlc-new.tsv)均為 `planned`。相對路徑以 `/api/v1/workspaces/{workspaceId}` 為根。限本機合成資料，禁止正式外送。
+基準 `6e02279`。依[產品 Q68、Q69](../../docs/requirements/ai-sdlc.md)、[視覺 V28](../../docs/requirements/ai-sdlc-visual.md)及[D12](../../docs/tracking/tasks/ai-sdlc.md)。[新增三項操作](sdlc-new.tsv)均已在本機掛載。相對路徑以 `/api/v1/workspaces/{workspaceId}` 為根。限本機合成資料，禁止正式外送。
 
 | 操作 | 路徑 | 範圍 |
 | --- | --- | --- |
@@ -12,7 +12,7 @@
 | setNotificationPreferences | PUT /notification-preferences | 管理員可設 workspace，成員只設自己的 personal。整份替換，personal 的 policy 傳 null 恢復繼承。 |
 | listInbox | GET /inbox | 本人站內通知。依最近事件時間及 notificationId 倒序，cursor 與 limit 續頁，每頁重驗。 |
 
-[既有操作](sdlc.tsv)無移除、改名或新增必填欄。readReport、readAudit、listNotifications 的 S9 選用擴充待 S9-02，掛載前勿送新參數或依賴新欄位。CLI、MCP、Bridge 不增權限。
+[既有操作](sdlc.tsv)無移除、改名或新增必填欄。readReport、readAudit、listNotifications 的 S9 選用擴充已在本機掛載。CLI、MCP、Bridge 不增權限。
 
 ### 偏好、合併與重播
 
@@ -278,9 +278,9 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 後續波次在 [新增操作表](sdlc-new.tsv) 追加 operationId、方法、使用端、定義波次及案例，並同步 OpenAPI 和正反例。驗證器依表核對新增操作與事件，保留 S1、S2 的路徑、權限和讀取版本檢查。掛載後再改 x-status 及下表。
 
-## S9-01 本機掛載狀態
+## S9-02 本機掛載狀態
 
-216 個 HTTP 操作中，S9 新增 3 項為 `planned`，其餘 213 項為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 201 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+216 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 204 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -290,6 +290,7 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 | 執行監控與可信回收 | `listRuns`、`readRun`、`reportRunEvent`、`controlRun` |
 | 規範、記憶與交接 | `readRules`、`previewRuleChange`、`applyRuleChange`、`readMemory`、`proposeMemory`、`reviewMemory`、`listMarkdownSources`、`exportMarkdown`、`readRunContext`、`supplementRunContext`、`readRunHandoff`、`recordRunHandoff` |
 | 逐庫工程交付 | `readDeliveries`、`planDelivery`、`actOnDelivery`、`decideDelivery`、`reportDeliveryEvidence` |
+| 通知與營運報表 | `readNotificationPreferences`、`setNotificationPreferences`、`listInbox` |
 | 登入與工作階段 | `loginLocal`、`readSession`、`logout`、`switchWorkspace`、`readPrincipal`、`startOidc`、`finishOidc` |
 | 組織 | `listOrganizations`、`createOrganization`、`readOrganization`、`updateOrganization` |
 | 本機使用者與組織成員 | `createLocalUser`、`listOrganizationMembers`、`readOrganizationMember`、`putOrganizationMember`、`removeOrganizationMember` |

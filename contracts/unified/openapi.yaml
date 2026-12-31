@@ -13056,7 +13056,7 @@ paths:
     get:
       operationId: readNotificationPreferences
       summary: 讀取工作區預設、本人訂閱與生效設定
-      x-status: planned
+      x-status: local
       x-wave: S9
       x-acceptance: [D12]
       x-access: workspace-member
@@ -13088,7 +13088,7 @@ paths:
     put:
       operationId: setNotificationPreferences
       summary: 替換工作區預設或本人訂閱，不啟用正式外送
-      x-status: planned
+      x-status: local
       x-wave: S9
       x-acceptance: [D12]
       x-access: notification-preference-editor
@@ -13130,7 +13130,7 @@ paths:
     get:
       operationId: listInbox
       summary: 依目前授權查詢本人站內通知與合併來源
-      x-status: planned
+      x-status: local
       x-wave: S9
       x-acceptance: [D12]
       x-access: workspace-member

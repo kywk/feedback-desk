@@ -122,3 +122,9 @@
 - `1957e05` 加入逐庫政策、證據與人工驗收。主庫 V1 新裝、同版復工與權限漂移拒絕通過，補齊舊測資的獨立停止收據。`1bd5651` Web 逐庫設定與交付修訂。合併 `6ada006`。
 - `3492c26` make generate test-contracts check-generated、test-airedale test-dbcheck check-boundaries 及 Web 建置通過。獨立 QA 以 sh internal/api/test.sh 驗 TestSDLCD11Postgres、TestSDLCD11RunPostgres、TestSDLCManualPostgres，各用獨立空庫。三庫缺 SIT 結構指紋拒絕邀驗，補證後驗 UAT 與來源驗收。Git 結果不明只准查核，未提交副本保留。隔離目錄執行修改，Git、CI/CD、部署採合成，實站未驗。合成雙引擎三寬度 delivery.test.cjs 與 work-board.test.cjs 共 12 組通過。Vite 提示 views 分塊 530.56 kB。
 - 子終端、專屬容器與 S8 分樹已回收。見 ~/workspace/tests/airedale/s8-qa-*。S9 預檢見 s9-precheck/KEEP.md，131 個本機封存未見鎖定 MinIO，quay.io 401，未更換鎖定版本。
+
+## S9 營運與放行
+
+- S9-01 `a22d3d2` 新增三項操作及報表擴充，合成契約與 make generate test-contracts check-generated 通過。`db96065` 整合 `4cd2d6d` D13 及 `998fb4b` 測試整理。用代理設定的實際輸入元件驗證切語不重建，移除重造元件的重複測試。用連續兩次失敗的停損檢查取代手動植入次數。語系檢查門檻保留。
+- D13 分樹以 `1bd5651` Web 跑角色、明暗、繁中英文、鍵盤觸控，雙引擎各 96 組合成案例通過。比對 Husky、DogStack、Airedale 的共用 CSS 及 theme.js 一致，無需共用擴充。未驗 Husky 瀏覽器。S9-02 負責後端與主庫，S9-03 負責雙語 Web。
+- 同一基準分派 `sdlc/s9-api`、`sdlc/s9-web`。主代理同步掛載及產生碼。整合與實站待驗。

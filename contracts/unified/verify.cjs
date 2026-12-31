@@ -217,7 +217,7 @@ function checkSdlc(path, op, header) {
   const [suffix, wave, access, source, event] = sdlc.get(id)
   assert.equal(path, '/api/v1/workspaces/{workspaceId}' + suffix, id)
   assert.equal(op['x-wave'], wave, id)
-  if (['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8'].includes(wave)) assert(mounted.has(id), id)
+  if (['S1', 'S2', 'S3', 'S4', 'S5', 'S6', 'S7', 'S8', 'S9'].includes(wave)) assert(mounted.has(id), id)
   assert.equal(op['x-access'], access, id)
   const callers = access === 'trusted-synthetic-adapter' ? ['api']
     : access === 'authorized-dispatch-participant' ? ['web', 'api', 'agent-mcp', 'bridge'] : ['web', 'api']

@@ -5,6 +5,7 @@ import (
 	"os"
 	"testing"
 
+	"airedale/internal/testfixture"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -52,8 +53,7 @@ func TestWorkflow(t *testing.T) {
 	const source = "INSERT INTO source_refs(organization_id,workspace_id,id,binding_id,kind,external_id,report_id) VALUES($1,$2,$3,$4,$5,'17',$6)"
 	const operation = `INSERT INTO operation_receipts(organization_id,workspace_id,id,operation_id,actor_ref,operation_key,action,target_ref,request_digest,state,result)
         VALUES($1,$2,$3,$4,'actor','key',$5,$6,$7,'recorded','{}')`
-	const dispatch = `INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
-        VALUES($1,$2,$3,$4,1,'i1','r1',1,1,'triage',$5)`
+
 	const claim = `INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
         VALUES($1,$2,$3,$4,$5,'r1',$6,1,'worker',clock_timestamp()+$7::interval)`
 	const start = "UPDATE task_attempts SET phase='running',execution_ref='run',started_at=now() WHERE id=$1"
@@ -69,6 +69,7 @@ func TestWorkflow(t *testing.T) {
 	// E01. The same key may identify different targets, never two creations.
 	exec("INSERT INTO organizations(id,slug,name,state) VALUES($1,'workflow','W','active')", o)
 	exec(workspace, w, o, "first", "WF")
+	testfixture.Workflow(exec, o.String(), w.String())
 	exec(`INSERT INTO reports(id,organization_id,workspace_id,display_key,reporter_ref,title,description,labels,status,shared,takeover,revision,latest_activity_at)
         VALUES($1,$2,$3,'WF-1','ref','title','original','{}','open',false,false,1,now())`, report, o, w)
 	exec("INSERT INTO source_bindings(organization_id,workspace_id,id,kind) VALUES($1,$2,$3,'native')", o, w, binding)
@@ -79,14 +80,16 @@ func TestWorkflow(t *testing.T) {
 	deny("23505", operation, o, w, NewID(), NewID(), "createTicket", "product", "changed")
 	exec(operation, o, w, NewID(), NewID(), "createTicket", "another", "digest")
 	deny("23514", "UPDATE operation_receipts SET result='{}' WHERE id=$1", receipt)
-	exec(`INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision)
-        VALUES($1,$2,$3,$4,$5,'WF-1','r1','i1')`, o, w, ticket, ref, receipt)
+	withWorkflowFixture(t, db, a, func(seed testfixture.Exec) {
+		testfixture.Ticket(seed, o.String(), w.String(), ticket.String(), ref.String(), receipt.String(), "WF-1", "r1")
+	})
+	exec(testfixture.EnableAgent, ticket)
 	deny("23514", "UPDATE tickets SET severity='S5' WHERE id=$1", ticket)
 	exec("UPDATE tickets SET severity='S2', due_at=now() WHERE id=$1", ticket)
 	exec(`INSERT INTO outbox_events(id,organization_id,workspace_id,receipt_id,event_key,topic,payload,available_at,attempts,lease_token)
         VALUES($1,$2,$3,$4,'accepted','ticket.accepted','{}',now(),0,0)`, NewID(), o, w, receipt)
-	exec(dispatch, o, w, task, ticket, "project")
-	deny("23505", dispatch, o, w, NewID(), ticket, "project")
+	exec(testfixture.Dispatch, task, ticket, "triage", "project", "triage")
+	deny("23505", testfixture.Dispatch, NewID(), ticket, "triage", "another-target", "triage")
 	deny("42501", "UPDATE reports SET description='summary' WHERE id=$1", report)
 	deny("23514", claim, o, w, lease, task, 1, 1, "-1 minute")
 	exec(claim, o, w, lease, task, 1, 1, "1 hour")
@@ -101,6 +104,8 @@ func TestWorkflow(t *testing.T) {
 		if err := WithScope(ctx, db, s, func(tx pgx.Tx) error {
 			var hidden bool
 			if err := tx.QueryRow(ctx, `SELECT NOT EXISTS(SELECT FROM tickets) AND NOT EXISTS(SELECT FROM task_attempts)
+                AND NOT EXISTS(SELECT FROM workflows) AND NOT EXISTS(SELECT FROM workflow_versions)
+                AND NOT EXISTS(SELECT FROM work_items) AND NOT EXISTS(SELECT FROM stage_visits)
                 AND NOT EXISTS(SELECT FROM operation_receipts) AND NOT EXISTS(SELECT FROM outbox_events)`).Scan(&hidden); err != nil {
 				return err
 			}
@@ -122,7 +127,7 @@ func TestWorkflow(t *testing.T) {
 
 	// A single task can be cancelled while its ticket stays active.
 	cancelled, active := NewID(), NewID()
-	exec(dispatch, o, w, cancelled, ticket, "cancel")
+	exec(testfixture.Dispatch, cancelled, ticket, "triage", "cancel", "cancel")
 	exec(claim, o, w, active, cancelled, 1, 1, "1 hour")
 	exec(start, active)
 	exec("UPDATE tasks SET write_blocked=true WHERE id=$1", cancelled)
@@ -138,38 +143,45 @@ func TestWorkflow(t *testing.T) {
 	result := evidence("result", lease)
 	exec("UPDATE tickets SET control='awaiting_human',control_version=2 WHERE id=$1", ticket)
 	deny("23514", finish, lease, result)
-	deny("23514", dispatch, o, w, NewID(), ticket, "other")
+	deny("23514", testfixture.Dispatch, NewID(), ticket, "triage", "other", "other")
 	exec("UPDATE task_attempts SET phase='stopping' WHERE id=$1", lease)
 	reconcile, stop, freed := evidence("reconcile", lease), evidence("stop", lease), evidence("release", lease)
 	deny("23514", release, lease, reconcile, stop, nil)
 	deny("23514", release, lease, reconcile, stop, result)
 	exec("UPDATE tickets SET control='active',control_version=3 WHERE id=$1", ticket)
-	deny("23505", claim, o, w, NewID(), task, 2, 3, "1 hour")
+	deny("23514", claim, o, w, NewID(), task, 2, 3, "1 hour")
 	exec(release, lease, reconcile, stop, freed)
 	deny("23514", finish, lease, result)
 
 	// E12. No retry until reconciled. ACK replays the committed receipt.
+	// Resuming the ticket cannot renew a task pinned to control version 1.
+	deny("23514", claim, o, w, NewID(), task, 2, 3, "1 hour")
+	// The same logical subtask can run again on a new visit.
+	withWorkflowFixture(t, db, a, func(seed testfixture.Exec) {
+		testfixture.Revisit(seed, ticket.String(), 2)
+	})
+	task = NewID()
+	exec(testfixture.Dispatch, task, ticket, "triage", "project", "triage")
 	next, last := NewID(), NewID()
-	exec(claim, o, w, next, task, 2, 3, "1 hour")
-	deny("23505", claim, o, w, NewID(), task, 3, 3, "1 hour")
+	exec(claim, o, w, next, task, 1, 3, "1 hour")
+	deny("23505", claim, o, w, NewID(), task, 2, 3, "1 hour")
 	deny("42501", "UPDATE task_attempts SET lease_token=DEFAULT WHERE id=$1", next)
-	exec("UPDATE task_attempts SET phase='sent_unknown' WHERE id=$1 AND lease_token=2", next)
-	deny("23505", claim, o, w, NewID(), task, 3, 3, "1 hour")
+	exec("UPDATE task_attempts SET phase='sent_unknown' WHERE id=$1 AND lease_token=1", next)
+	deny("23505", claim, o, w, NewID(), task, 2, 3, "1 hour")
 	exec("UPDATE task_attempts SET phase='not_sent',reconciliation_id=$2 WHERE id=$1", next, evidence("reconcile", next))
-	exec(claim, o, w, last, task, 3, 3, "1 hour")
+	exec(claim, o, w, last, task, 2, 3, "1 hour")
 	exec(start, last)
 	deny("23514", finish, last, result)
 	exec(finish, last, evidence("result", last))
-	deny("23505", claim, o, w, NewID(), task, 4, 3, "1 hour")
+	deny("23505", claim, o, w, NewID(), task, 3, 3, "1 hour")
 	deny("23514", "UPDATE task_attempts SET phase='completed',receipt_id=$2 WHERE id=$1", last, result)
 	exec("UPDATE task_attempts SET phase='completed' WHERE id=$1", last)
-	deny("23505", claim, o, w, NewID(), task, 4, 3, "1 hour")
+	deny("23505", claim, o, w, NewID(), task, 3, 3, "1 hour")
 
 	// Leave one durable row at each crash boundary for the post-restart check.
 	for _, phase := range []string{"claimed", "sent_unknown", "stopping", "committed_unacked"} {
 		job, attempt := NewID(), NewID()
-		exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
-            VALUES($1,$2,$3,$4,1,'i1','r1',3,1,'recovery',$5)`, o, w, job, ticket, phase)
+		exec(testfixture.Dispatch, job, ticket, "recovery", phase, "recovery:"+phase)
 		exec(claim, o, w, attempt, job, 1, 3, "1 hour")
 		switch phase {
 		case "sent_unknown", "stopping":
@@ -181,8 +193,7 @@ func TestWorkflow(t *testing.T) {
 	}
 
 	job, stale := NewID(), NewID()
-	exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
-        VALUES($1,$2,$3,$4,1,'i1','r1',3,1,'review','project')`, o, w, job, ticket)
+	exec(testfixture.Dispatch, job, ticket, "review", "project", "review")
 	exec(claim, o, w, stale, job, 1, 3, "1 hour")
 	exec(start, stale)
 	staleResult := evidence("result", stale)
@@ -190,8 +201,7 @@ func TestWorkflow(t *testing.T) {
 	deny("23514", finish, stale, staleResult)
 	deny("23514", "UPDATE tickets SET input_revision='i1' WHERE id=$1", ticket)
 	exec("UPDATE source_bindings SET enabled=false WHERE id=$1", binding)
-	deny("23514", `INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
-        VALUES($1,$2,$3,$4,1,'i2','r1',3,2,'review','project')`, o, w, NewID(), ticket)
+	deny("23514", testfixture.Dispatch, NewID(), ticket, "review", "project", "disabled")
 
 	pending := NewID()
 	exec(`INSERT INTO reports(id,organization_id,workspace_id,display_key,reporter_ref,title,description,labels,status,shared,takeover,revision,latest_activity_at)
@@ -213,4 +223,21 @@ func TestWorkflow(t *testing.T) {
 	deny("23514", expire, pending)
 	exec("UPDATE reports SET auto_close_blocked=false,revision=revision+1 WHERE id=$1", pending)
 	exec(expire, pending)
+}
+
+func withWorkflowFixture(t *testing.T, db *pgx.Conn, scope Scope, seed func(testfixture.Exec)) {
+	t.Helper()
+	ctx := t.Context()
+	if err := WithScope(ctx, db, scope, func(tx pgx.Tx) error {
+		exec := func(sql string, args ...any) {
+			t.Helper()
+			if _, err := tx.Exec(ctx, sql, args...); err != nil {
+				t.Fatal(err)
+			}
+		}
+		seed(exec)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 }

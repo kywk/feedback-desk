@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"airedale/internal/platform"
+	"airedale/internal/testfixture"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -53,14 +54,14 @@ func TestRecovery(t *testing.T) {
 	run(func() {
 		exec("INSERT INTO organizations(id,slug,name,state) VALUES($1,$2,'worker','active')", org, "w"+org[24:])
 		exec("INSERT INTO workspaces(id,organization_id,slug,name,state,key_prefix,next_number,public_reporting) VALUES($1,$2,'worker','worker','active','WF',1,true)", ws, org)
+		testfixture.Workflow(exec, org, ws)
 		exec("INSERT INTO providers(organization_id,workspace_id,id,grant_id,kind,protocol,enabled) VALUES($1,$2,$3,$4,'external','bridge',true)", org, ws, provider, id())
 	})
 	_, err = db.Exec(ctx, "SET ROLE airedale_app")
 	must(err)
 	newTask := func(stage string) string {
 		task := id()
-		exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
- VALUES($1,$2,$3,$4,1,'i1','1',1,1,$5,$6)`, org, ws, task, ticket, stage, definition)
+		exec(testfixture.Dispatch, task, ticket, stage, definition, stage)
 		return task
 	}
 	var l Lease
@@ -69,8 +70,8 @@ func TestRecovery(t *testing.T) {
  VALUES($1,$2,$3,'WF-1','ref','title','original','{}','open',false,false,1,now())`, ticket, org, ws)
 		exec("INSERT INTO source_bindings(organization_id,workspace_id,id,kind) VALUES($1,$2,$3,'native')", org, ws, binding)
 		exec("INSERT INTO source_refs(organization_id,workspace_id,id,binding_id,kind,external_id,report_id) VALUES($1,$2,$3,$4,'native','1',$5)", org, ws, ref, binding, ticket)
-		exec(`INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision)
- VALUES($1,$2,$3,$4,$5,'WF-1','1','i1')`, org, ws, ticket, ref, evidence(ticket, "createTicket", "create", "{}"))
+		testfixture.Ticket(exec, org, ws, ticket, ref, evidence(ticket, "createTicket", "create", "{}"), "WF-1", "1")
+		exec(testfixture.EnableAgent, ticket)
 		exec(`INSERT INTO agent_definitions(organization_id,workspace_id,id,provider_id,role,instruction_revision,capabilities)
  VALUES($1,$2,$3,$4,'pm',1,'{text}')`, org, ws, definition, provider)
 		exec(`INSERT INTO agent_instances(organization_id,workspace_id,id,definition_id,instance_name,concurrency,code_digest,expires_at)

@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"airedale/internal/platform"
+	"airedale/internal/testfixture"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -54,6 +55,7 @@ func TestApply(t *testing.T) {
 				}
 				exec("INSERT INTO organizations(id,slug,name,state) VALUES($1,'synthetic','synthetic','active')", org)
 				exec("INSERT INTO workspaces(id,organization_id,slug,name,state,key_prefix,next_number,public_reporting) VALUES($1,$2,'worker','worker','active','WF',1,true)", ws, org)
+				testfixture.Workflow(exec, org, ws)
 				// Only the developer may see this report. The other subscriber
 				// is a reporter on the same workspace but does not own this ticket.
 				subscriber := func(role string) string {
@@ -83,8 +85,8 @@ func TestApply(t *testing.T) {
  VALUES($1,$2,$3,'WF-1','ref','title','original','{}','open',false,false,1,now())`, ticket, org, ws)
 				exec("INSERT INTO source_bindings(organization_id,workspace_id,id,kind) VALUES($1,$2,$3,'native')", org, ws, binding)
 				exec("INSERT INTO source_refs(organization_id,workspace_id,id,binding_id,kind,external_id,report_id) VALUES($1,$2,$3,$4,'native','1',$3)", org, ws, ticket, binding)
-				exec(`INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision)
- VALUES($1,$2,$3,$3,$4,'WF-1','1','i1')`, org, ws, ticket, receipt("createTicket", ticket, ""))
+				testfixture.Ticket(exec, org, ws, ticket, ticket, receipt("createTicket", ticket, ""), "WF-1", "1")
+				exec(testfixture.EnableAgent, ticket)
 				for n := 1; n <= 3; n++ {
 					task, attempt := id(), id()
 					rev := strconv.Itoa(2*n - 1)
@@ -105,6 +107,7 @@ func TestApply(t *testing.T) {
 						rev = "3"
 					}
 					if n > 1 {
+						testfixture.Revisit(exec, ticket, n)
 						exec("UPDATE reports SET revision=revision+1 WHERE id=$1", ticket)
 						exec("UPDATE tickets SET source_revision=$1,input_revision=$2 WHERE id=$3", rev, "i"+strconv.Itoa(n), ticket)
 					}
@@ -113,8 +116,7 @@ func TestApply(t *testing.T) {
 						exec("UPDATE tickets SET round=2,input_revision='i2',source_revision='2'")
 						rev = "2"
 					}
-					exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
- SELECT organization_id,workspace_id,$1,id,round,input_revision,source_revision,control_version,1,'pm','pm:1:1' FROM tickets WHERE id=$2`, task, ticket)
+					exec(testfixture.Dispatch, task, ticket, "pm", "pm:1:1", "pm")
 					exec(`INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
  VALUES($1,$2,$3,$4,1,$5,1,1,'pm-worker',now()+interval '1 minute')`, org, ws, attempt, task, rev)
 					exec("UPDATE task_attempts SET phase='running',execution_ref=id::text,started_at=clock_timestamp() WHERE id=$1", attempt)

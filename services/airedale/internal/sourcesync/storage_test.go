@@ -16,6 +16,7 @@ import (
 	"airedale/internal/automation"
 	"airedale/internal/platform"
 	"airedale/internal/source"
+	"airedale/internal/testfixture"
 	"airedale/internal/tracker"
 	"github.com/jackc/pgx/v5"
 )
@@ -64,6 +65,7 @@ func TestSourceSyncStorage(t *testing.T) {
 		secret, connection, grant := id(), id(), id()
 		exec("INSERT INTO organizations(id,slug,name,state) VALUES($1,$2,'test','active')", org, org)
 		exec("INSERT INTO workspaces(id,organization_id,slug,name,state,key_prefix,next_number,public_reporting) VALUES($1,$2,'w','W','active','A',1,true)", ws, org)
+		testfixture.Workflow(exec, org, ws)
 		exec("INSERT INTO vault_secrets(organization_id,id,provider,key_version) VALUES($1,$2,'builtin','one')", org, secret)
 		exec("INSERT INTO vault_versions(organization_id,secret_id,key_version,master_version,ciphertext) VALUES($1,$2,'one','v1','synthetic')", org, secret)
 		exec("INSERT INTO connections(organization_id,id,name,kind,endpoint,secret_id,secret_version,instance_key) VALUES($1,$2,'tracker','jira','https://127.0.0.1/tracker',$3,'one','tracker')", org, connection, secret)
@@ -111,8 +113,10 @@ func TestSourceSyncStorage(t *testing.T) {
 			t.Fatal("source fence not reconciled")
 		}
 		task := id()
-		if _, err := tx.Exec(ctx, `INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
- SELECT organization_id,workspace_id,$1,id,round,input_revision,source_revision,control_version,1,'pm','synthetic' FROM tickets WHERE id=$2`, task, tid); err != nil {
+		if _, err := tx.Exec(ctx, testfixture.EnableAgent, tid); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, testfixture.Dispatch, task, tid, "pm", "synthetic", "pm"); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)

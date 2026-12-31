@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"airedale/internal/testfixture"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -143,9 +144,8 @@ func TestPairingPostgres(t *testing.T) {
 	call(403, "GET", agents, "", "", nil)
 	ticket := call(202, "POST", ws+"/tickets", "", "", object{"summary": "Pair", "description": "Synthetic", "labels": []string{"test"}})["resourceId"]
 	task := id()
-	exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
- SELECT t.organization_id,t.workspace_id,$1,t.id,t.round,t.input_revision,t.source_revision,t.control_version,b.row_version,'synthetic_pm',$2
- FROM tickets t JOIN source_refs r ON r.id=t.source_ref_id JOIN source_bindings b ON b.id=r.binding_id WHERE t.id=$3`, task, def, ticket)
+	exec(testfixture.EnableAgent, ticket)
+	exec(testfixture.Dispatch, task, ticket, "synthetic_pm", def, "pairing")
 	auth = credential
 	rpc := func(want int, name string, args object) object {
 		t.Helper()

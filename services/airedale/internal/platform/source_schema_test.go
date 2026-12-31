@@ -3,11 +3,13 @@ package platform
 import (
 	"testing"
 
+	"airedale/internal/testfixture"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
 // Reuse TestWorkflow's authenticated scopes and synthetic vault version.
-func checkSourceStorage(t *testing.T, a, other Scope, secret pgtype.UUID, write func(Scope, string, string, ...any)) {
+func checkSourceStorage(t *testing.T, db *pgx.Conn, a, other Scope, secret pgtype.UUID, write func(Scope, string, string, ...any)) {
 	t.Helper()
 	o, w := a.OrganizationID, a.WorkspaceID
 	orgMember, member, conn, grant, binding := NewID(), NewID(), NewID(), NewID(), NewID()
@@ -49,8 +51,9 @@ func checkSourceStorage(t *testing.T, a, other Scope, secret pgtype.UUID, write 
 	exec("UPDATE source_refs SET external_updated_at=now(),external_snapshot='{}' WHERE id=$1", ref)
 	exec(`INSERT INTO operation_receipts(organization_id,workspace_id,id,operation_id,actor_ref,operation_key,action,target_ref,request_digest,state,result)
          VALUES($1,$2,$3,$4,'worker','event','sync','demo','digest','recorded','{}')`, o, w, receipt, NewID())
-	exec(`INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision)
-         VALUES($1,$2,$3,$4,$5,'WF-17','r1','i1')`, o, w, ticket, ref, receipt)
+	withWorkflowFixture(t, db, a, func(seed testfixture.Exec) {
+		testfixture.Ticket(seed, o.String(), w.String(), ticket.String(), ref.String(), receipt.String(), "WF-17", "r1")
+	})
 	const delivery = "INSERT INTO source_deliveries(organization_id,workspace_id,connection_id,event_id,receipt_id) VALUES($1,$2,$3,'event',$4)"
 	exec(delivery, o, w, conn, receipt)
 	deny("23505", delivery, o, w, conn, receipt)

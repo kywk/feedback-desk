@@ -7,28 +7,11 @@ import { commentStatus, postExternal, draftBlocked, privateRows, permitted, prep
 import { uploadFiles } from './upload.ts'
 import { UploadPicker } from './upload-picker.ts'
 import './detail-thread.css'
+import { copy, impacts, labels } from '../locales/thread.ts'
+import { common } from '../locales/common.ts'
+import { note } from '../locale.ts'
 
-const labels = {
-  reply: '公開回覆', supplement: '補件', internal: '新增內部留言', draft: '儲存草稿',
-  publish: '公開發布草稿', discard: '捨棄草稿', edit: '編輯留言', withdraw: '撤回留言',
-  claim: '接單', assign: '指派', takeover: '人工接手', handoff: '交接', request_confirmation: '提出解答並請求驗收',
-  close: '人工結案', reopen: '重開案件', share: '設定分享',
-}
 const controls = ['claim', 'assign', 'takeover', 'handoff', 'request_confirmation', 'close', 'reopen', 'share'] as const
-const impacts = {
-  takeover: '接手後維持自動化暫停。在途任務須等候停止確認。',
-  close: '結案後將停止派工，無法繼續留言或補件。',
-  reopen: '重開案件不會自動交回 AI。',
-  assign: '指派負責人不會解除暫停。',
-  handoff: '交接說明僅供內部查閱，交接不會解除暫停。',
-  claim: '將由你負責這張工單。',
-  share: '請確認是否允許分享此工單。',
-  discard: '草稿與附件將一併移除。',
-  publish: '下列內容與全部草稿附件將公開給報案人。',
-  withdraw: '撤回後，留言與附件將不再顯示。',
-  supplement: '公開給報案人與團隊。補件會更新處理依據。',
-  request_confirmation: '解答將公開給報案人，案件進入待驗收。',
-}
 
 export const Thread = defineComponent({
   props: {
@@ -52,7 +35,7 @@ export const Thread = defineComponent({
     const external = ticket.sourceKind !== 'builtin'
     const operation = ref(external ? p.comments?.get(ticket.ticketId) : undefined)
     const reconciling = ref(false)
-    const status = ref('')
+    const status = note()
     const command = shallowRef<Command>()
     const saved = shallowRef<Schema['ReportingDraft'][]>([])
     const attachments = shallowRef(new Map<string, Schema['ReportingAttachment']>())
@@ -63,8 +46,8 @@ export const Thread = defineComponent({
     const assignee = ref('')
     const checked = ref(false)
     const busy = ref(false)
-    const error = ref('')
-    const draftError = ref('')
+    const error = note()
+    const draftError = note()
     const hidden = ref(signal.aborted)
     const retry = shallowRef<ReturnType<typeof prepare>>()
     let trigger: HTMLElement | null = null
@@ -96,16 +79,16 @@ export const Thread = defineComponent({
         emit('denied')
       } else if (!reading && e instanceof ApiError && [409, 412, 428].includes(e.status)) {
         local.abort()
-        emit('reload', '案件已更新，請確認最新內容後再操作。')
+        emit('reload', () => copy.changed)
       } else if (!reading && command.value) {
         if (e instanceof ApiError && e.status < 500) retry.value = undefined
-        error.value = retry.value ? '送出結果未確認，可用同一操作鍵重試。' : '未能送出，請檢查內容與附件。'
-      } else draftError.value = '無法讀取團隊資料，請重新讀取。'
+        error.value = retry.value ? () => copy.uncertain : () => copy.notSent
+      } else draftError.value = () => copy.teamFailed
     }
     async function observe(reconcile = false) {
       if (busy.value || !operation.value || signal.aborted || (reconcile && !p.developer)) return
       busy.value = true
-      status.value = '正在核對來源留言…'
+      status.value = () => copy.checking
       reconciling.value = false
       try {
         const state = await commentStatus(p.request, ticket.ticketId, operation.value, signal, reconcile)
@@ -113,13 +96,13 @@ export const Thread = defineComponent({
         if (state === 'recorded' || state === 'failed') {
           p.comments?.delete(ticket.ticketId)
           local.abort()
-          emit('reload', state === 'recorded' ? '來源已記錄公開留言。' : '留言失敗，請核對原單。')
+          emit('reload', state === 'recorded' ? () => copy.recorded : () => copy.commentFailed)
           return
         }
         reconciling.value = state === 'reconciling'
-        status.value = '留言結果尚未確認，請勿重送。'
+        status.value = () => copy.pending
       } catch (e) {
-        status.value = '無法確認留言結果，請重新查詢，勿重送。'
+        status.value = () => copy.statusUnknown
         if (e instanceof ApiError && ([401, 403, 404].includes(e.status)
           || (reconcile && [409, 412, 428].includes(e.status)))) failed(e)
       } finally { busy.value = false }
@@ -211,11 +194,11 @@ export const Thread = defineComponent({
         const state = await retry.value()
         if (signal.aborted || hidden.value) return
         local.abort()
-        emit('reload', state === 'stopping' ? '已受理，AI 停止中。' : state === 'reconciling' ? '已受理，等待對帳。' : '已送出。')
+        emit('reload', state === 'stopping' ? () => copy.acceptedStopping : state === 'reconciling' ? () => copy.acceptedReconciling : () => copy.sent)
       } catch (e) {
         if (external && !signal.aborted && (!(e instanceof ApiError) || e.status >= 500)) {
           local.abort()
-          emit('reload', '無法確認留言結果，請先核對原單，勿重送。')
+          emit('reload', () => copy.checkOriginal)
         } else failed(e)
       } finally { busy.value = false }
     }
@@ -226,10 +209,10 @@ export const Thread = defineComponent({
       const text = attach || ['edit', 'request_confirmation', 'handoff'].includes(kind)
       const assign = kind === 'assign' || kind === 'handoff'
       const internal = kind === 'draft' || kind === 'internal' || ('message' in cmd && cmd.message.visibility === 'internal')
-      const audience = external ? '公開至來源原單，所有可讀取原單的人都能看到。' : internal ? '僅團隊可見' : '公開給報案人與團隊'
+      const audience = external ? copy.publicAtSource : internal ? copy.teamOnly : copy.publicHere
       const hint = kind in impacts ? impacts[kind as keyof typeof impacts] : audience
       const draft = 'draft' in cmd && cmd.draft
-      const submitLabel = kind === 'draft' ? labels.draft : (text ? '送出' : '確認') + labels[kind]
+      const submitLabel = kind === 'draft' ? labels.draft : text ? copy.send(labels[kind]) : copy.confirm(labels[kind])
       const invalid = (text && !body.value.trim()) || (assign && !uuid.test(assignee.value.trim()))
       return h('dialog', {
         class: 'thread-editor', 'aria-label': labels[kind],
@@ -242,31 +225,31 @@ export const Thread = defineComponent({
         } }, [
           h('h2', labels[kind]), h('strong', ticket.displayKey + ' · ' + hint),
           draft && h('p', [
-            '草稿來源 · ' + origins[draft.origin],
-            kind === 'publish' && h('strong', '　發布後 · ' + origins[draft.origin === 'ai_generated' ? 'ai_confirmed' : draft.origin]),
-            kind === 'draft' && draft.origin === 'ai_generated' && '。修改文字或加入附件後將標示為「AI 輔助編輯」，儲存後仍須確認發布。',
+            copy.draftOrigin(origins[draft.origin]),
+            kind === 'publish' && h('strong', copy.afterPublish(origins[draft.origin === 'ai_generated' ? 'ai_confirmed' : draft.origin])),
+            kind === 'draft' && draft.origin === 'ai_generated' && copy.editedNotice,
           ]),
           ['close', 'takeover', 'reopen'].includes(kind) && h('p',
-            ticket.summary + ' · 第 ' + ticket.round + ' 輪 · ' + ticket.nextStep),
+            [ticket.summary, copy.round(ticket.round), ticket.nextStep].join(' · ')),
           h('fieldset', { class: 'stack', disabled: busy.value || !!retry.value }, [
             cmd.kind === 'withdraw' && [h('small', audience), h('p', cmd.message.body)],
-            (cmd.kind === 'publish' || cmd.kind === 'discard') && [h('p', cmd.draft.body), ...cmd.draft.attachmentIds.map(aid => h('small', '附件 · ' + attachments.value.get(aid)?.name))],
-            assign && field('負責人使用者 ID（UUID）', assignee.value, v => assignee.value = v),
-            text && field(kind === 'handoff' ? '交接說明' : labels[kind] + '內容', body.value, v => body.value = v, true),
-            ...retained.value.map(aid => button('移除原附件 ' + attachments.value.get(aid)?.name, () => {
+            (cmd.kind === 'publish' || cmd.kind === 'discard') && [h('p', cmd.draft.body), ...cmd.draft.attachmentIds.map(aid => h('small', copy.attachment(attachments.value.get(aid)?.name)))],
+            assign && field(copy.assigneeId, assignee.value, v => assignee.value = v),
+            text && field(kind === 'handoff' ? copy.handoverNote : copy.body(labels[kind]), body.value, v => body.value = v, true),
+            ...retained.value.map(aid => button(copy.removeOriginal(attachments.value.get(aid)?.name), () => {
               retained.value = retained.value.filter(v => v !== aid)
             })),
             !external && attach && h(UploadPicker, { files: files.value, disabled: busy.value || !!retry.value, onChange: (v: File[]) => files.value = v }),
             (kind === 'request_confirmation' || kind === 'share') && h('label', { class: 'row' }, [
               h('input', { type: 'checkbox', checked: checked.value, onChange: (e: Event) => checked.value = (e.target as HTMLInputElement).checked }),
-              kind === 'share' ? '允許分享（取消勾選即停止分享）' : '禁止逾期自動結案',
+              kind === 'share' ? copy.allowSharing : copy.keepOpen,
             ]),
           ]),
           error.value && h('p', { role: 'alert', class: 'notice' }, error.value),
           h('div', { class: 'row' }, [
-            button('取消', cancel, false, busy.value),
+            button(common.cancel, cancel, false, busy.value),
             h('button', { class: 'primary', disabled: busy.value || invalid },
-              busy.value ? '送出中…' : retry.value ? '重試送出' : submitLabel),
+              busy.value ? common.sending : retry.value ? copy.retry : submitLabel),
           ]),
         ]),
       ])
@@ -278,17 +261,17 @@ export const Thread = defineComponent({
       const internal = visibility === 'internal'
       const waiting = !internal && ticket.progress === 'waiting_input' && can({ kind: 'supplement' })
       return h('section', { class: ['ds-panel stack thread-section', { private: internal }] }, [
-        h('h2', internal ? [icon('lock'), '內部討論'] : '公開對話'),
+        h('h2', internal ? [icon('lock'), copy.internal] : copy.public),
         ...items.map(m => h('article', { class: 'stack', key: m.commentId }, [
           h('div', [h('strong', m.authorName), h('small', ' · ' + origins[m.origin] + ' · ' + time(m.occurredAt))]),
           h('p', m.body),
-          !!m.attachmentIds?.length && h('small', '附件 ' + m.attachmentIds.length + ' 件，請見案件相簿'),
+          !!m.attachmentIds?.length && h('small', copy.attachments(m.attachmentIds.length)),
           can({ kind: 'edit', message: m }) && h('div', { class: 'row' }, [
             action({ kind: 'edit', message: m }), action({ kind: 'withdraw', message: m }),
           ]),
         ])),
-        !items.length && h('p', '尚無留言'),
-        waiting && h('strong', '請針對追問補充資料，可一併附上檔案。'),
+        !items.length && h('p', copy.empty),
+        waiting && h('strong', copy.answerQuestion),
         h('div', { class: 'row' }, internal ? [action({ kind: 'internal' })] : [
           action({ kind: 'reply' }, labels.reply, !waiting), action({ kind: 'supplement' }, labels.supplement, waiting),
         ]),
@@ -299,33 +282,33 @@ export const Thread = defineComponent({
       conversation('public'),
       external && operation.value && h('section', { class: 'ds-panel stack' }, [
         h('p', { role: 'status' }, status.value),
-        h('small', '留言操作編號 · ' + operation.value),
-        button('查詢留言結果', () => observe(), false, busy.value),
-        p.developer && reconciling.value && button('留言對帳', () => observe(true), false, busy.value),
+        h('small', copy.operation(operation.value)),
+        button(copy.checkResult, () => observe(), false, busy.value),
+        p.developer && reconciling.value && button(copy.reconcile, () => observe(true), false, busy.value),
       ]),
       !external && team && conversation('internal'),
       !p.pending && team && ticket.sourceKind === 'builtin' && h('section', { class: 'ds-panel stack thread-section private' }, [
-        h('h2', [icon('lock'), '團隊草稿']), h('small', '僅團隊可見，發布後內容及附件將公開。'),
+        h('h2', [icon('lock'), copy.drafts]), h('small', copy.draftsHint),
         draftError.value && h('p', { role: 'alert' }, draftError.value),
         ...saved.value.map(draft => h('article', { key: draft.draftId, class: 'stack' }, [
           h('div', [h('strong', draft.authorName), h('small', ' · ' + origins[draft.origin] + ' · ' + time(draft.occurredAt))]),
           h('p', draft.body),
-          draftBlocked(ticket, draft) && h('small', '案件目前未開放 AI 草稿審查，無法編輯或發布。'),
-          ...draft.attachmentIds.map(aid => button('下載私人附件 · ' + attachments.value.get(aid)?.name, () => download(aid), false, busy.value)),
-          h('div', { class: 'row' }, [action({ kind: 'draft', draft }, '編輯草稿'),
+          draftBlocked(ticket, draft) && h('small', copy.draftBlocked),
+          ...draft.attachmentIds.map(aid => button(copy.download(attachments.value.get(aid)?.name), () => download(aid), false, busy.value)),
+          h('div', { class: 'row' }, [action({ kind: 'draft', draft }, copy.editDraft),
             action({ kind: 'publish', draft }), action({ kind: 'discard', draft })]),
         ])),
-        action({ kind: 'draft' }, '新增草稿'),
+        action({ kind: 'draft' }, copy.newDraft),
       ]),
       team && notes.value.length > 0 && h('section', { class: 'ds-panel stack thread-section private' }, [
-        h('h2', [icon('lock'), '內部交接紀錄']),
+        h('h2', [icon('lock'), copy.handovers]),
         ...notes.value.map(note => h('article', { key: note.handoffId }, [
           h('strong', note.authorName + ' · ' + time(note.occurredAt)), h('p', note.body),
-          note.assigneeId && h('small', '交接給 ' + note.assigneeId),
+          note.assigneeId && h('small', copy.handedTo(note.assigneeId)),
         ])),
       ]),
       team && controls.some(kind => can({ kind })) && h('section', { class: 'ds-panel stack thread-section' }, [
-        h('h2', '人工處理'), h('div', { class: 'row' }, controls.map(kind => action({ kind }))),
+        h('h2', copy.manual), h('div', { class: 'row' }, controls.map(kind => action({ kind }))),
       ]),
       command.value && editor(command.value),
     ]

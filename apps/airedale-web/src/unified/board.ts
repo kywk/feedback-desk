@@ -2,16 +2,12 @@ import { h, nextTick, ref, shallowRef } from 'vue'
 import { ApiError, id, type Schema } from './api.ts'
 import { button } from './controls.ts'
 import { column, readTicket, type Row } from './desk-data.ts'
-import { columns } from './ticket-view.ts'
+import { columns } from '../locales/ticket-view.ts'
 import type { PageContext } from './views.ts'
+import { copy, labels } from '../locales/board.ts'
+import { common } from '../locales/common.ts'
+import { note } from '../locale.ts'
 
-const labels = {
-  takeover: '由我接手並停止 AI 處理',
-  request_confirmation: '公開回覆並請報案人驗收',
-  reconcile: '只重讀來源狀態。結案和重開須在來源系統操作。',
-  close: '結案並停止後續處理',
-  reopen: '重開新一輪，不自動恢復 AI',
-}
 type Action = keyof typeof labels
 type Move = { action: Action; to: number }
 type Proposal = Move & { row: Row }
@@ -40,6 +36,8 @@ function moves(ctx: PageContext, row: Row): Move[] {
   return options.filter(m => m.to !== column(row) && row.allowedActions.includes(m.action))
 }
 
+const lane = (index: number) => Object.values(columns)[index]
+
 const revisionFields = ['sourceKind', 'version', 'sourceRevision', 'inputRevision', 'controlVersion', 'round',
   'progress', 'control', 'sourceState', 'updatedAt'] as const
 
@@ -48,7 +46,7 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
   const pending = shallowRef<Proposal>()
   const sending = ref(false)
   const answer = ref('')
-  const notice = ref('')
+  const notice = note()
   const dragged = shallowRef<Row>()
   let trigger: HTMLElement | undefined
 
@@ -66,7 +64,7 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
     return h('button', {
       type: 'button', disabled: sending.value,
       onClick: (e: MouseEvent) => propose(row, { action: 'takeover', to: column(row) }, e.currentTarget as HTMLElement),
-    }, '人工接手並停止本機 AI')
+    }, copy.takeover)
   }
 
   function cancel() {
@@ -100,16 +98,16 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
       if (data.ticketId !== row.ticketId) throw new ApiError(403)
       if (local && !['accepted', 'stopping'].includes(data.state)) throw new ApiError(409)
       if (action === 'reconcile' && data.state !== 'accepted') throw new ApiError(409)
-      notice.value = row.displayKey + ' 已受理' + (data.state === 'stopping' ? '，AI 停止中。' : '。')
+      notice.value = data.state === 'stopping' ? () => copy.acceptedStopping(row.displayKey) : () => copy.accepted(row.displayKey)
     } catch (e) {
       if (signal.aborted) return
       if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
         denied()
         return
       }
-      notice.value = e instanceof ApiError && e.status === 412 ? '案件或權限已變更，請重新確認。'
-        : e instanceof ApiError && e.status === 428 ? '未取得有效版本，未送出操作。'
-          : '無法確認操作結果，請核對最新狀態。'
+      notice.value = e instanceof ApiError && e.status === 412 ? () => copy.changed
+        : e instanceof ApiError && e.status === 428 ? () => copy.noVersion
+          : () => copy.uncertain
     } finally {
       sending.value = false
       dialog.value?.close()
@@ -123,9 +121,9 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
     if (canReconcile(ctx, row)) return { control: h('button', {
       type: 'button', class: 'card-control', disabled: busy || sending.value,
       onClick: (e: MouseEvent) => propose(row, { action: 'reconcile', to: column(row) }, e.currentTarget as HTMLElement),
-    }, '來源對帳') }
+    }, copy.reconcile) }
     const choices = moves(ctx, row)
-    if (!choices.length) return { control: row.sourceKind !== 'builtin' && h('small', '外部來源 · 唯讀') }
+    if (!choices.length) return { control: row.sourceKind !== 'builtin' && h('small', copy.external) }
     return {
       drag: {
         draggable: !busy,
@@ -139,13 +137,13 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
         },
         onDragend() { dragged.value = undefined },
       },
-      control: h('select', { class: 'card-control', disabled: busy, 'aria-label': '移動 ' + row.displayKey, onChange(e: Event) {
+      control: h('select', { class: 'card-control', disabled: busy, 'aria-label': copy.move(row.displayKey), onChange(e: Event) {
         const el = e.currentTarget as HTMLSelectElement
         const move = choices.find(m => m.action === el.value)
         el.value = ''
         if (move) propose(row, move, el)
-      } }, [h('option', { value: '' }, '移動至…'),
-        ...choices.map(m => h('option', { value: m.action }, columns[m.to]))]),
+      } }, [h('option', { value: '' }, copy.moveTo),
+        ...choices.map(m => h('option', { value: m.action }, lane(m.to)))]),
     }
   }
 
@@ -170,20 +168,20 @@ export function useBoard(ctx: PageContext, refresh: (ticketId: string) => Promis
     if (!pending.value) return
     const { row, action, to } = pending.value
     const local = action === 'takeover' && row.sourceKind !== 'builtin'
-    const confirmLabel = local ? '確認接手' : action === 'reconcile' ? '確認對帳' : '確認移動'
+    const confirmLabel = local ? copy.confirmTakeover : action === 'reconcile' ? copy.confirmReconcile : copy.confirmMove
     const reply = action === 'request_confirmation'
     return h('dialog', { ref: dialog, class: 'board-move', 'aria-labelledby': 'move-title',
       onCancel(e: Event) { e.preventDefault(); cancel() } }, [
       h('div', { class: 'stack' }, [
-        h('h2', { id: 'move-title' }, (action === 'reconcile' ? '確認來源對帳' : confirmLabel) + ' ' + row.displayKey),
+        h('h2', { id: 'move-title' }, (action === 'reconcile' ? copy.reconcileTitle : confirmLabel) + ' ' + row.displayKey),
         h('strong', row.summary),
-        !local && action !== 'reconcile' && h('div', '從「' + columns[column(row)] + '」移至「' + columns[to] + '」'),
-        h('p', local ? '接手後停止本機 AI，在途任務可能仍在停止中。原單狀態不變，請至來源系統處理與結案。' : labels[action]),
-        reply && h('label', ['公開解答（必填）', h('textarea', { required: true, autofocus: true,
+        !local && action !== 'reconcile' && h('div', copy.fromTo(lane(column(row)), lane(to))),
+        h('p', local ? copy.takeoverHint : labels[action]),
+        reply && h('label', [copy.answer, h('textarea', { required: true, autofocus: true,
           disabled: sending.value, value: answer.value,
           onInput: (e: Event) => { answer.value = (e.target as HTMLTextAreaElement).value } })]),
-        h('div', { class: 'row' }, [button('取消', cancel, false, sending.value),
-          button(sending.value ? '送出中…' : confirmLabel, confirm, true, sending.value || (reply && !answer.value.trim()))]),
+        h('div', { class: 'row' }, [button(common.cancel, cancel, false, sending.value),
+          button(sending.value ? common.sending : confirmLabel, confirm, true, sending.value || (reply && !answer.value.trim()))]),
       ]),
     ])
   }

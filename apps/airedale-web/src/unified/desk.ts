@@ -11,8 +11,11 @@ import { iconButton } from './layout.ts'
 import { layoutSwitch, sources, ticketBoard, ticketCard, ticketList, ticketRow } from './ticket-view.ts'
 import type { PageContext } from './views.ts'
 import './desk.css'
+import { copy, modes } from '../locales/desk.ts'
+import { common } from '../locales/common.ts'
+import { note } from '../locale.ts'
 
-type Mode = '詳情' | '面板' | '單頁'
+type Mode = keyof typeof modes
 type Position = { key: string; queue: boolean; path: string[]; filters: Filters; board: boolean; y: number; ticketId: string }
 export type DeskMemory = { position?: Position; comments?: Map<string, string> }
 const progress: Row['progress'][] = ['received', 'analysis', 'waiting_input', 'waiting_review', 'manual',
@@ -27,10 +30,10 @@ export const Desk = defineComponent({
     const hasQueue = ctx.page in queues
     const queue = ref(hasQueue && (ctx.page === 'reviews' || (restore?.queue ?? true)))
     const board = ref(restore?.board ?? false)
-    const mode = ref<Mode>('單頁')
+    const mode = ref<Mode>('page')
     const selected = ref(ctx.ticketId)
     const busy = ref(false)
-    const error = ref('')
+    const error = note()
     const result = ref<HTMLElement>()
     const summary = ref<HTMLElement>()
     const alert = ref<HTMLElement>()
@@ -61,7 +64,7 @@ export const Desk = defineComponent({
         await action()
       } catch (e) {
         if (e instanceof ApiError && [401, 403, 404].includes(e.status)) revoked()
-        else error.value = '無法載入案件，請重試。'
+        else error.value = () => copy.loadFailed
       }
       busy.value = false
       await nextTick()
@@ -88,7 +91,7 @@ export const Desk = defineComponent({
       selected.value = ctx.ticketId
       changed = false
       if (ctx.ticketId) return
-      error.value = '無法存取案件或權限已變更，已清除內容。'
+      error.value = () => copy.denied
       nextTick(() => alert.value?.focus())
     }
     function toggleQueue() {
@@ -105,7 +108,7 @@ export const Desk = defineComponent({
       movement.notice.value = ''
       trigger = from
       y = window.scrollY
-      mode.value = '詳情'
+      mode.value = 'split'
       selected.value = ticketId
     }
     function back() {
@@ -127,7 +130,7 @@ export const Desk = defineComponent({
       })
     }
     function switchMode(next: Mode) {
-      if (next === '單頁' && !ctx.ticketId) {
+      if (next === 'page' && !ctx.ticketId) {
         const key = crypto.randomUUID()
         ctx.desk.position = { key, queue: queue.value, path: pages.value.path(), filters: applied, board: board.value, y, ticketId: selected.value! }
         history.replaceState({ desk: key }, '')
@@ -140,7 +143,7 @@ export const Desk = defineComponent({
         ? { ...row, unread: false } : row)
     }
     function escape(e: KeyboardEvent) {
-      if (!locked.value && e.key === 'Escape' && ctx.ticketId && mode.value === '單頁' && !document.querySelector('dialog[open]')) back()
+      if (!locked.value && e.key === 'Escape' && ctx.ticketId && mode.value === 'page' && !document.querySelector('dialog[open]')) back()
     }
     onMounted(() => {
       if (!ctx.ticketId) load(() => pages.value.load(restore?.path ?? []), true)
@@ -152,24 +155,24 @@ export const Desk = defineComponent({
       return h('form', { class: 'ds-toolbar', onSubmit(e: Event) { e.preventDefault(); search() } }, [
         layoutSwitch(board.value, value => { board.value = value }),
         h('div', { class: 'ds-toolbar-end' }, [
-          h('input', { type: 'search', 'aria-label': '搜尋', placeholder: '搜尋單號或標題', value: filters.keyword,
+          h('input', { type: 'search', 'aria-label': common.search, placeholder: copy.searchHint, value: filters.keyword,
             onInput: (e: Event) => { filters.keyword = (e.target as HTMLInputElement).value } }),
-          select('來源', filters.source, [{ value: '', label: '所有來源' },
+          select(common.source, filters.source, [{ value: '', label: copy.allSources },
             ...Object.entries(sources).map(([value, label]) => ({ value, label }))],
             v => { filters.source = v as Filters['source']; search() }),
-          select('進度', filters.progress, [{ value: '', label: '全部進度' },
+          select(copy.progress, filters.progress, [{ value: '', label: copy.allProgress },
             ...progress.map(value => ({ value, label: status({ progress: value, control: 'active' }) }))],
             v => { filters.progress = v as Filters['progress']; search() }),
-          ctx.page === 'tickets' && select('重大、期限或優先度', filters.urgency, [
-            { value: '', label: '不限急迫度' }, { value: 'criticalOrOverdue', label: '重大（S1）或逾期' },
-            { value: 'overdue', label: '已逾期' }, 'P0', 'P1'],
+          ctx.page === 'tickets' && select(copy.urgency, filters.urgency, [
+            { value: '', label: copy.anyUrgency }, { value: 'criticalOrOverdue', label: copy.criticalOrOverdue },
+            { value: 'overdue', label: copy.overdue }, 'P0', 'P1'],
             v => { filters.urgency = v as Filters['urgency']; search() }),
           h('label', { class: 'ds-check' }, [h('input', { type: 'checkbox', checked: filters.unread, onChange(e: Event) {
             filters.unread = (e.target as HTMLInputElement).checked
             search()
-          } }), '只看未讀']),
-          iconButton('refresh', '重新整理', search),
-          h('button', { class: 'primary' }, '查詢'),
+          } }), copy.unreadOnly]),
+          iconButton('refresh', copy.refresh, search),
+          h('button', { class: 'primary' }, copy.query),
         ]),
       ])
     }
@@ -182,14 +185,14 @@ export const Desk = defineComponent({
     function decision(d: Decision) {
       return h('article', { class: 'ds-panel stack decision', key: d.ticketId }, [
         h('div', { class: 'row' }, [
-          badge({ todo: mark('clock', '追蹤'), handover: mark('person', '人工介入', 'warning'), review: mark('review', '審查', 'accent') }[d.kind]),
+          badge({ todo: mark('clock', copy.follow), handover: mark('person', copy.handover, 'warning'), review: mark('review', copy.review, 'accent') }[d.kind]),
           h('strong', d.reason),
         ]),
         h('button', { class: 'ticket-link', 'data-ticket': d.ticketId, disabled: busy.value,
           onClick: (e: MouseEvent) => open(d.ticketId, e.currentTarget as HTMLElement) }, [h('strong', d.background)]),
-        h('p', 'AI 建議 · ' + d.suggestion),
-        h('p', '風險 · ' + d.risk),
-        h('p', '決策影響 · ' + d.impact),
+        h('p', copy.suggestion(d.suggestion)),
+        h('p', copy.risk(d.risk)),
+        h('p', copy.impact(d.impact)),
       ])
     }
     function pagination(top: boolean) {
@@ -197,29 +200,29 @@ export const Desk = defineComponent({
       if (number.value === 1 && !hasNext.value) return
       return h('div', { class: 'row pager' }, [
         top && h('strong', { ref: summary, tabindex: -1, class: 'grow page-summary', 'aria-live': 'polite' },
-          '第 ' + number.value + ' 頁 · 本頁 ' + rows.value.length + ' 筆' + (!queue.value && board.value ? ' · 各欄僅計本頁' : '')),
-        number.value > 1 && button('上一頁', () => load(pages.value.previous), false, busy.value),
-        hasNext.value && button('下一頁', () => load(pages.value.next), false, busy.value),
+          copy.pageInfo(number.value, rows.value.length) + (!queue.value && board.value ? ' · ' + copy.lanesInfo : '')),
+        number.value > 1 && button(common.previousPage, () => load(pages.value.previous), false, busy.value),
+        hasNext.value && button(common.nextPage, () => load(pages.value.next), false, busy.value),
       ])
     }
     return () => h('div', { class: 'stack desk' }, [
       !ctx.ticketId && [
         hasQueue && h('div', { class: 'ds-toolbar' }, [
           ctx.page !== 'reviews' && button(queue.value
-            ? ctx.page === 'todo' ? '篩選指派給我的工單' : '篩選等待接手的工單'
-            : '返回決策佇列', toggleQueue, false, busy.value),
+            ? ctx.page === 'todo' ? copy.filterMine : copy.filterWaiting
+            : copy.backToQueue, toggleQueue, false, busy.value),
           queue.value && h('div', { class: 'ds-toolbar-end' }, [
-            iconButton('refresh', '重新整理', () => load(pending.first), busy.value),
+            iconButton('refresh', copy.refresh, () => load(pending.first), busy.value),
           ]),
         ]),
         !queue.value && h('fieldset', { disabled: busy.value }, [toolbar()]),
         movement.notice.value && h('div', { role: 'status', class: 'notice' }, movement.notice.value),
         movement.drawer(),
         error.value && h('div', { class: 'notice', role: 'alert', ref: alert, tabindex: -1 }, error.value),
-        h('section', { ref: result, class: 'stack results', tabindex: -1, 'aria-label': '查詢結果', 'aria-busy': busy.value }, [
+        h('section', { ref: result, class: 'stack results', tabindex: -1, 'aria-label': copy.results, 'aria-busy': busy.value }, [
           pagination(true),
-          busy.value && h('span', { role: 'status' }, '載入中…'),
-          !pages.value.rows.value.length ? !busy.value && !error.value && h('p', { class: 'ds-empty' }, '本頁沒有符合條件的案件。')
+          busy.value && h('span', { role: 'status' }, copy.loading),
+          !pages.value.rows.value.length ? !busy.value && !error.value && h('p', { class: 'ds-empty' }, copy.empty)
             : queue.value ? pending.rows.value.map(decision)
             : board.value ? ticketBoard(rows.value, card, i => movement.target(i, busy.value))
             : ticketList(rows.value.map(row)),

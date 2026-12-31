@@ -2,11 +2,13 @@ import { h, ref, shallowRef } from 'vue'
 import type { operations } from '@airedale/airedale-client/unified'
 import { id, uuid, type WorkspaceRequest } from './api.ts'
 import { button, field } from './controls.ts'
+import { copy, states } from '../locales/identity-notifications.ts'
+import { common } from '../locales/common.ts'
+import type { Text } from '../locale.ts'
 
 type Subscription = operations['readSubscription']['responses'][200]['content']['application/json']
 type Notifications = operations['listNotifications']['responses'][200]['content']['application/json']
-type Run = (action: () => Promise<string | void>, refresh?: () => Promise<void>) => void
-const states = { pending: '等待傳送', delivered: '已送達', quarantined: '已隔離' }
+type Run = (action: () => Promise<Text | void>, refresh?: () => Promise<void>) => void
 
 export function notifications(send: WorkspaceRequest, run: Run) {
   const endpoint = ref('')
@@ -44,7 +46,7 @@ export function notifications(send: WorkspaceRequest, run: Run) {
     pending = undefined
     endpoint.value = ''
     await read()
-    return '訂閱已受理，請保存訂閱 ID 以供日後查詢。'
+    return () => copy.subscribed
   }
 
   async function list(cursor?: string) {
@@ -65,7 +67,7 @@ export function notifications(send: WorkspaceRequest, run: Run) {
     reason.value = ''
     await send(path, { method: 'POST', body, match, expected: 202 })
     await list()
-    return '重送已受理，請重新查詢確認送達狀態。'
+    return () => copy.replayed
   }
 
   async function revoke() {
@@ -74,37 +76,37 @@ export function notifications(send: WorkspaceRequest, run: Run) {
     clear()
     await send('/subscriptions/' + id(lookup.value), { method: 'DELETE', expected: 202, match })
     await read()
-    return '撤銷訂閱已受理。'
+    return () => copy.unsubscribed
   }
 
   function render() {
     const sub = subscription.value, events = page.value
     return h('section', { class: 'ds-panel stack' }, [
-      h('h2', '我的通知訂閱'),
-      field('已核准並驗證的端點 ID', endpoint.value, v => { endpoint.value = v.trim().toLowerCase() }),
-      button('建立訂閱', () => run(create), true, !uuid.test(endpoint.value)),
-      field('訂閱 ID', lookup.value, v => { clear(); lookup.value = v.trim().toLowerCase() }),
-      button('查詢訂閱', () => run(read), false, !uuid.test(lookup.value)),
+      h('h2', copy.title),
+      field(copy.endpointId, endpoint.value, v => { endpoint.value = v.trim().toLowerCase() }),
+      button(copy.create, () => run(create), true, !uuid.test(endpoint.value)),
+      field(copy.id, lookup.value, v => { clear(); lookup.value = v.trim().toLowerCase() }),
+      button(copy.find, () => run(read), false, !uuid.test(lookup.value)),
       sub && h('div', { class: 'stack' }, [
-        h('p', (sub.enabled ? '已啟用' : '已撤銷') + ' · 端點 ' + sub.endpointRef),
+        h('p', (sub.enabled ? common.enabled : common.revoked) + copy.endpoint(sub.endpointRef)),
         sub.enabled && h('div', { class: 'row' }, [
-          button('查詢通知', () => run(() => list())),
+          button(copy.list, () => run(() => list())),
           subscriptionTag && (confirming.value ? [
-            button('確認撤銷訂閱', () => run(revoke, read)),
-            button('取消', () => { confirming.value = false }),
-          ] : button('撤銷訂閱', () => { confirming.value = true })),
+            button(copy.confirmRevoke, () => run(revoke, read)),
+            button(common.cancel, () => { confirming.value = false }),
+          ] : button(copy.revoke, () => { confirming.value = true })),
         ]),
       ]),
       events && h('div', { class: 'stack' }, [
-        !events.items.length && h('p', '目前沒有通知。'),
+        !events.items.length && h('p', copy.empty),
         listTag && events.items.some(e => e.state === 'quarantined') &&
-          field('重送原因', reason.value, v => { reason.value = v }),
+          field(copy.reason, reason.value, v => { reason.value = v }),
         ...events.items.map(e => h('div', { key: e.eventId, class: 'stack' }, [
-          h('span', states[e.state] + ' · 已嘗試 ' + e.attempts + ' 次 · ' + e.eventId),
-          e.state === 'quarantined' && listTag && button('重送通知', () => run(() => replay(e.eventId), list),
+          h('span', states[e.state] + copy.attempts(e.attempts, e.eventId)),
+          e.state === 'quarantined' && listTag && button(copy.replay, () => run(() => replay(e.eventId), list),
             false, !reason.value.trim()),
         ])),
-        events.nextCursor && button('下一頁通知', () => run(() => list(events.nextCursor))),
+        events.nextCursor && button(copy.next, () => run(() => list(events.nextCursor))),
       ]),
     ])
   }

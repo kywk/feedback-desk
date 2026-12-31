@@ -1,5 +1,5 @@
 ---
-design-version: 2.5.0
+design-version: 2.6.0
 navigation-pattern: sidebar
 ---
 
@@ -49,10 +49,35 @@ navigation-pattern: sidebar
 | 對話框 | 面板色加 1px 分隔線，詳情與右下面板用頁面底色 |
 | 登入插畫 | `.ds-art`，品牌灰 `#9BB3AD`→`#86A099`，深色文字 |
 
-- 主題列在側欄底部「設定」選單，登入頁在右上角「顯示設定」。兩處由 [preferences.ts](apps/airedale-web/src/unified/preferences.ts) 輸出同一組偏好列，語言列之後加在主題下方。切換不重新載入，選單保持開啟。
+- 主題列在側欄底部「設定」選單，登入、公開報案、限單查詢與選區頁沒有側欄，放在右上角「顯示設定」。兩處由 [preferences.ts](apps/airedale-web/src/unified/preferences.ts) 輸出同一組偏好列，主題在上、語言在下。切換不重新載入，選單保持開啟。
 - `theme.js` 位於 `apps/airedale-web/public/`，檔名不含雜湊，由網站根目錄提供並每次重驗。`index.html` 與 `preview.html` 在樣式前載入。發行檢查要求它與原始碼相同。
 - 登入頁不等待 `dogstack.css`，因此 `packages/ui/src/style.css` 以 `:where()` 保留一份深色底盤的初始值，測試核對兩者相同。「顯示設定」在共用樣式載入後出現。
-- 例外：附件圖片與影片維持原色。官網與內嵌展示固定淺色，內嵌頁以 `data-theme="light"` 指定，沒有主題列。公開報案、限單查詢與選區頁沿用已存的選擇或系統設定，不另設切換。
+- 例外：附件圖片與影片維持原色。官網與內嵌展示固定淺色，內嵌頁以 `data-theme="light"` 指定，沒有主題列。
+
+### 語言
+
+支援繁體中文與英文，預設繁體中文。選擇由 DogStack 的 `theme.js` 保存，介面只讀 [locale.ts](apps/airedale-web/src/locale.ts)。
+
+- 文字集中在 `src/locales/`，依頁面拆檔，登入頁只載入自己用到的部分。`messages(繁中, 英文)` 的兩份鍵值由型別保證相同，測試另查英文是否殘留中文。元件內不寫介面文字。
+- 切換時不重新載入，保留輸入、選取與目前頁面。留在畫面上的訊息與狀態存成函式，隨語言改寫。元件的 `key`、頁面、分頁與選項值一律用代碼，不用譯文。
+- 句子整句翻譯，值以參數代入。英文數量用 `count()` 處理單複數，日期、數字與列舉依介面語言，時區不變。
+- 使用者內容、AI 產出、後端文字、代號與合成案件維持原文。文件標題前綴 `【文件與規格】` 是已存資料，不翻譯。
+- 英文較長時調整欄寬或換行，不截斷。只影響英文的樣式用 `:lang(en)`。
+- 共用詞依 DogStack 譯法表。產品名詞如下，新增文字沿用。
+
+| 中文 | English | 中文 | English |
+| --- | --- | --- | --- |
+| 我要報案／我的報案 | New report／My reports | 公開報案 | Public report |
+| 限單查詢／限單憑證 | Look up a report／Access credential | 我的待辦／全部工單 | My queue／All tickets |
+| 待人工介入 | Needs handoff | 問題案例 | Problem cases |
+| AI 任務／執行紀錄 | AI tasks／Runs | 待審查 | Pending review（導覽）、In review（狀態） |
+| 問題知識／文件與規格 | Knowledge／Documents and specs | 工作區營運與 AI 成效 | Operations and AI |
+| 整合與來源 | Integrations | 系統管理／個人設定 | System admin／Personal settings |
+| 接手／交接 | Take over／Hand over | 補件 | Add information |
+| 驗收／待驗收 | Confirm／Awaiting confirmation | 結案 | Close／Closed |
+| 初判／分級 | Triage／Classification | 對帳／待對帳 | Reconcile／Needs reconciliation |
+| 原單 | Original ticket | 授權 | Grant |
+| 收據 | Receipt | 派工／領件 | Dispatch／Claim |
 
 時間以本機時區顯示為 `2026/12/29 02:26`。無效時間顯示「時間不明」。稽核與執行紀錄另含秒數。
 
@@ -146,7 +171,7 @@ navigation-pattern: sidebar
 ## 無障礙與效能
 
 - 目標 WCAG 2.2 AA。換頁後焦點移至 `h1`，標題不畫焦點環。互動元件一律顯示焦點環，獨立的連結與核取方塊至少 24px。狀態變化使用 `status` 或 `alert`。遵循減少動態與強制色彩模式。
-- 登入前只下載外殼與登入元件。預算為 JS gzip 60 KB、CSS gzip 5 KB、圖片 100 KB。2026-12-31 實測為 37.9、3.3、68 KB，另有 `theme.js` 1 KB。
+- 登入前只下載外殼與登入元件。預算為 JS gzip 60 KB、CSS gzip 5 KB、圖片 100 KB。2026-12-31 實測為 40.9、3.4、68 KB，另有 `theme.js` 1 KB。
 - 同工作區換頁只等待一輪並行驗權，再讀頁面資料。開啟詳情時，對話與工作區能力同時讀取。
 - 靜態檔壓縮並以內容雜湊長期快取，HTML 每次重驗。API 不壓縮，以保留強 ETag。
 
@@ -193,7 +218,7 @@ Align the headline, section titles and tabs to the content edge. Frame only the 
 - `node scripts/site/build.mjs` 將 `site/` 的 HTML、CSS、JS 與 `apps/airedale-web/src/brand/` 的品牌資產組裝至 `_site/`。首頁 CSS 與 JS 保留原檔名，網址附加內容雜湊 `?v=`。使用系統字型、同源圖示與腳本。
 
   The build combines the static site and shared brand assets in `_site/`. Keep CSS and JS filenames and append a content hash in `?v=`. Use system fonts and same-origin assets without external CDNs.
-- 預設英文。初始 HTML 與英文詞典的文案、頁名、摘要、替代文字與控制項名稱須一致。`EN`／`繁中` 即時切換並記住偏好。產品與完整展示維持繁中。
+- 預設英文。初始 HTML 與英文詞典的文案、頁名、摘要、替代文字與控制項名稱須一致。`EN`／`繁中` 即時切換並記住偏好。內嵌展示跟隨官網語言，初次以 `?lang=` 帶入，之後就地切換並保留畫面。完整展示沿用產品自己的語言選擇。
 
   English is the default. Match the initial HTML to the English dictionary, including metadata and accessible names. Remember the locale choice. The product and full demo remain in Traditional Chinese.
 
@@ -212,7 +237,7 @@ Align the headline, section titles and tabs to the content edge. Frame only the 
 | --- | --- | --- |
 | `#top` | 短標題點出誰接手，一句說明如何整合工單。主動作為線上展示，次動作為快速開始。保留右側品牌插畫。 | Name the next owner in the headline and explain the shared queue in one sentence. Pair Live Demo and Quick Start with the brand illustration. |
 | `#core-value` | 用 AD-106 一例呈現報案內容、AI 初判與下一步，最多三點。 | Use one ticket to show the reported issue, AI analysis and next action in three short entries. |
-| `#workbench` | 五個功能分頁直接切換繁中 Vue 合成情境。切換會重置預覽，保留角色切換、清單／看板與獨立的完整展示入口。 | Five feature tabs reset the embedded Traditional Chinese Vue demo to the selected scenario. Keep role selection, list and board views and a separate full demo link. |
+| `#workbench` | 五個功能分頁直接切換 Vue 合成情境，介面跟隨官網語言。切換會重置預覽，保留角色切換、清單／看板與獨立的完整展示入口。 | Five feature tabs reset the embedded Vue demo to the selected scenario. Its interface follows the website language. Keep role selection, list and board views and a separate full demo link. |
 | `#principles`、`#status-system`、`#architecture` | 人工審查、狀態與來源權限以原生 `details` 預設收合，直達錨點時展開對應內容。 | Use closed native disclosures for review, status and source permissions. Open the targeted disclosure on direct navigation. |
 | `#quickstart` | 分列瀏覽器體驗與本機建置，保留複製指令與文件入口。 | Separate the browser demo from local setup. Keep the copy button and documentation links. |
 

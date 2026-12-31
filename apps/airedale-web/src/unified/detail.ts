@@ -16,24 +16,24 @@ import { facts, iconButton, tabList, viewSwitch, type Tab } from './layout.ts'
 import { sources, unread } from './ticket-view.ts'
 import { markRead, readDetail, readWorkbench, restrictActions } from './desk-data.ts'
 import type { PageContext } from './views.ts'
+import { capabilities, copy } from '../locales/detail.ts'
+import { modes } from '../locales/desk.ts'
+import { common } from '../locales/common.ts'
+import { list, note, type Text } from '../locale.ts'
 
-const capabilities = {
-  report: '報案', sync: '同步', comment: '留言', assign: '指派', takeover: '接手', analyze: '分析',
-  investigate: '調查', repair: '修復', test: '測試', push: '推送', merge_request: '提出合併請求', manage_sources: '管理來源',
-}
 
 type Section = 'case' | 'analysis' | 'links'
 const sections: Tab<Section>[] = [
-  { key: 'case', label: '案件與對話', icon: 'chat' },
-  { key: 'analysis', label: 'AI 分析與修復', icon: 'spark' },
-  { key: 'links', label: '關聯與知識', icon: 'link' },
+  { key: 'case', get label() { return copy.case }, icon: 'chat' },
+  { key: 'analysis', get label() { return copy.analysis }, icon: 'spark' },
+  { key: 'links', get label() { return copy.links }, icon: 'link' },
 ]
 
 export const Detail = defineComponent({
   props: {
     ctx: { type: Object as PropType<PageContext>, required: true },
     ticketId: { type: String, required: true },
-    mode: { type: String as PropType<'詳情' | '面板' | '單頁'>, required: true },
+    mode: { type: String as PropType<keyof typeof modes>, required: true },
   },
   emits: ['back', 'switch', 'read', 'changed', 'denied', 'locked'],
   setup(p, { emit }) {
@@ -43,7 +43,7 @@ export const Detail = defineComponent({
     const analysis = shallowRef<Schema['AnalysisAnalysis']>()
     const workbench = shallowRef<Schema['Workbench']>()
     const result = shallowRef<Awaited<ReturnType<typeof readDetail>>>()
-    const error = ref('')
+    const error = note()
     const loading = ref(false)
     const section = ref<Section>('case')
     const editing = ref('')
@@ -58,7 +58,7 @@ export const Detail = defineComponent({
     const team = p.ctx.page !== 'reports' && p.ctx.workspace.roles.some(role =>
       role === 'developer' || role === 'reviewer' || role === 'viewer')
     const operator = team && p.ctx.workspace.roles.some(role => role === 'developer' || role === 'reviewer')
-    const notice = ref('')
+    const notice = note()
     const heading = ref<HTMLElement>()
     function clear() {
       cycle.abort()
@@ -70,10 +70,10 @@ export const Detail = defineComponent({
     function denied() {
       clear()
       emit('denied')
-      error.value = '無法存取此工單或權限已變更，已清除內容。'
+      error.value = () => copy.denied
     }
 
-    async function load(message = '') {
+    async function load(message: Text = '') {
       if (loading.value || lifetime.aborted) return
       loading.value = true
       error.value = ''
@@ -82,7 +82,8 @@ export const Detail = defineComponent({
       const signal = cycle.signal
       reconciliation = useBoard(p.ctx, async () => {
         emit('changed')
-        await load(reconciliation.notice.value)
+        const { notice } = reconciliation
+        await load(() => notice.value)
       }, denied, signal)
       // Capabilities do not depend on the conversation, so read both at once.
       let ability: ReturnType<typeof readWorkbench> | undefined
@@ -120,14 +121,14 @@ export const Detail = defineComponent({
         if (e instanceof ApiError && [401, 403, 404].includes(e.status)) return denied()
         clear()
         error.value = e instanceof ApiError && e.status === 412
-          ? '案件已更新，請重新讀取。' : '無法讀取工單與對話，請重新讀取。'
+          ? () => copy.changed : () => copy.failed
       } finally {
         loading.value = false
         if (message) nextTick(() => heading.value?.focus())
       }
     }
 
-    function reload(message = '已重新讀取案件，請確認最新狀態。') {
+    function reload(message: Text = () => copy.reloaded) {
       emit('changed')
       load(message)
     }
@@ -146,7 +147,7 @@ export const Detail = defineComponent({
     function body(t: Schema['TicketDetail']) {
       const signal = cycle.signal
       const base = { ticket: t, etag: result.value!.etag,
-        signal, onReload: (message?: string) => { if (!signal.aborted) reload(message) },
+        signal, onReload: (message?: Text) => { if (!signal.aborted) reload(message) },
         onDenied: () => { if (!signal.aborted) denied() } }
       const shared = { ...base, request: p.ctx.request }
       const tools = { ...base, ctx: p.ctx, workbench: workbench.value! }
@@ -161,7 +162,7 @@ export const Detail = defineComponent({
       // External tickets show the triage risk as text and carry no approval warning.
       const warning = analyzed && !external ? riskWarning(analysis.value) : undefined
       const available = !team ? [] : sections.filter(({ key }) => key !== 'analysis' || loading.value || analyzed)
-        .map(item => item.key === 'analysis' && warning ? { ...item, alert: '高風險' } : item)
+        .map(item => item.key === 'analysis' && warning ? { ...item, alert: copy.highRisk } : item)
       const current = available.some(({ key }) => key === section.value) ? section.value : 'case'
       // Every section stays mounted, so switching never discards an editor.
       const pane = (key: Section, children: VNodeChild[]) => h('div', {
@@ -174,40 +175,40 @@ export const Detail = defineComponent({
           ...ticketProgress(t),
         ]),
         nextStep(t, warning),
-        available.length > 0 && tabList('case', '案件內容', available, current, key => { section.value = key }, true),
+        available.length > 0 && tabList('case', copy.content, available, current, key => { section.value = key }, true),
         pane('case', [
           workbench.value && h('div', { class: 'stack' }, [
-            h('p', '可用能力 · ' + (workbench.value.capabilities.map(c => capabilities[c]).join('、') || '目前無可用操作')),
+            h('p', copy.abilities(list(workbench.value.capabilities.map(c => capabilities[c])) || copy.noAbilities)),
             h('div', { inert: locked('review') }, [h(Review, { ...tools, onEditing: editor('review') })]),
             h('div', { inert: locked('human') }, [h(Human, { ...tools, onEditing: editor('human') })]),
           ]),
           h('div', { class: 'ds-detail' }, [
             h('div', { class: 'stack', inert: !!editing.value }, [
               h('section', { class: 'ds-panel stack' }, [
-                h('h2', external ? sources[t.sourceKind] + ' 原單' : '報案原文'),
-                external && h('p', '來源版本 ' + t.sourceRevision + ' · 結案與重開請至來源系統操作。'),
+                h('h2', external ? copy.original(sources[t.sourceKind]) : copy.originalReport),
+                external && h('p', copy.sourceVersion(t.sourceRevision)),
                 external && !loading.value && canReconcile(p.ctx, t) && reconciliation.card(t, false).control,
                 external && !loading.value && reconciliation.externalTakeover(t),
                 reconciliation.drawer(),
                 h('strong', original.summary), h('p', original.description),
-                original.steps && h('p', '重現步驟 · ' + original.steps),
-                original.expectedResult && h('p', '預期結果 · ' + original.expectedResult),
-                original.impact && h('p', '影響範圍 · ' + original.impact),
+                original.steps && h('p', copy.steps(original.steps)),
+                original.expectedResult && h('p', copy.expected(original.expectedResult)),
+                original.impact && h('p', copy.impact(original.impact)),
                 !loading.value && t.attachmentCount !== 0 && h(Album, { ctx: p.ctx, ticketId: t.ticketId, onDenied: shared.onDenied }),
               ]),
               publishedSummary(t),
               t.currentReport && h('section', { class: 'ds-panel stack' }, [
-                h('h2', '最新報案內容'), h('strong', t.currentReport.summary), h('p', t.currentReport.description),
+                h('h2', copy.current), h('strong', t.currentReport.summary), h('p', t.currentReport.description),
               ]),
               h(Thread, { ...shared, key: loading.value ? 'pending' : shared.etag,
                 developer, comments: p.ctx.desk?.comments, messages: result.value!.messages, team, pending: loading.value }),
               !external && !loading.value && p.ctx.page === 'reports' && h(Acceptance, shared),
             ]),
-            h('details', { class: 'ds-panel progress', open: !collapsed.value && p.mode !== '面板' }, [
-              h('summary', '處理進度與責任'),
+            h('details', { class: 'ds-panel progress', open: !collapsed.value && p.mode !== 'panel' }, [
+              h('summary', copy.progress),
               facts([
-                ['負責人', t.assigneeId || '尚未指派'],
-                ['來源', sources[t.sourceKind] + (t.source ? ' · ' + t.source.externalId : '')],
+                [copy.assignee, t.assigneeId || copy.unassigned],
+                [common.source, sources[t.sourceKind] + (t.source ? ' · ' + t.source.externalId : '')],
               ]),
               ...timeline(t),
             ]),
@@ -232,23 +233,23 @@ export const Detail = defineComponent({
       ]
     }
     return () => {
-      const single = p.mode === '單頁'
+      const single = p.mode === 'page'
       return h(single ? 'section' : 'dialog', {
         onVnodeMounted: single ? undefined : node => (node.el as HTMLDialogElement).showModal(),
-        class: ['ticket-detail', { floating: p.mode === '面板' }],
-        'aria-label': '工單' + p.mode,
+        class: ['ticket-detail', { floating: p.mode === 'panel' }],
+        'aria-label': copy.ticketView(modes[p.mode]),
         onCancel(e: Event) { e.preventDefault(); if (!editing.value) emit('back') },
       }, [
         h('div', { class: 'stack' }, [
           h('div', { class: 'ds-toolbar' }, [
-            button('返回清單', () => emit('back'), false, !!editing.value),
+            button(copy.backToList, () => emit('back'), false, !!editing.value),
             h('div', { class: 'ds-toolbar-end' }, [
-              viewSwitch('檢視方式', (['詳情', '面板', '單頁'] as const).map(key => ({ key, label: key })), p.mode,
+              viewSwitch(copy.view, (['split', 'panel', 'page'] as const).map(key => ({ key, label: modes[key] })), p.mode,
                 mode => emit('switch', mode), !!editing.value),
-              iconButton('refresh', '重新讀取', () => { if (!editing.value) load() }, loading.value || !!editing.value),
+              iconButton('refresh', common.reload, () => { if (!editing.value) load() }, loading.value || !!editing.value),
             ]),
           ]),
-          loading.value && !result.value && h('p', { role: 'status' }, '讀取工單中…'),
+          loading.value && !result.value && h('p', { role: 'status' }, copy.loading),
           error.value && h('p', { role: 'alert', class: 'notice' }, error.value),
           notice.value && h('p', { role: 'status' }, notice.value),
           result.value && body(result.value.ticket),

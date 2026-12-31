@@ -8,6 +8,9 @@ import type { PageContext } from './views.ts'
 import type { WorkspaceRequest } from './intake.ts'
 import { image, video } from './upload.ts'
 import './upload.css'
+import { copy } from '../locales/album.ts'
+import { common } from '../locales/common.ts'
+import { note } from '../locale.ts'
 
 async function publicFiles(request: WorkspaceRequest, ticketId: string, signal: AbortSignal) {
   const files = (await readAll<FileInfo>(request, '/tickets/' + id(ticketId) + '/attachments', signal))
@@ -36,7 +39,7 @@ export const Album = defineComponent({
     const dialog = ref<HTMLDialogElement>()
     const files = shallowRef<FileInfo[]>([])
     const thumbs = ref<Record<string, string>>({})
-    const message = ref('載入附件中…')
+    const message = note(() => copy.loading)
     const index = ref(0)
     const url = ref('')
     const error = ref(false)
@@ -74,7 +77,7 @@ export const Album = defineComponent({
       if (signal.aborted) return true
       if (!(e instanceof ApiError) || ![401, 403, 404, 410].includes(e.status)) return false
       clear()
-      message.value = '附件已撤回或無權讀取，請重新整理。'
+      message.value = () => copy.denied
       controller.abort()
       if (e.status === 401 || e.status === 403) emit('denied')
       return true
@@ -125,7 +128,7 @@ export const Album = defineComponent({
         const list = p.ctx ? await album(p.ctx, p.ticketId, signal) : await publicFiles(request, p.ticketId, signal)
         signal.throwIfAborted()
         files.value = list
-        message.value = files.value.length ? '' : '沒有可檢視的附件'
+        message.value = files.value.length ? '' : () => copy.empty
         for (const f of files.value.slice(0, 3)) {
           if (!image.test(f.mediaType)) continue
           try {
@@ -137,7 +140,7 @@ export const Album = defineComponent({
             thumbs.value[f.attachmentId] = src
           } catch (e) { if (denied(e)) return }
         }
-      } catch (e) { if (!denied(e)) message.value = '無法讀取附件，請重新整理。' }
+      } catch (e) { if (!denied(e)) message.value = () => copy.failed }
     }
     parent.addEventListener('abort', clear, { signal: controller.signal })
     onMounted(() => {
@@ -154,10 +157,10 @@ export const Album = defineComponent({
       const file = files.value[index.value]
       const many = files.value.length > 1
       const move = (step: number) => show(index.value + step)
-      return h('div', { ref: root, class: 'row attachments', 'aria-label': '附件' }, [
+      return h('div', { ref: root, class: 'row attachments', 'aria-label': copy.title }, [
         message.value && h('small', { role: 'status' }, message.value),
         ...files.value.slice(0, p.compact ? 3 : undefined).map((f, i) => {
-          const name = (f.visibility === 'internal' ? '內部附件 ' : '附件 ') + f.name
+          const name = (f.visibility === 'internal' ? copy.internal : copy.attachment) + f.name
           return h('button', {
             type: 'button', title: name, 'aria-label': name, onClick: (e: MouseEvent) => open(e, i),
           }, [
@@ -165,9 +168,9 @@ export const Album = defineComponent({
             !p.compact && h('span', { class: 'upload-name' }, name),
           ])
         }),
-        p.compact && files.value.length > 3 && h('button', { type: 'button', onClick: (e: MouseEvent) => open(e, 3) }, '另有 ' + (files.value.length - 3) + ' 件'),
+        p.compact && files.value.length > 3 && h('button', { type: 'button', onClick: (e: MouseEvent) => open(e, 3) }, copy.others(files.value.length - 3)),
         h('dialog', {
-          ref: dialog, class: 'preview-file', 'aria-label': '附件預覽',
+          ref: dialog, class: 'preview-file', 'aria-label': copy.preview,
           onClick(e: MouseEvent) {
             if (e.target !== dialog.value) return
             const box = dialog.value!.getBoundingClientRect()
@@ -182,17 +185,17 @@ export const Album = defineComponent({
           },
         }, file && [
           h('div', { class: 'row' }, [
-            button('關閉預覽', () => dialog.value?.close()),
-            many && button('上一件', () => move(-1)), many && button('下一件', () => move(1)),
+            button(copy.close, () => dialog.value?.close()),
+            many && button(copy.previous, () => move(-1)), many && button(copy.next, () => move(1)),
           ]),
           h('h2', { 'aria-live': 'polite' }, (index.value + 1) + ' / ' + files.value.length + ' · ' +
-            (file.visibility === 'internal' ? '內部附件 · ' : '') + file.name),
+            (file.visibility === 'internal' ? copy.internalName : '') + file.name),
           file.caption && h('p', file.caption),
-          error.value ? h('p', { role: 'alert' }, '無法取得附件，請重新開啟。') :
-            !url.value ? h('p', { role: 'status' }, '讀取中…') : [
+          error.value ? h('p', { role: 'alert' }, copy.fileFailed) :
+            !url.value ? h('p', { role: 'status' }, common.reading) : [
               image.test(file.mediaType) && h('img', { src: url.value, alt: file.name }),
               video.test(file.mediaType) && h('video', { src: url.value, controls: true, playsinline: true }),
-              button(saving.value ? '下載中…' : '下載附件', () => save(file), false, saving.value),
+              button(saving.value ? copy.downloading : copy.download, () => save(file), false, saving.value),
             ],
         ]),
       ])

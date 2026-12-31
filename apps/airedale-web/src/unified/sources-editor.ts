@@ -2,15 +2,11 @@ import { defineComponent, h, ref, type PropType } from 'vue'
 import { button, select } from './controls.ts'
 import { uuid, type Schema } from './api.ts'
 import { modes, type External, type Grant } from './sources-data.ts'
+import { copy, deployments, filters, levels, modeNames, triggers } from '../locales/sources-editor.ts'
+import { common } from '../locales/common.ts'
+import { note } from '../locale.ts'
 
-const deployments = {
-  jira_cloud: 'Jira Cloud', jira_data_center: 'Jira Data Center',
-  gitlab_com: 'GitLab.com', gitlab_self_managed: 'GitLab 自管',
-}
-export const modeNames = { api: 'API 輪詢', webhook: 'Webhook 通知', hybrid: '混合同步' }
-const levels = { read: '唯讀', comment: '允許留言', update: '允許留言與更新指定欄位' }
-const triggers = { manual: '手動', automatic: '自動', label: '指定標籤', command: '指定指令' }
-const filters = { issueTypes: '工單類型', statuses: '狀態', labels: '標籤', priorities: '優先度', components: '元件' }
+export { modeNames }
 
 function keys<T extends object>(values: T) { return Object.keys(values) as (keyof T & string)[] }
 function choice<K extends string>(label: string, labels: Record<K, string>, value: K, change: (v: K) => void,
@@ -60,7 +56,7 @@ export const Editor = defineComponent({
     }
     const previous = old?.permissions.level
     const level = ref(previous && previous !== 'transition' && permissions.includes(previous) ? previous : 'read')
-    const warning = ref('')
+    const warning = note()
     function save(e: Event) {
       e.preventDefault()
       const form = e.currentTarget as HTMLFormElement
@@ -69,13 +65,13 @@ export const Editor = defineComponent({
       const get = (name: string) => String(data.get(name) ?? '').trim()
       const lines = (name: string) => [...new Set(get(name).split('\n').map(v => v.trim()).filter(Boolean))]
       const kind = trigger.value
-      if ((kind === 'label' || kind === 'command') && !get('trigger')) return void (warning.value = '請填寫觸發條件。')
-      if (level.value === 'update' && !lines('fields').length) return void (warning.value = '請指定可更新欄位。')
+      if ((kind === 'label' || kind === 'command') && !get('trigger')) return void (warning.value = () => copy.needTrigger)
+      if (level.value === 'update' && !lines('fields').length) return void (warning.value = () => copy.needFields)
       let native: Schema['NativeSource'] | undefined = { deployment: deployment.value }
       if (mode.value !== 'api') {
         if (verifier && uuid.test(verifier)) native = { ...native, ingress: ingress.value, verifySecretRef: verifier }
         else if (!verifier && old?.native.ingress === ingress.value) native = undefined
-        else return void (warning.value = '請填寫通知驗證密鑰 ID，請勿輸入密鑰原文。')
+        else return void (warning.value = () => copy.needVerifier)
       }
       const selected: Schema['SourceFilters'] = {}
       for (const key of keys(filters)) if (lines(key).length) selected[key] = lines(key)
@@ -92,34 +88,34 @@ export const Editor = defineComponent({
     }
     return () => h('form', { class: 'stack narrow sources-form', autocomplete: 'off', onSubmit: save }, [
       old ? h('strong', deployments[deployment.value]) :
-        choice('部署平台', deployments, deployment.value, v => deployment.value = v, platforms),
-      choice('同步模式', modeNames, mode.value, v => mode.value = v, allowed),
-      mode.value !== 'webhook' && h('label', ['輪詢間隔（秒，選填）', h('input', {
+        choice(copy.deployment, deployments, deployment.value, v => deployment.value = v, platforms),
+      choice(copy.syncMode, modeNames, mode.value, v => mode.value = v, allowed),
+      mode.value !== 'webhook' && h('label', [copy.interval, h('input', {
         type: 'number', min: 1, name: 'interval', defaultValue: old?.intervalSeconds,
       })]),
-      mode.value !== 'api' && choice('通知入口', { direct: '直接接收', receiver: 'DMZ Receiver' }, ingress.value, v => ingress.value = v),
+      mode.value !== 'api' && choice(copy.ingress, { direct: copy.direct, receiver: 'DMZ Receiver' }, ingress.value, v => ingress.value = v),
       mode.value !== 'api' && secret(old?.native.ingress === ingress.value ?
-        '通知驗證密鑰 ID（留空沿用）' : '通知驗證密鑰 ID（非密鑰原文）', old?.native.ingress !== ingress.value),
-      choice('來源權限', levels, level.value, v => level.value = v, permissions),
-      level.value === 'update' && h('label', ['可更新欄位（每行一項）', h('textarea', {
+        copy.verifierKeep : copy.verifier, old?.native.ingress !== ingress.value),
+      choice(copy.permission, levels, level.value, v => level.value = v, permissions),
+      level.value === 'update' && h('label', [copy.fields, h('textarea', {
         name: 'fields', required: true, defaultValue: old?.permissions.level === 'update' ? old.permissions.fields.join('\n') : '',
       })]),
-      choice('觸發方式', triggers, trigger.value, v => trigger.value = v),
-      (trigger.value === 'label' || trigger.value === 'command') && h('label', ['觸發條件', h('input', {
+      choice(copy.triggerKind, triggers, trigger.value, v => trigger.value = v),
+      (trigger.value === 'label' || trigger.value === 'command') && h('label', [copy.triggerValue, h('input', {
         name: 'trigger', required: true, defaultValue: old && 'value' in old.trigger ? old.trigger.value : '',
       })]),
-      choice('正式新單自動初判', old ? { keep: '沿用原設定', yes: '開啟', no: '關閉' } : { yes: '開啟', no: '關閉' },
+      choice(copy.autoTriage, old ? { keep: copy.keep, yes: copy.on, no: copy.off } : { yes: copy.on, no: copy.off },
         auto.value, v => auto.value = v),
       h('details', [
-        h('summary', '篩選條件（每行一項，留空不限制）'),
+        h('summary', copy.filters),
         h('div', { class: 'stack' }, [
           ...keys(filters).map(key => h('label', [filters[key], h('textarea', { name: key, defaultValue: old?.filters[key]?.join('\n') })])),
-          h('label', ['原生查詢', h('input', { name: 'query', defaultValue: old?.filters.query })]),
+          h('label', [copy.query, h('input', { name: 'query', defaultValue: old?.filters.query })]),
         ]),
       ]),
-      choice('來源狀態', { no: '停用', yes: '啟用' }, enabled.value, v => enabled.value = v),
+      choice(copy.state, { no: copy.disable, yes: copy.enable }, enabled.value, v => enabled.value = v),
       warning.value && h('p', { role: 'alert' }, warning.value),
-      h('div', { class: 'row' }, [submit(old ? '儲存設定' : '建立來源'), button('取消', p.cancel)]),
+      h('div', { class: 'row' }, [submit(old ? copy.save : copy.create), button(common.cancel, p.cancel)]),
     ])
   },
 })

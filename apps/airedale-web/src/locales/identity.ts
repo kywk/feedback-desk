@@ -1,0 +1,81 @@
+import { messages } from '../locale.ts'
+
+const zh = {
+  memberName: (name: string) => '工作區成員 · ' + name + '（頒發時驗證服務帳號身分）',
+  expiresAt: (time: string) => '到期 ' + time,
+  changed: '版本已變更，請檢查最新資料後再操作。',
+  rereadFailed: '無法重讀，請重新查詢。',
+  notFound: '找不到資料或已無權存取，請確認身分與識別碼。',
+  uncertain: '無法確認結果，請重新查詢後再操作。',
+  inactive: '服務帳號未啟用。',
+  notMember: '此帳號尚未加入工作區。',
+  noScope: '此成員沒有可授予的工單權限。',
+  pastExpiry: '請重新選擇未來的到期時間。',
+  tokenRevoked: '已撤銷 Token。',
+  accountId: '服務帳號 ID',
+  checkMember: '核對工作區成員',
+  purpose: '用途',
+  noPersonal: '目前角色沒有可授予的個人權限。',
+  scopes: '授予權限',
+  expiry: '到期時間（本地時間）',
+  issue: '頒發 Token',
+  expired: '已到期',
+  active: '使用中',
+  account: (value?: string | number) => '服務帳號 ' + value,
+  confirmRevoke: '確認撤銷 Token',
+  revoke: '撤銷 Token',
+  onlyOnce: 'Token 只顯示這一次',
+  saveNow: '請立即保存到安全位置，關閉後無法再次查看。',
+  saved: '已保存並關閉',
+  serviceTokens: '服務 Token',
+  personalTokens: '個人 Token',
+  refresh: '重新查詢 Token',
+  nextTokens: '下一頁 Token',
+  empty: '此頁沒有符合的 Token。',
+}
+
+const en: typeof zh = {
+  memberName: (name: string) => 'Workspace member · ' + name + ' (the service account is verified when the token is issued)',
+  expiresAt: (time: string) => 'Expires ' + time,
+  changed: 'The version changed. Check the latest data before you continue.',
+  rereadFailed: 'The data could not be read again. Search again.',
+  notFound: 'Not found, or you no longer have access. Check the identity and ID.',
+  uncertain: 'The result could not be confirmed. Search again before you continue.',
+  inactive: 'The service account is not active.',
+  notMember: 'This account is not in the workspace yet.',
+  noScope: 'This member has no ticket permissions to grant.',
+  pastExpiry: 'Choose an expiry time in the future.',
+  tokenRevoked: 'Token revoked.',
+  accountId: 'Service account ID',
+  checkMember: 'Check workspace member',
+  purpose: 'Purpose',
+  noPersonal: 'Your current role has no personal permissions to grant.',
+  scopes: 'Permissions',
+  expiry: 'Expires (local time)',
+  issue: 'Issue token',
+  expired: 'Expired',
+  active: 'In use',
+  account: (value?: string | number) => 'Service account ' + value,
+  confirmRevoke: 'Confirm token revocation',
+  revoke: 'Revoke token',
+  onlyOnce: 'This token is shown only once',
+  saveNow: 'Store it somewhere safe now. You cannot view it again after closing.',
+  saved: 'Saved, close',
+  serviceTokens: 'Service tokens',
+  personalTokens: 'Personal tokens',
+  refresh: 'Refresh tokens',
+  nextTokens: 'Next page of tokens',
+  empty: 'No matching tokens on this page.',
+}
+
+export const copy = messages(zh, en)
+
+export const kinds = messages({ api: 'API', cli: 'CLI', inspection: '巡檢', service: '服務' }, { api: 'API', cli: 'CLI', inspection: 'Inspection', service: 'Service' })
+
+export const labels = messages({
+  'tickets:read': '讀取工單', 'tickets:write': '寫入工單', mcp: '使用 MCP',
+  'inspection:read': '巡檢讀取', 'inspection:reply': '巡檢管理留言', 'inspection:confirm': '巡檢請求確認',
+}, {
+  'tickets:read': 'Read tickets', 'tickets:write': 'Write tickets', mcp: 'Use MCP',
+  'inspection:read': 'Read inspections', 'inspection:reply': 'Manage inspection comments', 'inspection:confirm': 'Request inspection confirmation',
+})

@@ -1,19 +1,23 @@
-import { createApp, defineAsyncComponent, defineComponent, h, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { createApp, defineAsyncComponent, defineComponent, h, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import '@airedale/ui/style.css'
 import './unified/style.css'
 import { ApiError, directory, id, identity, organizationAdmin, request, scopedRequest, uuid, verify, type Schema } from './unified/api.ts'
 import { button, select } from './unified/controls.ts'
 import type { WorkspaceRequest } from './unified/intake.ts'
 import { loginView, title } from './unified/login.ts'
-import { Sidebar, groups } from './unified/navigation.ts'
-import { defaultKey, pages, pageFor, permitted, preferredPage, publicRoute, resolve, type Page } from './unified/routes.ts'
+import { Sidebar, groups, type Groups } from './unified/navigation.ts'
+import { DisplayButton } from './unified/preferences.ts'
+import { defaultKey, pages, permitted, preferredPage, publicRoute, resolve, type Page } from './unified/routes.ts'
 import type { AdminContext, SetupContext } from './unified/views.ts'
+import { copy } from './locales/shell.ts'
+import { common } from './locales/common.ts'
+import { locale, note, type Text } from './locale.ts'
 
-const Loading = () => h('p', { role: 'status', class: 'pending' }, '載入中…')
+const Loading = () => h('p', { role: 'status', class: 'pending' }, copy.loading)
 // A replaced release removes old chunks. Offer a reload instead of a blank page.
 const failure = (text: string) => h('div', { role: 'alert', class: 'notice row' }, [text,
-  button('重新整理頁面', () => location.reload())])
-const Failed = () => failure('無法載入頁面元件，請檢查連線後重新整理。')
+  button(copy.reload, () => location.reload())])
+const Failed = () => failure(copy.loadFailed)
 const states = { delay: 200, loadingComponent: Loading, errorComponent: Failed }
 // Shared components apply after the page styles and stay out of the login path.
 const styled = async <T>(page: Promise<T>) => {
@@ -38,7 +42,7 @@ const Guard = defineComponent({
       broken.value = true
       return false
     })
-    return () => broken.value ? failure('此頁面發生錯誤，內容已清除。請重新整理，或先前往其他頁面。') : slots.default!()
+    return () => broken.value ? failure(copy.broken) : slots.default!()
   },
 })
 
@@ -47,7 +51,7 @@ type Frame = Pick<AdminContext, 'page' | 'workspace' | 'allowed' | 'orgAdmin'>
 const Shell = defineComponent({
   setup() {
     const phase = ref<'login' | 'public' | 'busy' | 'choose' | 'workspace'>('login')
-    const error = ref('')
+    const error = note()
     const entry = ref({ space: '', product: '', lookup: false })
     const orgs = shallowRef<Schema['Organization'][]>([])
     const spaces = shallowRef<Schema['WorkspaceSummary'][]>([])
@@ -69,13 +73,13 @@ const Shell = defineComponent({
     function replace(hash: string) {
       history.replaceState(null, '', location.pathname + hash)
     }
-    function focus() {
-      nextTick(() => {
-        const heading = document.querySelector('h1')
-        document.title = heading ? heading.textContent + '｜Airedale' : 'Airedale'
-        heading?.focus()
-      })
+    function rename() {
+      const heading = document.querySelector('h1')
+      document.title = heading ? copy.tab(heading.textContent) : 'Airedale'
+      return heading
     }
+    const focus = () => nextTick(() => rename()?.focus())
+    watch(locale, () => nextTick(rename))
     function resetPage(hold?: 'frame' | 'login') {
       scope.abort()
       scope = new AbortController()
@@ -88,7 +92,7 @@ const Shell = defineComponent({
       error.value = ''
       return scope.signal
     }
-    function clear(message = '', redirect = true) {
+    function clear(message: Text = '', redirect = true) {
       resetPage()
       clearTimeout(expiry)
       if (session) account = ''
@@ -105,7 +109,7 @@ const Shell = defineComponent({
     }
     function fail(e: unknown) {
       clear(e instanceof ApiError && [401, 403, 404, 412].includes(e.status)
-        ? '身分或工作區權限無法確認，請重新登入。' : '無法連線或驗證回應，請重新登入。')
+        ? () => copy.unconfirmed : () => copy.unreachable)
     }
     async function transition(run: (signal: AbortSignal) => Promise<void>, hold?: 'frame' | 'login') {
       const signal = resetPage(hold)
@@ -123,7 +127,7 @@ const Shell = defineComponent({
       desk = {}
       session = next
       clearTimeout(expiry)
-      expiry = window.setTimeout(() => clear('工作階段已到期，請重新登入。'), remaining)
+      expiry = window.setTimeout(() => clear(() => copy.expired), remaining)
     }
     function denied(e: ApiError) {
       if (e.status === 401) fail(e)
@@ -188,7 +192,7 @@ const Shell = defineComponent({
           if (signal.aborted || !('login' in body) || !(e instanceof ApiError) || e.status !== 401) throw e
           // Keep the requested page for the next attempt.
           const link = pending
-          clear('帳號或密碼不正確，請再試一次。')
+          clear(() => copy.wrongPassword)
           pending = link
           return
         }
@@ -223,7 +227,7 @@ const Shell = defineComponent({
           if (signal.aborted || !(e instanceof ApiError) || ![403, 404].includes(e.status)) throw e
           pending = ''
           await loadDirectory(signal)
-          if (!signal.aborted) error.value = '工作區權限已變更或無法進入，請重新選擇。'
+          if (!signal.aborted) error.value = () => copy.accessChanged
         }
       }, hold)
     }
@@ -336,7 +340,7 @@ const Shell = defineComponent({
         replace('#/login')
         const code = params.get('code'), state = params.get('state')
         if (code && state && !params.has('error')) login({ code, state })
-        else clear('組織登入未完成，請重試。')
+        else clear(() => copy.oidcFailed)
       } else route()
       // Fetch the workspace pages while the user signs in.
       void (phase.value === 'public' ? loadEntry() : loadPages()).catch(() => {})
@@ -357,31 +361,32 @@ const Shell = defineComponent({
     return () => {
       if (phase.value === 'login') return loginView({ error: error.value, account, busy: signing.value }, login, oidc)
       if (phase.value === 'public') return h(Guard, { key: location.hash }, () => h(PublicEntry, entry.value))
-      if (phase.value === 'busy') return h('main', { role: 'status' }, '正在確認身分與權限…')
+      if (phase.value === 'busy') return h('main', { role: 'status' }, copy.checking)
       if (phase.value === 'choose') return h('main', { class: 'public stack' }, [
-        title('選擇工作區'),
+        h(DisplayButton),
+        title(copy.choose),
         error.value && h('p', { role: 'alert', class: 'notice' }, error.value),
-        orgs.value.length ? h('label', ['組織', select('組織', org.value,
-          org.value ? organizations() : [{ value: '', label: '請選擇其他組織' }, ...organizations()], switchOrg)]) : h('p', '沒有可用的組織。'),
+        orgs.value.length ? h('label', [common.organization, select(common.organization, org.value,
+          org.value ? organizations() : [{ value: '', label: copy.otherOrganization }, ...organizations()], switchOrg)]) : h('p', copy.noOrganization),
         spaces.value.length ? h('section', { class: 'ds-panel stack choices' },
           spaces.value.map(s => button(s.name + ' · ' + s.slug, () => enter(s.workspaceId))))
-          : h('p', setup.value?.orgAdmin ? '尚無工作區，可在下方建立。' : '沒有可用的工作區，請聯絡管理者。'),
+          : h('p', setup.value?.orgAdmin ? copy.createBelow : copy.noWorkspace),
         setup.value && (setup.value.orgAdmin || setup.value.principal.platformAdmin) &&
           h(Guard, () => h(WorkspaceSetup, { ctx: setup.value! })),
-        button('登出', logout),
+        button(copy.signOut, logout),
       ])
       const at = frame.value!
       const ctx = context.value
       const menu = Object.fromEntries(Object.entries(groups(true, true)).map(([group, items]) =>
-        [group, items.filter(label => at.allowed.has(pageFor(label)!))]))
+        [group, items.filter(page => at.allowed.has(page))])) as Groups
       return h(Sidebar, {
-        page: pages[at.page], org: org.value, organizations: organizations(), groups: menu,
+        page: at.page, pageTitle: pages[at.page], org: org.value, organizations: organizations(), groups: menu,
         space: at.workspace.workspaceId, spaceName: at.workspace.name,
         spaces: spaces.value.map(s => ({ value: s.workspaceId, label: s.name })),
         canChoose: at.allowed.has('system'),
-        onOrg: switchOrg, onChoose: () => transition(loadDirectory), onSpace: enter, onLogout: logout, onGo: (label: string) => go(pageFor(label)!),
+        onOrg: switchOrg, onChoose: () => transition(loadDirectory), onSpace: enter, onLogout: logout, onGo: (page: Page) => go(page),
       }, () => h('main', { class: 'stack', key: ctx ? 'page' : 'pending', 'aria-busy': !ctx }, [title(pages[at.page]),
-        ctx ? h(Guard, () => h(PageContent, { ctx })) : h('p', { role: 'status', class: 'pending' }, '載入中…')]))
+        ctx ? h(Guard, () => h(PageContent, { ctx })) : h('p', { role: 'status', class: 'pending' }, copy.loading)]))
     }
   },
 })

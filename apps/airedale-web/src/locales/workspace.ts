@@ -1,0 +1,71 @@
+import { messages } from '../locale.ts'
+
+const zh = {
+  published: (name: string, version: number) => '已建立範本「' + name + '」第 ' + version + ' 版。',
+  template: (name: string, version: number) => name + ' · 第 ' + version + ' 版',
+  missing: (names: string) => '待確認項目　' + names,
+  triage: (on: boolean, product: string) => '自動初判' + (on ? '已開啟' : '已停用') + '，預設產品　' + product,
+  denied: '已無法存取，請重新選擇工作區。',
+  invalid: '請檢查代號、產品 ID、天數與範本設定。',
+  uncertain: '無法確認寫入結果，請先重新讀取。',
+  failed: '無法讀取設定，請重試。',
+  conflict: '代號或版本衝突，已重讀設定。請確認後再送出。',
+  editWorkspace: '修改工作區',
+  createWorkspace: '建立工作區',
+  applyTemplate: '套用組織範本',
+  noTemplate: '不套用範本',
+  templateHint: '建立後無法更換範本。成員、憑證、來源與授權需另行設定。',
+  chooseTemplate: '請重新選取範本。',
+  notSet: '未設定',
+  openPublic: '開啟公開報案入口（新分頁）',
+  needProduct: '公開報案尚缺預設產品。',
+  publicOff: '公開報案已關閉。',
+  applied: '已套用範本',
+  announcements: '公告功能尚未開放，目前無法讀取或發布公告。',
+  orgOnly: '報案與工作區設定由組織管理員修改。',
+  createTemplate: '建立範本',
+  processing: '正在處理設定…',
+  reloadAll: '重新讀取組織與工作區',
+  editOrganization: '修改組織',
+  createOrganization: '建立組織',
+}
+
+const en: typeof zh = {
+  published: (name: string, version: number) => 'Created version ' + version + ' of the template “' + name + '”.',
+  template: (name: string, version: number) => name + ' · Version ' + version,
+  missing: (names: string) => 'To check: ' + names,
+  triage: (on: boolean, product: string) => 'Automatic triage is ' + (on ? 'on' : 'off') + ', default product: ' + product,
+  denied: 'You no longer have access. Choose a workspace again.',
+  invalid: 'Check the slug, product ID, days and template settings.',
+  uncertain: 'The save result could not be confirmed. Reload first.',
+  failed: 'The settings could not be loaded. Retry.',
+  conflict: 'The slug or version conflicts, so the settings were reloaded. Check them, then submit again.',
+  editWorkspace: 'Edit workspace',
+  createWorkspace: 'Create workspace',
+  applyTemplate: 'Apply organization template',
+  noTemplate: 'No template',
+  templateHint: 'The template cannot be changed after creation. Members, credentials, sources and grants are set up separately.',
+  chooseTemplate: 'Choose the template again.',
+  notSet: 'not set',
+  openPublic: 'Open the public reporting page (new tab)',
+  needProduct: 'Public reporting still needs a default product.',
+  publicOff: 'Public reporting is off.',
+  applied: 'Applied template',
+  announcements: 'Announcements are not available yet, so they cannot be read or published.',
+  orgOnly: 'Organization administrators change the reporting and workspace settings.',
+  createTemplate: 'Create template',
+  processing: 'Processing settings…',
+  reloadAll: 'Reload organizations and workspaces',
+  editOrganization: 'Edit organization',
+  createOrganization: 'Create organization',
+}
+
+export const copy = messages(zh, en)
+
+export const gaps = messages({
+  credentials: '憑證', grants: '授權', members: '成員', sources: '來源',
+  repositories: '程式庫', agents: 'Agent', verification: '驗證',
+}, {
+  credentials: 'Credentials', grants: 'Grants', members: 'Members', sources: 'Sources',
+  repositories: 'Repositories', agents: 'Agent', verification: 'Verification',
+})

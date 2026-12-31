@@ -1,6 +1,6 @@
 import { defineComponent, h, ref, type PropType } from 'vue'
 import { button, field, select } from './controls.ts'
-import { defaultKey, homeSections, pages, pageFor, partitions, preferredPage, sectionsFor, type Page, type Partition, type Destination } from './routes.ts'
+import { defaultKey, homeSections, pages, partitions, preferredPage, sectionsFor, type Page, type Partition, type Destination } from './routes.ts'
 import type { Icon } from './icons.ts'
 import { tabLinks } from './layout.ts'
 import { Desk, type DeskMemory } from './desk.ts'
@@ -19,6 +19,8 @@ import { Identity } from './identity.ts'
 import { Policy } from './policy.ts'
 import { Retention } from './retention.ts'
 import { Vault } from './vault.ts'
+import { copy } from '../locales/views.ts'
+import { note } from '../locale.ts'
 
 export type PageContext = Destination & {
   workspace: Schema['Workspace']
@@ -53,7 +55,7 @@ const panels = {
 }
 
 const partitionIcons: Record<Partition, Icon> = {
-  workspace: '工作區設定', members: 'person', integration: 'link', providers: 'spark',
+  workspace: 'settings', members: 'person', integration: 'link', providers: 'spark',
   policy: 'review', retention: 'clock', identity: 'key', vault: 'lock',
 }
 
@@ -65,7 +67,7 @@ export function content(ctx: AdminContext) {
     const options = sectionsFor(page, ctx.orgAdmin)
     const current = options.find(key => key === ctx.filter) ?? 'workspace'
     return [
-      tabLinks(pages[page] + '分區', options.map(key => ({
+      tabLinks(copy.partitions(pages[page]), options.map(key => ({
         key, label: partitions[key], icon: partitionIcons[key],
         href: '#/' + workspace.workspaceId + '/' + page + '?filter=' + key,
       })), current),
@@ -83,7 +85,7 @@ export function content(ctx: AdminContext) {
     return [
       h('div', { class: 'row' }, [
         h('strong', principal.displayName), h('span', workspace.name), h('div', { class: 'grow' }),
-        allowed.has('new') && button('我要報案', () => go('new'), true),
+        allowed.has('new') && button(pages.new, () => go('new'), true),
       ]),
       page === 'profile' && h(SourceProfile, { ctx }),
       page === 'profile' && h(Identity, { ctx }),
@@ -93,9 +95,9 @@ export function content(ctx: AdminContext) {
           h('div', { class: 'row' }, section.actions
             .map(([label, target, filter]) => button(label, () => go(target, filter)))),
         ])),
-      h('label', { class: 'narrow' }, ['預設首頁',
-        select('預設首頁', pages[preferred],
-          Array.from(allowed, k => pages[k]), label => localStorage.setItem(key, pageFor(label)!)),
+      h('label', { class: 'narrow' }, [copy.defaultHome,
+        select(copy.defaultHome, preferred,
+          Array.from(allowed, value => ({ value, label: pages[value] })), page => localStorage.setItem(key, page)),
       ]),
     ]
   }
@@ -115,18 +117,19 @@ const ExternalIntake = defineComponent({
     const external = ref('')
     const revision = ref('')
     const busy = ref(false)
-    const message = ref('')
+    const message = note()
     const { signal, request } = ctx
     async function load() {
       if (busy.value || signal.aborted) return
       busy.value = true
       sources.value = []
-      binding.value = external.value = revision.value = message.value = ''
+      binding.value = external.value = revision.value = ''
+      message.value = ''
       try {
         sources.value = await externalSources(request, signal)
-        if (!sources.value.length) message.value = '沒有可用來源，請先在個人設定綁定外部帳號。'
+        if (!sources.value.length) message.value = () => copy.noSources
       } catch {
-        message.value = '無法讀取來源，請重新查詢。'
+        message.value = () => copy.sourcesFailed
       } finally { busy.value = false }
     }
     async function submit() {
@@ -147,23 +150,23 @@ const ExternalIntake = defineComponent({
         if (e instanceof ApiError && [401, 403, 404].includes(e.status)) {
           sources.value = []
           binding.value = external.value = ''
-          message.value = '無法存取原單，請重新查詢來源。'
+          message.value = () => copy.denied
         } else message.value = e instanceof ApiError && e.status === 412
-          ? '原單已變更，請核對最新版本。' : '無法確認受理結果，請先查詢工單清單。'
+          ? () => copy.changed : () => copy.uncertain
       } finally { busy.value = false }
     }
     return () => h('details', { class: 'ds-panel narrow' }, [
-      h('summary', '引用既有 Jira 或 GitLab 原單'),
-      h('p', '請從來源取得原單識別碼與版本。結案和重開由來源系統處理。'),
-      button('查詢可用來源', load, false, busy.value),
+      h('summary', copy.heading),
+      h('p', copy.hint),
+      button(copy.findSources, load, false, busy.value),
       message.value && h('p', { role: 'status' }, message.value),
       !!sources.value.length && h('fieldset', { class: 'stack', disabled: busy.value }, [
-        select('外部來源', binding.value, [{ value: '', label: '請選擇來源' },
+        select(copy.source, binding.value, [{ value: '', label: copy.chooseSource },
           ...sources.value.map(s => ({ value: s.connectionId, label: s.kind + ' · ' + s.name }))],
           v => { binding.value = v; external.value = revision.value = '' }),
-        field('原單識別碼', external.value, v => external.value = v),
-        field('來源版本', revision.value, v => revision.value = v),
-        button('引用原單', submit, true, !binding.value || !external.value.trim() || !revision.value.trim()),
+        field(copy.externalId, external.value, v => external.value = v),
+        field(copy.revision, revision.value, v => revision.value = v),
+        button(copy.submit, submit, true, !binding.value || !external.value.trim() || !revision.value.trim()),
       ]),
     ])
   },

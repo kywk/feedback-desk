@@ -5,6 +5,9 @@ import { button } from './controls.ts'
 import type { AdminContext } from './views.ts'
 import { analysisEditor, budgetEditor, rolePicker, rulesEditor, type Role } from './policy-editor.ts'
 import './policy.css'
+import { copy } from '../locales/policy.ts'
+import { common } from '../locales/common.ts'
+import { list, type Text, note } from '../locale.ts'
 
 type Budget = operations['replaceBudget']['requestBody']['content']['application/json']
 type Rule = Schema['AgentRuleView']
@@ -17,13 +20,14 @@ function definitions(rows: Schema['AnalysisPolicy']['routes'] | Rule['candidates
 }
 
 function meter(m: Schema['AgentMeter']) {
-  const source = m.source === 'managed' ? '代管' : m.source === 'external' ? '外部' : m.source === 'corgi' ? 'Corgi' : '其他'
-  const unit = m.unit === 'tokens' ? 'Token' : '費用'
+  const source = m.source === 'managed' ? copy.managed : m.source === 'external' ? copy.external : m.source === 'corgi' ? 'Corgi' : copy.other
+  const tokens = m.unit === 'tokens'
+  const unit = tokens ? copy.tokens : copy.cost
   const code = m.currency && validCurrency(m.currency) ? m.currency : ''
-  const value = m.quality === 'unknown' || m.amount === null ? '未知' :
-    (m.quality === 'estimated' ? '估算' : '實測') + ' ' + m.amount + (unit === 'Token' ? '' : ' ' + code + '（億分之一）')
-  return h('li', [m.trial ? '試跑' : '正式', ' · ', source, ' · ', unit, ' ', value,
-    uuid.test(m.attemptId) && h('small', '執行 ID ' + m.attemptId)])
+  const value = m.quality === 'unknown' || m.amount === null ? copy.unknown :
+    (m.quality === 'estimated' ? copy.estimated : copy.measured) + ' ' + m.amount + (tokens ? '' : ' ' + code + copy.fraction)
+  return h('li', [m.trial ? copy.trial : copy.production, ' · ', source, ' · ', unit, ' ', value,
+    uuid.test(m.attemptId) && h('small', copy.runId(m.attemptId))])
 }
 
 export const Policy = defineComponent({
@@ -32,7 +36,7 @@ export const Policy = defineComponent({
     const denied = ref(false)
     const role = ref<Role>('pm')
     const usage = shallowRef<Schema['AgentMeterPage']>()
-    const usageBusy = ref(false), usageError = ref('')
+    const usageBusy = ref(false), usageError = note()
     const seen = new Set<string>()
     const ctx = props.ctx
     const allowed = () => !denied.value && props.ctx === ctx && !ctx.signal.aborted &&
@@ -52,9 +56,9 @@ export const Policy = defineComponent({
 
     function section<T>(read: () => Promise<Snapshot<T>>) {
       const current = shallowRef<Snapshot<T>>()
-      const busy = ref(false), message = ref('')
+      const busy = ref(false), message = note()
       function clear() { current.value = undefined }
-      async function load(note = '') {
+      async function load(text: Text = '') {
         if (!allowed()) return
         busy.value = true
         clear()
@@ -64,12 +68,12 @@ export const Policy = defineComponent({
           if (!allowed()) return
           if (!/^"[^"\s]+"$/.test(result.etag)) throw new ApiError(428)
           current.value = result
-          message.value = note
+          message.value = text
         } catch (e) {
-          if (!lost(e)) message.value = '無法讀取最新版本，請重新讀取。'
+          if (!lost(e)) message.value = () => copy.loadFailed
         } finally { busy.value = false }
       }
-      async function save(path: string, options: Options, note: string) {
+      async function save(path: string, options: Options, text: Text) {
         if (!allowed() || busy.value || !current.value) return
         busy.value = true
         message.value = ''
@@ -78,21 +82,21 @@ export const Policy = defineComponent({
         } catch (e) {
           if (lost(e)) return
           if (e instanceof ApiError && [400, 422].includes(e.status)) {
-            message.value = '設定未通過驗證，請核對數值、角色定義、能力與工具權限。'
+            message.value = () => copy.invalid
             busy.value = false
             return
           }
-          note = e instanceof ApiError && [409, 412, 428].includes(e.status)
-            ? '版本或設定衝突，已重讀。請核對後重新編輯。' : '儲存結果不明，已重讀。請核對目前設定。'
+          text = e instanceof ApiError && [409, 412, 428].includes(e.status)
+            ? () => copy.conflict : () => copy.uncertain
         }
-        await load(note)
+        await load(text)
       }
       function panel(title: string, render: (data: T) => VNodeChild[], header?: VNodeChild) {
         return h('section', { class: 'ds-panel stack' }, [
           h('h2', title), header,
-          h('div', { role: 'status' }, busy.value ? '處理中…' : message.value),
+          h('div', { role: 'status' }, busy.value ? common.working : message.value),
           current.value ? h('fieldset', { disabled: busy.value, class: 'policy-body stack' }, render(current.value.data))
-            : !busy.value && button('重新讀取' + title, () => load()),
+            : !busy.value && button(copy.reload(title), () => load()),
         ])
       }
       return { current, clear, busy, message, load, save, panel }
@@ -131,7 +135,7 @@ export const Policy = defineComponent({
       } catch (e) {
         if (!lost(e)) {
           usage.value = undefined
-          usageError.value = '無法讀取用量，請從第一頁重試。'
+          usageError.value = () => copy.usageFailed
         }
       } finally { usageBusy.value = false }
     }
@@ -156,14 +160,14 @@ export const Policy = defineComponent({
       const changed = JSON.stringify(rows) !== JSON.stringify(draft.candidates)
       const canActivate = !changed && draft.version > active.version
       return [
-        h('p', '生效版 ' + active.version + ' · 草稿版 ' + draft.version),
-        h('details', [h('summary', '檢視生效候選（' + active.candidates.length + '）'),
-          ...active.candidates.map(c => h('p', [c.definitionId, ' · 順序 ' + c.priority, c.fallback ? ' · 備援' : '',
-            ' · ' + c.dataLevel + ' · ' + c.tokenLimit + ' Token · ' + c.costLimit + ' ' + c.currency + '（億分之一）',
-            ' · 工具 ' + (c.tools.join('、') || '無'), ' · 程式庫 ' + (c.repositoryIds.join('、') || '無'),
-            ' · 能力 ' + c.capabilities.join('、'), ' · 類型 ' + (c.ticketTypes.join('、') || '不限')])),
+        h('p', copy.versions(active.version, draft.version)),
+        h('details', [h('summary', copy.candidates(active.candidates.length)),
+          ...active.candidates.map(c => h('p', [c.definitionId, copy.order(c.priority), c.fallback ? copy.fallback : '',
+            ' · ' + c.dataLevel + ' · ' + c.tokenLimit + ' ' + copy.tokenUnit + ' · ' + c.costLimit + ' ' + c.currency + copy.fraction,
+            copy.tools(list(c.tools) || common.none), copy.repositories(list(c.repositoryIds) || common.none),
+            copy.abilities(list(c.capabilities)), copy.types(list(c.ticketTypes) || copy.anyType)])),
         ]),
-        form('儲存規則草稿', rulesEditor(role.value, rows, budget.current.value?.data.currency ?? 'USD'), () => {
+        form(copy.saveDraft, rulesEditor(role.value, rows, budget.current.value?.data.currency ?? 'USD'), () => {
           if (draft !== rules.current.value?.data.draft) return
           const clean = rows.map(c => ({
             ...c, tools: c.tools.map(s => s.trim()), capabilities: c.capabilities.map(s => s.trim()),
@@ -172,63 +176,63 @@ export const Policy = defineComponent({
           if (!definitions(clean) || !unique(clean.map(c => c.priority)) || clean.some(c =>
             !validCurrency(c.currency) || c.repositoryIds.some(id => !uuid.test(id)) ||
             [c.tools, c.capabilities, c.repositoryIds, c.ticketTypes].some(a => a.includes('') || !unique(a)))) {
-            rules.message.value = '請核對定義與程式庫 ID、幣別及清單。候選定義和優先順序不可重複。'
+            rules.message.value = () => copy.rulesInvalid
             return
           }
           void rules.save('/agent-rules', { method: 'POST', body: {
             role: draft.role, phase: draft.phase, candidates: clean,
-          } }, '已儲存草稿，請核對後啟用。')
+          } }, () => copy.draftSaved)
         }),
-        changed && h('p', '切換角色會捨棄未儲存的修改。'),
-        button('啟用草稿版 ' + draft.version, () => {
+        changed && h('p', copy.discardHint),
+        button(copy.activate(draft.version), () => {
           if (canActivate && draft === rules.current.value?.data.draft &&
               JSON.stringify(candidates.value) === JSON.stringify(draft.candidates))
             void rules.save('/agent-rules/activate', { method: 'POST', body: {
             role: draft.role, phase: draft.phase, version: draft.version,
-          } }, '已送出啟用要求，請核對生效版。')
+          } }, () => copy.activated)
         }, false, !canActivate),
       ]
     }
     return () => {
-      if (!allowed()) return h('p', { role: 'alert' }, '無權管理此工作區的 AI 設定。')
+      if (!allowed()) return h('p', { role: 'alert' }, copy.denied)
       const page = usage.value
       return h('div', { class: 'policy stack' }, [
-        h('p', 'AI 停用、缺少可用路由或預算不足時，仍可人工處理工單。'),
-        !ctx.workspace.autoTriage && h('p', { class: 'notice' }, '工作區已關閉自動初判，啟用分析政策仍不會派工。'),
-        analysis.panel('AI 分析政策', view => {
+        h('p', copy.manualHint),
+        !ctx.workspace.autoTriage && h('p', { class: 'notice' }, copy.triageOff),
+        analysis.panel(copy.analysisPolicy, view => {
           const p = policy.value!
           return [
-            h('p', '目前版本 ' + view.policyRevision + ' · ' + (view.policy.enabled ? '已啟用' : '已停用')),
-            form('儲存分析政策', analysisEditor(p), () => {
+            h('p', copy.current(view.policyRevision) + ' · ' + (view.policy.enabled ? common.enabled : common.disabled)),
+            form(copy.savePolicy, analysisEditor(p), () => {
               if (view !== analysis.current.value?.data) return
               if (!definitions(p.routes) || !/^(0|[1-9]\d{0,11})(\.\d{1,8})?$/.test(p.costLimit)) {
-                analysis.message.value = '定義 ID 必須有效且不重複，費用限非負數，整數最多 12 位、小數最多 8 位。'
+                analysis.message.value = () => copy.policyInvalid
                 return
               }
-              void analysis.save('/analysis-policy', { method: 'PUT', body: p }, '已儲存分析政策。')
+              void analysis.save('/analysis-policy', { method: 'PUT', body: p }, () => copy.policySaved)
             }),
           ]
         }),
-        rules.panel('角色派工規則', ruleView, h('fieldset', { class: 'policy-body', disabled: rules.busy.value },
-          [rolePicker('規則角色', role.value, v => {
+        rules.panel(copy.rules, ruleView, h('fieldset', { class: 'policy-body', disabled: rules.busy.value },
+          [rolePicker(copy.ruleRole, role.value, v => {
             if (rules.busy.value || role.value === v) return
             role.value = v
             void rules.load()
           })])),
-        budget.panel('工作區預算', () => [form('儲存預算', budgetEditor(limits.value!), () => {
+        budget.panel(copy.budget, () => [form(copy.saveBudget, budgetEditor(limits.value!), () => {
           if (!validCurrency(limits.value!.currency)) {
-            budget.message.value = '請輸入三碼英文字母幣別。'
+            budget.message.value = () => copy.currencyInvalid
             return
           }
-          void budget.save('/budget', { method: 'PUT', body: limits.value, expected: 202 }, '預算變更已受理，請核對最新上限。')
+          void budget.save('/budget', { method: 'PUT', body: limits.value, expected: 202 }, () => copy.budgetSaved)
         })]),
         h('section', { class: 'ds-panel stack' }, [
-          h('h2', 'AI 用量'),
-          h('div', { role: 'status' }, usageBusy.value ? '讀取中…' : usageError.value),
-          page && (page.items.length ? h('ul', page.items.map(meter)) : h('p', '尚無用量紀錄。')),
+          h('h2', copy.usage),
+          h('div', { role: 'status' }, usageBusy.value ? common.reading : usageError.value),
+          page && (page.items.length ? h('ul', page.items.map(meter)) : h('p', copy.noUsage)),
           h('div', { class: 'row' }, [
-            button('重讀第一頁', () => readUsage(), false, usageBusy.value),
-            page?.nextCursor && button('下一頁用量', () => readUsage(page.nextCursor!), false, usageBusy.value),
+            button(copy.firstPage, () => readUsage(), false, usageBusy.value),
+            page?.nextCursor && button(copy.nextUsage, () => readUsage(page.nextCursor!), false, usageBusy.value),
           ]),
         ]),
       ])

@@ -5,8 +5,10 @@ import { button, field } from './controls.ts'
 import { viewSwitch } from './layout.ts'
 import { MemberEditor, summary, type Account, type Change, type Scope } from './members-editor.ts'
 import './members.css'
+import { copy, names } from '../locales/members.ts'
+import { common } from '../locales/common.ts'
+import { note, type Text } from '../locale.ts'
 
-const names = { workspace: '工作區成員', organization: '組織成員', service: '服務帳號' }
 const path = (scope: Scope) => scope === 'service' ? '/service-accounts' : '/members'
 
 export const Members = defineComponent({
@@ -19,7 +21,7 @@ export const Members = defineComponent({
     const rows = shallowRef<Account[]>([])
     const detail = shallowRef<{ row: Account; match: string }>()
     const busy = ref(false), creating = ref(false), stale = ref(false)
-    const message = ref(''), lookup = ref(''), query = ref('')
+    const message = note(), lookup = ref(''), query = ref('')
     const lifetime = new AbortController()
     const signal = AbortSignal.any([ctx.signal, lifetime.signal])
     const permitted = () => !signal.aborted && ctx.principal.kind === 'human' &&
@@ -53,16 +55,16 @@ export const Members = defineComponent({
         stale.value = true
         const status = error instanceof ApiError ? error.status : 0
         if (status === 401) ctx.invalidate()
-        message.value = [401, 403, 404].includes(status) ? '無權存取或帳號不存在，請重新確認權限。'
-          : status === 409 ? '資料衝突，組織與工作區都須保留至少一位有效的真人管理員。'
-          : [412, 428].includes(status) ? '成員資料已變更，請重新讀取後再操作。'
-          : status === 422 ? '帳號資料不符合要求，請重新確認輸入。'
-          : '無法確認結果，請重新讀取名單後再操作。'
+        message.value = [401, 403, 404].includes(status) ? () => copy.denied
+          : status === 409 ? () => copy.conflict
+          : [412, 428].includes(status) ? () => copy.changed
+          : status === 422 ? () => copy.invalid
+          : () => copy.uncertain
       } finally {
         busy.value = false
       }
     }
-    async function list(notice = '') {
+    async function list(notice: Text = '') {
       reset()
       const items = await readAll<Account>(send, path(scope.value), signal)
       rows.value = items
@@ -83,7 +85,7 @@ export const Members = defineComponent({
         if (data.userId !== userId) throw new ApiError(403)
         if (!/^"[^"\s]+"$/.test(etag)) throw new ApiError(428)
         if ('kind' in data && data.kind === 'service' && scope.value === 'organization') {
-          message.value = '請從服務帳號名單管理此帳號。'
+          message.value = () => copy.useServiceList
           return
         }
         detail.value = { row: data, match: etag }
@@ -107,7 +109,7 @@ export const Members = defineComponent({
           ctx.reload()
           return
         }
-        await list(change ? '已更新成員資料。' : '已撤銷成員資格。')
+        await list(change ? () => copy.updated : () => copy.revoked)
       })
     }
     function create(e: Event) {
@@ -121,7 +123,7 @@ export const Members = defineComponent({
       const size = new TextEncoder().encode(password).length
       const service = scope.value === 'service'
       if (!displayName || (!service && (!login || !password.trim() || size < 12 || size > 4096))) {
-        message.value = service ? '請填寫顯示名稱。' : '請填妥欄位，密碼長度須為 12 至 4096 位元組。'
+        message.value = service ? () => copy.nameRequired : () => copy.fieldsRequired
         return
       }
       form.reset()
@@ -132,18 +134,19 @@ export const Members = defineComponent({
         const { data } = await send<Schema['OrganizationMember' | 'ServiceAccount']>(
           service ? '/service-accounts' : '/users', { signal, method: 'POST', body })
         signal.throwIfAborted()
-        await list('已建立 ' + data.displayName + '（' + id(data.userId) + '），請另行指派工作區角色。')
+        const created = id(data.userId)
+        await list(() => copy.created(data.displayName, created))
       })
     }
     function creation() {
       const local = scope.value === 'organization'
       return h('form', { class: 'ds-panel stack narrow', onSubmit: create }, [
-        h('h2', local ? '新增本機使用者' : '新增服務帳號'),
-        h('label', ['顯示名稱', h('input', { name: 'displayName', required: true })]),
-        local && h('label', ['登入帳號', h('input', { name: 'login', autocomplete: 'off', required: true })]),
-        local && h('label', ['密碼（12 至 4096 位元組）',
+        h('h2', local ? copy.addUser : copy.addService),
+        h('label', [copy.displayName, h('input', { name: 'displayName', required: true })]),
+        local && h('label', [copy.login, h('input', { name: 'login', autocomplete: 'off', required: true })]),
+        local && h('label', [copy.password,
           h('input', { name: 'password', type: 'password', autocomplete: 'new-password', required: true })]),
-        h('div', { class: 'row' }, [h('button', { type: 'submit', class: 'primary' }, '建立帳號'), button('取消', clear)]),
+        h('div', { class: 'row' }, [h('button', { type: 'submit', class: 'primary' }, copy.create), button(common.cancel, clear)]),
       ])
     }
     function directory() {
@@ -153,32 +156,32 @@ export const Members = defineComponent({
       return h('section', { class: 'ds-panel stack' }, [
         h('div', { class: 'row' }, [
           h('h2', { class: 'grow' }, names[scope.value]),
-          !workspace && button(service ? '新增服務帳號' : '新增本機使用者', () => { clear(); creating.value = true }, true),
+          !workspace && button(service ? copy.addService : copy.addUser, () => { clear(); creating.value = true }, true),
         ]),
         !service && h('div', { class: 'row filters' }, [
-          field('以使用者 ID 查詢或加入', lookup.value, v => { lookup.value = v.trim().toLowerCase() }),
-          button('查詢資格', () => open(lookup.value), false, !uuid.test(lookup.value)),
+          field(copy.lookup, lookup.value, v => { lookup.value = v.trim().toLowerCase() }),
+          button(copy.check, () => open(lookup.value), false, !uuid.test(lookup.value)),
         ]),
-        field('篩選名稱、ID、角色或狀態', query.value, v => { query.value = v }),
-        !visible.length && h('p', query.value ? '沒有符合條件的成員。' : '目前沒有' + names[scope.value] + '。'),
+        field(copy.filter, query.value, v => { query.value = v }),
+        !visible.length && h('p', query.value ? copy.noMatch : copy.none(names[scope.value])),
         ...visible.map(row => h('div', { class: 'row members-item', key: row.userId }, [
           h('div', { class: 'grow' }, [h('strong', row.displayName), h('small', row.userId)]),
           h('span', summary(row)),
           'kind' in row && row.kind === 'service'
-            ? button('前往服務帳號', () => switchTo('service'))
-            : button('管理 ' + row.displayName, () => open(row.userId)),
+            ? button(copy.toService, () => switchTo('service'))
+            : button(copy.manage(row.displayName), () => open(row.userId)),
         ])),
       ])
     }
     if (permitted()) void run(() => list())
     return () => {
-      if (!permitted()) return h('p', '沒有成員管理權限。')
+      if (!permitted()) return h('p', copy.noPermission)
       return h('div', { class: 'stack' }, [
         // Stays mounted while the next list loads, so arrow keys keep their focus.
-        !workspace && !stale.value && !detail.value && !creating.value && viewSwitch('成員類型',
+        !workspace && !stale.value && !detail.value && !creating.value && viewSwitch(copy.type,
           (['organization', 'service'] as const).map(key => ({ key, label: names[key] })), scope.value as 'organization' | 'service', switchTo),
-        (busy.value || message.value) && h('p', { role: 'status' }, busy.value ? '處理中…' : message.value),
-        !busy.value && (stale.value ? button('重新讀取', () => ctx.reload())
+        (busy.value || message.value) && h('p', { role: 'status' }, busy.value ? common.working : message.value),
+        !busy.value && (stale.value ? button(common.reload, () => ctx.reload())
           : detail.value ? h(MemberEditor, { row: detail.value.row, scope: scope.value,
             self: detail.value.row.userId === ctx.principal.userId, save, close: clear })
           : creating.value ? creation()

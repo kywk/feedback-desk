@@ -34,25 +34,39 @@ test('website typography and interactive preview', async (t) => {
     await page.goto('https://airedale.test/index.html#workbench');
     const tabs = page.getByRole('tab');
     const demo = page.frameLocator('iframe');
-    const headings = ['全部工單', '公開對話', '人工審查', '任務監控', '我要報案'];
-    const screen = (i) => demo.getByRole('heading', { name: headings[i], exact: true }).waitFor();
+    const headings = {
+      en: ['All tickets', 'Public conversation', 'Human review', 'Task monitoring', 'New report'],
+      'zh-TW': ['全部工單', '公開對話', '人工審查', '任務監控', '我要報案'],
+    };
+    let language = 'en';
+    const screen = (i) => demo.getByRole('heading', { name: headings[language][i], exact: true }).waitFor();
     await screen(0);
-    await demo.getByRole('button', { name: '看板', exact: true }).click();
+    assert.equal(await demo.locator('html').getAttribute('lang'), 'en');
+    await demo.getByRole('button', { name: 'Board', exact: true }).click();
     await demo.locator('.ds-board').waitFor();
-    await demo.getByRole('button', { name: '清單', exact: true }).click();
     for (const locale of ['en', 'zh-TW']) {
       if (locale === 'zh-TW') {
+        await tabs.first().click();
+        await screen(0);
+        await demo.getByRole('button', { name: 'Board', exact: true }).click();
         if (width < 1280) {
           await page.locator('#nav-toggle').click();
           assert.ok(await page.locator('.frame-links a').first().evaluate(el => el.matches(':focus')));
           assert.ok(await page.locator('.nav-demo-btn').isVisible());
         }
         await page.locator('[data-locale="zh-TW"]').click();
+        language = locale;
         await page.keyboard.press('Escape');
         if (width < 1280) {
           assert.ok(await page.locator('#nav-toggle').evaluate(el => el.matches(':focus[aria-expanded=false]')));
           assert.ok(await page.locator('.frame-actions').isHidden());
         }
+        // The demo follows the website in place and keeps the view.
+        await demo.getByRole('button', { name: '看板', exact: true, pressed: true }).waitFor();
+        await demo.locator('.ds-board').waitFor();
+        assert.equal(await demo.locator('html').getAttribute('lang'), 'zh-TW');
+        assert.match(await demo.locator('.tools').evaluate(el => getComputedStyle(el, '::before').content), /預覽角色/);
+        await demo.getByRole('button', { name: '清單', exact: true }).click();
       }
       if (width === 1440) {
         const rendering = await page.evaluate(() => {
@@ -154,9 +168,10 @@ test('website typography and interactive preview', async (t) => {
       await tabs.nth(i).click();
       await screen(i);
     }
-    await demo.getByLabel('切換角色').selectOption('管理者');
+    await demo.getByLabel('切換角色').selectOption({ label: '管理者' });
     await demo.getByRole('heading', { name: '首頁', exact: true }).waitFor();
-    assert.equal(await page.evaluate(() => sessionStorage.getItem('airedale.preview.u104.v1')), null);
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('airedale.preview.u104.v2')), null);
+    assert.equal(await page.evaluate(() => localStorage.getItem('dogstack.locale')), null);
     if (width === 390) {
       await page.setViewportSize({ width, height: 300 });
       const toggle = page.locator('#nav-toggle');

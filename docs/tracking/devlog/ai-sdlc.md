@@ -25,12 +25,12 @@
 - 契約整合 `de468b0539f39f9a7604ad73e7ea432bdcaae8ca`，含對照 `ceda657` 與 API `3e39f47`。既有 operationId 無移除或取代。新增流程、移轉、造訪、工作項目、看板與事件型別。內部 TicketDetail 可帶 workflowVersionId。Web、API 使用產生碼，未開放新路由。
 - 模擬以合成資料驗證正反例、版本、收據和錯誤格式。共用錯誤格式各保留一例，由逐路由參照檢查覆蓋其餘重複案例。強 ETag 共用既有檢查並補無引號案例。跨請求重播與撤權仍待實庫。
 - 本機 `make bootstrap OFFLINE=1`、`make generate`、`make test-contracts check-generated` 通過。180 項 HTTP 中 170 項已掛載，10 項 planned。外送 1 項另計。U0、S0 文件檢查通過。實站未執行。
-- 盤點與契約兩個子終端、工作樹和分支已回收。隔離工具與紀錄保留於 ~/workspace/tests/airedale/s1-preflight/，見 KEEP.md。以本次整合 SHA 分派 s1-02-db（`sdlc/s1-db`，主庫 V1、manifest、dbcheck）與 s1-04-web（`sdlc/s1-web`，Web 與測試）。兩者只依賴 S1-01。`main`、`ui/bilingual` 開工時均為 `5c21903`。
+- 盤點與契約兩個子終端、工作樹和分支已回收。以本次整合 SHA 分派 s1-02-db（`sdlc/s1-db`，主庫 V1、manifest、dbcheck）與 s1-04-web（`sdlc/s1-web`，Web 與測試）。兩者只依賴 S1-01。`main`、`ui/bilingual` 開工時均為 `5c21903`。
 
 ### S1-02 與 S1-04 完成
 
 - 整合 `587b046ab043a8d56573472c293a49ba2aca37e3`，主庫 `f60bb17`、Web `af54422`。分支、工作樹、子終端均已回收。主庫仍為單一 V1，新增流程、版本、卡片、相依、造訪及逐卡程式庫，更新派工唯一鍵、RLS、指紋與驗庫防護。預檢與 corepg 版本檢查由 16.11 同步至鎖定的 16.16。
-- 本機 `make test-dbcheck`、PostgreSQL 16.16 及 Flyway 13.15.0 空庫新裝、同版重跑、重啟復工、`services/dbcheck/testdata/airedale.sql`、跨庫與權限漂移拒絕均通過。另一空庫載入前版後遭拒，前後 pg_dump 相同。5 座專用容器已移除。摘要見 ~/workspace/tests/airedale/s1-02-db/KEEP.md。
+- 本機 `make test-dbcheck`、PostgreSQL 16.16 及 Flyway 13.15.0 空庫新裝、同版重跑、重啟復工、`services/dbcheck/testdata/airedale.sql`、跨庫與權限漂移拒絕均通過。另一空庫載入前版後遭拒，前後 pg_dump 相同。5 座專用容器已移除。
 - Web 型別、建置、10 項必要測試通過。模擬回應的 Chromium 與 WebKit 三寬度回歸通過，涵蓋角色導覽、切區及過期拒收。未掛載的看板與流程只顯示未開放。保留專案 DogStack 1.6，共用 CSS 未改。正式 API 及實站待驗。
 - S1-03 依賴 S1-02，自整合 SHA 分派 `sdlc/s1-core`（API 新路由與交易、實庫案例）、`sdlc/s1-intake`（既有工作區、工單、任務寫入）、`sdlc/s1-fixtures`（既有測資）。主代理負責契約掛載對照。
 
@@ -40,7 +40,7 @@
 - 初驗 D01 的第二工作區以 SQL 建立，缺流程，建單回 404。改走正式建立 API。另修工作項目 readOperation 對帳，逐次驗權後只回收據。獨立 QA 固定 `71154cb1c8afc7db0af0fbdfd01be5fd17eb7c44`，在 services/airedale 跑 `sh internal/api/test.sh TestSDLCD01Postgres TestSDLCD02Postgres TestUnifiedPostgres TestConversationPostgres` 全通過。含跨區、撤權、受派人、冪等與 ETag、兩卡獨立移轉及建立與移轉中斷回滾。共用 CSS 與 S0 一致。
 - TestPM、TestRecovery、TestApply 通過。外部重播原測資人工入口無法派 PM，`9a86214` 共用合成 PM 發布測資，TestSourceSyncStorage、TestPairingPostgres、TestRoutingPostgres 通過。`dfd6a3c` 在 TestConversationPostgres 補驗同鍵建單只留一單一任務，通過。兩次補測只改測試及其 helper。
 - 模擬瀏覽器 `9a86214` 的 focus.test.cjs 與 E01 另驗提單編號、重讀排隊和執行、原文及摘要，Chromium、WebKit 三寬度通過。真實 Worker、外部來源及實站待驗。D02 完整人工流程交 S2。
-- PostgreSQL 每組用不同空庫，測試容器與失敗副本已回收。去敏紀錄見 ~/workspace/tests/airedale/ 下 s1-02-db、s1-qa-*。s1-preflight 的共用離線工具繼續供後續工作樹使用。
+- PostgreSQL 每組用不同空庫，測試容器與失敗副本已回收。s1-preflight 的共用離線工具繼續供後續工作樹使用。
 
 ## S2 人工看板
 
@@ -52,7 +52,7 @@
 - `f323607` 主庫新增人工成果、交付快照及指紋。只接受空庫新裝或同版復工。readBoard、actOnWorkItem 及產生碼同步於 `4baa718`。`3ea9093` 串接原單、人工成果及公開驗收，歷史資料不自動開卡。`d2bbcea` 串接 Web，公開投影不可帶內部卡片。共用渲染測試工具，沿用既有權限回歸。
 - 獨立驗收 `950742c8e5d6992bf923c9dad3af60eaf9ce729a`。本機 `make test-contracts check-generated check-boundaries test-airedale build-airedale-cli` 與 CLI 5 項通過。Web 型別、建置與 213 項單元通過。共用 CSS 未改。隔離主庫以 `sh internal/api/test.sh` 驗 TestSDLCManualPostgres、TestSDLCHelpPostgres、TestSourceSyncStorage。無 AI 同單多卡人工交付、局部退回、來源驗收、求助封鎖與外部重送通過。
 - TestConversationPostgres 歷程筆數不足，補重開後補件使舊結案失效及歷程順序斷言。`969fdac` 重驗該案、TestSDLCD01Postgres、TestSDLCD02Postgres、TestUnifiedPostgres 均通過。模擬瀏覽器 shell.test.cjs 18 組通過。work-board.test.cjs 原單測資缺 deliveries 與 checks，`d8f3afd` 補全後 Chromium、WebKit 三寬度 6 組通過。整合 `40ed2f8`，兩次退修只改測試。
-- 本次容器、工作樹、臨時分支與子終端均已回收。去敏摘要見 ~/workspace/tests/airedale/ 下 s2-qa-*、s2-web-fix 及 s2-02-items 的 KEEP.md。未驗實站或外送。
+- 本次容器、工作樹、臨時分支與子終端均已回收。未驗實站或外送。
 
 ## S3 流程引擎與編輯器
 
@@ -64,7 +64,7 @@
 - `9493848` 主庫 V1 與守衛只允許同區鎖讀資格，須空庫安裝或同版復工。S5、S7 待接版本寫入。`2487108` 六路由與八範本，移轉預覽採 15 分鐘。`bb7a4d2` 分合引擎與成果依賴，替換舊線性案例。`3699b4d` 六分頁與圖形及 YAML 往返。合併 `5598538`。
 - `1c4a379` 本機 make generate test-contracts check-generated 通過，181 項 HTTP 均已掛載。Web 正式建置與 workflow.test.mjs 9 項通過。合成 API 搭配 Chromium、WebKit 三寬度，workflow.test.cjs、shell.test.cjs 各 18 組通過。
 - 整合編譯發現移轉呼叫已移除的失效函式。`980019b042bf07185e2e6bca2fd06739e68453f7` 改用共用邏輯。make test-airedale、test-dbcheck、check-boundaries 通過。獨立 QA 以 sh internal/api/test.sh 在隔離 PostgreSQL 驗 TestSDLCWorkflowPostgres、TestSDLCJoinPostgres、TestSDLCManualPostgres。撤銷技能後發布 409、舊寫入 412。三卡並行同輪只匯合一次，模擬 DBA 阻擋及局部失效通過。
-- 工作樹、子終端及測試容器已回收。去敏摘要見 ~/workspace/tests/airedale/s3-qa-*。S4 接續實作求助與票決。未外送、未驗實站。
+- 工作樹、子終端及測試容器已回收。S4 接續實作求助與票決。未外送、未驗實站。
 
 ## S4 人工決策
 
@@ -75,7 +75,7 @@
 
 - `26c7be6` 檢驗發布政策及固定指派，`084b814` 重驗票決、成員版本及停止證據。主庫 V1 指紋更新，限新空庫或同版復工。未配置工作日曆時採台北週一至週五 09:00–18:00。提醒及升級為站內投影。`9f7dd23` 並排與清單、查核及政策編輯。沿用工作階段逐區切換，不同區決策不在同一畫面混列。合併 `16a2261`。
 - 本機驗收 `fb1234a24dcb3bbca38dc0ebe323cad286725269`。make generate test-contracts check-generated、test-airedale test-dbcheck check-boundaries 及 Web 建置通過。隔離 PostgreSQL 以 sh internal/api/test.sh 驗 TestSDLCD04Postgres、TestSDLCD05Postgres、TestSDLCStopPostgres、TestSDLCWorkflowPostgres、TestSDLCJoinPostgres。合成發布快照涵蓋部分阻擋、重票、自批、逾時、失權及缺停止收據。Web 分樹 229 項單元通過，整合合成 API 在 Chromium、WebKit 三寬度跑 decision-center.test.cjs 與 workflow.test.cjs 各 18 組通過。
-- 首次 QA 因日誌遮蔽規則中斷，校正後通過。保留現場與摘要見 ~/workspace/tests/airedale/s4-qa-*。Web QA 已清除暫時 dist 連結，工作樹乾淨。容器與子終端已回收。外送與實站未驗。
+- 首次 QA 因日誌遮蔽規則中斷，校正後通過。Web QA 已清除暫時 dist 連結，工作樹乾淨。容器與子終端已回收。外送與實站未驗。
 
 ## S5 代理及技能
 
@@ -86,8 +86,8 @@
 
 - `645d574` 按綁定範圍合併刷新，預設效期 60 秒、逾時 2 秒。`8869320` 代理目錄、技能審查、預留及受理。限新主庫 V1 或同版復工。`5cebd0d` Web 資源總覽、個人代理與領件查核。合併 `ec2d762`。
 - 獨立驗收 `f0a7b1ba166a727b574f7c56e4a2bdf7fafc216d`。make generate test-contracts check-generated、test-airedale test-dbcheck check-boundaries 及 Web 建置通過。隔離 PostgreSQL 以 sh internal/api/test.sh 驗 TestSDLCD06Postgres、TestSDLCWorkflowPostgres、TestSDLCStopPostgres。缺指定技能不得領件，三方競爭只預留一次，超深度轉人工，受理不明禁止重派。合成瀏覽器 agents.test.cjs、workflow.test.cjs 各 18 組通過。
-- 本機 go test -count=1 -v -run TestD07 ./internal/discovery 單次合成量測，查詢為 Resolve 呼叫，不含 SQL。冷、熱、單端逾時各 256 次，探測 1、0、2 次，吞吐量每秒 207757、527925、9424 筆。總延遲 p95／p99 分別 1.176／1.220、0.335／0.422、27.106／27.131 ms。拒絕 0、0、64 次，模型呼叫均為零。逾時場景健康端 192 筆全數受理。完整六情境見 ~/workspace/tests/airedale/s5-qa-api/RESULTS.md。
-- 子終端、工作樹與容器已回收。首次驗庫漏設權限遭拒，另建空庫通過，原現場見 s5-02-api/KEEP.md。審查證據、執行端、授權來源使用合成資料。未驗正式執行與實站。
+- 本機 go test -count=1 -v -run TestD07 ./internal/discovery 單次合成量測，查詢為 Resolve 呼叫，不含 SQL。冷、熱、單端逾時各 256 次，探測 1、0、2 次，吞吐量每秒 207757、527925、9424 筆。總延遲 p95／p99 分別 1.176／1.220、0.335／0.422、27.106／27.131 ms。拒絕 0、0、64 次，模型呼叫均為零。逾時場景健康端 192 筆全數受理。
+- 子終端、工作樹與容器已回收。首次驗庫漏設權限遭拒，另建空庫通過。審查證據、執行端、授權來源使用合成資料。未驗正式執行與實站。
 
 ## S6 執行監控
 
@@ -98,7 +98,7 @@
 
 - `9c7b275` API、Worker、Bridge 與主庫 V1，限新空庫或同版復工。預設租期 120 秒，90 秒失聯查證。修正重啟解除封鎖的控制版本，PM 不可用同一識別代替三份收據。背景掃描限設定工作區。分樹合成實庫 33 組通過。`a462686` Web 監控與決策往返，248 項單元通過。合併 `160fbea`。
 - `b4bd57b49aabff21364248c225b76870cc573881` 路由驗證器沿正式入口追到新增時鐘注入層。make generate test-contracts check-generated、test-airedale test-dbcheck check-boundaries、Web 建置通過。獨立 QA 以 sh internal/api/test.sh 驗 TestSDLCD08Postgres、TestSDLCD09Postgres、TestRunPolicyPostgres、TestRunTakeoverPostgres，含合成時鐘、重啟、逾期與證據核銷。TestD07 六情境通過，控制模型呼叫零次。
-- 合成 API 搭配 Chromium、WebKit 三寬度，run.test.cjs 12 組與 decision-center.test.cjs 18 組通過。建置更新工作樹內 apps/airedale-web/node_modules/.vite/lock 時間，檢查時為空。保留診斷與建置見 ~/workspace/tests/airedale/s6-qa-web/KEEP.md。專屬容器與子終端已回收。未驗正式執行端或實站。
+- 合成 API 搭配 Chromium、WebKit 三寬度，run.test.cjs 12 組與 decision-center.test.cjs 18 組通過。建置更新工作樹內 apps/airedale-web/node_modules/.vite/lock 時間，檢查時為空。專屬容器與子終端已回收。未驗正式執行端或實站。
 
 ## S7 記憶與交接
 
@@ -109,7 +109,7 @@
 
 - `113edbf` 主庫 V1 更新，限空庫或同版復工。依來源重驗五層規範、提案、歷史輸入與交接匯出。Token 採合成估算，衝突依明確指令比對。首次測資漏升原單修訂遭拒，修正測資後通過。`b2053ba` 編輯、比較、提案與預算介面，260 項單元通過。合併 `220b427`。
 - `3eb0d8f9e7c7b5134e22f5da595b474f0c623496` make generate test-contracts check-generated、test-airedale test-dbcheck check-boundaries、Web 建置通過。獨立 QA 以 sh internal/api/test.sh 驗 TestSDLCD10Postgres、TestSDLCD09Postgres、TestSDLCD08Postgres、TestSDLCD06Postgres，涵蓋跨區撤權、必要內容超量、衝突及重建。TestD07 六情境通過。合成 API 在 Chromium、WebKit 三寬度跑 context.test.cjs 6 組與 run.test.cjs 12 組通過。
-- 容器、子終端與分樹已回收。日誌見 ~/workspace/tests/airedale/s7-qa-*。未驗實站。另查 main 與 ui/bilingual 均已前進到 `bceefe2`，依架構提前分派 S9 語系整合，未改來源分支。
+- 容器、子終端與分樹已回收。未驗實站。另查 main 與 ui/bilingual 均已前進到 `bceefe2`，依架構提前分派 S9 語系整合，未改來源分支。
 
 ## S8 工程交付及 S9 雙語整合
 
@@ -121,7 +121,7 @@
 
 - `1957e05` 加入逐庫政策、證據與人工驗收。主庫 V1 新裝、同版復工與權限漂移拒絕通過，補齊舊測資的獨立停止收據。`1bd5651` Web 逐庫設定與交付修訂。合併 `6ada006`。
 - `3492c26` make generate test-contracts check-generated、test-airedale test-dbcheck check-boundaries 及 Web 建置通過。獨立 QA 以 sh internal/api/test.sh 驗 TestSDLCD11Postgres、TestSDLCD11RunPostgres、TestSDLCManualPostgres，各用獨立空庫。三庫缺 SIT 結構指紋拒絕邀驗，補證後驗 UAT 與來源驗收。Git 結果不明只准查核，未提交副本保留。隔離目錄執行修改，Git、CI/CD、部署採合成，實站未驗。合成雙引擎三寬度 delivery.test.cjs 與 work-board.test.cjs 共 12 組通過。Vite 提示 views 分塊 530.56 kB。
-- 子終端、專屬容器與 S8 分樹已回收。見 ~/workspace/tests/airedale/s8-qa-*。S9 預檢見 s9-precheck/KEEP.md，131 個本機封存未見鎖定 MinIO，quay.io 401，未更換鎖定版本。
+- 子終端、專屬容器與 S8 分樹已回收。S9 初次預檢時，131 個本機封存未見鎖定 MinIO，quay.io 401，後續改採社群維護版。
 
 ## S9 營運與放行
 

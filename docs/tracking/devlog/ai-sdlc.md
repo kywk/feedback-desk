@@ -104,3 +104,9 @@
 
 - S7-01 `b5f6694` 完成契約、合成正反例與產生碼。make generate test-contracts check-generated 通過。02 負責 API、主庫及執行邏輯，03 負責 Web。
 - 同一基準分派 `sdlc/s7-api`、`sdlc/s7-web`。主代理同步掛載及產生碼。整合與實站待驗。
+
+### S7-02、S7-03 與 S7-QA 本機通過
+
+- `113edbf` 主庫 V1 更新，限空庫或同版復工。依來源重驗五層規範、提案、歷史輸入與交接匯出。Token 採合成估算，衝突依明確指令比對。首次測資漏升原單修訂遭拒，修正測資後通過。`b2053ba` 編輯、比較、提案與預算介面，260 項單元通過。合併 `220b427`。
+- `3eb0d8f9e7c7b5134e22f5da595b474f0c623496` make generate test-contracts check-generated、test-airedale test-dbcheck check-boundaries、Web 建置通過。獨立 QA 以 sh internal/api/test.sh 驗 TestSDLCD10Postgres、TestSDLCD09Postgres、TestSDLCD08Postgres、TestSDLCD06Postgres，涵蓋跨區撤權、必要內容超量、衝突及重建。TestD07 六情境通過。合成 API 在 Chromium、WebKit 三寬度跑 context.test.cjs 6 組與 run.test.cjs 12 組通過。
+- 容器、子終端與分樹已回收。日誌見 ~/workspace/tests/airedale/s7-qa-*。未驗實站。另查 main 與 ui/bilingual 均已前進到 `bceefe2`，依架構提前分派 S9 語系整合，未改來源分支。

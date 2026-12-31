@@ -396,9 +396,17 @@ func TestConversationPostgres(t *testing.T) {
 	write(409, "POST", "/messages", reporter, object{"body": "late", "visibility": "public"})
 	write(409, "POST", "/drafts", team, draft)
 	write(202, "POST", "/actions", team, object{"action": "reopen"})
+	// A reporter supplement after reopening must invalidate the team's close request.
+	get(path, team)
+	beforeSupplement := tag
+	write(202, "POST", "/supplements", reporter, object{"body": "follow-up after reopening"})
+	call(412, "POST", path+"/actions", team, "", beforeSupplement, object{"action": "close"})
 	write(202, "POST", "/actions", team, object{"action": "close"})
-	if row := get(path, team); row["closureReason"] != "manual" || len(row["timeline"].([]any)) < 10 {
-		t.Fatal("manual history")
+	row := get(path, team)
+	history := row["timeline"].([]any)
+	if row["closureReason"] != "manual" || len(history) < 10 ||
+		history[len(history)-2].(object)["text"] != "已收到補件" || history[len(history)-1].(object)["progress"] != "completed" {
+		t.Fatalf("manual history: reason=%v events=%d", row["closureReason"], len(history))
 	}
 	testPMDrafts(t, pool, fixture, devID, ws, manager, reporter, team, &tag, call)
 	get(stoppedPath, team)

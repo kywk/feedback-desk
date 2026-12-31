@@ -478,6 +478,27 @@ article:not(.ds-panel, .ticket) {
     padding: 16px;
   }
 }
+@media (max-width: 480px) {
+  .bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 0;
+    padding-block: 8px;
+  }
+  .bar button {
+    grid-row: 1 / 3;
+  }
+  .bar button:last-child {
+    grid-column: 3;
+  }
+  .bar strong, .bar span {
+    grid-column: 2;
+    overflow-wrap: anywhere;
+  }
+  .bar .grow {
+    display: none;
+  }
+}
 
 .notifications .ds-check {
   display: inline-flex;

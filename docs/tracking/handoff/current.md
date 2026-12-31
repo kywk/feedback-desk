@@ -2,7 +2,9 @@
 
 ## AI SDLC S1～S9 已完成本機驗收
 
-2026-12-31，原分支 `feature/ai-sdlc`（起點 `d7feba9`），工作樹 ~/workspace/worktrees/airedale/ai-sdlc。見[分工與驗收](../tasks/ai-sdlc.md)及[分波紀錄](../devlog/ai-sdlc.md)。已整合雙語基準 `bceefe2`。未修改 main 或其他工作樹，未推送、發布或外送。
+2026-12-31，`feature/ai-sdlc` 從 `d7feba9` 開始，納入深淺色與雙語基準 `bceefe2`，已在 `98e27ef` 快轉合併至 `main`。見[分工與驗收](../tasks/ai-sdlc.md)及[分波紀錄](../devlog/ai-sdlc.md)。
+
+**下一階段為 LabMasa 實際部署與調整，尚未開始。** 從同步後的 `main` 建立新分支與獨立工作樹。部署前先閱讀並遵循 LabMasa 主機的 `/nfs/src/AGENTS.md`，盤點既有服務、資料與掛載。依[建置說明](../../../scripts/release/BUILD.md)重建候選包。每庫僅支援空庫新裝或同版復工，禁止覆寫既有資料。
 
 - 本機驗收基準 `94d948b`，修正測試及離線包後以 `937bfd1` 驗 Linux arm64 新裝、同版復工與隔離還原。後續 `307edd9` 僅調整報案人測資與復原手冊。216 項 HTTP 已掛載。舊 U 候選缺 MinIO 的紀錄僅供歷史查考。
 - 尚未正式發行。下一步由發行負責人凍結新候選，依[驗收矩陣](../acceptance-u.md)補外部授權、來源重讀與回寫、實際執行端、交付及復原後對帳。正式自主執行及外送維持關閉。

@@ -12,3 +12,12 @@ transitionWorkItem	POST	工作區看板	S1	D01,D02,D04	重驗造訪及移轉權�
 actOnWorkItem	POST	人工卡片	S2	D01,D02,D04,D05	單卡求助、指派、回答、提交成果、接手、查核或交回，沿引用封鎖過期寫入，不影響無關卡片
 readDecision	GET	人工決策中心	S4	D04,D05	依造訪及決策版本讀取受阻範圍、期限、缺票、缺證與停止回收收據
 voteDecision	POST	人工決策中心	S4	D04,D05	真人逐輪驗版本、票數、順序與獨立性，禁止待查、缺證或逾時自動放行
+readAgentResources	GET	代理資源管理	S5	D06,D07	讀取角色、綁定、實例及流程階段缺口
+previewAgentChange	POST	代理資源管理	S5	D06,D07	逐項驗權並預覽變更，不授予執行權
+applyAgentChange	POST	代理資源管理	S5	D06,D07	核對同一人、內容、範圍及版本後套用預覽
+listSkills	GET	技能目錄	S5	D06	列出授權技能各版、審查與使用情形
+createSkillVersion	POST	技能目錄	S5	D06	建立不可變且待審的技能版本
+trialAgentBinding	POST	合成試跑	S5	D06,D07	以合成範例檢驗階段綁定，禁止正式工具與外送
+readAgentClaim	GET	合成領件端	S5	D06,D07	重驗原單、造訪與可見實例後讀取合成領件狀態
+claimWorkItem	POST	合成領件端	S5	D06,D07	合成待辦唯一認領，原子建立嘗試與容量預留，競爭失敗回 409
+confirmAgentAcceptance	POST	合成領件端	S5	D06,D07	只接受原嘗試的可信合成受理回報，結果不明保留預留並封鎖重派

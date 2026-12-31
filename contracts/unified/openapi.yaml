@@ -11858,6 +11858,358 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/agent-resources:
+    get:
+      operationId: readAgentResources
+      summary: 讀取角色、綁定、實例及流程階段缺口
+      x-status: planned
+      x-wave: S5
+      x-acceptance: [D06, D07]
+      x-access: workspace-agent-manager
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentResources' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/agent-resources/preview:
+    post:
+      operationId: previewAgentChange
+      summary: 逐項驗權並預覽變更，不授予執行權
+      x-status: planned
+      x-wave: S5
+      x-acceptance: [D06, D07]
+      x-access: workspace-agent-manager
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readAgentResources
+      x-event: agent.previewed
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AgentChange' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentImpact' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/agent-resources/apply:
+    post:
+      operationId: applyAgentChange
+      summary: 核對同一人、內容、範圍及版本後套用預覽
+      x-status: planned
+      x-wave: S5
+      x-acceptance: [D06, D07]
+      x-access: workspace-agent-manager
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readAgentResources
+      x-event: agent.changed
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfirmAgentChange' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AppliedAgentChange' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/skills:
+    get:
+      operationId: listSkills
+      summary: 列出授權技能各版、審查與使用情形
+      x-status: planned
+      x-wave: S5
+      x-acceptance: [D06]
+      x-access: human-workspace-admin
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SkillCatalog' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+    post:
+      operationId: createSkillVersion
+      summary: 建立不可變且待審的技能版本
+      x-status: planned
+      x-wave: S5
+      x-acceptance: [D06]
+      x-access: human-workspace-admin
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: listSkills
+      x-event: skill.submitted
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SkillDraft' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CreatedSkillVersion' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/agent-resources/trials:
+    post:
+      operationId: trialAgentBinding
+      summary: 以合成範例檢驗階段綁定，禁止正式工具與外送
+      x-status: planned
+      x-wave: S5
+      x-acceptance: [D06, D07]
+      x-access: human-workspace-admin
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readAgentResources
+      x-event: agent.trialed
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/BindingTrial' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentTrialReport' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/work-items/{id}/claim:
+    get:
+      operationId: readAgentClaim
+      summary: 重驗原單、造訪與可見實例後讀取合成領件狀態
+      x-status: planned
+      x-wave: S5
+      x-acceptance: [D06, D07]
+      x-access: authorized-dispatch-participant
+      x-callers: [web, api, agent-mcp, bridge]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/workItemId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClaimView' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+    post:
+      operationId: claimWorkItem
+      summary: 合成待辦唯一認領，原子建立嘗試與容量預留，競爭失敗回 409
+      x-status: planned
+      x-wave: S5
+      x-acceptance: [D06, D07]
+      x-access: authorized-dispatch-participant
+      x-callers: [web, api, agent-mcp, bridge]
+      x-idempotency: operation-key
+      x-if-match-source: readAgentClaim
+      x-event: agent.claim_decided
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/workItemId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ClaimWorkItem' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ClaimOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/work-items/{id}/claim/acceptance:
+    post:
+      operationId: confirmAgentAcceptance
+      summary: 只接受原嘗試的可信合成受理回報，結果不明保留預留並封鎖重派
+      x-status: planned
+      x-wave: S5
+      x-acceptance: [D06, D07]
+      x-access: trusted-synthetic-adapter
+      x-callers: [api]
+      x-idempotency: operation-key
+      x-if-match-source: readAgentClaim
+      x-event: agent.acceptance_recorded
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/workItemId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfirmAcceptance' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AcceptanceOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
 components:
   securitySchemes:
     receiverMaintenance:
@@ -13471,6 +13823,462 @@ components:
             current: { $ref: '#/components/schemas/WorkItemVersion' }
             decision: { $ref: '#/components/schemas/DecisionRef' }
             vote: { enum: [approve, reject, return, request_evidence] }
+        - type: object
+          required: [kind, previewId]
+          properties:
+            kind: { type: string, enum: [agent.previewed, agent.changed] }
+            previewId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          required: [kind, skillVersionId]
+          properties:
+            kind: { type: string, enum: [skill.submitted] }
+            skillVersionId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          required: [kind, instanceId, nodeId]
+          properties:
+            kind: { type: string, enum: [agent.trialed] }
+            instanceId: { $ref: '#/components/schemas/SdlcId' }
+            nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+        - type: object
+          required: [kind, context, decision]
+          properties:
+            kind: { type: string, enum: [agent.claim_decided] }
+            context: { $ref: '#/components/schemas/DispatchContext' }
+            decision: { $ref: '#/components/schemas/ClaimDecision' }
+        - type: object
+          required: [kind, context, attemptId, state]
+          properties:
+            kind: { type: string, enum: [agent.acceptance_recorded] }
+            context: { $ref: '#/components/schemas/DispatchContext' }
+            attemptId: { $ref: '#/components/schemas/SdlcId' }
+            state: { enum: [accepted, sent_unknown] }
+    AgentCatalogKey:
+      description: 連同工作區及相同刷新範圍去重。啟用及定期探索，心跳與通知僅更新可用性，派工只刷新必要的過期候選。
+      type: object
+      additionalProperties: false
+      required: [connectionId, bindingVersion]
+      properties:
+        connectionId: { $ref: '#/components/schemas/SdlcId' }
+        bindingVersion: { $ref: '#/components/schemas/SdlcRevision' }
+    AdapterCapabilities:
+      description: 合成轉接器只使用明示能力。查詢、取消與訂閱互不推定，取消不代表停止。無查詢能力且受理不明轉人工查核。
+      type: object
+      additionalProperties: false
+      required: [channel, handshake, dynamicSkills, query, cancel, subscribe, heartbeat]
+      properties:
+        channel: { enum: [corgi, a2a_1.0, mcp, bridge] }
+        handshake: { enum: [push, pull] }
+        dynamicSkills: { type: boolean }
+        query: { type: boolean }
+        cancel: { type: boolean }
+        subscribe: { type: boolean }
+        heartbeat: { type: boolean }
+      if: { properties: { channel: { enum: [mcp, bridge] } } }
+      then: { properties: { handshake: { const: pull } } }
+      else: { properties: { handshake: { const: push } } }
+    AgentDiscovery:
+      description: 個別端點獨立逾時與退避，目錄命中仍重驗權限。
+      type: object
+      additionalProperties: false
+      required: [key, adapter, state]
+      properties:
+        key: { $ref: '#/components/schemas/AgentCatalogKey' }
+        adapter: { $ref: '#/components/schemas/AdapterCapabilities' }
+        state: { enum: [never, syncing, ready, stale, failed, timeout] }
+        lastSuccessAt: { type: string, format: date-time }
+        validUntil: { type: string, format: date-time }
+      if: { properties: { state: { const: ready } } }
+      then: { required: [lastSuccessAt, validUntil] }
+    DispatchRole:
+      type: object
+      additionalProperties: false
+      required: [key, name, capabilities, tools]
+      properties:
+        key: { $ref: '#/components/schemas/WorkflowNodeId' }
+        name: { type: string, pattern: '\S' }
+        capabilities: { type: array, uniqueItems: true, items: { type: string, pattern: '\S' } }
+        tools: { type: array, uniqueItems: true, items: { type: string, pattern: '\S' } }
+    DispatchDefinition:
+      description: 個人所有人取自登入身分，工作區核准後仍逐次驗雙方權限。組織共用須另有授權。
+      type: object
+      additionalProperties: false
+      required: [definitionId, name, roles, scope, approval]
+      properties:
+        definitionId: { $ref: '#/components/schemas/SdlcId' }
+        name: { type: string, pattern: '\S' }
+        roles: { type: array, minItems: 1, uniqueItems: true, items: { $ref: '#/components/schemas/WorkflowNodeId' } }
+        scope: { enum: [organization, workspace, personal] }
+        ownerId: { $ref: '#/components/schemas/SdlcId' }
+        approval: { enum: [pending, approved, rejected, revoked] }
+      if: { properties: { scope: { const: personal } } }
+      then: { required: [ownerId] }
+      else: { properties: { ownerId: false } }
+    DispatchInstance:
+      type: object
+      additionalProperties: false
+      required: [instanceId, definitionId, key, status, capacity, reserved, installedSkillVersionIds, capabilities, tools, priority]
+      properties:
+        instanceId: { $ref: '#/components/schemas/SdlcId' }
+        definitionId: { $ref: '#/components/schemas/SdlcId' }
+        key: { $ref: '#/components/schemas/AgentCatalogKey' }
+        status: { enum: [online, offline, unknown, revoked] }
+        capacity: { $ref: '#/components/schemas/SdlcRevision' }
+        reserved: { type: integer, minimum: 0 }
+        installedSkillVersionIds: { $ref: '#/components/schemas/SdlcIds' }
+        capabilities: { type: array, uniqueItems: true, items: { type: string, pattern: '\S' } }
+        tools: { type: array, uniqueItems: true, items: { type: string, pattern: '\S' } }
+        priority: { type: integer, minimum: 0 }
+    DispatchPolicy:
+      description: 組織上限唯讀。先驗權限、資料層級、外送、能力、技能與容量，再依策略排序。預設依延續性、優先序與負載。
+      type: object
+      additionalProperties: false
+      required: [strategy, organizationConcurrency, organizationCostMicros, workspaceConcurrency, workspaceTokens, workspaceCostMicros, itemSeconds, itemCostMicros]
+      properties:
+        strategy: { enum: [default, priority, load, capability, cost, continuity] }
+        organizationConcurrency: { $ref: '#/components/schemas/SdlcRevision' }
+        organizationCostMicros: { type: integer, minimum: 0 }
+        workspaceConcurrency: { $ref: '#/components/schemas/SdlcRevision' }
+        workspaceTokens: { type: integer, minimum: 0 }
+        workspaceCostMicros: { type: integer, minimum: 0 }
+        itemSeconds: { $ref: '#/components/schemas/SdlcRevision' }
+        itemCostMicros: { type: integer, minimum: 0 }
+    WorkspaceDispatchPolicy:
+      type: object
+      additionalProperties: false
+      required: [strategy, workspaceConcurrency, workspaceTokens, workspaceCostMicros, itemSeconds, itemCostMicros]
+      properties:
+        strategy: { enum: [default, priority, load, capability, cost, continuity] }
+        workspaceConcurrency: { $ref: '#/components/schemas/SdlcRevision' }
+        workspaceTokens: { type: integer, minimum: 0 }
+        workspaceCostMicros: { type: integer, minimum: 0 }
+        itemSeconds: { $ref: '#/components/schemas/SdlcRevision' }
+        itemCostMicros: { type: integer, minimum: 0 }
+    StageDispatch:
+      description: 對應同一流程草稿 AI 節點。正式快照不可變。自動轉派預設關閉。L0 禁拆分，L1 僅提案，L2 依規則委派，L3 可調整相依。所有子項回到 Airedale，超深度交人工。
+      type: object
+      additionalProperties: false
+      required: [nodeId, roles, skillVersionIds, mode, autoReassign, timeoutSeconds, maxRetries, delegation, maxDepth]
+      properties:
+        nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+        roles: { type: array, minItems: 1, uniqueItems: true, items: { $ref: '#/components/schemas/WorkflowNodeId' } }
+        skillVersionIds: { $ref: '#/components/schemas/SdlcIds' }
+        definitionId: { $ref: '#/components/schemas/SdlcId' }
+        mode: { enum: [push, pull, manual, hybrid] }
+        autoReassign: { type: boolean }
+        timeoutSeconds: { $ref: '#/components/schemas/SdlcRevision' }
+        maxRetries: { type: integer, minimum: 0 }
+        delegation: { enum: [L0, L1, L2, L3] }
+        maxDepth: { type: integer, minimum: 0 }
+      if: { properties: { delegation: { const: L0 } } }
+      then: { properties: { maxDepth: { const: 0 } } }
+    StageEligibility:
+      description: 指定階段的篩選快照，不能代替認領。只能動態載入已核准啟用的指定版本，否則須預裝相同版本。
+      type: object
+      additionalProperties: false
+      required: [nodeId, instanceId, eligible, reasons, missingSkillVersionIds]
+      properties:
+        nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+        instanceId: { $ref: '#/components/schemas/SdlcId' }
+        eligible: { type: boolean }
+        reasons: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/DispatchBlocker' } }
+        missingSkillVersionIds: { $ref: '#/components/schemas/SdlcIds' }
+      if: { properties: { eligible: { const: true } } }
+      then: { properties: { reasons: { maxItems: 0 }, missingSkillVersionIds: { maxItems: 0 } } }
+      else: { properties: { reasons: { minItems: 1 } } }
+      allOf:
+        - if: { properties: { reasons: { contains: { const: missing_skill } } } }
+          then: { properties: { missingSkillVersionIds: { minItems: 1 } } }
+          else: { properties: { missingSkillVersionIds: { maxItems: 0 } } }
+    AgentResources:
+      description: ETag 涵蓋同一工作區草稿、目錄、審查與政策版本。工程師僅見獲准的個人資源。
+      type: object
+      additionalProperties: false
+      required: [synthetic, draftRevision, roles, definitions, instances, catalogs, stages, eligibility, policy]
+      properties:
+        synthetic: { const: true }
+        draftRevision: { $ref: '#/components/schemas/SdlcRevision' }
+        roles: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/DispatchRole' } }
+        definitions: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/DispatchDefinition' } }
+        instances: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/DispatchInstance' } }
+        catalogs: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/AgentDiscovery' } }
+        stages: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/StageDispatch' } }
+        eligibility: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/StageEligibility' } }
+        policy: { $ref: '#/components/schemas/DispatchPolicy' }
+    AgentImpact:
+      type: object
+      additionalProperties: false
+      required: [previewId, expiresAt, affectedNodes, candidates, affectedWorkItemIds, lostCapabilities, receipt]
+      properties:
+        previewId: { $ref: '#/components/schemas/SdlcId' }
+        expiresAt: { type: string, format: date-time }
+        affectedNodes: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/WorkflowNodeId' } }
+        candidates: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/StageEligibility' } }
+        affectedWorkItemIds: { $ref: '#/components/schemas/SdlcIds' }
+        lostCapabilities: { type: array, uniqueItems: true, items: { type: string, pattern: '\S' } }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    ConfirmAgentChange:
+      description: 限原預覽者。逐項重驗變更內容、草稿與受影響資源，過期拒絕，不自動改寫在途工作。
+      type: object
+      additionalProperties: false
+      required: [previewId, confirmed]
+      properties:
+        previewId: { $ref: '#/components/schemas/SdlcId' }
+        confirmed: { const: true }
+    AppliedAgentChange:
+      type: object
+      additionalProperties: false
+      required: [previewId, resourceId, receipt]
+      properties:
+        previewId: { $ref: '#/components/schemas/SdlcId' }
+        resourceId: { $ref: '#/components/schemas/SdlcId' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    SkillDraft:
+      description: instructions 為 SKILL.md，參考文件與腳本只收受控參照，不執行。每次編輯產生新版本並重新審查。
+      type: object
+      additionalProperties: false
+      required: [skillKey, name, purpose, version, source, sourceRef, instructions, references, scripts, tools, capabilities, roles, stages, expectedInput, expectedOutput]
+      properties:
+        skillKey: { $ref: '#/components/schemas/WorkflowNodeId' }
+        name: { type: string, pattern: '\S' }
+        purpose: { type: string, pattern: '\S' }
+        version: { type: string, pattern: '\S' }
+        source: { enum: [workspace, organization, external] }
+        sourceRef: { type: string, pattern: '\S' }
+        instructions: { type: string, pattern: '\S' }
+        references: { type: array, uniqueItems: true, items: { type: string, pattern: '\S' } }
+        scripts: { type: array, uniqueItems: true, items: { type: string, pattern: '\S' } }
+        tools: { type: array, uniqueItems: true, items: { type: string, pattern: '\S' } }
+        capabilities: { type: array, uniqueItems: true, items: { type: string, pattern: '\S' } }
+        roles: { type: array, minItems: 1, uniqueItems: true, items: { $ref: '#/components/schemas/WorkflowNodeId' } }
+        stages: { type: array, minItems: 1, uniqueItems: true, items: { $ref: '#/components/schemas/WorkflowNodeId' } }
+        expectedInput: { type: string, pattern: '\S' }
+        expectedOutput: { type: string, pattern: '\S' }
+        previousVersionId: { $ref: '#/components/schemas/SdlcId' }
+    SkillVersion:
+      description: skillVersionId 與 S3 workflow_resource_versions 同一 UUIDv7，kind=skill。核准啟用才 active，撤銷立即 revoked，不允許原版復活。
+      type: object
+      additionalProperties: false
+      required: [skillVersionId, draft, review, enabled, compatibleInstanceIds, usedByDefinitionIds, workflowVersionIds]
+      properties:
+        skillVersionId: { $ref: '#/components/schemas/SdlcId' }
+        draft: { $ref: '#/components/schemas/SkillDraft' }
+        review: { enum: [pending, approved, rejected, revoked] }
+        enabled: { type: boolean }
+        reviewEvidenceId: { $ref: '#/components/schemas/SdlcId' }
+        compatibleInstanceIds: { $ref: '#/components/schemas/SdlcIds' }
+        usedByDefinitionIds: { $ref: '#/components/schemas/SdlcIds' }
+        workflowVersionIds: { $ref: '#/components/schemas/SdlcIds' }
+      if: { properties: { review: { const: approved } } }
+      then: { required: [reviewEvidenceId] }
+      else: { properties: { enabled: { const: false } } }
+    SkillCatalog:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/SkillVersion' } }
+    CreatedSkillVersion:
+      type: object
+      additionalProperties: false
+      required: [skill, receipt]
+      properties:
+        skill: { $ref: '#/components/schemas/SkillVersion' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+      allOf:
+        - properties:
+            skill: { properties: { review: { const: pending }, enabled: { const: false }, reviewEvidenceId: false } }
+    BindingTrial:
+      type: object
+      additionalProperties: false
+      required: [synthetic, nodeId, instanceId, sampleId]
+      properties:
+        synthetic: { const: true }
+        nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+        instanceId: { $ref: '#/components/schemas/SdlcId' }
+        sampleId: { enum: [synthetic_basic, synthetic_deep] }
+    AgentTrialReport:
+      type: object
+      additionalProperties: false
+      required: [synthetic, eligibility, controlModelCalls, receipt]
+      properties:
+        synthetic: { const: true }
+        eligibility: { $ref: '#/components/schemas/StageEligibility' }
+        controlModelCalls: { const: 0 }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    DispatchBlocker:
+      enum: [unauthorized, unapproved, offline, stale, timeout, role, missing_skill, revoked_skill, capability, tool, data_level, egress, capacity, budget, depth, business, reconciliation]
+    AgentChange:
+      description: 個人登記只允許工程師本人且初始待審。其餘限真人工作區管理員。角色與階段共用流程草稿，組織上限不得變更。審查證據由服務端查驗來源與安全檢查。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action, definitionId, key, capacity, priority]
+          properties:
+            action: { const: bind_agent }
+            definitionId: { $ref: '#/components/schemas/SdlcId' }
+            key: { $ref: '#/components/schemas/AgentCatalogKey' }
+            capacity: { $ref: '#/components/schemas/SdlcRevision' }
+            priority: { type: integer, minimum: 0 }
+        - type: object
+          additionalProperties: false
+          required: [action, name, roles, key]
+          properties:
+            action: { const: register_personal }
+            name: { type: string, pattern: '\S' }
+            roles: { type: array, minItems: 1, uniqueItems: true, items: { $ref: '#/components/schemas/WorkflowNodeId' } }
+            key: { $ref: '#/components/schemas/AgentCatalogKey' }
+        - type: object
+          additionalProperties: false
+          required: [action, definitionId, reason]
+          properties:
+            action: { enum: [approve_agent, reject_agent, revoke_agent] }
+            definitionId: { $ref: '#/components/schemas/SdlcId' }
+            reason: { type: string, pattern: '\S' }
+        - type: object
+          additionalProperties: false
+          required: [action, role]
+          properties:
+            action: { const: save_role }
+            role: { $ref: '#/components/schemas/DispatchRole' }
+        - type: object
+          additionalProperties: false
+          required: [action, stage, draftRevision]
+          properties:
+            action: { const: bind_stage }
+            stage: { $ref: '#/components/schemas/StageDispatch' }
+            draftRevision: { $ref: '#/components/schemas/SdlcRevision' }
+        - type: object
+          additionalProperties: false
+          required: [action, policy]
+          properties:
+            action: { const: set_policy }
+            policy: { $ref: '#/components/schemas/WorkspaceDispatchPolicy' }
+        - type: object
+          additionalProperties: false
+          required: [action, skillVersionId, reviewEvidenceId, reason]
+          properties:
+            action: { enum: [approve_skill, reject_skill] }
+            skillVersionId: { $ref: '#/components/schemas/SdlcId' }
+            reviewEvidenceId: { $ref: '#/components/schemas/SdlcId' }
+            reason: { type: string, pattern: '\S' }
+        - type: object
+          additionalProperties: false
+          required: [action, skillVersionId, reason]
+          properties:
+            action: { enum: [enable_skill, revoke_skill] }
+            skillVersionId: { $ref: '#/components/schemas/SdlcId' }
+            reason: { type: string, pattern: '\S' }
+    DispatchContext:
+      description: 必須比對原單版本、當前項目及造訪，拒絕接手、失權、結案或過期輸入。
+      type: object
+      additionalProperties: false
+      required: [ticket, current]
+      properties:
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        current: { $ref: '#/components/schemas/WorkItemVersion' }
+    ClaimWorkItem:
+      description: 混合節點允許多種來源競爭，實際一次只有一種。Push 限調度端，Pull 限該實例，指定限有權工程師。能力、技能、容量、費用和拆分深度由服務端重算。
+      type: object
+      additionalProperties: false
+      required: [synthetic, expected, mode, instanceId, key]
+      properties:
+        synthetic: { const: true }
+        expected: { $ref: '#/components/schemas/DispatchContext' }
+        mode: { enum: [push, pull, manual] }
+        instanceId: { $ref: '#/components/schemas/SdlcId' }
+        key: { $ref: '#/components/schemas/AgentCatalogKey' }
+    ClaimReservation:
+      description: 同一工作項目僅一份有效執行權，與容量、額度、版本、稽核及待送事件同交易。送前重驗，不持鎖等待網路。
+      type: object
+      additionalProperties: false
+      required: [runId, attemptId, reservationId, instanceId, key, skillVersionIds]
+      properties:
+        runId: { $ref: '#/components/schemas/SdlcId' }
+        attemptId: { $ref: '#/components/schemas/SdlcId' }
+        reservationId: { $ref: '#/components/schemas/SdlcId' }
+        instanceId: { $ref: '#/components/schemas/SdlcId' }
+        key: { $ref: '#/components/schemas/AgentCatalogKey' }
+        skillVersionIds: { $ref: '#/components/schemas/SdlcIds' }
+    ClaimDecision:
+      description: 僅明確未送可釋放預留。忙碌排隊，無合格者、業務判斷或超限轉人工。
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state: { enum: [reserved, queued, manual] }
+        reservation: { $ref: '#/components/schemas/ClaimReservation' }
+        reason: { $ref: '#/components/schemas/DispatchBlocker' }
+      oneOf:
+        - required: [state, reservation]
+          properties:
+            state: { const: reserved }
+            reservation: { $ref: '#/components/schemas/ClaimReservation' }
+            reason: false
+        - required: [state, reason]
+          properties: { state: { const: queued }, reason: { enum: [capacity, timeout] }, reservation: false }
+        - required: [state, reason]
+          properties:
+            state: { const: manual }
+            reason: { $ref: '#/components/schemas/DispatchBlocker' }
+            reservation: false
+    ClaimOutcome:
+      type: object
+      additionalProperties: false
+      required: [decision, receipt]
+      properties:
+        decision: { $ref: '#/components/schemas/ClaimDecision' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    AdapterAcceptance:
+      description: 同一嘗試由 Push 回執或受信 Pull 確認。受理版本及外部工作識別僅於查證受理時提供。
+      type: object
+      additionalProperties: false
+      required: [attemptId, instanceId, reservationId, key, state]
+      properties:
+        attemptId: { $ref: '#/components/schemas/SdlcId' }
+        instanceId: { $ref: '#/components/schemas/SdlcId' }
+        reservationId: { $ref: '#/components/schemas/SdlcId' }
+        key: { $ref: '#/components/schemas/AgentCatalogKey' }
+        state: { enum: [accepted, sent_unknown] }
+        externalWorkId: { type: string, pattern: '\S' }
+        acceptanceVersion: { $ref: '#/components/schemas/SdlcRevision' }
+      oneOf:
+        - required: [state, externalWorkId, acceptanceVersion]
+          properties:
+            state: { const: accepted }
+            externalWorkId: { type: string, pattern: '\S' }
+            acceptanceVersion: { $ref: '#/components/schemas/SdlcRevision' }
+        - required: [state]
+          properties: { state: { const: sent_unknown }, externalWorkId: false, acceptanceVersion: false }
+    ConfirmAcceptance:
+      type: object
+      additionalProperties: false
+      required: [synthetic, expected, acceptance]
+      properties:
+        synthetic: { const: true }
+        expected: { $ref: '#/components/schemas/DispatchContext' }
+        acceptance: { $ref: '#/components/schemas/AdapterAcceptance' }
+    AcceptanceOutcome:
+      type: object
+      additionalProperties: false
+      required: [acceptance, receipt]
+      properties:
+        acceptance: { $ref: '#/components/schemas/AdapterAcceptance' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    ClaimView:
+      description: ETag 涵蓋造訪、政策、綁定與嘗試。未受理不可視為執行中。結果不明保留原預留，依查詢能力對帳或人工查核。
+      type: object
+      additionalProperties: false
+      required: [synthetic, context, candidates]
+      properties:
+        synthetic: { const: true }
+        context: { $ref: '#/components/schemas/DispatchContext' }
+        candidates: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/StageEligibility' } }
+        decision: { $ref: '#/components/schemas/ClaimDecision' }
+        acceptance: { $ref: '#/components/schemas/AdapterAcceptance' }
+      if: { required: [acceptance] }
+      then:
+        required: [decision]
+        properties: { decision: { properties: { state: { const: reserved } } } }
     LocalLogin:
       type: object
       additionalProperties: false

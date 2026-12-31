@@ -157,6 +157,21 @@ const sdlc = new Map([
   ['readDecision', ['/decisions/{id}', 'S4', 'engineer-or-human-reviewer']],
   ['voteDecision', ['/decisions/{id}/votes', 'S4', 'human-decision-voter',
     'readDecision', 'decision.voted']],
+  ['readAgentResources', ['/agent-resources', 'S5', 'workspace-agent-manager']],
+  ['previewAgentChange', ['/agent-resources/preview', 'S5', 'workspace-agent-manager',
+    'readAgentResources', 'agent.previewed']],
+  ['applyAgentChange', ['/agent-resources/apply', 'S5', 'workspace-agent-manager',
+    'readAgentResources', 'agent.changed']],
+  ['listSkills', ['/skills', 'S5', 'human-workspace-admin']],
+  ['createSkillVersion', ['/skills', 'S5', 'human-workspace-admin',
+    'listSkills', 'skill.submitted']],
+  ['trialAgentBinding', ['/agent-resources/trials', 'S5', 'human-workspace-admin',
+    'readAgentResources', 'agent.trialed']],
+  ['readAgentClaim', ['/work-items/{id}/claim', 'S5', 'authorized-dispatch-participant']],
+  ['claimWorkItem', ['/work-items/{id}/claim', 'S5', 'authorized-dispatch-participant',
+    'readAgentClaim', 'agent.claim_decided']],
+  ['confirmAgentAcceptance', ['/work-items/{id}/claim/acceptance', 'S5', 'trusted-synthetic-adapter',
+    'readAgentClaim', 'agent.acceptance_recorded']],
 ])
 const sdlcEvents = resolve(doc['x-events'].sdlc).oneOf.flatMap(branch => branch.properties.kind.enum)
 assert.equal(new Set(sdlcEvents).size, sdlcEvents.length)
@@ -167,7 +182,9 @@ function checkSdlc(path, op, header) {
   assert.equal(op['x-wave'], wave, id)
   if (['S1', 'S2', 'S3', 'S4'].includes(wave)) assert(mounted.has(id), id)
   assert.equal(op['x-access'], access, id)
-  assert.deepEqual(op['x-callers'], ['web', 'api'], id)
+  const callers = id === 'confirmAgentAcceptance' ? ['api']
+    : access === 'authorized-dispatch-participant' ? ['web', 'api', 'agent-mcp', 'bridge'] : ['web', 'api']
+  assert.deepEqual(op['x-callers'], callers, id)
   assert.deepEqual(op.security ?? doc.security, [{ bearer: [] }], id)
   assert.equal(header('If-Match'), Boolean(source), id)
   assert.equal(op['x-if-match-source'], source, id)
@@ -256,7 +273,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
 }
 for (const [id, route] of mounted) assert.deepEqual(byTarget.get(id), route, 'Mounted route: ' + id)
 assert.equal(ops.size, 170 + added.size, 'U9 and SDLC routes')
-for (const id of sdlc.keys()) assert(added.has(id), id)
+assert.deepEqual(new Set(sdlc.keys()), new Set(added.keys()))
 const declaredEvents = []
 for (const [id, row] of added) {
   if (row.method === 'GET') continue

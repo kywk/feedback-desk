@@ -571,7 +571,123 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       reject(readDecision, { ...approved, ...patch })
     }
 
-    const writes = [
+    const writes = []
+    {
+      // S5 D06、D07。固定資料只驗傳輸限制，競爭與冷熱查詢量留給實庫驗收。
+      const skillVersionId = id(120)
+      const skillDraft = { skillKey: 'review', name: '檢查', purpose: '合成檢查', version: '2',
+        source: 'external', sourceRef: 'fixture', instructions: '檢查合成輸入', references: [], scripts: [],
+        tools: [], capabilities: ['diff'], roles: ['engineer'], stages: ['work'], expectedInput: 'diff', expectedOutput: 'summary' }
+      const skill = { skillVersionId, draft: skillDraft, review: 'pending', enabled: false,
+        compatibleInstanceIds: [], usedByDefinitionIds: [], workflowVersionIds: [] }
+      const activeSkill = { ...skill, review: 'approved', enabled: true, reviewEvidenceId: id(121),
+        compatibleInstanceIds: [id(122)], workflowVersionIds: [workflowVersionId] }
+      valid(response('listSkills'), { items: [activeSkill] })
+      for (const review of ['pending', 'rejected', 'revoked']) {
+        reject(response('listSkills'), { items: [{ ...activeSkill, review }] })
+      }
+      reject(schema('SkillVersion'), { ...activeSkill, reviewEvidenceId: undefined })
+      reject(request('createSkillVersion'), { ...skillDraft, enabled: true })
+      const catalogKey = { connectionId: id(123), bindingVersion: 2 }
+      const adapter = { channel: 'bridge', handshake: 'pull', dynamicSkills: false, query: false,
+        cancel: false, subscribe: false, heartbeat: true }
+      const catalog = { key: catalogKey, adapter, state: 'ready', lastSuccessAt: at, validUntil: '2026-12-27T01:05:00Z' }
+      const outage = { key: { ...catalogKey, connectionId: id(124) }, state: 'timeout',
+        adapter: { ...adapter, channel: 'a2a_1.0', handshake: 'push', query: true } }
+      for (const channel of ['mcp', 'bridge', 'a2a_1.0', 'corgi']) {
+        const handshake = ['mcp', 'bridge'].includes(channel) ? 'pull' : 'push'
+        valid(schema('AdapterCapabilities'), { ...adapter, channel, handshake })
+        reject(schema('AdapterCapabilities'), { ...adapter, channel, handshake: handshake === 'push' ? 'pull' : 'push' })
+      }
+      reject(schema('AgentDiscovery'), { ...catalog, validUntil: undefined })
+      reject(schema('AgentDiscovery'), { ...catalog, key: { ...catalogKey, bindingVersion: 0 } })
+      const role = { key: 'engineer', name: '工程師', capabilities: ['diff'], tools: [] }
+      const personal = { definitionId: id(125), roles: ['engineer'], name: 'RD-01', scope: 'personal',
+        ownerId: id(126), approval: 'approved' }
+      const rd1 = { definitionId: personal.definitionId, instanceId: id(122), key: catalogKey, status: 'online',
+        capacity: 1, reserved: 0, priority: 1, installedSkillVersionIds: [skillVersionId], capabilities: ['diff'], tools: [] }
+      const rd2 = { ...rd1, definitionId: id(127), instanceId: id(128), installedSkillVersionIds: [id(129)] }
+      const shared = { definitionId: rd2.definitionId, name: 'RD-02', roles: ['engineer'], scope: 'organization', approval: 'approved' }
+      const dispatchStage = { nodeId: 'work', roles: ai.roles, skillVersionIds: [skillVersionId], mode: 'hybrid',
+        autoReassign: false, timeoutSeconds: 30, maxRetries: 1, delegation: 'L2', maxDepth: 2 }
+      valid(schema('WorkflowProcessor'), { ...ai, skillVersionIds: dispatchStage.skillVersionIds })
+      reject(schema('StageDispatch'), { ...dispatchStage, delegation: 'L0' })
+      const eligible = { nodeId: 'work', instanceId: rd1.instanceId, eligible: true, reasons: [], missingSkillVersionIds: [] }
+      const missing = { ...eligible, instanceId: rd2.instanceId, eligible: false, reasons: ['missing_skill'],
+        missingSkillVersionIds: dispatchStage.skillVersionIds }
+      const policy = { strategy: 'default', workspaceConcurrency: 2, workspaceTokens: 500, workspaceCostMicros: 200,
+        itemSeconds: 90, itemCostMicros: 100 }
+      const resources = { synthetic: true, draftRevision, roles: [role], definitions: [personal, shared],
+        instances: [rd1, rd2], catalogs: [catalog, outage], stages: [dispatchStage], eligibility: [eligible, missing],
+        policy: { ...policy, organizationConcurrency: 4, organizationCostMicros: 400 } }
+      valid(response('readAgentResources'), resources)
+      reject(response('readAgentResources'), { ...resources, synthetic: false })
+      reject(schema('DispatchDefinition'), { ...personal, ownerId: undefined })
+      reject(schema('DispatchDefinition'), { ...shared, ownerId: personal.ownerId })
+      reject(schema('StageEligibility'), { ...missing, eligible: true })
+      reject(schema('StageEligibility'), { ...missing, missingSkillVersionIds: [] })
+      const change = request('previewAgentChange')
+      const registration = { action: 'register_personal', name: 'RD-01', roles: ai.roles, key: catalogKey }
+      valid(change, registration)
+      reject(change, { ...registration, approval: 'approved' })
+      valid(change, { action: 'save_role', role: role })
+      valid(change, { action: 'set_policy', policy: policy })
+      reject(change, { action: 'set_policy', policy: resources.policy })
+      valid(change, { action: 'bind_agent', definitionId: personal.definitionId, key: catalogKey, capacity: 1, priority: 1 })
+      valid(change, { action: 'approve_agent', definitionId: personal.definitionId, reason: '合成核准' })
+      valid(change, { action: 'bind_stage', stage: dispatchStage, draftRevision })
+      valid(change, { action: 'enable_skill', skillVersionId, reason: '核准後啟用' })
+      const skillReview = { action: 'approve_skill', skillVersionId, reviewEvidenceId: id(121), reason: '來源與安全通過' }
+      const agentPreview = { previewId: id(130) }
+      const trial = { synthetic: true, nodeId: 'work', instanceId: rd2.instanceId, sampleId: 'synthetic_basic' }
+      reject(request('trialAgentBinding'), { ...trial, sampleId: 'production' })
+      const context = { ticket: binding, current }
+      const claim = { synthetic: true, expected: context, mode: 'pull', instanceId: rd1.instanceId, key: catalogKey }
+      for (const mode of ['manual', 'push', 'pull']) valid(request('claimWorkItem'), { ...claim, mode })
+      for (const patch of [{ synthetic: false }, { mode: 'hybrid' }, { depth: 0 }, { expected: { current } }]) {
+        reject(request('claimWorkItem'), { ...claim, ...patch })
+      }
+      const attempt = { attemptId: id(131), reservationId: id(132), instanceId: rd1.instanceId, key: catalogKey }
+      const reservation = { ...attempt, runId, skillVersionIds: dispatchStage.skillVersionIds }
+      const reserved = { state: 'reserved', reservation }
+      const unconfirmed = { ...attempt, state: 'sent_unknown' }
+      const acceptance = { ...attempt, state: 'accepted', externalWorkId: 'fixture-1', acceptanceVersion: 1 }
+      // 固定當輪資格與預留，驗證不能拿另一個候選或另一版綁定的確認當作收據。
+      const sameAttempt = compile({ allOf: [json(ops.get('confirmAgentAcceptance').requestBody).schema,
+        { properties: { expected: { const: context }, acceptance: { properties:
+          Object.fromEntries(Object.entries(attempt).map(([field, value]) => [field, { const: value }])) } } }] })
+      const confirmation = { synthetic: true, expected: context, acceptance }
+      valid(sameAttempt, confirmation)
+      for (const patch of [{ instanceId: rd2.instanceId }, { key: outage.key }, { attemptId: id(133) },
+        { key: { ...catalogKey, bindingVersion: 1 } }, { reservationId: id(134) }]) {
+        reject(sameAttempt, { ...confirmation, acceptance: { ...acceptance, ...patch } })
+      }
+      const claimView = { synthetic: true, context, candidates: [eligible, missing], decision: reserved }
+      valid(response('readAgentClaim'), claimView)
+      valid(response('readAgentClaim'), { ...claimView, acceptance })
+      valid(response('readAgentClaim'), { ...claimView, acceptance: unconfirmed })
+      reject(response('readAgentClaim'), { ...claimView, decision: undefined, acceptance: unconfirmed })
+      valid(schema('ClaimDecision'), { state: 'queued', reason: 'capacity' })
+      valid(schema('ClaimDecision'), { state: 'manual', reason: 'depth' })
+      reject(schema('ClaimDecision'), { state: 'queued', reason: 'depth' })
+      reject(schema('ClaimDecision'), { state: 'manual', reason: 'budget', reservation })
+      reject(schema('ClaimDecision'), { state: 'reserved', reservation: { ...reservation, reservationId: undefined } })
+      reject(schema('AdapterAcceptance'), { ...acceptance, externalWorkId: undefined })
+      reject(schema('AdapterAcceptance'), { ...acceptance, state: 'sent_unknown' })
+      reject(schema('AdapterAcceptance'), { ...acceptance, acceptanceVersion: 0 })
+      writes.push(
+        ['createSkillVersion', skillDraft, { skill }, { skillVersionId }],
+        ['previewAgentChange', skillReview, { ...agentPreview, expiresAt: catalog.validUntil, affectedNodes: ['work'],
+          candidates: [eligible, missing], affectedWorkItemIds: [current.workItemId], lostCapabilities: [] }, agentPreview],
+        ['applyAgentChange', { ...agentPreview, confirmed: true }, { ...agentPreview, resourceId: skillVersionId }, agentPreview],
+        ['trialAgentBinding', trial, { synthetic: true, eligibility: missing, controlModelCalls: 0 },
+          { nodeId: 'work', instanceId: rd2.instanceId }],
+        ['claimWorkItem', claim, { decision: reserved }, { context, decision: reserved }],
+        ['confirmAgentAcceptance', confirmation, { acceptance },
+          { context, attemptId: attempt.attemptId, state: 'accepted' }],
+      )
+    }
+    writes.push(
       ['voteDecision', ballot, { decision: approved }, { ticket: binding, current, decision: votedRef, vote: 'approve' }],
       ['saveWorkflowDraft', { draftRevision: 1, definition }, { draft }, { workflowId, draftRevision }],
       ['validateWorkflowDraft', { draftRevision }, validation, { workflowId, draftRevision, valid: true }],
@@ -583,7 +699,7 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       ['createWorkItem', create, { item }, { ticket: binding, current }, 201],
       ['actOnWorkItem', submit, { item: card }, { ticket: binding, current, action: 'submit', version, runId }],
       ['transitionWorkItem', move, { item: completed }, { ticket: binding, current }],
-    ]
+    )
     const error = (name, status, code) => {
       const check = response(name, status)
       const body = { requestId: id(31), code, message: '操作遭拒' }
@@ -592,6 +708,9 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       reject(check, { ...body, code: 'recorded' })
     }
     // verify.cjs checks each operation references these shared responses.
+    error('claimWorkItem', 409, 'conflict')
+    error('confirmAgentAcceptance', 412, 'stale')
+    error('applyAgentChange', 428, 'precondition_required')
     error('voteDecision', 403, 'denied')
     error('voteDecision', 409, 'conflict')
     error('voteDecision', 412, 'stale')
@@ -607,7 +726,8 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       const check = request(name)
       valid(check, input)
       for (const field of Object.keys(input)) reject(check, { ...input, [field]: undefined })
-      const receipt = { operationId: id(40 + index), receiptId: id(50 + index), eventId: id(60 + index), state: 'recorded' }
+      const base = 200 + 4 * index
+      const receipt = { operationId: id(base), receiptId: id(base + 1), eventId: id(base + 2), state: 'recorded' }
       const success = response(name, status)
       const result = { ...output, receipt }
       valid(success, result)
@@ -617,7 +737,7 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       const replay = compile({ allOf: [json(ops.get(name).responses[status]).schema,
         { properties: { receipt: { const: receipt } } }] })
       valid(replay, result)
-      reject(replay, { ...result, receipt: { ...receipt, eventId: id(70) } })
+      reject(replay, { ...result, receipt: { ...receipt, eventId: id(base + 3) } })
       const event = { ...scope, schemaVersion: '1.0', occurredAt: at, kind: ops.get(name)['x-event'],
         operationId: receipt.operationId, receiptId: receipt.receiptId, eventId: receipt.eventId, ...payload }
       valid(schema('SdlcEvent'), event)

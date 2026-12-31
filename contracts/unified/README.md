@@ -2,6 +2,36 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
+## S5-01 代理目錄、技能與合成領件
+
+基準 `5a25422`。依[產品 Q4、Q15～24](../../docs/requirements/ai-sdlc.md)、[視覺 V16～19](../../docs/requirements/ai-sdlc-visual.md)、[認領流程](../../docs/workflows/ai-sdlc.md)與[D06、D07](../../docs/tracking/tasks/ai-sdlc.md)。本波新增九項 HTTP 操作，均為 `planned`。只供合成執行端，正式自主執行維持關閉。沒有移除操作、擴大既有工具權限或變更舊請求必填欄位。
+
+路徑相對於 `/api/v1/workspaces/{workspaceId}`。每次寫入帶 Idempotency-Key 及表中 GET 的強 ETag 作 If-Match。200 回 SdlcReceipt 表示本機交易已記錄，執行端是否受理另看 AdapterAcceptance。
+
+| 讀取及版本來源 | 寫入 | 用途 |
+| --- | --- | --- |
+| GET /agent-resources · readAgentResources | POST /agent-resources/preview · previewAgentChange，再 POST /agent-resources/apply · applyAgentChange | 預覽綁定原操作者、內容、授權範圍、草稿及資源版本。先看受影響節點、候選、既有工作與能力損失。確認只送 previewId、confirmed，過期或版本改變須重做預覽。 |
+| 同上 | POST /agent-resources/trials · trialAgentBinding | 依 nodeId 與 instanceId 試跑固定樣本，回資格及缺口。禁止外送、正式工具和控制用模型呼叫。 |
+| GET /skills · listSkills | POST /skills · createSkillVersion | 建立待審版本。透過上述 preview、apply 分別處理審查、啟用或撤銷，使用 readAgentResources 的 ETag。 |
+| GET /work-items/{id}/claim · readAgentClaim | POST /work-items/{id}/claim · claimWorkItem | 路徑 id 必須等於 current.workItemId。原樣帶回 context 作 expected，重驗原單、流程、項目、造訪、控制版本與綁定。 |
+| 認領後重讀 readAgentClaim | POST /work-items/{id}/claim/acceptance · confirmAgentAcceptance | 限受信任合成轉接器。核對 instanceId、連線及綁定版本、attemptId、reservationId 與當前預留。禁止以人工指定或配對代替確認。 |
+
+### 設定與技能版本
+
+- 工作區管理員以 save_role 管理角色，bind_agent 綁定獲准的組織或工作區定義。工程師只能為本人 register_personal，待工作區 approve_agent 後才可參與。每次取本人和工作區權限交集。未授權不得列舉候選或查看影響。組織額度只讀，set_policy 限工作區及項目。
+- 資源總覽依 nodeId 直達同一草稿。bind_stage 必須核對 draftRevision，與 WorkflowProcessor 同步 roles、skillVersionIds，保留人工替代與例外節點。變更使舊驗證失效，重新驗證發布才影響新流程。已發布版本不可改寫。未設自動轉派一律關閉。
+- SKILL.md 以 instructions 編輯，來源、參考文件與腳本只讀受控參照。沿 previousVersionId 比較版本，分列相容實例、使用中定義與流程。工具及能力需求不授權。approve_skill、reject_skill 均需可查證的來源及安全審查證據，外部技能同樣適用。待審、拒絕或撤銷一律不可啟用。
+- S5-02 啟用時在同一交易以同組織、工作區及 skillVersionId 寫入 [S3 workflow_resource_versions](../../services/airedale/db/migrations/V1__init.sql)，kind 為 skill、state 為 active。未啟用不建立有效資格。撤銷改為 revoked 並立即封鎖舊用法，不能復活原版或以同名新版頂替。發布及執行重驗資格，預留記錄實際技能版本。
+
+### 認領及故障處理
+
+1. Corgi 為可選來源，與直連 A2A 1.0 模擬 Push，MCP 與 Bridge 模擬 Pull。僅依明示能力動態載入、訂閱、查詢、取消或接收心跳。按工作區、連線、綁定版本及相同候選範圍合併刷新。啟用及背景定期探索，有效目錄不重掃，過期只刷新必要候選。單端逾時隔離，心跳和通知不能取代授權。
+2. 每次先驗身分、原單、操作、角色、資料層級、外送、工具、技能及容量，再按策略排序。RD-02 在線但無法載入指定版時回 missing_skill 和缺少的版本。預設按延續性、優先序、負載排序。混合模式下，主動派工、實例認領及人工指定共用唯一認領交易，競爭者回 409。同鍵重播只回原收據。
+3. reserved 同交易建立唯一嘗試與預留，網路等待前釋放鎖。送前再驗權，只有證明未送才直接取消預留。accepted 須附外部工作識別與受理版本才可進入執行中。sent_unknown 保留預留並封鎖重派，有查詢能力則對帳，否則轉人工查核。已執行須確認停止及回收才可重派。S6 再接執行事件。
+4. 忙碌可排隊，離線只在節點允許時選合格備援，暫時錯誤有限重試。無合格候選、業務判斷、超深度轉人工。L0 只做自身工作，L1 提案待人核准，L2 依規則委派，L3 可調整相依。子項回到 Airedale，重驗組織及工作區上限、實例容量、節點逾時與重試、項目累計時間與費用。不得擴權、自動合併或正式部署。
+
+[既有操作](sdlc.tsv)保留 U 系列型別與掛載狀態。[新增操作](sdlc-new.tsv)由 Web、API 及受信領件端按權限接入，CLI 與既有 claimMcp 呼叫格式不變。執行 `make generate test-contracts check-generated` 核對[合成正反例](examples.cjs)、路徑、事件及用戶端。S5-QA 仍需實測 D06 改派與兩次領件競爭、單份預留及拆分限制，D07 冷熱目錄、突發併發、撤權和單端故障。分列選擇、授權、外部確認及排隊時間，記錄查詢與探索次數、吞吐量、p95、p99、拒絕數、控制用模型呼叫數（必須為零）。正式服務及實站待驗。
+
 ## S4-01 人工決策與停止查核
 
 依[需求 Q36～43、Q53～55、Q77](../../docs/requirements/ai-sdlc.md)、[V12、V14、V15](../../docs/requirements/ai-sdlc-visual.md)及[D04、D05](../../docs/tracking/tasks/ai-sdlc.md)。基準 1c4029e。本波沒有移除操作或必填化既有回應欄位。新增兩項已在本機掛載，路徑相對於 `/api/v1/workspaces/{workspaceId}`。
@@ -114,9 +144,9 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 後續波次在 [新增操作表](sdlc-new.tsv) 追加 operationId、方法、使用端、定義波次及案例，並同步 OpenAPI 和正反例。驗證器依表核對新增操作與事件，保留 S1、S2 的路徑、權限和讀取版本檢查。掛載後再改 x-status 及下表。
 
-## S4-02 本機掛載狀態
+## S5-01 本機掛載狀態
 
-183 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 171 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+192 個 HTTP 操作中，9 項 S5 新增操作為 `planned`，其餘 183 項標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 171 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |

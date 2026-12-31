@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 686a6208083bd5c5394d4c7fe85679166c4c903bc1f366f1296c91fbaacdd9f8
+// SHA-256: d274f0434ef8760b72caaae92924b6d7aa9bdee717cd28b98f462e7dd496a64f
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -2528,6 +2528,127 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/agent-resources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 讀取角色、綁定、實例及流程階段缺口 */
+        get: operations["readAgentResources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-resources/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 逐項驗權並預覽變更，不授予執行權 */
+        post: operations["previewAgentChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-resources/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 核對同一人、內容、範圍及版本後套用預覽 */
+        post: operations["applyAgentChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/skills": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出授權技能各版、審查與使用情形 */
+        get: operations["listSkills"];
+        put?: never;
+        /** 建立不可變且待審的技能版本 */
+        post: operations["createSkillVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/agent-resources/trials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 以合成範例檢驗階段綁定，禁止正式工具與外送 */
+        post: operations["trialAgentBinding"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/work-items/{id}/claim": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 重驗原單、造訪與可見實例後讀取合成領件狀態 */
+        get: operations["readAgentClaim"];
+        put?: never;
+        /** 合成待辦唯一認領，原子建立嘗試與容量預留，競爭失敗回 409 */
+        post: operations["claimWorkItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/work-items/{id}/claim/acceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 只接受原嘗試的可信合成受理回報，結果不明保留預留並封鎖重派 */
+        post: operations["confirmAgentAcceptance"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     ticketStatus: {
@@ -3240,7 +3361,368 @@ export interface components {
             decision: components["schemas"]["DecisionRef"];
             /** @enum {unknown} */
             vote: "approve" | "reject" | "return" | "request_evidence";
+        } | {
+            /** @enum {string} */
+            kind: "agent.previewed" | "agent.changed";
+            previewId: components["schemas"]["SdlcId"];
+        } | {
+            /** @enum {string} */
+            kind: "skill.submitted";
+            skillVersionId: components["schemas"]["SdlcId"];
+        } | {
+            /** @enum {string} */
+            kind: "agent.trialed";
+            instanceId: components["schemas"]["SdlcId"];
+            nodeId: components["schemas"]["WorkflowNodeId"];
+        } | {
+            /** @enum {string} */
+            kind: "agent.claim_decided";
+            context: components["schemas"]["DispatchContext"];
+            decision: components["schemas"]["ClaimDecision"];
+        } | {
+            /** @enum {string} */
+            kind: "agent.acceptance_recorded";
+            context: components["schemas"]["DispatchContext"];
+            attemptId: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            state: "accepted" | "sent_unknown";
         });
+        /** @description 連同工作區及相同刷新範圍去重。啟用及定期探索，心跳與通知僅更新可用性，派工只刷新必要的過期候選。 */
+        AgentCatalogKey: {
+            connectionId: components["schemas"]["SdlcId"];
+            bindingVersion: components["schemas"]["SdlcRevision"];
+        };
+        /** @description 合成轉接器只使用明示能力。查詢、取消與訂閱互不推定，取消不代表停止。無查詢能力且受理不明轉人工查核。 */
+        AdapterCapabilities: {
+            /** @enum {unknown} */
+            channel: "corgi" | "a2a_1.0" | "mcp" | "bridge";
+            /** @enum {unknown} */
+            handshake: "push" | "pull";
+            dynamicSkills: boolean;
+            query: boolean;
+            cancel: boolean;
+            subscribe: boolean;
+            heartbeat: boolean;
+        };
+        /** @description 個別端點獨立逾時與退避，目錄命中仍重驗權限。 */
+        AgentDiscovery: {
+            key: components["schemas"]["AgentCatalogKey"];
+            adapter: components["schemas"]["AdapterCapabilities"];
+            /** @enum {unknown} */
+            state: "never" | "syncing" | "ready" | "stale" | "failed" | "timeout";
+            /** Format: date-time */
+            lastSuccessAt?: string;
+            /** Format: date-time */
+            validUntil?: string;
+        };
+        DispatchRole: {
+            key: components["schemas"]["WorkflowNodeId"];
+            name: string;
+            capabilities: string[];
+            tools: string[];
+        };
+        /** @description 個人所有人取自登入身分，工作區核准後仍逐次驗雙方權限。組織共用須另有授權。 */
+        DispatchDefinition: {
+            definitionId: components["schemas"]["SdlcId"];
+            name: string;
+            roles: components["schemas"]["WorkflowNodeId"][];
+            /** @enum {unknown} */
+            scope: "organization" | "workspace" | "personal";
+            ownerId?: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            approval: "pending" | "approved" | "rejected" | "revoked";
+        };
+        DispatchInstance: {
+            instanceId: components["schemas"]["SdlcId"];
+            definitionId: components["schemas"]["SdlcId"];
+            key: components["schemas"]["AgentCatalogKey"];
+            /** @enum {unknown} */
+            status: "online" | "offline" | "unknown" | "revoked";
+            capacity: components["schemas"]["SdlcRevision"];
+            reserved: number;
+            installedSkillVersionIds: components["schemas"]["SdlcIds"];
+            capabilities: string[];
+            tools: string[];
+            priority: number;
+        };
+        /** @description 組織上限唯讀。先驗權限、資料層級、外送、能力、技能與容量，再依策略排序。預設依延續性、優先序與負載。 */
+        DispatchPolicy: {
+            /** @enum {unknown} */
+            strategy: "default" | "priority" | "load" | "capability" | "cost" | "continuity";
+            organizationConcurrency: components["schemas"]["SdlcRevision"];
+            organizationCostMicros: number;
+            workspaceConcurrency: components["schemas"]["SdlcRevision"];
+            workspaceTokens: number;
+            workspaceCostMicros: number;
+            itemSeconds: components["schemas"]["SdlcRevision"];
+            itemCostMicros: number;
+        };
+        WorkspaceDispatchPolicy: {
+            /** @enum {unknown} */
+            strategy: "default" | "priority" | "load" | "capability" | "cost" | "continuity";
+            workspaceConcurrency: components["schemas"]["SdlcRevision"];
+            workspaceTokens: number;
+            workspaceCostMicros: number;
+            itemSeconds: components["schemas"]["SdlcRevision"];
+            itemCostMicros: number;
+        };
+        /** @description 對應同一流程草稿 AI 節點。正式快照不可變。自動轉派預設關閉。L0 禁拆分，L1 僅提案，L2 依規則委派，L3 可調整相依。所有子項回到 Airedale，超深度交人工。 */
+        StageDispatch: {
+            nodeId: components["schemas"]["WorkflowNodeId"];
+            roles: components["schemas"]["WorkflowNodeId"][];
+            skillVersionIds: components["schemas"]["SdlcIds"];
+            definitionId?: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            mode: "push" | "pull" | "manual" | "hybrid";
+            autoReassign: boolean;
+            timeoutSeconds: components["schemas"]["SdlcRevision"];
+            maxRetries: number;
+            /** @enum {unknown} */
+            delegation: "L0" | "L1" | "L2" | "L3";
+            maxDepth: number;
+        };
+        /** @description 指定階段的篩選快照，不能代替認領。只能動態載入已核准啟用的指定版本，否則須預裝相同版本。 */
+        StageEligibility: {
+            nodeId: components["schemas"]["WorkflowNodeId"];
+            instanceId: components["schemas"]["SdlcId"];
+            eligible: boolean;
+            reasons: components["schemas"]["DispatchBlocker"][];
+            missingSkillVersionIds: components["schemas"]["SdlcIds"];
+        } & unknown;
+        /** @description ETag 涵蓋同一工作區草稿、目錄、審查與政策版本。工程師僅見獲准的個人資源。 */
+        AgentResources: {
+            /** @constant */
+            synthetic: true;
+            draftRevision: components["schemas"]["SdlcRevision"];
+            roles: components["schemas"]["DispatchRole"][];
+            definitions: components["schemas"]["DispatchDefinition"][];
+            instances: components["schemas"]["DispatchInstance"][];
+            catalogs: components["schemas"]["AgentDiscovery"][];
+            stages: components["schemas"]["StageDispatch"][];
+            eligibility: components["schemas"]["StageEligibility"][];
+            policy: components["schemas"]["DispatchPolicy"];
+        };
+        AgentImpact: {
+            previewId: components["schemas"]["SdlcId"];
+            /** Format: date-time */
+            expiresAt: string;
+            affectedNodes: components["schemas"]["WorkflowNodeId"][];
+            candidates: components["schemas"]["StageEligibility"][];
+            affectedWorkItemIds: components["schemas"]["SdlcIds"];
+            lostCapabilities: string[];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        /** @description 限原預覽者。逐項重驗變更內容、草稿與受影響資源，過期拒絕，不自動改寫在途工作。 */
+        ConfirmAgentChange: {
+            previewId: components["schemas"]["SdlcId"];
+            /** @constant */
+            confirmed: true;
+        };
+        AppliedAgentChange: {
+            previewId: components["schemas"]["SdlcId"];
+            resourceId: components["schemas"]["SdlcId"];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        /** @description instructions 為 SKILL.md，參考文件與腳本只收受控參照，不執行。每次編輯產生新版本並重新審查。 */
+        SkillDraft: {
+            skillKey: components["schemas"]["WorkflowNodeId"];
+            name: string;
+            purpose: string;
+            version: string;
+            /** @enum {unknown} */
+            source: "workspace" | "organization" | "external";
+            sourceRef: string;
+            instructions: string;
+            references: string[];
+            scripts: string[];
+            tools: string[];
+            capabilities: string[];
+            roles: components["schemas"]["WorkflowNodeId"][];
+            stages: components["schemas"]["WorkflowNodeId"][];
+            expectedInput: string;
+            expectedOutput: string;
+            previousVersionId?: components["schemas"]["SdlcId"];
+        };
+        /** @description skillVersionId 與 S3 workflow_resource_versions 同一 UUIDv7，kind=skill。核准啟用才 active，撤銷立即 revoked，不允許原版復活。 */
+        SkillVersion: {
+            skillVersionId: components["schemas"]["SdlcId"];
+            draft: components["schemas"]["SkillDraft"];
+            /** @enum {unknown} */
+            review: "pending" | "approved" | "rejected" | "revoked";
+            enabled: boolean;
+            reviewEvidenceId?: components["schemas"]["SdlcId"];
+            compatibleInstanceIds: components["schemas"]["SdlcIds"];
+            usedByDefinitionIds: components["schemas"]["SdlcIds"];
+            workflowVersionIds: components["schemas"]["SdlcIds"];
+        };
+        SkillCatalog: {
+            items: components["schemas"]["SkillVersion"][];
+        };
+        CreatedSkillVersion: {
+            skill: components["schemas"]["SkillVersion"];
+            receipt: components["schemas"]["SdlcReceipt"];
+        } & {
+            skill: {
+                /** @constant */
+                review?: "pending";
+                /** @constant */
+                enabled?: false;
+                reviewEvidenceId?: never;
+            };
+        };
+        BindingTrial: {
+            /** @constant */
+            synthetic: true;
+            nodeId: components["schemas"]["WorkflowNodeId"];
+            instanceId: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            sampleId: "synthetic_basic" | "synthetic_deep";
+        };
+        AgentTrialReport: {
+            /** @constant */
+            synthetic: true;
+            eligibility: components["schemas"]["StageEligibility"];
+            /** @constant */
+            controlModelCalls: 0;
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        /** @enum {unknown} */
+        DispatchBlocker: "unauthorized" | "unapproved" | "offline" | "stale" | "timeout" | "role" | "missing_skill" | "revoked_skill" | "capability" | "tool" | "data_level" | "egress" | "capacity" | "budget" | "depth" | "business" | "reconciliation";
+        /** @description 個人登記只允許工程師本人且初始待審。其餘限真人工作區管理員。角色與階段共用流程草稿，組織上限不得變更。審查證據由服務端查驗來源與安全檢查。 */
+        AgentChange: {
+            /** @constant */
+            action: "bind_agent";
+            definitionId: components["schemas"]["SdlcId"];
+            key: components["schemas"]["AgentCatalogKey"];
+            capacity: components["schemas"]["SdlcRevision"];
+            priority: number;
+        } | {
+            /** @constant */
+            action: "register_personal";
+            name: string;
+            roles: components["schemas"]["WorkflowNodeId"][];
+            key: components["schemas"]["AgentCatalogKey"];
+        } | {
+            /** @enum {unknown} */
+            action: "approve_agent" | "reject_agent" | "revoke_agent";
+            definitionId: components["schemas"]["SdlcId"];
+            reason: string;
+        } | {
+            /** @constant */
+            action: "save_role";
+            role: components["schemas"]["DispatchRole"];
+        } | {
+            /** @constant */
+            action: "bind_stage";
+            stage: components["schemas"]["StageDispatch"];
+            draftRevision: components["schemas"]["SdlcRevision"];
+        } | {
+            /** @constant */
+            action: "set_policy";
+            policy: components["schemas"]["WorkspaceDispatchPolicy"];
+        } | {
+            /** @enum {unknown} */
+            action: "approve_skill" | "reject_skill";
+            skillVersionId: components["schemas"]["SdlcId"];
+            reviewEvidenceId: components["schemas"]["SdlcId"];
+            reason: string;
+        } | {
+            /** @enum {unknown} */
+            action: "enable_skill" | "revoke_skill";
+            skillVersionId: components["schemas"]["SdlcId"];
+            reason: string;
+        };
+        /** @description 必須比對原單版本、當前項目及造訪，拒絕接手、失權、結案或過期輸入。 */
+        DispatchContext: {
+            ticket: components["schemas"]["TicketWorkflow"];
+            current: components["schemas"]["WorkItemVersion"];
+        };
+        /** @description 混合節點允許多種來源競爭，實際一次只有一種。Push 限調度端，Pull 限該實例，指定限有權工程師。能力、技能、容量、費用和拆分深度由服務端重算。 */
+        ClaimWorkItem: {
+            /** @constant */
+            synthetic: true;
+            expected: components["schemas"]["DispatchContext"];
+            /** @enum {unknown} */
+            mode: "push" | "pull" | "manual";
+            instanceId: components["schemas"]["SdlcId"];
+            key: components["schemas"]["AgentCatalogKey"];
+        };
+        /** @description 同一工作項目僅一份有效執行權，與容量、額度、版本、稽核及待送事件同交易。送前重驗，不持鎖等待網路。 */
+        ClaimReservation: {
+            runId: components["schemas"]["SdlcId"];
+            attemptId: components["schemas"]["SdlcId"];
+            reservationId: components["schemas"]["SdlcId"];
+            instanceId: components["schemas"]["SdlcId"];
+            key: components["schemas"]["AgentCatalogKey"];
+            skillVersionIds: components["schemas"]["SdlcIds"];
+        };
+        /** @description 僅明確未送可釋放預留。忙碌排隊，無合格者、業務判斷或超限轉人工。 */
+        ClaimDecision: {
+            /** @enum {unknown} */
+            state: "reserved" | "queued" | "manual";
+            reservation?: components["schemas"]["ClaimReservation"];
+            reason?: components["schemas"]["DispatchBlocker"];
+        } & ({
+            /** @constant */
+            state: "reserved";
+            reservation: components["schemas"]["ClaimReservation"];
+            reason?: never;
+        } | {
+            /** @constant */
+            state: "queued";
+            /** @enum {unknown} */
+            reason: "capacity" | "timeout";
+            reservation?: never;
+        } | {
+            /** @constant */
+            state: "manual";
+            reason: components["schemas"]["DispatchBlocker"];
+            reservation?: never;
+        });
+        ClaimOutcome: {
+            decision: components["schemas"]["ClaimDecision"];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        /** @description 同一嘗試由 Push 回執或受信 Pull 確認。受理版本及外部工作識別僅於查證受理時提供。 */
+        AdapterAcceptance: {
+            attemptId: components["schemas"]["SdlcId"];
+            instanceId: components["schemas"]["SdlcId"];
+            reservationId: components["schemas"]["SdlcId"];
+            key: components["schemas"]["AgentCatalogKey"];
+            /** @enum {unknown} */
+            state: "accepted" | "sent_unknown";
+            externalWorkId?: string;
+            acceptanceVersion?: components["schemas"]["SdlcRevision"];
+        } & ({
+            /** @constant */
+            state: "accepted";
+            externalWorkId: string;
+            acceptanceVersion: components["schemas"]["SdlcRevision"];
+        } | {
+            /** @constant */
+            state: "sent_unknown";
+            externalWorkId?: never;
+            acceptanceVersion?: never;
+        });
+        ConfirmAcceptance: {
+            /** @constant */
+            synthetic: true;
+            expected: components["schemas"]["DispatchContext"];
+            acceptance: components["schemas"]["AdapterAcceptance"];
+        };
+        AcceptanceOutcome: {
+            acceptance: components["schemas"]["AdapterAcceptance"];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        /** @description ETag 涵蓋造訪、政策、綁定與嘗試。未受理不可視為執行中。結果不明保留原預留，依查詢能力對帳或人工查核。 */
+        ClaimView: {
+            /** @constant */
+            synthetic: true;
+            context: components["schemas"]["DispatchContext"];
+            candidates: components["schemas"]["StageEligibility"][];
+            decision?: components["schemas"]["ClaimDecision"];
+            acceptance?: components["schemas"]["AdapterAcceptance"];
+        };
         LocalLogin: {
             login: string;
             password: string;
@@ -13444,6 +13926,351 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DecisionVoteResult"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readAgentResources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentResources"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    previewAgentChange: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentChange"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentImpact"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    applyAgentChange: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmAgentChange"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AppliedAgentChange"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listSkills: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SkillCatalog"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    createSkillVersion: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkillDraft"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedSkillVersion"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    trialAgentBinding: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BindingTrial"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentTrialReport"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readAgentClaim: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["workItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimView"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    claimWorkItem: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["workItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ClaimWorkItem"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClaimOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    confirmAgentAcceptance: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["workItemId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ConfirmAcceptance"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AcceptanceOutcome"];
                 };
             };
             400: components["responses"]["Error400"];

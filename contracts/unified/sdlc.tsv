@@ -78,17 +78,17 @@ api	POST	/api/v1/organizations/{organizationId}/secrets/{secretId}/rotate	rotate
 api	GET	/api/v1/master-key	readMasterKey	沿用	readMasterKey	web,api	S1	E01,D01	管理權限分離且不得回顯機密
 api	POST	/api/v1/master-key/rotate	rotateMasterKey	沿用	rotateMasterKey	web,api	S1	E01,D01	管理權限分離且不得回顯機密
 api	POST	/api/v1/workspaces/{workspaceId}/templates	createTemplate	沿用	createTemplate	web,api	S3	E01,D03	政策快照不攜帶憑證或授權
-api	POST	/api/v1/workspaces/{workspaceId}/agent-providers	registerAgentProvider	修改	registerAgentProvider	web,cli	S5	E12,D06,D07	分開提供者能力及綁定範圍
-api	POST	/api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/binding	setAgentBinding	修改	setAgentBinding	cli,web,api	S5	E12,D06,D07	分開提供者能力及綁定範圍
-api	POST	/api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/sync	syncAgentCatalog	修改	syncAgentCatalog	cli,web,api	S5	E12,D07	依區、連線及綁定版本隔離刷新與故障
-api	GET	/api/v1/workspaces/{workspaceId}/agent-providers/{providerId}	readAgentProvider	修改	readAgentProvider	cli,web,api	S5	E12,D07	依區、連線及綁定版本隔離刷新與故障
-api	GET	/api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/catalog	listAgentCatalog	修改	listAgentCatalog	cli,web,api	S5	E12,D07	依區、連線及綁定版本隔離刷新與故障
-api	POST	/api/v1/workspaces/{workspaceId}/agent-rules	saveAgentRules	修改	saveAgentRules	cli,web,api	S5	E12,D06	依節點角色、技能版本與容量檢驗候選
-api	GET	/api/v1/workspaces/{workspaceId}/agent-rules	readAgentRules	修改	readAgentRules	cli,web,api	S5	E12,D06	依節點角色、技能版本與容量檢驗候選
-api	POST	/api/v1/workspaces/{workspaceId}/agent-rules/activate	activateAgentRules	修改	activateAgentRules	cli,web,api	S5	E12,D06	依節點角色、技能版本與容量檢驗候選
-api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/agent-selection	listTicketAgents	修改	listTicketAgents	cli,web,api	S5	E12,D06	逐項目及造訪驗權，人工指定共用唯一認領
-api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/agent-selection	selectTicketAgent	修改	selectTicketAgent	cli,web,api	S5	E12,D06	逐項目及造訪驗權，人工指定共用唯一認領
-api	POST	/api/v1/workspaces/{workspaceId}/agent-trials	startAgentTrial	修改	startAgentTrial	cli,web,api	S5	E12,D06	合成試跑檢驗必要技能且禁止正式副作用
+api	POST	/api/v1/workspaces/{workspaceId}/agent-providers	registerAgentProvider	修改	registerAgentProvider	web,cli	S5	E12,D06,D07	分開提供者能力及綁定範圍，readAgentResources 依連線與綁定版本投影
+api	POST	/api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/binding	setAgentBinding	修改	setAgentBinding	cli,web,api	S5	E12,D06,D07	分開提供者能力及綁定範圍，readAgentResources 依連線與綁定版本投影
+api	POST	/api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/sync	syncAgentCatalog	修改	syncAgentCatalog	cli,web,api	S5	E12,D07	依區、連線及綁定版本隔離刷新與故障，readAgentResources 區分目錄與資格
+api	GET	/api/v1/workspaces/{workspaceId}/agent-providers/{providerId}	readAgentProvider	修改	readAgentProvider	cli,web,api	S5	E12,D07	依區、連線及綁定版本隔離刷新與故障，readAgentResources 區分目錄與資格
+api	GET	/api/v1/workspaces/{workspaceId}/agent-providers/{providerId}/catalog	listAgentCatalog	修改	listAgentCatalog	cli,web,api	S5	E12,D07	依區、連線及綁定版本隔離刷新與故障，readAgentResources 區分目錄與資格
+api	POST	/api/v1/workspaces/{workspaceId}/agent-rules	saveAgentRules	修改	saveAgentRules	cli,web,api	S5	E12,D06	依節點角色、技能版本與容量檢驗候選，階段變更走 previewAgentChange 及 applyAgentChange
+api	GET	/api/v1/workspaces/{workspaceId}/agent-rules	readAgentRules	修改	readAgentRules	cli,web,api	S5	E12,D06	依節點角色、技能版本與容量檢驗候選，階段變更走 previewAgentChange 及 applyAgentChange
+api	POST	/api/v1/workspaces/{workspaceId}/agent-rules/activate	activateAgentRules	修改	activateAgentRules	cli,web,api	S5	E12,D06	依節點角色、技能版本與容量檢驗候選，階段變更走 previewAgentChange 及 applyAgentChange
+api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/agent-selection	listTicketAgents	修改	listTicketAgents	cli,web,api	S5	E12,D06	逐項目及造訪驗權，人工指定與 claimWorkItem 共用唯一認領
+api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/agent-selection	selectTicketAgent	修改	selectTicketAgent	cli,web,api	S5	E12,D06	逐項目及造訪驗權，人工指定與 claimWorkItem 共用唯一認領
+api	POST	/api/v1/workspaces/{workspaceId}/agent-trials	startAgentTrial	修改	startAgentTrial	cli,web,api	S5	E12,D06	保留合成樣本，階段技能資格由 trialAgentBinding 驗證，禁止正式副作用
 api	GET	/api/v1/workspaces/{workspaceId}/tasks/{taskId}/events	listAgentEvents	修改	listAgentEvents	cli,web,api	S6	E12,D08	按執行序號區分心跳與進度
 api	GET	/api/v1/workspaces/{workspaceId}/agent-usage	listAgentUsage	修改	listAgentUsage	cli,web,api	S9	E12,D12	逐次執行追溯用量及稽核，缺費用不填零
 api	GET	/api/v1/workspaces/{workspaceId}/agent-audit	listAgentAudit	修改	listAgentAudit	cli,web,api	S9	E12,D12	逐次執行追溯用量及稽核，缺費用不填零
@@ -119,9 +119,9 @@ relay	POST	/api/v1/connections/{connectionId}/deliveries/{deliveryId}/ack	ackDel
 relay	GET	/api/v1/connections/{connectionId}/deliveries/{deliveryId}	readDelivery	沿用	readDelivery	receiver	S2	E10,D02	中繼依租約與事件去重，不取得流程控制權
 relay	POST	/api/v1/connections/{connectionId}/deliveries/{deliveryId}/quarantine	quarantineDelivery	沿用	quarantineDelivery	receiver	S2	E10,D02	中繼依租約與事件去重，不取得流程控制權
 relay	POST	/api/v1/connections/{connectionId}/deliveries/{deliveryId}/replay	replayDelivery	沿用	replayDelivery	receiver	S2	E10,D02	中繼依租約與事件去重，不取得流程控制權
-api	GET	/api/v1/workspaces/{workspaceId}/agents	listAgentRegistry	修改	listAgentRegistry	web,cli	S5	E12,D06	區分角色、定義、實例與個人代理授權
-api	POST	/api/v1/workspaces/{workspaceId}/agents	defineAgent	修改	defineAgent	web,cli	S5	E12,D06	區分角色、定義、實例與個人代理授權
-api	GET	/api/v1/workspaces/{workspaceId}/agents/{id}	readAgentDefinition	修改	readAgentDefinition	web,cli	S5	E12,D06	區分角色、定義、實例與個人代理授權
+api	GET	/api/v1/workspaces/{workspaceId}/agents	listAgentRegistry	修改	listAgentRegistry	web,cli	S5	E12,D06	readAgentResources 區分角色、定義、實例與個人代理授權
+api	POST	/api/v1/workspaces/{workspaceId}/agents	defineAgent	修改	defineAgent	web,cli	S5	E12,D06	readAgentResources 區分角色、定義、實例與個人代理授權
+api	GET	/api/v1/workspaces/{workspaceId}/agents/{id}	readAgentDefinition	修改	readAgentDefinition	web,cli	S5	E12,D06	readAgentResources 區分角色、定義、實例與個人代理授權
 api	POST	/api/v1/workspaces/{workspaceId}/agents/{id}/pairings	issueAgentPairing	沿用	issueAgentPairing	web,cli	S5	E12,D06	一次性配對不授予任務執行權
 api	POST	/api/v1/agent-pairings/exchange	exchangeAgentPairing	沿用	exchangeAgentPairing	web,cli	S5	E12,D06	一次性配對不授予任務執行權
 api	GET	/api/v1/workspaces/{workspaceId}/agent-instances/{id}	readAgentInstance	修改	readAgentInstance	web,cli	S5	E12,D06,D07	重驗實例資格與容量，撤銷阻擋新領件
@@ -162,7 +162,7 @@ api	PUT	/api/v1/workspaces/{workspaceId}/retention/organization-policy	setOrgani
 api	PUT	/api/v1/workspaces/{workspaceId}/retention/hold	holdResource	修改	holdResource	admin	S9	E12,D13	保留原單相依證據，清理前重驗保留範圍
 api	POST	/api/v1/workspaces/{workspaceId}/retention/preview	previewCleanup	修改	previewCleanup	admin	S9	E12,D13	保留原單相依證據，清理前重驗保留範圍
 api	POST	/api/v1/workspaces/{workspaceId}/retention/execute	executeCleanup	修改	executeCleanup	admin	S9	E12,D13	保留原單相依證據，清理前重驗保留範圍
-api	POST	/api/v1/agents/claims	claimMcp	修改	claimMcp	agent-mcp,bridge	S5	E01,E06,E12,D06,D08	領件綁造訪及唯一嘗試，續租不重設進度
+api	POST	/api/v1/agents/claims	claimMcp	修改	claimMcp	agent-mcp,bridge	S5	E01,E06,E12,D06,D08	保留工具參數，合成領件與 claimWorkItem 共用唯一嘗試，confirmAgentAcceptance 驗受理，續租不重設進度
 api	POST	/api/v1/agents/cleanup	reportCleanup	修改	reportCleanup	bridge	S6	E06,E12,D08,D09	回收須對應原嘗試，不單憑清理宣告停止
 maintenance	GET	/ops/v1/routes/{routeId}/retention	readRetentionForReceiver	沿用	readRetentionForReceiver	receiver-admin	S9	E12,D13	維運專用入口驗權，與中繼及主庫隔離
 maintenance	PUT	/ops/v1/routes/{routeId}/retention/policy	setRetentionForReceiver	沿用	setRetentionForReceiver	receiver-admin	S9	E12,D13	維運專用入口驗權，與中繼及主庫隔離

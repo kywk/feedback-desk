@@ -32,7 +32,14 @@ export function draftBlocked(t: Ticket, draft: Draft) {
     || t.tasks.some(task => task.state === 'stopping' || task.state === 'reconciling')
 }
 
-export function permitted(t: Ticket, team: boolean, cmd: Write) {
+export function permitted(t: Ticket | Schema['PublicTicket'], team: boolean, cmd: Write) {
+  if ('publicProgress' in t) {
+    const progress = t.publicProgress
+    if (team || progress.stage === 'closed') return false
+    if (cmd.kind === 'edit' || cmd.kind === 'withdraw') return progress.allowedActions.includes('reply')
+      && cmd.message.visibility === 'public' && cmd.message.authorKind === 'reporter'
+    return (cmd.kind === 'reply' || cmd.kind === 'supplement') && progress.allowedActions.includes(cmd.kind)
+  }
   if (t.sourceKind !== 'builtin') {
     return (t.sourceKind === 'jira' || t.sourceKind === 'gitlab') && cmd.kind === 'reply'
       && !!t.source && !!t.sourceRevision && t.source.sourceRevision === t.sourceRevision
@@ -43,6 +50,7 @@ export function permitted(t: Ticket, team: boolean, cmd: Write) {
   if (cmd.kind === 'reopen') return team && t.sourceState === 'closed' && allowed('reopen')
   if (!['open', 'reopened'].includes(t.sourceState) || t.progress === 'completed') return false
   switch (cmd.kind) {
+    case 'request_confirmation': return team && !t.workflowVersionId && allowed(cmd.kind)
     case 'pause': return team && allowed(cmd.kind) && t.control === 'active'
     case 'guide':
     case 'return_ai':
@@ -106,19 +114,19 @@ function operation(cmd: Write, input: Input): [string, Options] {
 }
 
 // A lost response may follow a committed write. Only replay this exact snapshot.
-export function prepare(request: WorkspaceRequest, ticket: Ticket, team: boolean, match: string,
+export function prepare(request: WorkspaceRequest, ticket: Ticket | Schema['PublicTicket'], team: boolean, match: string,
   cmd: Write, input: Input, signal: AbortSignal) {
-  if (ticket.sourceKind !== 'builtin' || !permitted(ticket, team, cmd)) throw new ApiError(403)
+  if (('sourceKind' in ticket && ticket.sourceKind !== 'builtin') || !permitted(ticket, team, cmd)) throw new ApiError(403)
   if (!/^"[^"\s]+"$/.test(match)) throw new ApiError(428)
   const [suffix, options] = operation(cmd, input)
   const path = '/tickets/' + id(ticket.ticketId) + suffix
   const key = crypto.randomUUID()
-  const { inputRevision, sourceRevision, controlVersion, round } = ticket
+  const revision = () => 'publicProgress' in ticket ? ticket.updatedAt :
+    JSON.stringify([ticket.inputRevision, ticket.sourceRevision, ticket.controlVersion, ticket.round])
+  const before = revision()
   function checkCurrent() {
     signal.throwIfAborted()
-    if (ticket.inputRevision !== inputRevision || ticket.sourceRevision !== sourceRevision
-      || ticket.controlVersion !== controlVersion || ticket.round !== round
-      || !permitted(ticket, team, cmd)) throw new ApiError(409)
+    if (revision() !== before || !permitted(ticket, team, cmd)) throw new ApiError(409)
   }
   return async () => {
     checkCurrent()

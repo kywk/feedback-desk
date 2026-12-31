@@ -16,7 +16,7 @@ const labels = {
 }
 const controls = ['claim', 'assign', 'takeover', 'handoff', 'request_confirmation', 'close', 'reopen', 'share'] as const
 const impacts = {
-  takeover: '接手後維持自動化暫停。在途任務須等候停止確認。',
+  takeover: '接手整單後維持自動化暫停。在途任務須等候停止確認。',
   close: '結案後將停止派工，無法繼續留言或補件。',
   reopen: '重開案件不會自動交回 AI。',
   assign: '指派負責人不會解除暫停。',
@@ -32,7 +32,7 @@ const impacts = {
 
 export const Thread = defineComponent({
   props: {
-    ticket: { type: Object as PropType<Schema['TicketDetail']>, required: true },
+    ticket: { type: Object as PropType<Schema['TicketDetail'] | Schema['PublicTicket']>, required: true },
     messages: { type: Array as PropType<Schema['ReportingMessage'][]>, required: true },
     request: { type: Function as PropType<WorkspaceRequest>, required: true },
     signal: { type: Object as PropType<AbortSignal>, required: true },
@@ -47,9 +47,10 @@ export const Thread = defineComponent({
     const local = new AbortController()
     const signal = AbortSignal.any([local.signal, p.signal])
     const ticket = p.ticket
-    const team = p.team
+    const projected = 'publicProgress' in ticket
+    const team = !projected && p.team
     const match = p.etag
-    const external = ticket.sourceKind !== 'builtin'
+    const external = !projected && ticket.sourceKind !== 'builtin'
     const operation = ref(external ? p.comments?.get(ticket.ticketId) : undefined)
     const reconciling = ref(false)
     const status = ref('')
@@ -174,7 +175,7 @@ export const Thread = defineComponent({
         body.value = cmd.draft.body
         retained.value = [...cmd.draft.attachmentIds]
       }
-      checked.value = cmd.kind === 'request_confirmation' && !!ticket.preventAutoClose
+      checked.value = cmd.kind === 'request_confirmation' && !projected && !!ticket.preventAutoClose
     }
     function cancel() {
       if (busy.value) return
@@ -213,7 +214,7 @@ export const Thread = defineComponent({
         local.abort()
         emit('reload', state === 'stopping' ? '已受理，AI 停止中。' : state === 'reconciling' ? '已受理，等待對帳。' : '已送出。')
       } catch (e) {
-        if (external && !signal.aborted && (!(e instanceof ApiError) || e.status >= 500)) {
+        if ((external || projected || ticket.workflowVersionId) && !signal.aborted && (!(e instanceof ApiError) || e.status >= 500)) {
           local.abort()
           emit('reload', '無法確認留言結果，請先核對原單，勿重送。')
         } else failed(e)
@@ -246,7 +247,7 @@ export const Thread = defineComponent({
             kind === 'publish' && h('strong', '　發布後 · ' + origins[draft.origin === 'ai_generated' ? 'ai_confirmed' : draft.origin]),
             kind === 'draft' && draft.origin === 'ai_generated' && '。修改文字或加入附件後將標示為「AI 輔助編輯」，儲存後仍須確認發布。',
           ]),
-          ['close', 'takeover', 'reopen'].includes(kind) && h('p',
+          !projected && ['close', 'takeover', 'reopen'].includes(kind) && h('p',
             ticket.summary + ' · 第 ' + ticket.round + ' 輪 · ' + ticket.nextStep),
           h('fieldset', { class: 'stack', disabled: busy.value || !!retry.value }, [
             cmd.kind === 'withdraw' && [h('small', audience), h('p', cmd.message.body)],
@@ -276,7 +277,7 @@ export const Thread = defineComponent({
       const visible = p.messages.filter(m => m.visibility === visibility)
       const items = [...new Map(visible.map(m => [m.commentId, m])).values()]
       const internal = visibility === 'internal'
-      const waiting = !internal && ticket.progress === 'waiting_input' && can({ kind: 'supplement' })
+      const waiting = !internal && (projected ? ticket.publicProgress.stage : ticket.progress) === 'waiting_input' && can({ kind: 'supplement' })
       return h('section', { class: ['ds-panel stack thread-section', { private: internal }] }, [
         h('h2', internal ? [icon('lock'), '內部討論'] : '公開對話'),
         ...items.map(m => h('article', { class: 'stack', key: m.commentId }, [
@@ -325,7 +326,8 @@ export const Thread = defineComponent({
         ])),
       ]),
       team && controls.some(kind => can({ kind })) && h('section', { class: 'ds-panel stack thread-section' }, [
-        h('h2', '人工處理'), h('div', { class: 'row' }, controls.map(kind => action({ kind }))),
+        h('h2', '人工處理'), h('div', { class: 'row' }, controls.map(kind =>
+          action({ kind }, kind === 'takeover' && ticket.workflowVersionId ? '接手整單' : labels[kind]))),
       ]),
       command.value && editor(command.value),
     ]

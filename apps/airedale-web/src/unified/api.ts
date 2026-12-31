@@ -180,20 +180,32 @@ export function reportSender(signal: AbortSignal, space: string,
 export function ticketRequest(signal: AbortSignal, space: string, ticketId: string, token: string): WorkspaceRequest {
   const root = '/workspaces/' + id(space)
   const ticket = '/tickets/' + id(ticketId)
-  return (path, options) => {
+  // A limited credential may look up only an operation just issued for this ticket.
+  const operations = new Set<string>()
+  return <T>(path: string, options?: Options) => {
+    if (operations.has(path) && (!options?.method || options.method === 'GET'))
+      return request<T>(signal, root + path, { ...options, token })
     const target = new URL('/api/v1' + root + path, 'https://scope.invalid')
     const scoped = target.pathname.slice(('/api/v1' + root).length)
     if (!token || !target.pathname.startsWith('/api/v1' + root + '/') ||
         !(scoped === ticket || scoped.startsWith(ticket + '/') ||
           scoped === '/attachments' || scoped.startsWith('/attachments/'))) throw new ApiError(403)
-    return request(signal, root + path, { ...options, token })
+    return request<T>(signal, root + path, { ...options, token }).then(result => {
+      signal.throwIfAborted()
+      const receipt = result.data
+      if (scoped === ticket + '/acceptance' && options?.method === 'POST' && receipt && typeof receipt === 'object'
+        && 'ticketId' in receipt && receipt.ticketId === ticketId && 'operationId' in receipt
+        && typeof receipt.operationId === 'string' && uuid.test(receipt.operationId))
+        operations.add('/operations/' + receipt.operationId)
+      return result
+    })
   }
 }
 
 export async function publicDetail(send: WorkspaceRequest, ticketId: string) {
   const path = '/tickets/' + id(ticketId)
-  const { data: ticket, etag } = await send<Schema['TicketDetail']>(path)
-  if (ticket.ticketId !== ticketId || ticket.sourceKind !== 'builtin' || ticket.sourceState === 'deleted')
+  const { data: ticket, etag } = await send<Schema['PublicTicket']>(path)
+  if (ticket.ticketId !== ticketId || !ticket.publicProgress || 'sourceKind' in ticket)
     throw new ApiError(403)
   if (!etag) throw new ApiError(428)
   const messages = (await readAll<Schema['ReportingMessage']>(send, path + '/messages', new AbortController().signal))
@@ -201,19 +213,34 @@ export async function publicDetail(send: WorkspaceRequest, ticketId: string) {
   return { ticket, etag, messages }
 }
 
-export function acceptanceSender(send: WorkspaceRequest, ticket: Schema['TicketDetail'], etag: string, signal: AbortSignal) {
+export function acceptanceSender(send: WorkspaceRequest, ticket: Schema['TicketDetail'] | Schema['PublicTicket'], etag: string, signal: AbortSignal) {
   let pending: { payload: string; key: string } | undefined
   let stale = false
   return async (body: Schema['AcceptanceInput']) => {
-    if (stale || !etag) throw new ApiError(412)
-    if (ticket.sourceKind !== 'builtin' || !ticket.allowedActions.includes(body.outcome)) throw new ApiError(403)
+    signal.throwIfAborted()
+    if (stale || !/^"[^"\s]+"$/.test(etag)) throw new ApiError(412)
+    const progress = 'publicProgress' in ticket ? ticket.publicProgress : undefined
+    const actions = 'publicProgress' in ticket ? ticket.publicProgress.allowedActions : ticket.allowedActions
+    if (!actions.includes(body.outcome)) throw new ApiError(403)
+    if (body.publicResultIds && (body.outcome !== 'unresolved' || !body.comment?.trim() || !body.publicResultIds.length ||
+        new Set(body.publicResultIds).size !== body.publicResultIds.length ||
+        body.publicResultIds.some(key => !progress?.results.some(r => r.publicId === key)))) throw new ApiError(400)
     const payload = JSON.stringify(body)
     if (pending?.payload !== payload) pending = { payload, key: crypto.randomUUID() }
     try {
       const { data } = await send<Schema['ActionReceipt']>('/tickets/' + id(ticket.ticketId) + '/acceptance',
         { method: 'POST', expected: 202, match: etag, key: pending.key, body, signal })
+      signal.throwIfAborted()
       if (data.ticketId !== ticket.ticketId) throw new ApiError(403)
       stale = true
+      if (data.state === 'reconciling') {
+        const { data: op } = await send<Schema['OperationReceipt']>('/operations/' + id(data.operationId), { signal })
+        signal.throwIfAborted()
+        if (op.ticketId !== ticket.ticketId || op.operationId !== data.operationId || op.action !== 'acceptTicket')
+          throw new ApiError(403)
+        if (op.state === 'failed') throw new ApiError(409)
+        if (op.state === 'recorded') return 'recorded'
+      }
       return data.state
     } catch (e) {
       if (e instanceof ApiError && [401, 403, 404, 409, 412, 428].includes(e.status)) stale = true

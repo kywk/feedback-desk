@@ -1,6 +1,6 @@
 import { h, type VNodeChild } from 'vue'
 import { badge, ticketState, time } from './controls.ts'
-import { column, type Row } from './desk-data.ts'
+import { column, type Row, type DeskRow } from './desk-data.ts'
 import { iconButton, viewSwitch } from './layout.ts'
 
 export const sources = { builtin: '內建', jira: 'Jira', gitlab: 'GitLab' }
@@ -61,7 +61,7 @@ export function ticketCard(t: Row, { open, disabled, note, extra, attrs, control
     ]),
   ])
 }
-export function ticketBoard<T extends Row>(rows: T[], card: (row: T) => VNodeChild, lane?: (index: number) => Record<string, unknown> | undefined) {
+export function ticketBoard<T extends DeskRow>(rows: T[], card: (row: T) => VNodeChild, lane?: (index: number) => Record<string, unknown> | undefined) {
   return h('div', { class: 'ds-board' }, columns.map((label, i) => {
     const items = rows.filter(row => column(row) === i)
     return h('section', { class: 'ds-lane', 'data-ink': inks[i], 'aria-label': label, ...lane?.(i) }, [
@@ -71,4 +71,17 @@ export function ticketBoard<T extends Row>(rows: T[], card: (row: T) => VNodeChi
       items.length ? h('ul', { class: 'ds-cards' }, items.map(card)) : h('p', { class: 'ds-empty' }, '沒有案件'),
     ])
   }))
+}
+
+export const publicStages = { received: '已受理', processing: '處理中', waiting_input: '待補件',
+  waiting_confirmation: '待驗收', accepted: '驗收通過', closed: '來源已結案' }
+
+export function publicRow(t: Exclude<DeskRow, Row>, card: boolean, options: Options) {
+  const stage = publicStages[t.publicProgress.stage]
+  const label = t.publicProgress.approvedSummary?.text || stage
+  return h(card ? 'li' : 'article', { class: card ? 'ds-card' : 'ticket', key: t.ticketId }, [
+    h('button', { type: 'button', class: card ? 'ds-card-title' : 'ticket-link', 'data-ticket': t.ticketId,
+      disabled: options.disabled, onClick: (e: MouseEvent) => options.open(from(e)) }, t.displayKey + ' · ' + label),
+    h('span', stage), h('span', '公開進度'), h('time', { datetime: t.updatedAt }, time(t.updatedAt)),
+  ])
 }

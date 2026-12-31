@@ -46,11 +46,9 @@ export function publicRoute(hash: string) {
 export function permitted(roles: Schema['Workspace']['roles'], platformAdmin: boolean, orgAdmin = false) {
   const allowed = new Set<Page>(['home', 'profile'])
   const add = (...keys: Page[]) => keys.forEach(key => allowed.add(key))
-  // readBoard and readWorkItem are member-filtered. Only the server grants access to individual cards.
-  if (roles.some(role => ['reporter', 'developer', 'reviewer', 'viewer', 'workspace_admin'].includes(role))) add('board')
   if (roles.includes('reporter') || roles.includes('developer')) add('new', 'reports')
   if (roles.includes('developer') || roles.includes('reviewer') || roles.includes('viewer'))
-    add('tickets', 'knowledge', 'documents', 'metrics')
+    add('board', 'tickets', 'knowledge', 'documents', 'metrics')
   if (roles.includes('developer')) add('todo', 'handoffs', 'tasks', 'cases')
   if (roles.includes('reviewer')) add('reviews')
   if (roles.includes('workspace_admin')) add('settings', 'sources', 'runs', 'workflow')

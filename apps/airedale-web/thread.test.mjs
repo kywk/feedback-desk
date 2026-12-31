@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
-import { createRenderer, h, nextTick } from 'vue'
+import { nextTick } from 'vue'
+import { mount } from './test-renderer.mjs'
 import { ApiError } from './src/unified/api.ts'
 import { permitted, prepare, privateRows } from './src/unified/thread-data.ts'
 
@@ -87,32 +88,6 @@ test('私人資料依游標分頁，循環與中途撤權不交付部分內容',
   const c = new AbortController()
   await assert.rejects(privateRows(url => { c.abort(); return read(url) }, ticketId, c.signal, 'drafts'), { name: 'AbortError' })
 })
-
-// Minimal Vue host for lifecycle, focus return and access revocation. Layout is covered by browser QA.
-function mount(t, component, props) {
-  const make = (tag, text = '') => ({ tag, text, children: [], props: {}, showModal() {}, close() {}, focus() {}, addEventListener() {} })
-  const root = make('root')
-  const renderer = createRenderer({
-    createElement: tag => make(tag), createText: text => make('#text', text), createComment: () => make('#comment'),
-    setText(el, text) { el.text = text }, setElementText(el, text) { el.text = text },
-    patchProp(el, k, _, value) { el.props[k] = value },
-    insert(el, parent, before) {
-      el.parentElement = parent
-      parent.children.splice(before ? parent.children.indexOf(before) : parent.children.length, 0, el)
-    },
-    remove(el) { const list = el.parentElement.children; list.splice(list.indexOf(el), 1) },
-    parentNode: el => el.parentElement,
-    nextSibling(el) { const list = el.parentElement.children; return list[list.indexOf(el) + 1] },
-  })
-  const all = el => [el, ...el.children.flatMap(all)]
-  renderer.render(h(component, props), root)
-  t.after(() => renderer.render(null, root))
-  return {
-    text: () => all(root).map(el => el.text).join(''),
-    node: tag => all(root).find(el => el.tag === tag),
-    click: text => all(root).find(el => el.tag === 'button' && (el.text || el.props['aria-label']) === text).props.onClick({ currentTarget: {} }),
-  }
-}
 
 test('限單隱藏內文、不讀草稿，送出遇 403 清空，412 重讀且不重送', async t => {
   globalThis.document = { activeElement: null }

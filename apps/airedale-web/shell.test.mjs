@@ -170,7 +170,7 @@ test('E04 限單查詢拒絕跨單、外部來源及內部對話，離開後拒�
   const controller = new AbortController()
   const read = ticketRequest(controller.signal, space, ticketId, 'single')
   const path = '/tickets/' + ticketId
-  const ticket = { ticketId, sourceKind: 'builtin' }
+  const ticket = { ticketId, publicProgress: { stage: 'processing', questions: [], results: [], allowedActions: [] } }
   const fetch = t.mock.method(globalThis, 'fetch', async (url, opts) => {
     assert.equal(opts.headers.get('Authorization'), 'Bearer single')
     if (url.endsWith(path)) return Response.json(ticket, { headers: { ETag: '"a"' } })
@@ -310,7 +310,7 @@ test('U8 報表、執行紀錄、AI 任務及預設頁逐一核對所有工作�
   for (let mask = 1; mask < 32; mask++) {
     const selected = roles.filter((_, i) => mask & (1 << i))
     const allowed = permitted(selected, false)
-    for (const [page, grant] of [['metrics', 7], ['runs', 16], ['tasks', 1], ['settings', 16], ['system', 0]]) {
+    for (const [page, grant] of [['board', 7], ['metrics', 7], ['runs', 16], ['tasks', 1], ['settings', 16], ['system', 0]]) {
       const visible = Boolean(mask & grant)
       assert.equal(allowed.has(page), visible)
       assert.equal(preferredPage(allowed, page), visible ? page : 'home')
@@ -420,12 +420,13 @@ test('V25 任務導覽、預設頁與直連共用角色限制，卡片識別與�
     const menu = taskMenu(allowed)
     assert.deepEqual(Object.keys(menu), ['', '報案中心', '日常工作', '開發與驗證', '工作區管理', '設定'])
     assert.deepEqual(Object.values(menu).flat().sort(), [...allowed].map(key => pages[key]).sort())
-    assert.ok(menu.日常工作.includes('工作看板'))
+    const team = ['developer', 'reviewer', 'viewer'].includes(role)
+    assert.equal(menu.日常工作.includes('工作看板'), team)
     assert.equal(menu.工作區管理.includes('工作流程'), role === 'workspace_admin')
     assert.equal(!!resolve(root + 'workflow', space, allowed), role === 'workspace_admin')
     assert.equal(preferredPage(allowed, 'workflow'), role === 'workspace_admin' ? 'workflow' : 'home')
     assert.deepEqual(resolve(root + 'board/' + card + '?filter=mine', space, allowed),
-      { page: 'board', workItemId: card, filter: 'mine' })
+      team ? { page: 'board', workItemId: card, filter: 'mine' } : undefined)
     assert.equal(resolve(root + 'board/' + card, org, allowed), undefined)
     for (const path of ['board/bad', 'board/' + card + '/extra', 'board?filter=urgent',
       'board?filter=mine&filter=all', 'workflow/' + card, 'workflow?filter=members'])

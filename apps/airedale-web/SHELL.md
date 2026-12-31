@@ -1,5 +1,7 @@
 # Airedale 正式 Web 入口
 
+子路徑部署時，使用 Vite 的 `--base /airedale/`，靜態檔與 API 共用同源前綴。反向代理將 `/airedale/api/v1/` 轉至服務的 `/api/v1/`，根目錄建置沿用預設路徑。
+
 正式建置從 `index.html` 載入 `src/index.ts`，同源呼叫 `/api/v1`。合成入口見 [PREVIEW.md](PREVIEW.md)。兩者共用 DESIGN 2.6.0 的側欄、工作台元件、表單、品牌與樣式。共用元件 `dogstack.css` 由 DogStack 同步，隨工作區頁面載入，不進登入頁關鍵路徑。沿用 Whippet 1.0.0、Husky 1.0.1 的側欄斷點與鍵盤行為，功能分組依 Airedale Q22。
 
 ## 登入與切區

@@ -41,7 +41,8 @@ export async function request<T>(signal: AbortSignal, path: string, options: Opt
   }
   if (options.uploadToken) headers.set('Upload-Token', options.uploadToken)
   if (body !== undefined) headers.set('Content-Type', body instanceof Blob ? 'application/octet-stream' : 'application/json')
-  const response = await fetch('/api/v1' + path, {
+  const base = import.meta.env?.BASE_URL ?? '/'
+  const response = await fetch(base + 'api/v1' + path, {
     method, headers, body: body instanceof Blob ? body : JSON.stringify(body),
     mode: 'same-origin', cache: 'no-store', redirect: 'error',
     credentials: path.startsWith('/auth/oidc/') ? 'same-origin' : 'omit',

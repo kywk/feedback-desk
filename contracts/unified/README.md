@@ -4,7 +4,7 @@
 
 ## S6-01 執行監控與可信回收
 
-`wave/s6` 基準 `04f3b6d`，接 S5-QA。依[產品 Q50～52、Q56～58](../../docs/requirements/ai-sdlc.md)、[監控 V13](../../docs/requirements/ai-sdlc-visual.md)、[流程](../../docs/workflows/ai-sdlc.md)及[D07～09](../../docs/tracking/tasks/ai-sdlc.md)。下列四項均為 `planned`，限合成資料。正式自主執行維持關閉。路徑相對於 `/api/v1/workspaces/{workspaceId}`，id 為 S5 ClaimReservation.runId。
+`wave/s6` 基準 `04f3b6d`，接 S5-QA。依[產品 Q50～52、Q56～58](../../docs/requirements/ai-sdlc.md)、[監控 V13](../../docs/requirements/ai-sdlc-visual.md)、[流程](../../docs/workflows/ai-sdlc.md)及[D07～09](../../docs/tracking/tasks/ai-sdlc.md)。下列四項已在本機掛載，限合成資料。正式自主執行維持關閉。路徑相對於 `/api/v1/workspaces/{workspaceId}`，id 為 S5 ClaimReservation.runId。
 
 | 操作 | 路徑 | 使用方式 |
 | --- | --- | --- |
@@ -26,7 +26,7 @@
 
 1. 連失或程序重啟先掃描持久期限、未結收據及副作用。按能力查詢原執行，queryId 綁定原嘗試及查核用途。查明仍執行且授權、租約、各期限均有效才恢復監控，保留已達警告。查明完成先驗成果、版本與收據，核實回收才推進。查證、重啟或晚到心跳不延長期限，逾期成果僅供對帳。
 2. 求助、暫停、停止、失權、停損或無法查明時，先提高控制版本，保存最新證據與交接，封鎖舊寫入，再依能力請求停止。查無證據即留原列，通知人工，僅准 reconcile 或查看獲授權證據。取消、CANCELLED、離線及 cleanup 回報本身都不能釋放。查核不重派。
-3. 核實同一 runId、attemptId 與預留的停止、容量釋放、副作用對帳三份收據後，同交易核銷一次並投影 S4 StopCheck。**S6-02 須調整 [dispatch_runs](../../services/airedale/db/migrations/V1__init.sql) 的 `released_at IS NULL OR acceptance IS NULL` 限制**，保留原受理紀錄與唯一性。released 仍須依流程及 allowedActions 決定後續。停損或求助轉人工，接手須明確交回，暫停須明確恢復。允許重派時重新走 S5 驗權與唯一認領，建立新嘗試。
+3. 核實同一 runId、attemptId 與預留的停止、容量釋放、副作用對帳三份收據後，同交易核銷一次並投影 S4 StopCheck。**S6-02 已調整 [dispatch_runs](../../services/airedale/db/migrations/V1__init.sql) 的 `released_at IS NULL OR acceptance IS NULL` 限制**，保留原受理紀錄與唯一性。released 仍須依流程及 allowedActions 決定後續。停損或求助轉人工，接手須明確交回，暫停須明確恢復。允許重派時重新走 S5 驗權與唯一認領，建立新嘗試。
 4. V13 清單由 reservation.runId 開啟右抽屜，960px 以下用彈窗，支援減少動態效果。以 context.current 定位項目及造訪，以 decision 對應 readDecision，S4 反向使用 DecisionSummary.runId。切換保留篩選、捲動、焦點、選取及按主體、工作區、決策版本隔離的記憶體草稿。Esc 返回前重驗原列，失權或切區清空內容與草稿，丟棄晚到回應。
 
 ### 驗證與影響
@@ -181,15 +181,16 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 後續波次在 [新增操作表](sdlc-new.tsv) 追加 operationId、方法、使用端、定義波次及案例，並同步 OpenAPI 和正反例。驗證器依表核對新增操作與事件，保留 S1、S2 的路徑、權限和讀取版本檢查。掛載後再改 x-status 及下表。
 
-## S6-01 本機掛載狀態
+## S6-02 本機掛載狀態
 
-196 項 HTTP 操作中，192 項為 `local`，上方 S6 四項為 `planned`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 180 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+196 項 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 184 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
 | 流程編輯與整單移轉 | `readWorkflowDraft`、`saveWorkflowDraft`、`validateWorkflowDraft`、`publishWorkflowVersion`、`previewWorkflowTransfer`、`transferTicketWorkflow` |
 | 人工決策 | `readDecision`、`voteDecision` |
 | 代理與技能 | `readAgentResources`、`previewAgentChange`、`applyAgentChange`、`listSkills`、`createSkillVersion`、`trialAgentBinding`、`readAgentClaim`、`claimWorkItem`、`confirmAgentAcceptance` |
+| 執行監控與可信回收 | `listRuns`、`readRun`、`reportRunEvent`、`controlRun` |
 | 登入與工作階段 | `loginLocal`、`readSession`、`logout`、`switchWorkspace`、`readPrincipal`、`startOidc`、`finishOidc` |
 | 組織 | `listOrganizations`、`createOrganization`、`readOrganization`、`updateOrganization` |
 | 本機使用者與組織成員 | `createLocalUser`、`listOrganizationMembers`、`readOrganizationMember`、`putOrganizationMember`、`removeOrganizationMember` |

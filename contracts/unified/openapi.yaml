@@ -12214,7 +12214,7 @@ paths:
     get:
       operationId: listRuns
       summary: 依授權列出合成執行、健康、排隊、心跳、進展及用量
-      x-status: planned
+      x-status: local
       x-wave: S6
       x-acceptance: [D07, D08, D09]
       x-access: authorized-run-observer
@@ -12247,7 +12247,7 @@ paths:
     get:
       operationId: readRun
       summary: 重驗同一造訪，讀取期限、時間軸、停止證據與決策定位
-      x-status: planned
+      x-status: local
       x-wave: S6
       x-acceptance: [D07, D08, D09]
       x-access: authorized-run-participant
@@ -12281,7 +12281,7 @@ paths:
     post:
       operationId: reportRunEvent
       summary: 核對原預留及租約，依序記錄合成執行事件或查證證據
-      x-status: planned
+      x-status: local
       x-wave: S6
       x-acceptance: [D07, D08, D09]
       x-access: trusted-synthetic-adapter
@@ -12324,7 +12324,7 @@ paths:
     post:
       operationId: controlRun
       summary: 逐次驗權，待查只准對帳，可信回收後才可申請重派
-      x-status: planned
+      x-status: local
       x-wave: S6
       x-acceptance: [D08, D09]
       x-access: authorized-human-run-controller

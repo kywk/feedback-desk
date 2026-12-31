@@ -48,8 +48,9 @@ const byTarget = new Map()
 function mountedOperations() {
   const api = '../../services/airedale/internal/api/'
   const entry = read(api + 'http.go')
-  const handler = entry.match(/^func handlerWithVault\(.*?\{\n([\s\S]*?)^\}/m)?.[1]
-  assert(handler && entry.includes('return NewWithVault(ctx, p, nil)') &&
+  const handler = entry.match(/^func handlerWithClock\(.*?\{\n([\s\S]*?)^\}/m)?.[1]
+  assert(handler && /^func handlerWithVault\(.*?\{\n\s*return handlerWithClock\(p, vault, nil\)\n\}/m.test(entry) &&
+    entry.includes('return NewWithVault(ctx, p, nil)') &&
     entry.includes('return handlerWithVault(p, v), nil'), 'Check unified API entry point')
   const sources = fs.readdirSync(__dirname + '/' + api)
     .filter(file => file.endsWith('.go') && !file.endsWith('_test.go'))
@@ -184,7 +185,7 @@ function checkSdlc(path, op, header) {
   const [suffix, wave, access, source, event] = sdlc.get(id)
   assert.equal(path, '/api/v1/workspaces/{workspaceId}' + suffix, id)
   assert.equal(op['x-wave'], wave, id)
-  if (['S1', 'S2', 'S3', 'S4', 'S5'].includes(wave)) assert(mounted.has(id), id)
+  if (['S1', 'S2', 'S3', 'S4', 'S5', 'S6'].includes(wave)) assert(mounted.has(id), id)
   assert.equal(op['x-access'], access, id)
   const callers = access === 'trusted-synthetic-adapter' ? ['api']
     : access === 'authorized-dispatch-participant' ? ['web', 'api', 'agent-mcp', 'bridge'] : ['web', 'api']

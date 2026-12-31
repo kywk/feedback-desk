@@ -132,6 +132,7 @@ func handlerWithVault(p *pgxpool.Pool, vault *secrets.Vault) http.Handler {
 	registerClaims(route)
 	registerControl(route)
 	registerTickets(route)
+	registerSDLC(route)
 	registerUploads(route)
 	registerRetention(route)
 	registerConversation(route)
@@ -372,7 +373,8 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		require(d.Decode(&raw) == nil, 400)
 		integer := depth == 0 && slices.Contains([]string{"days", "intervalSeconds", "size", "instructionRevision", "concurrency", "leaseToken", "exitCode",
 			"version", "policyVersion", "maxTokens", "maxCost", "maxRounds", "questionsPerRound", "autoScore", "maxRisk", "maxAttempts", "minutes", "maxParallel", "tokenBudget", "costLimit", "tokenLimit", "priority"}, k) ||
-			depth == 1 && (k == "riskFloor" || k == "priority" || k == "tokenLimit" || k == "costLimit")
+			depth == 2 && k == "sequence" ||
+			depth == 1 && (k == "controlVersion" || k == "round" || k == "riskFloor" || k == "priority" || k == "tokenLimit" || k == "costLimit")
 		rpcInteger := rpc && (depth == 0 && k == "id" ||
 			depth == 2 && (k == "leaseToken" || k == "limit") ||
 			depth == 5 && k == "score")

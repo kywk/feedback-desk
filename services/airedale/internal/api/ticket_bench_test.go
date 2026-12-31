@@ -113,6 +113,8 @@ func BenchmarkTicketsPostgres(b *testing.B) {
 
 const benchSeed = `CREATE TEMP TABLE seed AS
  SELECT n, overlay(gen_random_uuid()::text placing '7' from 15)::uuid AS id,
+ overlay(gen_random_uuid()::text placing '7' from 15)::uuid AS item,
+ overlay(gen_random_uuid()::text placing '7' from 15)::uuid AS visit,
  overlay(gen_random_uuid()::text placing '7' from 15)::uuid AS receipt
  FROM generate_series(1,5000) n;
 INSERT INTO operation_receipts(id,organization_id,workspace_id,actor_ref,operation_id,operation_key,action,target_ref,request_digest,state)
@@ -122,9 +124,10 @@ INSERT INTO reports(id,organization_id,workspace_id,display_key,reporter_ref,tit
  now()-n*interval '1 minute',now()-n*interval '1 minute',(SELECT default_product_id FROM workspaces WHERE id='%[2]s') FROM seed;
 INSERT INTO source_refs(organization_id,workspace_id,id,binding_id,kind,external_id,report_id)
  SELECT '%[1]s','%[2]s',s.id,b.id,'native',s.id::text,s.id FROM seed s, source_bindings b WHERE b.workspace_id='%[2]s' AND b.kind='native';
-INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision,progress,control)
- SELECT '%[1]s','%[2]s',id,id,receipt,'S-'||n,'1','i1',CASE WHEN n%%10=0 THEN 'waiting_input' ELSE 'received' END,
+INSERT INTO tickets(organization_id,workspace_id,id,workflow_version_id,source_ref_id,receipt_id,display_key,source_revision,input_revision,progress,control)
+ SELECT '%[1]s','%[2]s',id,(SELECT active_version_id FROM workflows WHERE organization_id='%[1]s' AND workspace_id='%[2]s'),id,receipt,'S-'||n,'1','i1',CASE WHEN n%%10=0 THEN 'waiting_input' ELSE 'received' END,
  CASE WHEN n%%20=0 THEN 'awaiting_human' ELSE 'active' END FROM seed;
+` + seedFirstCards + `
 INSERT INTO report_events(id,organization_id,workspace_id,report_id,revision,kind,actor_ref,occurred_at,payload)
  SELECT overlay(gen_random_uuid()::text placing '7' from 15)::uuid,'%[1]s','%[2]s',id,1,'ticket.created','bench',now()-n*interval '1 minute',
  jsonb_build_object('summary','ticket '||n,'description',repeat('synthetic ',40)) FROM seed;
@@ -136,3 +139,12 @@ UPDATE reports r SET assignee_id=m.id FROM seed s, (SELECT id,row_number() OVER 
 INSERT INTO messages(id,organization_id,workspace_id,report_id,author_ref,revision,author_kind,visibility,body)
  SELECT overlay(gen_random_uuid()::text placing '7' from 15)::uuid,'%[1]s','%[2]s',id,'bench',1,'reporter','public','synthetic'
  FROM seed, generate_series(1,2);`
+
+// Both bulk fixtures run in one transaction and share the API-created workflow.
+const seedFirstCards = `
+INSERT INTO work_items(organization_id,workspace_id,id,ticket_id,workflow_version_id,current_visit_id,display_key,title,priority,processor,state,waiting_reason)
+ SELECT t.organization_id,t.workspace_id,s.item,t.id,t.workflow_version_id,s.visit,t.display_key||'-1','ticket '||s.n,'P2','human','waiting_human','work'
+ FROM seed s JOIN tickets t ON t.id=s.id WHERE t.organization_id='%[1]s' AND t.workspace_id='%[2]s';
+INSERT INTO stage_visits(organization_id,workspace_id,id,work_item_id,workflow_version_id,node_id,sequence)
+ SELECT i.organization_id,i.workspace_id,s.visit,s.item,i.workflow_version_id,'work',1
+ FROM seed s JOIN work_items i ON i.id=s.item WHERE i.organization_id='%[1]s' AND i.workspace_id='%[2]s';`

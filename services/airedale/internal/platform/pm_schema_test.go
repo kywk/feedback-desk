@@ -4,6 +4,7 @@ import (
 	"errors"
 	"testing"
 
+	"airedale/internal/testfixture"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -56,8 +57,7 @@ func checkPMStorage(t *testing.T, db *pgx.Conn, s Scope, ticket, report pgtype.U
 		var pmTask pgtype.UUID
 		for _, decision := range []string{"ask", "draft"} {
 			task, attempt, receipt := NewID(), NewID(), NewID()
-			exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
-			 VALUES($1,$2,$3,$4,1,'i1','r1',1,1,'pm',$5)`, o, w, task, ticket, decision)
+			exec(testfixture.Dispatch, task, ticket, "pm", decision, "pm:"+decision)
 			exec(`INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
 			 VALUES($1,$2,$3,$4,1,'r1',1,1,'pm-worker',now()+interval '1 hour')`, o, w, attempt, task)
 			exec(`INSERT INTO agent_charges(organization_id,workspace_id,attempt_id,definition_id,alias,parent_ref,subproject_ref,
@@ -149,8 +149,7 @@ func checkEngineeringStorage(t *testing.T, org, workspace, ticket, pmTask, plan 
 		{"analysis", "rd"}, {"plan", "reviewer"}, {"repair", "rd"}, {"diff", "reviewer"}, {"qa", "qa"},
 	} {
 		task, attempt := NewID(), NewID()
-		exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
-            VALUES($1,$2,$3,$4,1,'i1','r1',1,1,$5,$6)`, org, workspace, task, ticket, step.role, "eng:"+step.stage+":"+pmTask.String()+":2")
+		exec(testfixture.Dispatch, task, ticket, step.role, "eng:"+step.stage+":"+pmTask.String()+":2", "eng:"+step.stage)
 		exec(`INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
             VALUES($1,$2,$3,$4,1,'r1',1,1,'engineering-worker',now()+interval '1 hour')`, org, workspace, attempt, task)
 		var pinned pgtype.UUID
@@ -164,7 +163,12 @@ func checkEngineeringStorage(t *testing.T, org, workspace, ticket, pmTask, plan 
 		}
 		if step.stage == "repair" {
 			deny("23514", insert, org, workspace, ticket, pmTask, task, analysis, step.stage, plan, "pending")
+			// A distinct attempt may repeat analysis for the same PM task.
+			exec("SAVEPOINT repeat_analysis")
+			exec(insert, org, workspace, ticket, pmTask, task, attempt, "analysis", nil, "pending")
 			deny("23505", insert, org, workspace, ticket, pmTask, task, attempt, "analysis", nil, "pending")
+			exec("ROLLBACK TO repeat_analysis")
+			exec("RELEASE repeat_analysis")
 		}
 		exec(insert, org, workspace, ticket, pmTask, task, attempt, step.stage, pinned, "pending")
 		if step.stage != "repair" {

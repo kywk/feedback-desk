@@ -102,6 +102,8 @@ const listSeed = `BEGIN;
 SET LOCAL session_replication_role = replica;
 CREATE TEMP TABLE seed ON COMMIT DROP AS
  SELECT n, (floor((n-1)/4)::int) AS slot, overlay(gen_random_uuid()::text placing '7' from 15)::uuid AS id,
+ overlay(gen_random_uuid()::text placing '7' from 15)::uuid AS item,
+ overlay(gen_random_uuid()::text placing '7' from 15)::uuid AS visit,
  overlay(gen_random_uuid()::text placing '7' from 15)::uuid AS task,
  (SELECT array_agg(id ORDER BY id) FROM workspace_members WHERE workspace_id='%[2]s') AS members
  FROM generate_series(1,84) n;
@@ -111,10 +113,11 @@ INSERT INTO reports(id,organization_id,workspace_id,display_key,reporter_ref,tit
  false,false,1,now()-slot*interval '1 hour',now()-slot*interval '1 hour',CASE WHEN n%%12 IN (4,5,6) THEN now() END,members[n%%3+1] FROM seed;
 INSERT INTO source_refs(organization_id,workspace_id,id,binding_id,kind,external_id,report_id)
  SELECT '%[1]s','%[2]s',s.id,b.id,'native',s.id::text,s.id FROM seed s, source_bindings b WHERE b.workspace_id='%[2]s' AND b.kind='native';
-INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision,progress,control,updated_at)
- SELECT '%[1]s','%[2]s',id,id,id,'L-'||n,'1','i1',
+INSERT INTO tickets(organization_id,workspace_id,id,workflow_version_id,source_ref_id,receipt_id,display_key,source_revision,input_revision,progress,control,updated_at)
+ SELECT '%[1]s','%[2]s',id,(SELECT active_version_id FROM workflows WHERE organization_id='%[1]s' AND workspace_id='%[2]s'),id,id,'L-'||n,'1','i1',
  (ARRAY['received','analysis','waiting_input','waiting_review','manual','repair','completed'])[n%%7+1],
  (ARRAY['active','active','awaiting_human','paused','manual_takeover'])[n%%5+1],now()-slot*interval '1 hour' FROM seed;
+` + seedFirstCards + `
 INSERT INTO report_events(id,organization_id,workspace_id,report_id,revision,kind,actor_ref,occurred_at,payload,sequence)
  SELECT overlay(gen_random_uuid()::text placing '7' from 15)::uuid,'%[1]s','%[2]s',id,e.revision,e.kind,'bench',now(),
  jsonb_build_object('summary',e.label||n,'description','synthetic'),100000+n*10+e.revision
@@ -128,8 +131,10 @@ INSERT INTO read_positions(id,organization_id,workspace_id,report_id,viewer_ref,
  FROM seed s, (SELECT id::text AS ref FROM workspace_members WHERE workspace_id='%[2]s'
  UNION SELECT member_id::text FROM workspace_members WHERE workspace_id='%[2]s'
  UNION SELECT user_id::text FROM organization_members WHERE organization_id='%[1]s') v WHERE n%%2=0;
-INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
- SELECT '%[1]s','%[2]s',task,s.id,1,'i1','1',1,b.row_version,'pm','pm' FROM seed s, source_bindings b
+UPDATE work_items i SET processor='ai',state='waiting_agent',waiting_reason='worker',control_version=2
+ FROM seed s WHERE i.id=s.item AND s.n%%7<2;
+INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target,work_item_id,visit_id,item_input_revision,item_control_version,subtask_key)
+ SELECT '%[1]s','%[2]s',task,s.id,1,'i1','1',1,b.row_version,'pm','pm',s.item,s.visit,'i1',2,'pm' FROM seed s, source_bindings b
  WHERE b.workspace_id='%[2]s' AND b.kind='native' AND n%%7<2;
 INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until,execution_ref,started_at,phase)
  SELECT '%[1]s','%[2]s',s.id,task,1,'1',1,b.row_version,'worker',now()+interval '1 hour','run-'||n,now(),

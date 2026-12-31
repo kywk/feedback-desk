@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"airedale/internal/testfixture"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -352,9 +353,8 @@ func TestConversationPostgres(t *testing.T) {
 			err := transaction(q, pool, func() {
 				q.scope(ownerID)
 				task := id()
-				q.exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
- SELECT t.organization_id,t.workspace_id,$1,t.id,t.round,t.input_revision,t.source_revision,t.control_version,b.row_version,'analysis','synthetic'
- FROM tickets t JOIN source_bindings b ON b.id=t.workspace_id WHERE t.id=$2`, task, created["ticketId"])
+				q.exec(testfixture.EnableAgent, created["ticketId"])
+				q.exec(testfixture.Dispatch, task, created["ticketId"], "analysis", "synthetic", "analysis")
 				q.exec(`INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
  SELECT organization_id,workspace_id,$1,id,1,source_revision,control_version,binding_version,'synthetic',now()+interval '1 minute' FROM tasks WHERE id=$2`, id(), task)
 			})

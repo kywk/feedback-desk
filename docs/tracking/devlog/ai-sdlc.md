@@ -26,3 +26,10 @@
 - 模擬以合成資料驗證正反例、版本、收據和錯誤格式。共用錯誤格式各保留一例，由逐路由參照檢查覆蓋其餘重複案例。強 ETag 共用既有檢查並補無引號案例。跨請求重播與撤權仍待實庫。
 - 本機 `make bootstrap OFFLINE=1`、`make generate`、`make test-contracts check-generated` 通過。180 項 HTTP 中 170 項已掛載，10 項 planned。外送 1 項另計。U0、S0 文件檢查通過。實站未執行。
 - 盤點與契約兩個子終端、工作樹和分支已回收。隔離工具與紀錄保留於 ~/workspace/tests/airedale/s1-preflight/，見 KEEP.md。以本次整合 SHA 分派 s1-02-db（`sdlc/s1-db`，主庫 V1、manifest、dbcheck）與 s1-04-web（`sdlc/s1-web`，Web 與測試）。兩者只依賴 S1-01。`main`、`ui/bilingual` 開工時均為 `5c21903`。
+
+### S1-02 與 S1-04 完成
+
+- 整合 `587b046ab043a8d56573472c293a49ba2aca37e3`，主庫 `f60bb17`、Web `af54422`。分支、工作樹、子終端均已回收。主庫仍為單一 V1，新增流程、版本、卡片、相依、造訪及逐卡程式庫，更新派工唯一鍵、RLS、指紋與驗庫防護。預檢與 corepg 版本檢查由 16.11 同步至鎖定的 16.16。
+- 本機 `make test-dbcheck`、PostgreSQL 16.16 及 Flyway 13.15.0 空庫新裝、同版重跑、重啟復工、`services/dbcheck/testdata/airedale.sql`、跨庫與權限漂移拒絕均通過。另一空庫載入前版後遭拒，前後 pg_dump 相同。5 座專用容器已移除。摘要見 ~/workspace/tests/airedale/s1-02-db/KEEP.md。
+- Web 型別、建置、10 項必要測試通過。模擬回應的 Chromium 與 WebKit 三寬度回歸通過，涵蓋角色導覽、切區及過期拒收。未掛載的看板與流程只顯示未開放。保留專案 DogStack 1.6，共用 CSS 未改。正式 API 及實站待驗。
+- S1-03 依賴 S1-02，自整合 SHA 分派 `sdlc/s1-core`（API 新路由與交易、實庫案例）、`sdlc/s1-intake`（既有工作區、工單、任務寫入）、`sdlc/s1-fixtures`（既有測資）。主代理負責契約掛載對照。

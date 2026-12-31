@@ -274,8 +274,9 @@ func TestRoutingPostgres(t *testing.T) {
 		t.Log(step.stage)
 		attemptID, taskID := id(), id()
 		must(scope(func(q *request) {
-			q.exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target)
- SELECT k.organization_id,k.workspace_id,$1,k.ticket_id,k.round,k.input_revision,k.source_revision,k.control_version,k.binding_version,$2,'eng:'||$3||':'||k.id||':'||ap.revision
+			q.exec(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,round,input_revision,source_revision,control_version,binding_version,stage,target,work_item_id,visit_id,item_input_revision,item_control_version,subtask_key)
+ SELECT k.organization_id,k.workspace_id,$1,k.ticket_id,k.round,k.input_revision,k.source_revision,k.control_version,k.binding_version,$2,'eng:'||$3||':'||k.id||':'||ap.revision,
+ k.work_item_id,k.visit_id,k.item_input_revision,k.item_control_version,'eng:'||$3
  FROM tasks k JOIN analysis_policies ap USING(organization_id,workspace_id) WHERE k.ticket_id=$4 AND k.stage='pm'`, taskID, step.role, step.stage, ticket)
 			q.exec(`INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
  SELECT organization_id,workspace_id,$2,id,1,source_revision,control_version,binding_version,'engineering-worker',now()+interval '1 minute' FROM tasks WHERE id=$1`, taskID, attemptID)

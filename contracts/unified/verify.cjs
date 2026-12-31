@@ -73,7 +73,7 @@ function mountedOperations() {
       mounted.set(id, { method, path })
     }
   }
-  assert.equal(mounted.size, 158, 'Airedale API operations')
+  assert.equal(mounted.size, 158 + liveSdlc.size, 'Airedale API operations')
 
   const relay = read('../../services/webhook-receiver/internal/relay/http.go')
   assert(!relay.includes('retention.Register('), 'Maintenance cannot use the public relay')
@@ -133,7 +133,8 @@ function mountedOperations() {
   return mounted
 }
 // S1-01 defines the contract. x-wave tracks the first serving wave.
-const planned = new Map([
+const liveSdlc = new Set(['readWorkItem', 'createWorkItem', 'transitionWorkItem'])
+const sdlc = new Map([
   ['readWorkflowDraft', ['/workflow/draft', 'S3', 'human-workspace-admin']],
   ['saveWorkflowDraft', ['/workflow/draft', 'S3', 'human-workspace-admin',
     'readWorkflowDraft', 'workflow.draft_saved']],
@@ -146,19 +147,20 @@ const planned = new Map([
   ['transferTicketWorkflow', ['/tickets/{ticketId}/workflow-transfer', 'S3', 'human-workspace-admin-and-ticket-operator',
     'readTicket', 'workflow.transferred']],
   ['readBoard', ['/board', 'S2', 'workspace-member-filtered']],
-  ['readWorkItem', ['/work-items/{id}', 'S2', 'workspace-member-filtered']],
-  ['createWorkItem', ['/tickets/{ticketId}/work-items', 'S2', 'human-developer',
+  ['readWorkItem', ['/work-items/{id}', 'S1', 'workspace-member-filtered']],
+  ['createWorkItem', ['/tickets/{ticketId}/work-items', 'S1', 'human-developer',
     'readTicket', 'work_item.created']],
-  ['transitionWorkItem', ['/work-items/{id}/transitions', 'S2', 'human-developer',
+  ['transitionWorkItem', ['/work-items/{id}/transitions', 'S1', 'human-developer',
     'readWorkItem', 'work_item.transitioned']],
 ])
 const sdlcEvents = resolve(doc['x-events'].sdlc).oneOf.flatMap(branch => branch.properties.kind.enum)
-assert.deepEqual(sdlcEvents.sort(), [...planned.values()].map(row => row[4]).filter(Boolean).sort())
-function checkPlanned(path, op, header) {
+assert.deepEqual(sdlcEvents.sort(), [...sdlc.values()].map(row => row[4]).filter(Boolean).sort())
+function checkSdlc(path, op, header) {
   const id = op.operationId
-  const [suffix, wave, access, source, event] = planned.get(id)
+  const [suffix, wave, access, source, event] = sdlc.get(id)
   assert.equal(path, '/api/v1/workspaces/{workspaceId}' + suffix, id)
   assert.equal(op['x-wave'], wave, id)
+  assert.equal(mounted.has(id), liveSdlc.has(id), id)
   assert.equal(op['x-access'], access, id)
   assert.deepEqual(op['x-callers'], ['web', 'api'], id)
   assert.deepEqual(op.security ?? doc.security, [{ bearer: [] }], id)
@@ -205,7 +207,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
         : id === 'setOrganizationRetention' ? 'organization-admin' : 'retention-admin', id)
       assert.deepEqual(op.security ?? doc.security, receiver ? [{ receiverMaintenance: [] }] : [{ bearer: [] }], id)
     }
-    if (!planned.has(id)) {
+    if (!sdlc.has(id)) {
       assert(mounted.has(id), id)
       assert.match(op['x-wave'], /^U[1-9]$/)
       for (const test of op['x-acceptance']) assert.match(test, /^E(0[1-9]|1[0-2])$/)
@@ -223,7 +225,7 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     assert.equal(new Set(params.map(p => p.in + ':' + p.name)).size, params.length, id)
     for (const p of params) compile(p.schema)
     const header = name => params.some(p => p.name === name && p.in === 'header' && p.required)
-    if (planned.has(id)) checkPlanned(path, op, header)
+    if (sdlc.has(id)) checkSdlc(path, op, header)
     const policy = method === 'get' ? 'read' : ['reportMcp', 'claimMcp'].includes(id) ? 'tool-arguments'
       : ['receivejira', 'receivegitlab'].includes(id) ? 'binding-event' : 'operation-key'
     assert.equal(op['x-idempotency'], policy, id)
@@ -244,9 +246,8 @@ for (const [path, methods] of Object.entries(doc.paths)) {
   }
 }
 for (const [id, route] of mounted) assert.deepEqual(byTarget.get(id), route, 'Mounted route: ' + id)
-assert.equal(mounted.size, 170, 'U9 mounted routes')
-assert.equal(ops.size, mounted.size + planned.size, 'Mounted U9 and planned S1-01 routes')
-for (const [id, [, , , source]] of planned) {
+assert.equal(ops.size, 170 + sdlc.size, 'U9 and SDLC routes')
+for (const [id, [, , , source]] of sdlc) {
   assert(ops.has(id), id)
   if (source) assert(ops.get(source).responses[200].headers.ETag.required, source)
 }

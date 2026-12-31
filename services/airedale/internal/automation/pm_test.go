@@ -13,6 +13,7 @@ import (
 
 	"airedale/internal/gateway"
 	"airedale/internal/platform"
+	"airedale/internal/testfixture"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -71,6 +72,7 @@ func TestPM(t *testing.T) {
 			run(func() {
 				exec("INSERT INTO organizations(id,slug,name,state) VALUES($1,$2,'pm','active')", org, "p"+org[24:])
 				exec("INSERT INTO workspaces(id,organization_id,slug,name,state,key_prefix,next_number,public_reporting) VALUES($1,$2,'pm','pm','active','PM',1,true)", ws, org)
+				testfixture.Workflow(exec, org, ws)
 			})
 			_, e = db.Exec(ctx, "SET ROLE airedale_app")
 			must(e)
@@ -81,8 +83,8 @@ func TestPM(t *testing.T) {
 				exec("INSERT INTO source_refs(organization_id,workspace_id,id,binding_id,kind,external_id,report_id) VALUES($1,$2,$3,$4,'native','1',$5)", org, ws, ref, b, ticket)
 				exec(`INSERT INTO operation_receipts(organization_id,workspace_id,id,operation_id,actor_ref,operation_key,action,target_ref,request_digest,state)
  VALUES($1,$2,$3,$4,'worker','key','createTicket',$5,'digest','recorded')`, org, ws, receipt, id(), ticket)
-				exec(`INSERT INTO tickets(organization_id,workspace_id,id,source_ref_id,receipt_id,display_key,source_revision,input_revision)
- VALUES($1,$2,$3,$4,$5,'PM-1','1','i1')`, org, ws, ticket, ref, receipt)
+				testfixture.Ticket(exec, org, ws, ticket, ref, receipt, "PM-1", "1")
+				exec(testfixture.EnableAgent, ticket)
 				must(EnqueuePM(ctx, tx, org, ws, ticket))
 				must(tx.QueryRow(ctx, "SELECT 1 WHERE NOT EXISTS(SELECT FROM tasks)").Scan(nil))
 				exec(`INSERT INTO providers(organization_id,workspace_id,id,grant_id,kind,protocol,enabled,binding_state,sync_state,dispatch_allowed,connection_version,last_success_at,catalog)

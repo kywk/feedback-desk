@@ -11529,8 +11529,8 @@ paths:
       operationId: readWorkItem
       summary: 讀取工作項目與造訪
       description: 重驗原單與相依資源後裁切內容及動作。ETag 綁本卡及工單控制與輸入，不因無關卡異動失效。
-      x-status: planned
-      x-wave: S2
+      x-status: local
+      x-wave: S1
       x-acceptance: [D01, D02]
       x-access: workspace-member-filtered
       x-callers: [web, api]
@@ -11573,8 +11573,8 @@ paths:
       operationId: createWorkItem
       summary: 建立工作項目與首次造訪
       description: 須具原單操作權。沿用工單固定版本與合法入口，核對同單前置項目並拒絕循環。同單同階段可有多卡。
-      x-status: planned
-      x-wave: S2
+      x-status: local
+      x-wave: S1
       x-acceptance: [D01, D02]
       x-access: human-developer
       x-callers: [web, api]
@@ -11630,8 +11630,8 @@ paths:
       operationId: transitionWorkItem
       summary: 移轉工作項目
       description: 須具原單及卡片操作權。重驗雙層版本、造訪、合法目標、相依、成果及核准，跳關另驗權限並留痕。不得跳過必要人工核准。在途先停止對帳，非法移轉回 409。退回另建造訪。
-      x-status: planned
-      x-wave: S2
+      x-status: local
+      x-wave: S1
       x-acceptance: [D01, D02]
       x-access: human-developer
       x-callers: [web, api]

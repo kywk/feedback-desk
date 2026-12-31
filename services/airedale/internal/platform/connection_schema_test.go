@@ -35,7 +35,7 @@ func checkConnectionStorage(t *testing.T, app *pgx.Conn, a, other Scope, write f
 	write(other, "23514", grant, o, other.WorkspaceID, NewID(), c, "current")
 	write(a, "23514", grant, o, w, NewID(), c, "stale")
 	write(a, "", grant, o, w, g, c, "current")
-	checkSourceStorage(t, a, other, s, write)
+	checkSourceStorage(t, app, a, other, s, write)
 	write(a, "23505", grant, o, w, NewID(), c, "current")
 	write(other, "23503", repo, o, other.WorkspaceID, NewID(), g)
 	write(a, "", repo, o, w, r, g)

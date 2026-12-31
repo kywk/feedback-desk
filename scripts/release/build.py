@@ -293,7 +293,7 @@ def validate_source(layout, source, *, clean=True):
         require("package main" in text.splitlines() and re.search(r"^func main\(\) \{", text, re.M),
                 f"缺少 main 命令：{main}")
         files.append(main)
-    files.append("apps/airedale-web/index.html")
+    files.extend(["apps/airedale-web/index.html", "apps/airedale-web/public/theme.js"])
     for app in ("airedale-web", "airedale-cli"):
         files.extend([f"apps/{app}/package.json", f"apps/{app}/src/index.ts"])
     if clean:
@@ -318,6 +318,8 @@ def assemble(layout, sha, source, stage, go, env, images, inputs):
         destination = stage / relative(artifact["path"])
         if name == "airedale-web":
             required(origin / "index.html")
+            require(sha256(required(origin / "theme.js")) == sha256(required(origin.parent / "public/theme.js")),
+                    "Web theme.js 與來源不符")
             copy_tree(origin, destination)
         elif name == "airedale-cli":
             require(regular_files(origin) == [origin / "index.js"], "CLI 產物不符白名單")

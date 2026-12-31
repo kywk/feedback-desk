@@ -10,6 +10,7 @@ import unittest
 from unittest.mock import patch
 
 import build
+from layout import load_layout, verify_release
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -39,7 +40,8 @@ class InputsTest(unittest.TestCase):
         for path in [*layout["entrypoints"].values(), "Makefile", "scripts/build/check-sdk.mjs",
                      "deploy/v1/render.py", "pnpm-workspace.yaml", "go.work.sum", "pnpm-lock.yaml",
                      "apps/airedale-cli/package.json", "apps/airedale-web/package.json",
-                     "apps/airedale-web/index.html", "apps/airedale-web/src/index.ts", "apps/airedale-cli/src/index.ts",
+                     "apps/airedale-web/index.html", "apps/airedale-web/public/theme.js",
+                     "apps/airedale-web/src/index.ts", "apps/airedale-cli/src/index.ts",
                      *(f"{folder}/main.go" for folder in build.COMMANDS.values())]:
             target = self.source / path
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -99,12 +101,18 @@ class InputsTest(unittest.TestCase):
         self.assertEqual(set(inputs["workers"]), {"airedale-api", "airedale-worker"})
         self.assertEqual(len(inputs["sha256"]), 12)
         self.assertIn("deploy/v1/compose.yaml", settings)
+        theme = self.source / "apps/airedale-web/public/theme.js"
+        self.assertEqual(settings["apps/airedale-web/public/theme.js"], build.sha256(theme))
         for name, spec in release["artifacts"].items():
             origin = self.source / spec["source"]
             if name not in build.COMMANDS:
                 origin /= "index.html" if name == "airedale-web" else "index.js"
             origin.parent.mkdir(parents=True, exist_ok=True)
             origin.write_text(name)
+        web = self.source / release["artifacts"]["airedale-web"]["source"]
+        build.copy_file(theme, web / "theme.js")
+        (web / "assets").mkdir()
+        (web / "assets/index-12345678.js").write_text("fixture")
         stage = self.root / "stage"
         sha = "a" * 40
         images = {name: image["id"] for name, image in release["images"].items()}
@@ -122,10 +130,32 @@ class InputsTest(unittest.TestCase):
         self.assertEqual(manifest["contractVersions"], {build.CONTRACT: "1.0.0"})
         self.assertEqual(manifest["images"], images)
         self.assertEqual(json.loads((stage / release["buildInputs"]).read_text()), dict(sha=sha, **inputs))
-        self.assertEqual(len(manifest["files"]), 15)
+        self.assertEqual(len(manifest["files"]), 17)
         for path, digest in manifest["files"].items():
             self.assertEqual(digest, build.sha256(stage / path))
         self.assertTrue((stage / "bin/airedale-worker").stat().st_mode & 0o111)
+        trusted = load_layout(ROOT)
+        self.assertEqual(verify_release(stage, trusted), manifest)
+
+        extra = "web/airedale/extra.js"
+        (stage / extra).write_text("fixture")
+        manifest["files"][extra] = build.sha256(stage / extra)
+        (stage / "manifest.json").write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "非白名單"):
+            verify_release(stage, trusted)
+        (stage / extra).unlink()
+        del manifest["files"][extra]
+
+        script = "web/airedale/theme.js"
+        (stage / script).unlink()
+        del manifest["files"][script]
+        (stage / "manifest.json").write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, "缺少必要檔案"):
+            verify_release(stage, trusted)
+
+        (web / "theme.js").write_text("changed")
+        with patch.object(build, "output", describe), self.assertRaisesRegex(build.BuildError, "theme.js"):
+            build.assemble(layout, sha, self.source, self.root / "changed", "go", {}, images, inputs)
 
     def test_missing_or_changed(self):
         layout = self.fixture()

@@ -1,0 +1,187 @@
+package api
+
+import "strings"
+
+func runSignal(m object) string {
+	kind := workflowEnum(m, "kind", "heartbeat progress error result probe cleanup")
+	keys := ""
+	switch kind {
+	case "heartbeat":
+		workflowFields(m, "kind", "")
+	case "progress":
+		keys = "evidenceId"
+		workflowFields(m, "kind source evidenceId", "")
+		workflowEnum(m, "source", "stage tool test artifact checkpoint")
+	case "error":
+		keys = "errorId evidenceId"
+		workflowFields(m, "kind "+keys, "")
+	case "result":
+		keys = "reasonId evidenceId receiptId"
+		workflowFields(m, "kind result "+keys, "")
+		workflowEnum(m, "result", "COMPLETED NEEDS_INPUT NEEDS_DECISION NEEDS_APPROVAL BLOCKED VALIDATION_FAILED FAILED CANCELLED")
+	case "probe":
+		keys = "queryId evidenceId"
+		workflowFields(m, "kind status "+keys, "")
+		workflowEnum(m, "status", "running completed stopped unknown")
+	case "cleanup":
+		keys = "queryId stopReceiptId releaseReceiptId reconciliationId"
+		workflowFields(m, "kind "+keys, "")
+	}
+	for _, k := range strings.Fields(keys) {
+		sdlcID(m, k)
+	}
+	return kind
+}
+
+func writeRun(q *request) {
+	q.runAccess()
+	m := q.input
+	require(m["synthetic"] == true, 400)
+	e := workflowObject(m["expected"])
+	workflowFields(e, "ticket current", "")
+	validateTicketVersion(e)
+	validateExpected(object{"expected": e["current"]})
+	x := q.loadRun(q.r.PathValue("id"), q.dispatchCatalogView())
+	report := q.op == "reportRunEvent"
+	var kind string
+	if report {
+		workflowFields(m, "synthetic expected reservation leaseId sequence signal", "")
+		require(x.adapter(q), 403)
+		sdlcPositive(m, "sequence")
+		require(hash(m["reservation"]) == hash(x.reservation), 409)
+		q.leaseLost = sdlcID(m, "leaseId") != x.Lease
+		require(!q.leaseLost, 409)
+		kind = runSignal(workflowObject(m["signal"]))
+		if kind == "probe" || kind == "cleanup" {
+			require(dispatchMap(x.source, "permissions")["verifySession"] == q.session, 403)
+		}
+	} else {
+		workflowFields(m, "synthetic expected attemptId action", "")
+		require(x.controller && !x.adapter(q), 403)
+		require(sdlcID(m, "attemptId") == x.reservation["attemptId"], 409)
+		kind = workflowEnum(m, "action", "pause stop reconcile reassign")
+	}
+	require(q.match != "", 428)
+	before := x.Revision
+	x.advance(q, false)
+	checking := kind == "probe" || kind == "cleanup"
+	// A successful control or completion may have changed its own context.
+	// Only replay when the receipt still belongs to this live control epoch.
+	if before == x.Revision && (checking || !report || x.valid) {
+		var recorded bool
+		check(q.row("SELECT EXISTS(SELECT FROM operation_receipts WHERE actor_ref=$1 AND operation_key=$2)", q.actor, hash(q.op, x.id, q.key)).Scan(&recorded))
+		if recorded {
+			require(q.replay(x.id), 409)
+			require(hash(dispatchMap(q.output, "run")["context"]) == hash(x.context), 412)
+			return
+		}
+	}
+	if report && !checking && (!x.valid || x.Stop != nil || x.State == "probing" || x.State == "verifying" || x.State == "released") {
+		q.leaseLost = true
+		q.postCommitError = problem(409)
+		return
+	}
+	if before != x.Revision {
+		q.postCommitError = problem(412)
+		return
+	}
+	require(hash(e) == hash(x.context), 412)
+	x.detail(q)
+	require(!q.replay(x.id), 409)
+	if report {
+		require(amount(m, "sequence") > x.Sequence, 409)
+	}
+	q.precondition()
+	topic := "run.control_recorded"
+	if report {
+		topic = "run.event_recorded"
+		x.report(q, kind, dispatchMap(m, "signal"), amount(m, "sequence"))
+	} else {
+		x.control(q, kind)
+	}
+	if x.State != "released" {
+		x.save(q)
+	}
+	q.output = object{"run": x.summary()}
+	q.recordWorkflow(topic, object{"runId": x.id, "attemptId": x.reservation["attemptId"], "revision": x.Revision, "state": x.State}, "")
+}
+
+func (x *runRecord) report(q *request, kind string, s object, seq int64) {
+	require(x.State != "released", 409)
+	if kind == "probe" || kind == "cleanup" {
+		require(x.Purpose == kind && s["queryId"] == x.Query, 409)
+	}
+	var facts object
+	if kind != "heartbeat" && kind != "cleanup" {
+		facts = x.proof(q, s)
+		require(facts != nil || kind == "result" && s["result"] == "COMPLETED", 409)
+		for _, event := range x.Events {
+			if dispatchMap(event, "signal")["evidenceId"] == s["evidenceId"] {
+				require(kind == "progress", 409)
+				facts = object{"duplicate": true}
+				break
+			}
+		}
+	}
+	x.Sequence = seq
+	progress := false
+	if facts != nil && facts["duplicate"] != true {
+		progress = x.account(x.now, s, facts)
+	}
+	x.event(x.now, "report", object{"signal": s, "effectiveProgress": progress, "sequence": seq})
+	if code, reason := x.limit(); code != "" && x.Stop == nil {
+		x.incident(x.now, code, reason)
+		x.fence(q, "help")
+		return
+	}
+	switch kind {
+	case "heartbeat":
+		require(dispatchMap(x.source, "adapter")["heartbeat"] == true, 403)
+		x.Clock.Heartbeat = &x.now
+		x.renew(x.now)
+	case "probe":
+		require(x.State == "probing", 409)
+		x.Query, x.Purpose = "", ""
+		if s["status"] == "running" && x.valid {
+			x.State = "running"
+			if x.Warned {
+				x.State = "warning"
+			}
+			x.Incident = nil
+			x.Probed = true
+			x.Notification = ""
+		} else if s["status"] == "completed" && x.valid && facts["result"] != nil {
+			result := dispatchMap(facts, "result")
+			require(result["kind"] == "result" && result["result"] == "COMPLETED" && runSignal(result) == "result", 409)
+			x.Result = result
+			x.State = "verifying"
+			x.verifyResult(q)
+		} else {
+			x.fence(q, "help")
+		}
+	case "cleanup":
+		x.Cleanup = s
+		x.State = "pending"
+		x.Stop["state"] = "unknown"
+		if x.proof(q, s) != nil {
+			x.reconcileCleanup(q)
+		}
+	case "result":
+		x.Result = s
+		if facts == nil {
+			x.State = "verifying"
+			x.notify(x.now, "reconciliation_required")
+			return
+		}
+		x.Latest = s["evidenceId"].(string)
+		if s["result"] == "COMPLETED" && x.canComplete(q, facts) {
+			x.fence(q, "complete")
+		} else {
+			x.fence(q, "help")
+		}
+	case "error":
+		if facts["temporary"] != true {
+			x.fence(q, "help")
+		}
+	}
+}

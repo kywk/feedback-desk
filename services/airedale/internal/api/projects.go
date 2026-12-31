@@ -65,7 +65,7 @@ func (q *request) orgAccess() (string, string) {
 	q.scope(q.user)
 	var om, role string
 	lock := " FOR SHARE OF g,o"
-	if q.r.Method != "GET" {
+	if q.r.Method != "GET" || runOperation(q.op) {
 		lock = " FOR UPDATE OF g,o"
 	}
 	err := q.row(`SELECT o.id,o.role FROM organizations g JOIN organization_members o ON o.organization_id=g.id
@@ -179,7 +179,7 @@ func (q *request) enter() string {
 	require(role != "", 404)
 	var state string
 	lock := " FOR SHARE"
-	if q.r.Method != "GET" {
+	if q.r.Method != "GET" || runOperation(q.op) {
 		lock = " FOR UPDATE"
 	}
 	err := q.row("SELECT state FROM workspaces WHERE id=$1"+lock, q.ws).Scan(&state)

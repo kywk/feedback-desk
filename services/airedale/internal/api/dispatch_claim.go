@@ -38,7 +38,10 @@ func (q *request) claimView() *dispatchClaim {
  'depth',(WITH RECURSIVE parents(id) AS (SELECT i.dispatch_parent UNION SELECT w.dispatch_parent FROM parents p JOIN work_items w ON w.id=p.id)
  SELECT CASE WHEN bool_or(id IS NULL) THEN count(id) ELSE -1 END FROM parents),
  'limits',(SELECT n->'limits' FROM jsonb_array_elements(w.definition->'nodes') n WHERE n->>'nodeId'=$2),
- 'seconds',coalesce(sum(r.seconds) FILTER(WHERE r.released_at IS NULL),0),'cost',coalesce(sum(r.cost) FILTER(WHERE r.released_at IS NULL),0),
+ 'seconds',coalesce(sum(CASE WHEN r.released_at IS NULL THEN r.seconds ELSE (r.monitor#>>'{Usage,elapsedSeconds}')::bigint END),0),
+ 'usedTokens',coalesce(max((r.monitor#>>'{Usage,tokens}')::bigint) FILTER(WHERE r.released_at IS NOT NULL),0),
+ 'usedCost',coalesce(max((r.monitor#>>'{Usage,costMicros}')::bigint) FILTER(WHERE r.released_at IS NOT NULL),0),
+ 'cost',coalesce(sum(r.cost) FILTER(WHERE r.released_at IS NULL OR r.acceptance IS NOT NULL),0),
  'attempts',count(r.id) FILTER(WHERE r.context#>>'{current,visit,visitId}'=i.current_visit_id::text),
  'last',(array_agg(r.instance_id ORDER BY r.id DESC))[1])
  FROM work_items i JOIN workflow_versions w ON w.id=i.workflow_version_id LEFT JOIN dispatch_runs r ON r.work_item_id=i.id
@@ -174,8 +177,9 @@ func claimWorkItem(q *request) {
 		check(q.row(`WITH charge AS (UPDATE dispatch_budget SET reserved=reserved+1,spent=spent+$1
  WHERE organization_id=$2 AND reserved<concurrency AND budget-spent>=$1 RETURNING 1) SELECT EXISTS(SELECT FROM charge)`, amount(g, "cost"), q.org).Scan(&ok))
 		require(ok, 409)
-		q.exec(`INSERT INTO dispatch_runs(organization_id,workspace_id,id,work_item_id,instance_id,context,reservation,seconds,tokens,cost)
- VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`, q.org, q.ws, r["runId"], x.item, v["instanceId"], x.context, r, amount(x.stage, "timeoutSeconds"), amount(g, "tokens"), amount(g, "cost"))
+		monitor := newMonitor(x.catalog.runPolicy(x.stage, x.usage), x.usage, q.user)
+		q.exec(`INSERT INTO dispatch_runs(organization_id,workspace_id,id,work_item_id,instance_id,context,reservation,seconds,tokens,cost,monitor)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, q.org, q.ws, r["runId"], x.item, v["instanceId"], x.context, r, amount(monitor.Policy, "timeoutSeconds"), amount(g, "tokens"), amount(g, "cost"), monitor)
 		decision = object{"state": "reserved", "reservation": r}
 	} else {
 		reason := v["reasons"].([]string)[0]
@@ -224,7 +228,32 @@ func confirmAgentAcceptance(q *request) {
 	}
 	x.usage["reconcile"] = false
 	require(x.catalog.evaluate(x.stage, s, x.usage)["eligible"] == true, 409)
-	q.exec("UPDATE dispatch_runs SET acceptance=$1 WHERE id=$2 AND released_at IS NULL", a, r["runId"])
+	var m runMonitor
+	check(q.row("SELECT monitor FROM dispatch_runs WHERE id=$1 FOR UPDATE", r["runId"]).Scan(&m))
+	m.Revision++
+	if a["state"] == "accepted" {
+		m.Policy = x.catalog.runPolicy(x.stage, x.usage)
+		m.Policy["timeoutSeconds"] = min(amount(m.Policy, "timeoutSeconds"), amount(x.run, "seconds"))
+		var prior runMonitor
+		check(q.row("SELECT coalesce((SELECT monitor FROM dispatch_runs WHERE work_item_id=$1 AND released_at IS NOT NULL AND acceptance IS NOT NULL ORDER BY released_at DESC LIMIT 1),'{}'::jsonb)", x.item).Scan(&prior))
+		if prior.Usage != nil {
+			for _, k := range []string{"tokens", "costMicros", "sameErrors", "unchangedFailures", "roundTrips", "toolCalls", "retries"} {
+				if prior.Usage[k] != nil {
+					m.Usage[k] = prior.Usage[k]
+				}
+			}
+			m.Errors, m.Artifact, m.Failure, m.Stage, m.Previous = prior.Errors, prior.Artifact, prior.Failure, prior.Stage, prior.Previous
+		}
+		code, _ := m.limit()
+		require(code == "", 409)
+		m.AdapterUser = q.user
+		m.accept(q.runTime(), q.session)
+		m.Notification = ""
+	} else {
+		m.State = "sent_unknown"
+		m.notify(q.runTime(), "reconciliation_required")
+	}
+	q.exec("UPDATE dispatch_runs SET acceptance=$1,monitor=$3 WHERE id=$2 AND released_at IS NULL", a, r["runId"], m)
 	if a["state"] == "accepted" {
 		q.exec("UPDATE work_items SET state='agent_running',waiting_reason=NULL WHERE id=$1", x.item)
 	} else {

@@ -9,6 +9,9 @@ import (
 )
 
 func TestSDLCD06Postgres(t *testing.T) {
+	dispatchFixture(t, 30, nil)
+}
+func dispatchFixture(t *testing.T, timeout int, ready func(*sdlcFixture, object)) {
 	f := newSDLCFixture(t)
 	resources, skills, workflow := f.path+"/agent-resources", f.path+"/skills", f.path+"/workflow/"
 	get := func(path string) object { t.Helper(); return f.call(200, f.dev, path, "", "", nil) }
@@ -45,7 +48,7 @@ func TestSDLCD06Postgres(t *testing.T) {
 		a := object{"channel": "bridge", "handshake": "pull", "dynamicSkills": false, "query": true, "cancel": false, "subscribe": false, "heartbeat": true}
 		d := object{"definitionId": definition, "scope": "workspace", "approval": "approved", "name": name, "roles": []string{"rd"}}
 		i := object{"instanceId": instance, "capacity": 1, "status": "online", "installedSkillVersionIds": installed, "capabilities": []string{"diff"}, "tools": []string{}}
-		g := object{"dispatch": true, "data": true, "egress": true, "tools": []string{}, "tokens": 100, "cost": 50, "pullSession": session, "acceptSession": session}
+		g := object{"dispatch": true, "data": true, "egress": true, "tools": []string{}, "tokens": 100, "cost": 50, "pullSession": session, "acceptSession": session, "verifySession": session}
 		f.sql("INSERT INTO dispatch_sources SELECT organization_id,id,$2,1,1,true,$3,$4,$5,$6 FROM workspaces WHERE id=$1", f.ws, connection, a, d, i, g)
 		key := object{"connectionId": connection, "bindingVersion": 1}
 		change(object{"action": "bind_agent", "definitionId": definition, "key": key, "capacity": 1, "priority": 1})
@@ -78,7 +81,7 @@ func TestSDLCD06Postgres(t *testing.T) {
 	d["edges"] = append(asList(d["edges"]), object{"from": "triage", "to": "end", "event": "complete", "priority": 0})
 	rev := get(workflow + "draft")["draft"].(object)["draftRevision"]
 	workflowPut(f, 200, id(), f.tag, object{"draftRevision": rev, "definition": d})
-	change(object{"action": "bind_stage", "draftRevision": get(resources)["draftRevision"], "stage": object{"nodeId": "triage", "roles": []string{"rd"}, "skillVersionIds": []string{skill}, "mode": "hybrid", "autoReassign": false, "timeoutSeconds": 30, "maxRetries": 1, "delegation": "L2", "maxDepth": 1}})
+	change(object{"action": "bind_stage", "draftRevision": get(resources)["draftRevision"], "stage": object{"nodeId": "triage", "roles": []string{"rd"}, "skillVersionIds": []string{skill}, "mode": "hybrid", "autoReassign": false, "timeoutSeconds": timeout, "maxRetries": 1, "delegation": "L2", "maxDepth": 1}})
 	get(resources)
 	trial := f.call(200, f.dev, resources+"/trials", "", f.tag, object{"synthetic": true, "instanceId": missing, "nodeId": "triage", "sampleId": "synthetic_basic"})
 	e := dispatchMap(trial, "eligibility")
@@ -122,7 +125,7 @@ func TestSDLCD06Postgres(t *testing.T) {
 	}
 	first := child(item)
 	checkBlocked(child(first), "depth")
-	policy := object{"strategy": "default", "workspaceConcurrency": 2, "workspaceTokens": 99, "workspaceCostMicros": 200, "itemSeconds": 90, "itemCostMicros": 100}
+	policy := object{"strategy": "default", "workspaceConcurrency": 2, "workspaceTokens": 99, "workspaceCostMicros": 200, "itemSeconds": timeout * 3, "itemCostMicros": 100}
 	change(object{"action": "set_policy", "policy": policy})
 	checkBlocked(first, "budget")
 	policy["workspaceTokens"] = 500
@@ -192,6 +195,10 @@ func TestSDLCD06Postgres(t *testing.T) {
 	f.call(200, f.dev, path+"/acceptance", "", f.tag, confirm)
 	if dispatchMap(get(path), "acceptance")["state"] != "accepted" {
 		t.Fatal("missing acceptance")
+	}
+	if ready != nil {
+		ready(f, r)
+		return
 	}
 	// A second item cannot consume an already held slot.
 	other := child(item)

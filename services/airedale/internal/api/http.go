@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"airedale/internal/platform"
@@ -30,6 +31,8 @@ type request struct {
 	external                         *externalTicket
 	afterCommit                      func()
 	postCommitError                  error
+	leaseLost                        bool
+	now                              func() time.Time
 	vault                            *secrets.Vault
 	secretProof                      string
 	array                            []object
@@ -68,13 +71,16 @@ func handler(p *pgxpool.Pool) http.Handler {
 }
 
 func handlerWithVault(p *pgxpool.Pool, vault *secrets.Vault) http.Handler {
+	return handlerWithClock(p, vault, nil)
+}
+func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Time) http.Handler {
 	mux := http.NewServeMux()
 	mux.Handle("GET /readyz", platform.Readiness(p))
 	operations := make(map[string]bool)
 	route := func(pattern, op string, fn endpoint) {
 		operations[op] = true
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			q := &request{operations: operations, vault: vault, ctx: r.Context(), r: r, trace: id(), receipt: id(), op: op, status: 200, limit: 50}
+			q := &request{now: now, operations: operations, vault: vault, ctx: r.Context(), r: r, trace: id(), receipt: id(), op: op, status: 200, limit: 50}
 			err := transaction(q, p, func() { fn(q) }, w)
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "application/json")
@@ -84,6 +90,9 @@ func handlerWithVault(p *pgxpool.Pool, vault *secrets.Vault) http.Handler {
 					w.Header().Set("Retry-After", "60")
 				}
 				q.output = object{"requestId": q.trace, "code": errorCodes[q.status], "message": http.StatusText(q.status)}
+				if q.leaseLost && q.status == 409 {
+					q.output["code"] = "lease_lost"
+				}
 			} else if r.Method == "GET" || q.etag != "" {
 				if q.etag == "" {
 					if q.array != nil {
@@ -361,7 +370,7 @@ func (q *request) parse(w http.ResponseWriter) {
 	if r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" {
 		dec := json.NewDecoder(bytes.NewReader(b))
 		switch q.op {
-		case "previewAgentChange", "applyAgentChange", "trialAgentBinding", "createSkillVersion", "claimWorkItem", "confirmAgentAcceptance",
+		case "controlRun", "reportRunEvent", "previewAgentChange", "applyAgentChange", "trialAgentBinding", "createSkillVersion", "claimWorkItem", "confirmAgentAcceptance",
 			"saveWorkflowDraft", "validateWorkflowDraft", "publishWorkflowVersion", "previewWorkflowTransfer", "transferTicketWorkflow":
 			dec.UseNumber()
 			q.input = workflowObject(workflowValue(dec, 0))

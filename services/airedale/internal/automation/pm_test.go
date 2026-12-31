@@ -147,7 +147,7 @@ func TestPM(t *testing.T) {
 				if r.ExecutionRef != "remote" || len(r.Input) != 0 {
 					t.Fatal("wrong cancellation")
 				}
-				return gateway.Receipt{Status: "cancelled", ExecutionRef: "remote", Stopped: true, Reclaimed: name != "incomplete"}
+				return gateway.Receipt{Status: "cancelled", ExecutionRef: "remote", Stopped: true, Reclaimed: name != "incomplete", StopRef: "stop", ReleaseRef: "capacity", ReconciliationRef: "checked"}
 			}}
 			worker := pmWorker{db, scope, client}
 			if name == "managed" {

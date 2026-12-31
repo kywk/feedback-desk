@@ -81,7 +81,7 @@ func Claim(ctx context.Context, tx pgx.Tx, org, ws, taskID, holder string) (Leas
  (organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
  SELECT k.organization_id,k.workspace_id,$4,k.id,
  (SELECT coalesce(max(attempt),0)+1 FROM task_attempts WHERE task_id=k.id),
- k.source_revision,k.control_version,k.binding_version,$5,clock_timestamp()+interval '60 seconds'
+ k.source_revision,k.control_version,k.binding_version,$5,clock_timestamp()+interval '120 seconds'
  FROM tasks k WHERE (k.organization_id,k.workspace_id,k.id)=($1,$2,$3)
  AND NOT EXISTS (SELECT FROM task_attempts WHERE task_id=k.id AND phase NOT IN ('released','not_sent'))
  RETURNING lease_token,lease_until`, org, ws, taskID, l.AttemptID, holder).Scan(&l.Token, &l.Until)
@@ -106,7 +106,7 @@ func lockLease(ctx context.Context, tx pgx.Tx, org, ws string, l *Lease) (string
 		return "", err
 	}
 	err = tx.QueryRow(ctx, `SELECT a.phase,a.lease_until FROM task_attempts a JOIN tasks k ON k.id=a.task_id
- WHERE a.id=$1 AND a.phase IN ('claimed','running') AND a.lease_until>clock_timestamp()
+ WHERE a.id=$1 AND a.phase IN ('claimed','running') AND least(a.lease_until,a.deadline_at)>clock_timestamp()
  AND (a.source_revision,a.control_version,a.binding_version)=(k.source_revision,k.control_version,k.binding_version)
  FOR UPDATE OF a`, l.AttemptID).Scan(&phase, &l.Until)
 	return phase, checked(err)
@@ -134,7 +134,7 @@ func running(ctx context.Context, tx pgx.Tx, org, ws string, l *Lease, renew boo
 	}
 	return checked(tx.QueryRow(ctx, `UPDATE task_attempts SET phase='running',
  execution_ref=coalesce(execution_ref,id::text),started_at=coalesce(started_at,clock_timestamp()),
- lease_until=CASE WHEN $2 THEN least(created_at+interval '10 minutes',clock_timestamp()+interval '60 seconds') ELSE lease_until END
+ lease_until=CASE WHEN $2 THEN least(deadline_at,clock_timestamp()+make_interval(secs=>lease_seconds)) ELSE lease_until END
  WHERE id=$1 AND lease_until>clock_timestamp() RETURNING lease_until`, l.AttemptID, renew).Scan(&l.Until))
 }
 

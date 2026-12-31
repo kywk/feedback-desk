@@ -158,7 +158,7 @@ func (w pmQueue) claim(ctx context.Context, tx pgx.Tx) (pmJob, error) {
 	err = pgx.BeginFunc(ctx, tx, func(sub pgx.Tx) error {
 		_, e := sub.Exec(ctx, `INSERT INTO task_attempts
  (organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
- SELECT organization_id,workspace_id,$2,id,$3,source_revision,control_version,binding_version,$4,clock_timestamp()+interval '60 seconds'
+ SELECT organization_id,workspace_id,$2,id,$3,source_revision,control_version,binding_version,$4,clock_timestamp()+interval '120 seconds'
  FROM tasks WHERE id=$1`, j.TaskID, j.AttemptID, j.Token, j.Holder)
 		if e != nil {
 			return e

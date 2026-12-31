@@ -301,7 +301,7 @@ func main() {
 	if err != nil || *file == "" {
 		log.Fatal("invalid configuration")
 	}
-	c := client{endpoint: origin, runner: *runner, journal: *file + ".pending", interval: 20 * time.Second}
+	c := client{endpoint: origin, runner: *runner, journal: *file + ".pending", interval: 30 * time.Second}
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	if *pair {

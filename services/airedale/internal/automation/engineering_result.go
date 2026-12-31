@@ -26,7 +26,7 @@ func (j *engineeringJob) accept(ctx context.Context, tx pgx.Tx, r gateway.Receip
 		return ErrFenced
 	}
 	if err := checked(tx.QueryRow(ctx, `UPDATE task_attempts SET phase='running',execution_ref=coalesce(execution_ref,$2),
- started_at=coalesce(started_at,clock_timestamp()),lease_until=clock_timestamp()+interval '60 seconds'
+ started_at=coalesce(started_at,clock_timestamp())
  WHERE id=$1 AND phase IN ('sent_unknown','running') AND lease_until>clock_timestamp() RETURNING id`, j.AttemptID, r.ExecutionRef).Scan(nil)); err != nil {
 		return err
 	}

@@ -72,8 +72,14 @@ func main() {
 		log.Fatal(err)
 	}
 	if len(scopes) == 0 {
-		log.Print("AIREDALE_SCHEDULE_WORKSPACES unset: reminders and notification dispatch disabled")
+		log.Print("AIREDALE_SCHEDULE_WORKSPACES unset: run scans, reminders and notification dispatch disabled")
 	} else {
+		// Recover each configured tenant before accepting any HTTP writes.
+		for _, s := range scopes {
+			if err := api.ScanRuns(ctx, pool, s.org, s.ws, time.Time{}, true); err != nil {
+				log.Fatal("initial run reconciliation failed")
+			}
+		}
 		go schedule(context.Background(), pool, scopes)
 	}
 	if cert, key := os.Getenv("TLS_CERT"), os.Getenv("TLS_KEY"); cert != "" || key != "" {

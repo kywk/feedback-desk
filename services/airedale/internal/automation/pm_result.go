@@ -41,12 +41,14 @@ func (j pmJob) observe(ctx context.Context, tx pgx.Tx, scope platform.Scope, s r
 				return err
 			}
 		}
-		if !r.Stopped || !r.Reclaimed || r.ExecutionRef == "" {
+		if !r.Stopped || !r.Reclaimed || r.ExecutionRef == "" ||
+			r.StopRef == "" || r.ReleaseRef == "" || r.ReconciliationRef == "" ||
+			r.StopRef == r.ReleaseRef || r.StopRef == r.ReconciliationRef || r.ReleaseRef == r.ReconciliationRef {
 			return nil
 		}
 		// Both observations refer to this same execution. Keep separate
 		// stop/release receipts only after the adapter verifies both flags.
-		proof := Verification{Status: r.Status, ProofRef: r.ExecutionRef, StopRef: r.ExecutionRef, ReleaseRef: r.ExecutionRef}
+		proof := Verification{Status: r.Status, ProofRef: r.ReconciliationRef, StopRef: r.StopRef, ReleaseRef: r.ReleaseRef}
 		if err := RecordVerification(ctx, tx, org, ws, j.Lease, proof); err != nil {
 			return err
 		}
@@ -69,11 +71,9 @@ func (j pmJob) observe(ctx context.Context, tx pgx.Tx, scope platform.Scope, s r
 		}
 		r.ExecutionRef = id
 	}
-	// Renew only on authenticated progress. The original policy deadline
-	// remains in force regardless of the rolling lease.
+	// A lookup may confirm the execution but cannot extend its lease.
 	if err := checked(tx.QueryRow(ctx, `UPDATE task_attempts SET phase='running',
- execution_ref=coalesce(execution_ref,$2),started_at=coalesce(started_at,clock_timestamp()),
- lease_until=clock_timestamp()+interval '60 seconds'
+ execution_ref=coalesce(execution_ref,$2),started_at=coalesce(started_at,clock_timestamp())
  WHERE id=$1 AND phase IN ('sent_unknown','running') AND lease_until>clock_timestamp() RETURNING id`, id, r.ExecutionRef).Scan(nil)); err != nil {
 		return err
 	}

@@ -98,17 +98,25 @@ SELECT current_database()=$2::text AND current_user=session_user
          AND (SELECT count(*)=1 AND bool_and(polcmd='*' AND polqual IS NOT NULL
                    AND pg_get_expr(polwithcheck,polrelid)='false')
               FROM pg_policy WHERE polrelid=b.oid))
-     AND (SELECT count(*)=8 FROM business b WHERE relname IN
-         ('dispatch_sources','dispatch_settings','dispatch_previews','dispatch_reviews','dispatch_skills',
+     AND (SELECT count(*)=9 FROM business b WHERE relname IN
+         ('dispatch_evidence','dispatch_sources','dispatch_settings','dispatch_previews','dispatch_reviews','dispatch_skills',
           'dispatch_runs','dispatch_budget','workflow_resource_versions')
          AND has_table_privilege(b.oid,'SELECT') AND NOT has_table_privilege(b.oid,'DELETE,UPDATE')
-         AND has_any_column_privilege(b.oid,'INSERT')=(relname NOT IN ('dispatch_sources','dispatch_reviews'))
+         AND has_any_column_privilege(b.oid,'INSERT')=(relname NOT IN ('dispatch_sources','dispatch_reviews','dispatch_evidence'))
          AND ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid=b.oid AND attnum>0
                    AND NOT attisdropped AND has_column_privilege(b.oid,attnum,'UPDATE') ORDER BY attname)
              = CASE relname WHEN 'dispatch_settings' THEN ARRAY['revision','settings']
                WHEN 'dispatch_previews' THEN ARRAY[]::text[] WHEN 'dispatch_budget' THEN ARRAY['reserved','spent']
-               WHEN 'dispatch_runs' THEN ARRAY['acceptance','released_at'] WHEN 'workflow_resource_versions' THEN ARRAY['state']
+               WHEN 'dispatch_runs' THEN ARRAY['acceptance','monitor','released_at'] WHEN 'workflow_resource_versions' THEN ARRAY['state']
                WHEN 'dispatch_skills' THEN ARRAY['enabled','evidence_id','review'] ELSE ARRAY['id'] END)
+     AND (SELECT count(*)=1 AND bool_and(polcmd='*' AND polqual IS NOT NULL
+                   AND pg_get_expr(polwithcheck,polrelid)='false')
+          FROM pg_policy WHERE polrelid=to_regclass('public.dispatch_evidence'))
+     AND EXISTS (SELECT FROM pg_trigger WHERE tgrelid=to_regclass('public.dispatch_runs')
+          AND tgname='guard' AND tgenabled='O' AND NOT tgisinternal)
+     AND (SELECT count(*)=2 FROM pg_attribute WHERE attrelid=to_regclass('public.task_attempts')
+          AND attname IN ('deadline_at','lease_seconds') AND attnotnull AND NOT attisdropped
+          AND NOT has_column_privilege(attrelid,attnum,'UPDATE'))
      AND EXISTS (SELECT FROM business b WHERE relname='decisions'
          AND ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid=b.oid AND attnum>0
                    AND NOT attisdropped AND has_column_privilege(b.oid,attnum,'UPDATE') ORDER BY attname)

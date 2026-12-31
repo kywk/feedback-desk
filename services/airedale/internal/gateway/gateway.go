@@ -48,10 +48,11 @@ type Request struct {
 	MaxTokens                                                    int64
 }
 type Receipt struct {
-	ExecutionRef, Status, Draft string
-	Output                      json.RawMessage
-	Tokens                      *int64
-	Stopped, Reclaimed          bool
+	ExecutionRef, Status, Draft            string
+	Output                                 json.RawMessage
+	Tokens                                 *int64
+	Stopped, Reclaimed                     bool
+	StopRef, ReleaseRef, ReconciliationRef string
 }
 
 var (

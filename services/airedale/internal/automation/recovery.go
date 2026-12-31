@@ -50,7 +50,7 @@ func Ack(ctx context.Context, tx pgx.Tx, org, ws, attemptID, receiptID string) e
 func Reconcile(ctx context.Context, tx pgx.Tx, org, ws, attemptID string) error {
 	var phase, receipt, task, holder string
 	var expired bool
-	err := tx.QueryRow(ctx, `SELECT phase,coalesce(receipt_id::text,''),task_id,holder_ref,lease_until<=clock_timestamp()
+	err := tx.QueryRow(ctx, `SELECT phase,coalesce(receipt_id::text,''),task_id,holder_ref,least(lease_until,deadline_at)<=clock_timestamp()
  FROM task_attempts WHERE (organization_id,workspace_id,id)=($1,$2,$3)`, org, ws, attemptID).Scan(&phase, &receipt, &task, &holder, &expired)
 	if err != nil {
 		return checked(err)
@@ -83,7 +83,7 @@ func Reconcile(ctx context.Context, tx pgx.Tx, org, ws, attemptID string) error 
 		}
 		// Recheck after waiting for the ticket: a heartbeat may have won.
 		tag, e := tx.Exec(ctx, `UPDATE task_attempts SET phase='stopping'
- WHERE id=$1 AND phase=$2 AND ($3 OR lease_until<=clock_timestamp())`, attemptID, phase, err != nil || phase == "sent_unknown")
+ WHERE id=$1 AND phase=$2 AND ($3 OR least(lease_until,deadline_at)<=clock_timestamp())`, attemptID, phase, err != nil || phase == "sent_unknown")
 		if e != nil || tag.RowsAffected() == 0 {
 			return e
 		}

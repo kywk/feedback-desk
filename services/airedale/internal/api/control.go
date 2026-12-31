@@ -18,6 +18,10 @@ func registerControl(add routes) {
 }
 
 func (q *request) stopTasks(tid string) {
+	for _, item := range collect[string](q, "SELECT i.id FROM work_items i JOIN dispatch_runs r ON r.work_item_id=i.id WHERE i.ticket_id=$1 AND r.released_at IS NULL ORDER BY i.id", tid) {
+		q.releaseUnsent(item)
+		q.stopDispatch(item)
+	}
 	check(automation.StopTicket(q.ctx, q.tx, q.org, q.ws, tid))
 }
 

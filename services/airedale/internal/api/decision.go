@@ -17,11 +17,12 @@ const blockedItems = `WITH RECURSIVE affected(id) AS (
  SELECT id FROM affected WHERE id<>$1 ORDER BY id`
 
 func (q *request) stopChecks(item string) []object {
-	return collect[object](q, `SELECT jsonb_strip_nulls(jsonb_build_object('runId',k.id,'attemptId',a.id,
+	stops := collect[object](q, `SELECT jsonb_strip_nulls(jsonb_build_object('runId',k.id,'attemptId',a.id,
  'state',CASE a.phase WHEN 'released' THEN 'stopped' WHEN 'stopping' THEN 'stopping' ELSE 'unknown' END,
  'stopReceiptId',a.stop_receipt_id,'releaseReceiptId',a.release_receipt_id,'reconciliationId',a.reconciliation_id))
  FROM tasks k JOIN task_attempts a ON a.task_id=k.id WHERE k.work_item_id=$1
  AND a.phase IN ('released','stopping','sent_unknown','committed_unacked') ORDER BY a.id`, item)
+	return append(stops, collect[object](q, `SELECT monitor->'Stop' FROM dispatch_runs WHERE work_item_id=$1 AND monitor->'Stop'->>'state' IS NOT NULL ORDER BY id`, item)...)
 }
 
 func decisionRef(d object) object {

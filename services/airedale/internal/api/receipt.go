@@ -153,13 +153,20 @@ func readAuthorizedOperation(q *request) {
  'resourceId',CASE WHEN action IN ('createWorkItem','transitionWorkItem','actOnWorkItem') THEN result#>>'{item,current,workItemId}'
  WHEN action='createSkillVersion' THEN result#>>'{skill,skillVersionId}'
  WHEN action='previewAgentChange' THEN result->>'previewId'
- WHEN action IN ('trialAgentBinding','claimWorkItem','confirmAgentAcceptance') THEN target_ref
+ WHEN action IN ('trialAgentBinding','controlRun','reportRunEvent','claimWorkItem','confirmAgentAcceptance') THEN target_ref
  WHEN action='publishWorkflowVersion' THEN result->>'workflowVersionId'
  WHEN action IN ('saveWorkflowDraft','validateWorkflowDraft','previewWorkflowTransfer','transferTicketWorkflow') THEN target_ref
  ELSE result->>'resourceId' END,'actorRef',actor_ref,'action',action,'updatedAt',updated_at) || `+operationStatus+`
  FROM operation_receipts o WHERE operation_id=$1 AND actor_ref=$2
- AND (result?'resourceId' OR action IN ('createSkillVersion','previewAgentChange','trialAgentBinding','claimWorkItem','confirmAgentAcceptance','createWorkItem','transitionWorkItem','actOnWorkItem','saveWorkflowDraft','validateWorkflowDraft','publishWorkflowVersion','previewWorkflowTransfer','transferTicketWorkflow'))`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
+ AND (result?'resourceId' OR action IN ('createSkillVersion','previewAgentChange','trialAgentBinding','controlRun','reportRunEvent','claimWorkItem','confirmAgentAcceptance','createWorkItem','transitionWorkItem','actOnWorkItem','saveWorkflowDraft','validateWorkflowDraft','publishWorkflowVersion','previewWorkflowTransfer','transferTicketWorkflow'))`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
 	switch action {
+	case "controlRun", "reportRunEvent":
+		require(q.editor(), 404)
+		x := q.loadRun(target, q.dispatchCatalogView())
+		require(action == "reportRunEvent" && x.adapter(q) || action == "controlRun" && x.controller, 404)
+		q.output["ticketId"] = x.ticket.id
+		q.etag = ""
+		return
 	case "claimWorkItem", "confirmAgentAcceptance":
 		q.itemReceipt(action, target)
 		return

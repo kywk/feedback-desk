@@ -152,11 +152,11 @@ func (q *request) claimCall(holder, name string, a object) object {
 
 func (q *request) claimDeadline(l automation.Lease) time.Time {
 	var deadline time.Time
-	check(q.row(`SELECT a.created_at+interval '10 minutes' FROM task_attempts a
+	check(q.row(`SELECT a.deadline_at FROM task_attempts a
  JOIN tasks k ON k.id=a.task_id JOIN agent_definitions d ON d.id::text=k.target
  JOIN agent_instances i ON i.definition_id=d.id
  WHERE a.id=$1 AND a.holder_ref=$2 AND a.lease_token=$3 AND i.id::text=a.holder_ref
- AND d.role='pm' AND k.stage='synthetic_pm' AND a.created_at+interval '10 minutes'>clock_timestamp()
+ AND d.role='pm' AND k.stage='synthetic_pm' AND a.deadline_at>clock_timestamp()
  AND NOT EXISTS (SELECT FROM operation_receipts WHERE action='reportCleanup' AND target_ref=a.id::text)`, l.AttemptID, l.Holder, l.Token).Scan(&deadline))
 	return deadline
 }

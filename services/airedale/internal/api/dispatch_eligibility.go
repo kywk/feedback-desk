@@ -122,7 +122,14 @@ func (c *dispatchCatalog) evaluate(stage, src, u object) object {
 	if u == nil {
 		limits = dispatchMap(c.nodes[stage["nodeId"].(string)], "limits")
 	}
-	tokens, cost, seconds := amount(g, "tokens"), amount(g, "cost"), amount(stage, "timeoutSeconds")
+	p := c.runPolicy(stage, u)
+	tokens, cost, seconds := amount(g, "tokens"), amount(g, "cost"), amount(p, "timeoutSeconds")
+	if !validRunPolicy(p) || amount(u, "attempts") > amount(p, "maxRetries") || tokens > amount(p, "tokenLimit")-amount(u, "usedTokens") || cost > amount(p, "costLimitMicros")-amount(u, "usedCost") {
+		block("budget")
+	}
+	if amount(u, "depth") > amount(p, "maxDepth") {
+		block("depth")
+	}
 	if tokens <= 0 || g["cost"] == nil || cost < 0 || seconds <= 0 || amount(u, "attempts") > amount(stage, "maxRetries") ||
 		seconds > amount(c.policy, "itemSeconds")-amount(u, "seconds") || cost > amount(c.policy, "itemCostMicros")-amount(u, "cost") ||
 		cost > amount(c.usage, "organizationCostMicros")-amount(c.usage, "spent") ||

@@ -85,7 +85,7 @@ func (w engineeringWorker) heartbeat(ctx context.Context, id string) error {
 		if j.phase != "running" || j.state != "sandbox" {
 			return nil
 		}
-		err := tx.QueryRow(ctx, `UPDATE task_attempts SET lease_until=clock_timestamp()+interval '60 seconds'
+		err := tx.QueryRow(ctx, `UPDATE task_attempts SET lease_until=least(deadline_at,clock_timestamp()+make_interval(secs=>lease_seconds))
  WHERE id=$1 AND phase='running' AND lease_until>clock_timestamp() RETURNING true`, id).Scan(&renewed)
 		return checked(err)
 	})

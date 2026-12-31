@@ -1909,6 +1909,9 @@ CREATE TABLE task_attempts (
     id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
     task_id uuid NOT NULL,
     attempt integer NOT NULL CHECK (attempt > 0),
+    deadline_at timestamptz NOT NULL DEFAULT (clock_timestamp()+interval '1 hour'),
+    lease_seconds integer NOT NULL DEFAULT 120 CHECK (lease_seconds>0),
+    CHECK (isfinite(deadline_at) AND lease_until<=deadline_at),
     lease_token bigint GENERATED ALWAYS AS (attempt::bigint) STORED,
     source_revision text NOT NULL,
     control_version bigint NOT NULL,
@@ -2890,7 +2893,8 @@ BEGIN
           WHERE (organization_id, workspace_id, id) = (NEW.organization_id, NEW.workspace_id, NEW.task_id)
           FOR SHARE;
     END IF;
-    IF item.write_blocked OR item.state NOT IN ('waiting_agent','agent_running')
+    IF EXISTS (SELECT FROM dispatch_runs r WHERE r.work_item_id=item.id AND r.released_at IS NULL)
+       OR item.write_blocked OR item.state NOT IN ('waiting_agent','agent_running')
        OR EXISTS (SELECT FROM decisions d WHERE (d.organization_id,d.workspace_id,d.work_item_id)=(item.organization_id,item.workspace_id,item.id) AND d.state IN ('checking','pending'))
        OR (item.workflow_version_id, item.current_visit_id, item.input_revision, item.control_version)
           IS DISTINCT FROM (ticket.workflow_version_id, work.visit_id, work.item_input_revision, work.item_control_version)
@@ -2902,6 +2906,13 @@ BEGIN
         RAISE EXCEPTION 'blocked or stale dispatch' USING ERRCODE = '23514';
     END IF;
     IF TG_TABLE_NAME = 'task_attempts' THEN
+        IF TG_OP='INSERT' THEN
+            NEW.deadline_at := least(clock_timestamp()+interval '1 hour',
+                (SELECT work.dispatched_at+make_interval(mins=>(policy->>'minutes')::int)
+                 FROM analysis_policies WHERE workspace_id=NEW.workspace_id AND work.stage<>'synthetic_pm'));
+            NEW.lease_seconds := 120;
+            NEW.lease_until := least(NEW.lease_until, NEW.deadline_at,clock_timestamp()+make_interval(secs=>NEW.lease_seconds));
+        END IF;
         IF NEW.lease_until <= clock_timestamp() OR NOT isfinite(NEW.lease_until)
            OR (TG_OP = 'UPDATE' AND OLD.lease_until <= clock_timestamp()) THEN
             RAISE EXCEPTION 'expired task lease' USING ERRCODE = '23514';
@@ -3165,7 +3176,15 @@ CREATE TABLE dispatch_runs (
     released_at timestamptz,
     PRIMARY KEY (organization_id,workspace_id,id),
     FOREIGN KEY (organization_id,workspace_id,work_item_id) REFERENCES work_items,
-    CHECK (released_at IS NULL OR acceptance IS NULL),
+    monitor jsonb NOT NULL,
+    CHECK ((monitor->>'State' IN ('reserved','sent_unknown','running','warning','probing','verifying','stopping','pending','released')
+        AND (monitor->>'State'='released')=(released_at IS NOT NULL AND acceptance IS NOT NULL)
+        AND (acceptance IS NULL OR (acceptance->>'state'='sent_unknown' AND monitor->>'State'='sent_unknown')
+             OR (acceptance->>'state'='accepted' AND monitor->>'Lease'<>''
+                 AND monitor#>>'{Clock,deadlineAt}' IS NOT NULL AND acceptance ?& ARRAY['externalWorkId','acceptanceVersion']
+                 AND acceptance->'key'=reservation->'key' AND acceptance->'instanceId'=reservation->'instanceId'))) IS TRUE),
+    CHECK (released_at IS NULL OR acceptance IS NULL OR
+        (acceptance->>'state'='accepted' AND monitor->>'State'='released' AND monitor#>>'{Stop,state}'='stopped') IS TRUE),
     CHECK ((reservation->>'runId'=id::text AND reservation->>'instanceId'=instance_id::text
         AND reservation?'attemptId' AND reservation?'reservationId'
         AND context#>>'{current,workItemId}'=work_item_id::text) IS TRUE),
@@ -3173,6 +3192,27 @@ CREATE TABLE dispatch_runs (
         AND acceptance->>'attemptId'=reservation->>'attemptId'
         AND acceptance->>'reservationId'=reservation->>'reservationId'))
 );
+-- Synthetic operator evidence is independent of adapter HTTP submissions.
+CREATE TABLE dispatch_evidence (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL,
+    run_id uuid NOT NULL,
+    reservation jsonb NOT NULL,
+    acceptance jsonb NOT NULL,
+    signal jsonb NOT NULL,
+    facts jsonb NOT NULL DEFAULT '{}',
+    PRIMARY KEY (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id,run_id) REFERENCES dispatch_runs,
+    CHECK (signal->>'kind'<>'cleanup' OR (
+        signal ?& ARRAY['stopReceiptId','releaseReceiptId','reconciliationId','queryId']
+        AND signal->>'stopReceiptId'<>signal->>'releaseReceiptId'
+        AND signal->>'reconciliationId' NOT IN (signal->>'stopReceiptId',signal->>'releaseReceiptId')))
+);
+CREATE UNIQUE INDEX dispatch_proof_stop ON dispatch_evidence (organization_id,workspace_id,(signal->>'stopReceiptId'));
+CREATE UNIQUE INDEX dispatch_proof_release ON dispatch_evidence (organization_id,workspace_id,(signal->>'releaseReceiptId'));
+CREATE UNIQUE INDEX dispatch_proof_reconcile ON dispatch_evidence (organization_id,workspace_id,(signal->>'reconciliationId'));
+GRANT SELECT, UPDATE(id) ON dispatch_evidence TO airedale_app;
 CREATE UNIQUE INDEX dispatch_attempt ON dispatch_runs (organization_id,workspace_id,(reservation->>'attemptId'));
 CREATE UNIQUE INDEX dispatch_reservation ON dispatch_runs (organization_id,workspace_id,(reservation->>'reservationId'));
 CREATE UNIQUE INDEX dispatch_active ON dispatch_runs (organization_id,workspace_id,work_item_id) WHERE released_at IS NULL;
@@ -3187,23 +3227,51 @@ DO $$
 DECLARE tbl text;
 BEGIN
     FOREACH tbl IN ARRAY ARRAY['dispatch_sources','dispatch_settings','dispatch_previews',
-        'dispatch_skills','dispatch_reviews','dispatch_runs'] LOOP
+        'dispatch_skills','dispatch_reviews','dispatch_runs','dispatch_evidence'] LOOP
         EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
         EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
         EXECUTE format('CREATE POLICY tenant ON %I TO airedale_app USING
             (organization_id=scope_id(''organization_id'') AND workspace_id=scope_id(''workspace_id'')
             AND scope_id(''user_id'') IS NOT NULL) WITH CHECK (%s)',tbl,
-            CASE WHEN tbl IN ('dispatch_sources','dispatch_reviews') THEN 'false'
+            CASE WHEN tbl IN ('dispatch_sources','dispatch_reviews','dispatch_evidence') THEN 'false'
             ELSE 'organization_id=scope_id(''organization_id'') AND workspace_id=scope_id(''workspace_id'') AND scope_id(''user_id'') IS NOT NULL' END);
     END LOOP;
 END $$;
--- An operator's per-reservation proof is required to unwind an unsent
--- synthetic attempt. Unknown and accepted attempts retain their holds.
+-- Holds are discharged only by independent proof. Never erase acceptance.
 CREATE FUNCTION guard_dispatch_run() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
 BEGIN
-    IF OLD.released_at IS NOT NULL OR OLD.acceptance->>'state'='accepted'
-       OR (OLD.acceptance IS NOT NULL AND NEW.acceptance->>'state' IS DISTINCT FROM 'accepted')
-       OR (NEW.released_at IS NOT NULL AND NOT EXISTS (
+    IF OLD.released_at IS NOT NULL THEN
+        IF NEW.released_at IS DISTINCT FROM OLD.released_at OR NEW.acceptance IS DISTINCT FROM OLD.acceptance
+           OR OLD.monitor->>'Intent' IS DISTINCT FROM 'stop'
+           OR NEW.monitor->'Events'->-1->>'action' IS DISTINCT FROM 'reassign'
+           OR (NEW.monitor->'Events') - (-1) IS DISTINCT FROM OLD.monitor->'Events'
+           OR (NEW.monitor-'Revision'-'Events'-'Wait'-'Usage') IS DISTINCT FROM (OLD.monitor-'Revision'-'Events'-'Wait'-'Usage') THEN
+            RAISE EXCEPTION 'released attempt is final' USING ERRCODE='23514';
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF (NEW.monitor->>'Revision')::bigint < (OLD.monitor->>'Revision')::bigint
+       OR (NEW.monitor->>'Sequence')::bigint < (OLD.monitor->>'Sequence')::bigint
+       OR (OLD.acceptance IS DISTINCT FROM NEW.acceptance AND OLD.acceptance IS NOT NULL
+           AND (OLD.acceptance->>'state'='accepted' OR NEW.acceptance->>'state' IS DISTINCT FROM 'accepted'))
+       OR (OLD.acceptance->>'state'='accepted' AND
+          (NEW.monitor->'Policy' IS DISTINCT FROM OLD.monitor->'Policy'
+           OR NEW.monitor->'Lease' IS DISTINCT FROM OLD.monitor->'Lease'
+           OR NEW.monitor->'Adapter' IS DISTINCT FROM OLD.monitor->'Adapter'
+           OR NEW.monitor#>'{Clock,startedAt}' IS DISTINCT FROM OLD.monitor#>'{Clock,startedAt}'
+           OR NEW.monitor#>'{Clock,deadlineAt}' IS DISTINCT FROM OLD.monitor#>'{Clock,deadlineAt}'))
+       OR (NEW.released_at IS NOT NULL AND NEW.acceptance IS NOT NULL AND
+           (NEW.monitor#>>'{Stop,runId}' IS DISTINCT FROM OLD.id::text
+            OR NEW.monitor#>>'{Stop,attemptId}' IS DISTINCT FROM OLD.reservation->>'attemptId'))
+       OR (NEW.released_at IS NOT NULL AND NEW.acceptance IS NOT NULL AND NOT EXISTS (
+           SELECT FROM dispatch_evidence e WHERE e.run_id=OLD.id AND e.reservation=OLD.reservation
+           AND e.acceptance=OLD.acceptance AND e.signal->>'kind'='cleanup'
+           AND e.signal->>'queryId'=OLD.monitor->>'Query'
+           AND OLD.monitor->>'Purpose'='cleanup'
+           AND e.signal->>'stopReceiptId'=NEW.monitor#>>'{Stop,stopReceiptId}'
+           AND e.signal->>'releaseReceiptId'=NEW.monitor#>>'{Stop,releaseReceiptId}'
+           AND e.signal->>'reconciliationId'=NEW.monitor#>>'{Stop,reconciliationId}'))
+       OR (NEW.released_at IS NOT NULL AND NEW.acceptance IS NULL AND NOT EXISTS (
            SELECT FROM dispatch_sources s WHERE s.id::text=OLD.reservation#>>'{key,connectionId}'
            AND s.binding_version::text=OLD.reservation#>>'{key,bindingVersion}'
            AND s.instance->>'instanceId'=OLD.instance_id::text
@@ -3220,7 +3288,7 @@ GRANT SELECT, UPDATE(id) ON dispatch_sources, dispatch_reviews TO airedale_app;
 GRANT SELECT, INSERT ON dispatch_settings, dispatch_previews, dispatch_skills, dispatch_runs TO airedale_app;
 GRANT UPDATE(settings,revision) ON dispatch_settings TO airedale_app;
 GRANT UPDATE(review,enabled,evidence_id) ON dispatch_skills TO airedale_app;
-GRANT UPDATE(acceptance,released_at) ON dispatch_runs TO airedale_app;
+GRANT UPDATE(acceptance,monitor,released_at) ON dispatch_runs TO airedale_app;
 
 -- The organization lock taken during workspace entry serializes reservations.
 -- Only counters cross workspace boundaries.

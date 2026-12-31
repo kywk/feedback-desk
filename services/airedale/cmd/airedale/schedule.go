@@ -40,6 +40,7 @@ func scheduleID(s string) bool {
 }
 
 func schedule(ctx context.Context, p *pgxpool.Pool, scopes []scheduledWorkspace) {
+	go scanRuns(ctx, p, scopes)
 	ticker := time.NewTicker(time.Minute)
 	defer ticker.Stop()
 	for {
@@ -49,6 +50,26 @@ func schedule(ctx context.Context, p *pgxpool.Pool, scopes []scheduledWorkspace)
 			cancel()
 			if err != nil {
 				log.Print("scheduled workspace processing failed")
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}
+
+func scanRuns(ctx context.Context, p *pgxpool.Pool, scopes []scheduledWorkspace) {
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	for {
+		for _, s := range scopes {
+			run, cancel := context.WithTimeout(ctx, 30*time.Second)
+			err := api.ScanRuns(run, p, s.org, s.ws, time.Time{}, false)
+			cancel()
+			if err != nil {
+				log.Print("run reconciliation failed")
 			}
 		}
 		select {

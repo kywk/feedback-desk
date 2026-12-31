@@ -227,6 +227,7 @@ func (q *request) submitResult(detail, current, ticket, event object) {
 func (q *request) controlItemTasks(item string, reconcile bool) bool {
 	if !reconcile {
 		q.releaseUnsent(item)
+		q.stopDispatch(item)
 	}
 	if reconcile {
 		var expired bool
@@ -248,7 +249,7 @@ func (q *request) controlItemTasks(item string, reconcile bool) bool {
 	if reconcile && !busy {
 		// No attempt is not proof that a previously unknown result was resolved.
 		var confirmed bool
-		check(q.row(`SELECT EXISTS(SELECT FROM work_items i JOIN tasks k ON k.work_item_id=i.id AND k.visit_id=i.current_visit_id
+		check(q.row(`SELECT EXISTS(SELECT FROM dispatch_runs r JOIN work_items i ON i.id=r.work_item_id WHERE i.id=$1 AND r.released_at IS NOT NULL AND r.monitor#>>'{Stop,state}'='stopped' AND r.context#>>'{current,visit,visitId}'=i.current_visit_id::text) OR EXISTS(SELECT FROM work_items i JOIN tasks k ON k.work_item_id=i.id AND k.visit_id=i.current_visit_id
  JOIN task_attempts a ON a.task_id=k.id WHERE i.id=$1 AND a.phase IN ('completed','not_sent','released'))`, item).Scan(&confirmed))
 		return !confirmed
 	}

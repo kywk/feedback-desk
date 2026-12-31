@@ -41,7 +41,8 @@ func changeShape(m object) {
 		workflowFields(m, "action stage draftRevision", "")
 		sdlcPositive(m, "draftRevision")
 		s := workflowObject(m["stage"])
-		workflowFields(s, "nodeId roles skillVersionIds mode autoReassign timeoutSeconds maxRetries delegation maxDepth", "")
+		workflowFields(s, "nodeId roles skillVersionIds mode autoReassign timeoutSeconds maxRetries delegation maxDepth", "runPolicy")
+		validateRunPolicy(s)
 		workflowKey(s, "nodeId")
 		dispatchStrings(s, "roles", true)
 		workflowStrings(s["skillVersionIds"], true)
@@ -55,7 +56,8 @@ func changeShape(m object) {
 	case "set_policy":
 		workflowFields(m, "action policy", "")
 		p := workflowObject(m["policy"])
-		workflowFields(p, "strategy workspaceConcurrency workspaceTokens workspaceCostMicros itemSeconds itemCostMicros", "")
+		workflowFields(p, "strategy workspaceConcurrency workspaceTokens workspaceCostMicros itemSeconds itemCostMicros", "runPolicy")
+		validateRunPolicy(p)
 		workflowEnum(p, "strategy", "default priority load capability cost continuity")
 		sdlcPositive(p, "workspaceConcurrency")
 		sdlcPositive(p, "itemSeconds")
@@ -175,6 +177,7 @@ func (c *dispatchCatalog) impacts(q *request, m object) object {
 	if q.admin() && m["action"] != "register_personal" {
 		for _, stage := range dispatchValues(c.stages()) {
 			k := stage["nodeId"].(string)
+			require(validRunPolicy(c.runPolicy(stage, nil)), 400)
 			if m["action"] == "bind_stage" && dispatchMap(m, "stage")["nodeId"] != k {
 				continue
 			}

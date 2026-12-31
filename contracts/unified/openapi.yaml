@@ -11485,7 +11485,7 @@ paths:
       operationId: readBoard
       summary: 讀取授權看板
       description: 逐單重驗來源後才篩選及計數。mine 為待本人處理，exception 為異常或警告。search 比對代號、標題與處理者，與 filter 取交集。按流程順序回傳，保留空欄。相同節點及處理者類型可共欄，舊欄保留至清空。控制節點不占欄。
-      x-status: planned
+      x-status: local
       x-wave: S2
       x-acceptance: [D01, D02, D03]
       x-access: workspace-member-filtered
@@ -11692,7 +11692,7 @@ paths:
       operationId: actOnWorkItem
       summary: 單卡人工處理、提交成果或接手
       description: 預設只控制本卡並阻擋受影響的相依項目。重驗原單、造訪、雙層版本與 allowedActions。停止未確認只准 reconcile。提交成果不代表移轉、公開或驗收。
-      x-status: planned
+      x-status: local
       x-wave: S2
       x-acceptance: [D01, D02]
       x-access: human-developer

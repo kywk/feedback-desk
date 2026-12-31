@@ -6,7 +6,7 @@
 
 [既有操作對照](sdlc.tsv) 以 U9 的 operationId 為單位，分列主服務 158 項、中繼 7 項、維運 5 項及外送 1 項。每列記錄預定變更、替代項、使用端、首個負責波次和驗收案例。沿用或修改時保留 operationId。歷史來源仍見 [U 系列對照](migration.tsv)。[新增操作](sdlc-new.tsv) 另列，驗收欄描述預期行為，實測結果見[分波紀錄](../../docs/tracking/devlog/ai-sdlc.md)。
 
-S1 新增 10 項 HTTP 操作，工作項目查詢、建立和人工移轉已掛載，其餘 7 項為 `planned`。新增表的 wave 指定義契約的波次，OpenAPI 的 `x-wave` 指預計提供服務的波次（卡片 S1、看板 S2，流程編輯及整單移轉 S3）。下表列出每次寫入前要先讀取的資源。寫入須帶該資源的強 ETag 和冪等鍵，重播前仍須重驗工作區與來源權限。
+S1 新增 10 項 HTTP 操作，工作項目查詢、建立、人工移轉與看板已掛載，其餘 6 項為 `planned`。新增表的 wave 指定義契約的波次，OpenAPI 的 `x-wave` 指預計提供服務的波次（卡片 S1、看板 S2，流程編輯及整單移轉 S3）。下表列出每次寫入前要先讀取的資源。寫入須帶該資源的強 ETag 和冪等鍵，重播前仍須重驗工作區與來源權限。
 
 | 讀取 | 使用該版本的操作 | 版本範圍 |
 | --- | --- | --- |
@@ -18,7 +18,7 @@ S1 新增 10 項 HTTP 操作，工作項目查詢、建立和人工移轉已掛�
 
 ## S2-01 人工看板與來源驗收
 
-依 [S2 分工及 D02](../../docs/tracking/tasks/ai-sdlc.md)、[Q3、Q7、Q8、Q11、Q45、Q48、Q49、Q76、Q77](../../docs/requirements/ai-sdlc.md) 和 [V5～V11](../../docs/requirements/ai-sdlc-visual.md)。本波只新增 `POST /api/v1/workspaces/{workspaceId}/work-items/{id}/actions`（`actOnWorkItem`）。它和 `readBoard` 均為 `planned`，另有六項 S3 流程操作待掛載。既有路由的 `local` 只表示已掛載。下列 S2 欄位、授權與交易行為待後端和 Web 整合。
+依 [S2 分工及 D02](../../docs/tracking/tasks/ai-sdlc.md)、[Q3、Q7、Q8、Q11、Q45、Q48、Q49、Q76、Q77](../../docs/requirements/ai-sdlc.md) 和 [V5～V11](../../docs/requirements/ai-sdlc-visual.md)。本波只新增 `POST /api/v1/workspaces/{workspaceId}/work-items/{id}/actions`（`actOnWorkItem`）。它和 `readBoard` 均已掛載，另有六項 S3 流程操作待掛載。既有路由的 `local` 只表示已掛載。驗收範圍見[分波紀錄](../../docs/tracking/devlog/ai-sdlc.md)。
 
 ### 受理與查詢
 
@@ -40,9 +40,9 @@ S1 新增 10 項 HTTP 操作，工作項目查詢、建立和人工移轉已掛�
 
 後續波次在 [新增操作表](sdlc-new.tsv) 追加 operationId、方法、使用端、定義波次及案例，並同步 OpenAPI 和正反例。驗證器依表核對新增操作與事件，保留 S1、S2 的路徑、權限和讀取版本檢查。掛載後再改 x-status 及下表。
 
-## S2-01 本機掛載狀態
+## S2-02 本機掛載狀態
 
-181 個 HTTP 操作中有 173 個標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 161 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+181 個 HTTP 操作中有 175 個標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 163 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -59,7 +59,7 @@ S1 新增 10 項 HTTP 操作，工作項目查詢、建立和人工移轉已掛�
 | 對話與草稿 | `postMessage`、`listMessages`、`editMessage`、`withdrawMessage`、`markRead`、`listDrafts`、`createDraft`、`updateDraft`、`actOnDraft` |
 | 接單與驗收 | `listHandoffs`、`supplementTicket`、`controlTicket`、`acceptTicket`、`listAcceptances` |
 | 狀態通知 | `createSubscription`、`readSubscription`、`revokeSubscription`、`listNotifications`、`replayNotification` |
-| 工作項目 | `readWorkItem`、`createWorkItem`、`transitionWorkItem` |
+| 工作項目 | `readBoard`、`actOnWorkItem`、`readWorkItem`、`createWorkItem`、`transitionWorkItem` |
 | 工作控制 | `readTask`、`cancelTask`、`listTasks`、`listTicketEvents`、`listTicketJobs`、`listTicketReceipts`、`reconcileOperation` |
 | Agent 配對與清理 | `listAgentRegistry`、`defineAgent`、`readAgentDefinition`、`issueAgentPairing`、`exchangeAgentPairing`、`readAgentInstance`、`revokeAgentInstance`、`reportCleanup` |
 | 服務與試跑 | `registerAgentProvider`、`setAgentBinding`、`syncAgentCatalog`、`readAgentProvider`、`listAgentCatalog`、`startAgentTrial` |

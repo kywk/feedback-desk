@@ -41,3 +41,8 @@
 - TestPM、TestRecovery、TestApply 通過。外部重播原測資人工入口無法派 PM，`9a86214` 共用合成 PM 發布測資，TestSourceSyncStorage、TestPairingPostgres、TestRoutingPostgres 通過。`dfd6a3c` 在 TestConversationPostgres 補驗同鍵建單只留一單一任務，通過。兩次補測只改測試及其 helper。
 - 模擬瀏覽器 `9a86214` 的 focus.test.cjs 與 E01 另驗提單編號、重讀排隊和執行、原文及摘要，Chromium、WebKit 三寬度通過。真實 Worker、外部來源及實站待驗。D02 完整人工流程交 S2。
 - PostgreSQL 每組用不同空庫，測試容器與失敗副本已回收。去敏紀錄見 ~/workspace/tests/airedale/ 下 s1-02-db、s1-qa-*。s1-preflight 的共用離線工具繼續供後續工作樹使用。
+
+## S2 人工看板
+
+- S2-01 自 `7bf0d49` 接續，`80daabee951fdf4f2d0742a1b5446fed73a81559` 完成 [人工看板契約](../../../contracts/unified/README.md)。新增 actOnWorkItem，公開和內部投影分開，Web 及 API 依產生碼更新。合成正反例與本機 `make generate test-contracts check-generated` 通過。181 項 HTTP 中 173 項 local、8 項 planned。
+- 同一契約分派 S2-02 的 `sdlc/s2-items`（主庫、工作項目和看板）、`sdlc/s2-ticket`（原單、交付及來源驗收）與 S2-03 `sdlc/s2-web`（Web）。主代理整合路由清單及產生碼。實庫與瀏覽器待驗，實站未執行。

@@ -1,12 +1,12 @@
 # Airedale 開發交接
 
-## AI SDLC 首張未完成卡 S2-01
+## AI SDLC 首張未完成卡 S2-02，S2-03 並行
 
 2026-12-31，在 ~/workspace/worktrees/airedale/ai-sdlc 依[分工與驗收](../tasks/ai-sdlc.md)及[分波紀錄](../devlog/ai-sdlc.md)接續。各波本機驗收後併入 `feature/sdlc-waves`，S9 完整驗收後才回到 `feature/ai-sdlc`。不動 main、ui/bilingual 或既有環境，不推送、部署、發布或外送。
 
-- S1 本機驗收通過，程式整合 `71154cb`，補測至 `dfd6a3c`。目前 173 項 HTTP 操作已掛載，7 項 planned，另有外送 1 項。工作項目支援讀取、建立、人工移轉及對帳。看板與流程編輯尚未開放。
-- S2-01 依 [Q3、Q7、Q8、Q11、Q45、Q48、Q49、Q76、Q77](../../requirements/ai-sdlc.md) 先補原單、卡片、公開進度與人工成果契約，再並行 S2-02 和 S2-03。D02 整單人工驗收、撤權與外部重送仍待驗。
-- 根目錄載入 `source ~/workspace/tests/airedale/s1-preflight/local/env.sh`。依[驗證規則](../../../.agent-rules/verification.md)用隔離空庫與合成資料，保留工具到分波結束。正式外部服務及實站待驗。
+- S1 已合併至 `feature/sdlc-waves` 的 `7bf0d49`。S2-01 在 `wave/s2` 的 `80daabe` 通過產生及契約驗證。新增人工成果與公開進度。看板與單卡動作已掛載，s2-items 已回收，待整合 s2-ticket、s2-web。
+- S2-QA 要驗 D02 同單多卡、AI 未設定的人工驗收、求助封鎖、外部重送及撤權，並確認未授權人看不到內部紀錄。
+- 測試前在工作樹根目錄載入 `source ~/workspace/tests/airedale/s1-preflight/local/env.sh`。只用隔離空庫與合成資料。
 
 ## U 系列基準與發行現況
 

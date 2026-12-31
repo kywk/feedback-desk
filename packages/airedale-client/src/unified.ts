@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 89632c0cbba68ba8781aede80481499f4f37637cb8f20a042bd08244e56c81ff
+// SHA-256: c3842eda98252f04003a9e94f2498646357c9b97522083e5d599470ab40a58aa
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -2649,6 +2649,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 依授權列出合成執行、健康、排隊、心跳、進展及用量 */
+        get: operations["listRuns"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 重驗同一造訪，讀取期限、時間軸、停止證據與決策定位 */
+        get: operations["readRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/runs/{id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 核對原預留及租約，依序記錄合成執行事件或查證證據 */
+        post: operations["reportRunEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/runs/{id}/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 逐次驗權，待查只准對帳，可信回收後才可申請重派 */
+        post: operations["controlRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     ticketStatus: {
@@ -3386,7 +3454,252 @@ export interface components {
             attemptId: components["schemas"]["SdlcId"];
             /** @enum {unknown} */
             state: "accepted" | "sent_unknown";
+        } | {
+            /** @enum {string} */
+            kind: "run.event_recorded" | "run.control_recorded";
+            runId: components["schemas"]["SdlcId"];
+            attemptId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
+            state: components["schemas"]["RunState"];
         });
+        /** @description 工作區預設與節點覆寫受上層限制，採用時凍結有效值。短租期須長於連失查證窗，警告早於停損。受理起算硬期限，僅有效心跳可續至伺服器現在加短租期與硬期限較早者。 */
+        RunPolicy: {
+            /** @default 30 */
+            heartbeatSeconds: number;
+            /** @default 3 */
+            missedHeartbeats: number;
+            /** @default 120 */
+            leaseSeconds: number;
+            /** @default 600 */
+            warnSeconds: number;
+            /** @default 1200 */
+            stallSeconds: number;
+            /** @default 3600 */
+            timeoutSeconds: number;
+            /** @default 2 */
+            maxRetries: number;
+            /** @default 3 */
+            sameErrorLimit: number;
+            unchangedFailureLimit: components["schemas"]["SdlcRevision"];
+            roundTripLimit: components["schemas"]["SdlcRevision"];
+            toolLimit: components["schemas"]["SdlcRevision"];
+            maxDepth: number;
+            tokenLimit: number;
+            costLimitMicros: number;
+        };
+        /** @enum {unknown} */
+        RunState: "reserved" | "sent_unknown" | "running" | "warning" | "probing" | "verifying" | "stopping" | "pending" | "released";
+        /** @enum {unknown} */
+        RunAction: "pause" | "stop" | "reconcile" | "reassign";
+        /** @description 僅受信合成轉接器回報。證據為受控參照，查證及回收須綁定伺服器已發出的查核，均不直接授權釋放。 */
+        RunSignal: {
+            /** @constant */
+            kind: "heartbeat";
+        } | {
+            /** @constant */
+            kind: "progress";
+            /** @enum {unknown} */
+            source: "stage" | "tool" | "test" | "artifact" | "checkpoint";
+            evidenceId: components["schemas"]["SdlcId"];
+        } | {
+            /** @constant */
+            kind: "result";
+            /** @enum {unknown} */
+            result: "COMPLETED" | "NEEDS_INPUT" | "NEEDS_DECISION" | "NEEDS_APPROVAL" | "BLOCKED" | "VALIDATION_FAILED" | "FAILED" | "CANCELLED";
+            reasonId: components["schemas"]["SdlcId"];
+            evidenceId: components["schemas"]["SdlcId"];
+            receiptId: components["schemas"]["SdlcId"];
+        } | {
+            /** @constant */
+            kind: "error";
+            errorId: components["schemas"]["SdlcId"];
+            evidenceId: components["schemas"]["SdlcId"];
+        } | {
+            /** @constant */
+            kind: "probe";
+            queryId: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            status: "running" | "completed" | "stopped" | "unknown";
+            evidenceId: components["schemas"]["SdlcId"];
+        } | {
+            /** @constant */
+            kind: "cleanup";
+            queryId: components["schemas"]["SdlcId"];
+            stopReceiptId: components["schemas"]["SdlcId"];
+            releaseReceiptId: components["schemas"]["SdlcId"];
+            reconciliationId: components["schemas"]["SdlcId"];
+        };
+        /** @description 租約識別不作憑證。原嘗試序號嚴格遞增，舊租約僅可在獨立查核權限下提交 probe 或 cleanup 證據，不續租、不採用過期成果。 */
+        ReportRunEvent: {
+            /** @constant */
+            synthetic: true;
+            expected: components["schemas"]["DispatchContext"];
+            reservation: components["schemas"]["ClaimReservation"];
+            leaseId: components["schemas"]["SdlcId"];
+            sequence: components["schemas"]["SdlcRevision"];
+            signal: components["schemas"]["RunSignal"];
+        };
+        /** @description 只受理人工意圖。先封鎖再請求停止，查核不派工。重派須依 S5 另建嘗試。 */
+        ControlRun: {
+            /** @constant */
+            synthetic: true;
+            expected: components["schemas"]["DispatchContext"];
+            attemptId: components["schemas"]["SdlcId"];
+            action: components["schemas"]["RunAction"];
+        };
+        /** @description 累計值由服務端核算，未知用量或餘額省略，不補零。 */
+        RunUsage: {
+            elapsedSeconds: number;
+            humanWaitSeconds: number;
+            retries: number;
+            reassignments: number;
+            sameErrors: number;
+            unchangedFailures: number;
+            roundTrips: number;
+            toolCalls: number;
+            depth: number;
+            tokens?: number;
+            costMicros?: number;
+            remainingTokens?: number;
+            remainingCostMicros?: number;
+            /** @constant */
+            controlModelCalls: 0;
+        };
+        /** @description 伺服器持久時間。無心跳或有效進展時分別由開始時間起算。重啟、查證、重播不得展延。 */
+        RunClock: {
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            deadlineAt: string;
+            /** Format: date-time */
+            leaseExpiresAt: string;
+            /** Format: date-time */
+            probeAt: string;
+            /** Format: date-time */
+            warnAt: string;
+            /** Format: date-time */
+            stallAt: string;
+            /** Format: date-time */
+            lastHeartbeatAt?: string;
+            /** Format: date-time */
+            lastProgressAt?: string;
+        };
+        RunIncident: {
+            /** @enum {unknown} */
+            code: "TIMEOUT" | "STALLED" | "CONNECTION_LOST" | "BUDGET_EXCEEDED";
+            reason: string;
+        } & ({
+            /** @constant */
+            code?: "TIMEOUT";
+            /** @constant */
+            reason?: "deadline";
+        } | {
+            /** @constant */
+            code?: "CONNECTION_LOST";
+            /** @enum {unknown} */
+            reason?: "missed_heartbeats" | "lease_expired";
+        } | {
+            /** @constant */
+            code?: "STALLED";
+            /** @enum {unknown} */
+            reason?: "no_progress" | "repeated_error" | "unchanged_test" | "round_trips";
+        } | {
+            /** @constant */
+            code?: "BUDGET_EXCEEDED";
+            /** @enum {unknown} */
+            reason?: "tools" | "depth" | "retries" | "tokens" | "cost";
+        });
+        /** @description 原預留及造訪供定位。待查留原列，僅已核銷且重新驗權通過才可重派。 */
+        RunSummary: {
+            /** @constant */
+            synthetic: true;
+            context: components["schemas"]["DispatchContext"];
+            reservation: components["schemas"]["ClaimReservation"];
+            revision: components["schemas"]["SdlcRevision"];
+            state: components["schemas"]["RunState"];
+            /** @enum {unknown} */
+            health: "online" | "busy" | "offline" | "unknown" | "revoked";
+            usage: components["schemas"]["RunUsage"];
+            clock?: components["schemas"]["RunClock"];
+            incident?: components["schemas"]["RunIncident"];
+            decision?: components["schemas"]["DecisionRef"];
+            stop?: components["schemas"]["StopCheck"];
+            allowedActions: components["schemas"]["RunAction"][];
+        } & (unknown & unknown & unknown & unknown);
+        /** @description 只投影可見實例及負載，不列出其他執行內容。服務在線不代表執行仍存活。 */
+        RunInstance: {
+            instanceId: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            health: "online" | "busy" | "offline" | "unknown" | "revoked";
+            capacity: components["schemas"]["SdlcRevision"];
+            reserved: number;
+        };
+        /** @description 未取得預留的排隊項目沒有執行識別，與已預留嘗試分列。 */
+        RunList: {
+            instances: components["schemas"]["RunInstance"][];
+            runs: components["schemas"]["RunSummary"][];
+            queued: components["schemas"]["DispatchContext"][];
+        };
+        RunTimelineEvent: {
+            revision: components["schemas"]["SdlcRevision"];
+            /** Format: date-time */
+            recordedAt: string;
+            /** @constant */
+            kind: "report";
+            sequence: components["schemas"]["SdlcRevision"];
+            signal: components["schemas"]["RunSignal"];
+            effectiveProgress: boolean;
+        } | {
+            revision: components["schemas"]["SdlcRevision"];
+            /** Format: date-time */
+            recordedAt: string;
+            /** @enum {unknown} */
+            kind: "warning" | "restart_reconcile" | "fenced" | "stop_requested" | "released";
+            evidenceId: components["schemas"]["SdlcId"];
+        } | {
+            revision: components["schemas"]["SdlcRevision"];
+            /** Format: date-time */
+            recordedAt: string;
+            /** @constant */
+            kind: "notified";
+            /** @enum {unknown} */
+            reason: "no_progress" | "reconciliation_required" | "human_required";
+            notificationId: components["schemas"]["SdlcId"];
+        } | {
+            revision: components["schemas"]["SdlcRevision"];
+            /** Format: date-time */
+            recordedAt: string;
+            /** @enum {unknown} */
+            kind: "probe_requested" | "cleanup_requested";
+            queryId: components["schemas"]["SdlcId"];
+        } | {
+            revision: components["schemas"]["SdlcRevision"];
+            /** Format: date-time */
+            recordedAt: string;
+            /** @constant */
+            kind: "incident";
+            incident: components["schemas"]["RunIncident"];
+        } | {
+            revision: components["schemas"]["SdlcRevision"];
+            /** Format: date-time */
+            recordedAt: string;
+            /** @constant */
+            kind: "control";
+            action: components["schemas"]["RunAction"];
+        };
+        /** @description 依 revision 遞增。leaseId 僅原受信轉接器可見。最新有效證據供中斷交接，重讀時逐項重驗來源。 */
+        RunDetail: {
+            run: components["schemas"]["RunSummary"];
+            policy: components["schemas"]["RunPolicy"];
+            lastSequence: number;
+            events: components["schemas"]["RunTimelineEvent"][];
+            leaseId?: components["schemas"]["SdlcId"];
+            latestEvidenceId?: components["schemas"]["SdlcId"];
+        };
+        RunOutcome: {
+            run: components["schemas"]["RunSummary"];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
         /** @description 連同工作區及相同刷新範圍去重。啟用及定期探索，心跳與通知僅更新可用性，派工只刷新必要的過期候選。 */
         AgentCatalogKey: {
             connectionId: components["schemas"]["SdlcId"];
@@ -3447,6 +3760,7 @@ export interface components {
         };
         /** @description 組織上限唯讀。先驗權限、資料層級、外送、能力、技能與容量，再依策略排序。預設依延續性、優先序與負載。 */
         DispatchPolicy: {
+            runPolicy?: components["schemas"]["RunPolicy"];
             /** @enum {unknown} */
             strategy: "default" | "priority" | "load" | "capability" | "cost" | "continuity";
             organizationConcurrency: components["schemas"]["SdlcRevision"];
@@ -3458,6 +3772,7 @@ export interface components {
             itemCostMicros: number;
         };
         WorkspaceDispatchPolicy: {
+            runPolicy?: components["schemas"]["RunPolicy"];
             /** @enum {unknown} */
             strategy: "default" | "priority" | "load" | "capability" | "cost" | "continuity";
             workspaceConcurrency: components["schemas"]["SdlcRevision"];
@@ -3468,6 +3783,7 @@ export interface components {
         };
         /** @description 對應同一流程草稿 AI 節點。正式快照不可變。自動轉派預設關閉。L0 禁拆分，L1 僅提案，L2 依規則委派，L3 可調整相依。所有子項回到 Airedale，超深度交人工。 */
         StageDispatch: {
+            runPolicy?: components["schemas"]["RunPolicy"];
             nodeId: components["schemas"]["WorkflowNodeId"];
             roles: components["schemas"]["WorkflowNodeId"][];
             skillVersionIds: components["schemas"]["SdlcIds"];
@@ -6555,6 +6871,7 @@ export interface components {
     };
     parameters: {
         decisionId: components["schemas"]["SdlcId"];
+        runId: components["schemas"]["SdlcId"];
         workItemId: components["schemas"]["SdlcId"];
         providerId: string;
         taskId: string;
@@ -14271,6 +14588,155 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AcceptanceOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listRuns: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunList"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["runId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDetail"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    reportRunEvent: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["runId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReportRunEvent"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    controlRun: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["runId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ControlRun"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunOutcome"];
                 };
             };
             400: components["responses"]["Error400"];

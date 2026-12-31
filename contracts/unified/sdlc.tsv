@@ -10,8 +10,8 @@ api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/acceptance	acceptTi
 api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/acceptance	listAcceptances	修改	listAcceptances	web,cli	S2	E04,D02	區分來源驗收與工作項目完成
 api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/assist	assistTicket	修改	assistTicket	web,cli,api	S4	E05,E06,D05	接手期間限授權範圍內的建議
 api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/actions	controlTicket	修改	controlTicket	web,cli,mcp	S2	E05,E06,E07,E08,E12,D02,D04,D05	整單控制與單卡接手分開，人工邀驗核對交付與驗證，交回前重驗停止證據
-api	GET	/api/v1/workspaces/{workspaceId}/tasks/{taskId}	readTask	修改	readTask	web,cli	S6	E01,E06,E12,D08,D09	依造訪區分執行嘗試、心跳及有效進展
-api	POST	/api/v1/workspaces/{workspaceId}/tasks/{taskId}/cancel	cancelTask	修改	cancelTask	web,cli	S6	E06,E12,D08,D09	停止先封鎖回寫，待查禁止重派
+api	GET	/api/v1/workspaces/{workspaceId}/tasks/{taskId}	readTask	修改	readTask	web,cli	S6	E01,E06,E12,D08,D09	依造訪對應 readRun，分開最後心跳及有效進展
+api	POST	/api/v1/workspaces/{workspaceId}/tasks/{taskId}/cancel	cancelTask	修改	cancelTask	web,cli	S6	E06,E12,D08,D09	與 controlRun 共用先封鎖後停止，待查禁止重派
 api	GET	/api/v1/workspaces/{workspaceId}/sources	listSources	沿用	listSources	web,cli	S2	E10,D02	僅列獲授權來源
 api	POST	/api/v1/workspaces/{workspaceId}/sources	createSource	修改	createSource	web,cli	S2	E10,D02	來源設定不得覆蓋流程入口強制初判
 api	GET	/api/v1/workspaces/{workspaceId}/sources/{connectionId}	readSource	修改	readSource	web,cli	S2	E10,D02	來源設定不得覆蓋流程入口強制初判
@@ -21,8 +21,8 @@ api	POST	/api/v1/workspaces/{workspaceId}/sources/{connectionId}/imports	importS
 api	GET	/api/v1/workspaces/{workspaceId}/workbench	readWorkbench	修改	readWorkbench	web,cli	S2	E05,E11,D02	工作台彙總獲授權項目，欄位與卡片由 readBoard 提供
 api	GET	/api/v1/workspaces/{workspaceId}/workbench/sources	listVisibleSources	沿用	listVisibleSources	web,cli	S2	E10,D02	重驗來源可見範圍
 api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/events	listTicketEvents	修改	listTicketEvents	web,cli	S1	E01,E06,E12,D01,D02	依項目與造訪追溯移轉事件
-api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/jobs	listTicketJobs	修改	listTicketJobs	web,cli	S6	E12,D08	工作定位至造訪及執行嘗試
-api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/receipts	listTicketReceipts	修改	listTicketReceipts	web,cli	S6	E12,D09	停止與回收收據對應同次執行
+api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/jobs	listTicketJobs	修改	listTicketJobs	web,cli	S6	E12,D08	依工作項目、造訪及 runId 定位 readRun
+api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/receipts	listTicketReceipts	修改	listTicketReceipts	web,cli	S6	E12,D09	以同一 runId、attemptId 核對 StopCheck 三份收據
 api	GET	/api/v1/workspaces/{workspaceId}/operations/{operationId}	readOperation	沿用	readOperation	web,cli,api	S1	E04,E12,D01	原操作人重驗授權後查詢收據
 api	POST	/api/v1/auth/local	loginLocal	沿用	loginLocal	web,cli	S1	E01,D01	工作階段及切區後重驗身分
 api	POST	/api/v1/auth/oidc/start	startOidc	沿用	startOidc	web,api	S1	E01,D01	工作階段及切區後重驗身分
@@ -89,7 +89,7 @@ api	POST	/api/v1/workspaces/{workspaceId}/agent-rules/activate	activateAgentRule
 api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/agent-selection	listTicketAgents	修改	listTicketAgents	cli,web,api	S5	E12,D06	逐項目及造訪驗權，人工指定與 claimWorkItem 共用唯一認領
 api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/agent-selection	selectTicketAgent	修改	selectTicketAgent	cli,web,api	S5	E12,D06	逐項目及造訪驗權，人工指定與 claimWorkItem 共用唯一認領
 api	POST	/api/v1/workspaces/{workspaceId}/agent-trials	startAgentTrial	修改	startAgentTrial	cli,web,api	S5	E12,D06	保留合成樣本，階段技能資格由 trialAgentBinding 驗證，禁止正式副作用
-api	GET	/api/v1/workspaces/{workspaceId}/tasks/{taskId}/events	listAgentEvents	修改	listAgentEvents	cli,web,api	S6	E12,D08	按執行序號區分心跳與進度
+api	GET	/api/v1/workspaces/{workspaceId}/tasks/{taskId}/events	listAgentEvents	修改	listAgentEvents	cli,web,api	S6	E12,D08	對照 readRun 時間軸，依嘗試序號去重，心跳不重設進度
 api	GET	/api/v1/workspaces/{workspaceId}/agent-usage	listAgentUsage	修改	listAgentUsage	cli,web,api	S9	E12,D12	逐次執行追溯用量及稽核，缺費用不填零
 api	GET	/api/v1/workspaces/{workspaceId}/agent-audit	listAgentAudit	修改	listAgentAudit	cli,web,api	S9	E12,D12	逐次執行追溯用量及稽核，缺費用不填零
 api	GET	/api/v1/workspaces/{workspaceId}/changes	readChanges	修改	readChanges	web,api	S2	E10,D02	外部增量只含核准進度
@@ -138,7 +138,7 @@ api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/case-links	changeCa
 api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/verifications	verifyDeployment	修改	verifyDeployment	web,cli	S8	E07,D11	逐庫核對版本及必要環境證據
 api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/invitations	inviteAcceptance	修改	inviteAcceptance	web,cli	S8	E07,D11	任一必要庫缺證不得邀驗
 api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/supplements	supplementTicket	修改	supplementTicket	web,api,mcp	S3	E01,E02,E06,D04	補件按成果引用失效相關核准
-api	POST	/api/v1/workspaces/{workspaceId}/operations/{operationId}/reconcile	reconcileOperation	修改	reconcileOperation	web,api	S6	E06,E12,D08,D09	核對原嘗試停止及回收，結果不明維持封鎖
+api	POST	/api/v1/workspaces/{workspaceId}/operations/{operationId}/reconcile	reconcileOperation	修改	reconcileOperation	web,api	S6	E06,E12,D08,D09	同 controlRun 的 reconcile 只查核，結果不明維持封鎖
 api	POST	/api/v1/workspaces/{workspaceId}/subscriptions	createSubscription	修改	createSubscription	web,api	S9	E04,D12	區分工作區預設及個人偏好，撤權即停送
 api	GET	/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}	readSubscription	修改	readSubscription	web,api	S9	E04,D12	區分工作區預設及個人偏好，撤權即停送
 api	DELETE	/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}	revokeSubscription	修改	revokeSubscription	web,api	S9	E04,D12	區分工作區預設及個人偏好，撤權即停送
@@ -151,7 +151,7 @@ api	POST	/api/v1/workspaces/{workspaceId}/knowledge/{knowledgeId}/reviews	review
 api	GET	/api/v1/workspaces/{workspaceId}/cases	listCases	沿用	listCases	web,api	S7	E09,D10	案例與核准記憶分離，逐單驗權
 api	POST	/api/v1/workspaces/{workspaceId}/cases	createCase	沿用	createCase	web,api	S7	E09,D10	案例與核准記憶分離，逐單驗權
 api	GET	/api/v1/workspaces/{workspaceId}/decisions	listDecisions	修改	listDecisions	web,cli,api	S4	E05,D04,D05	依造訪、受阻範圍與票決版本列待辦，支援期限、排序及單筆重驗
-api	GET	/api/v1/workspaces/{workspaceId}/tasks	listTasks	修改	listTasks	web,api	S6	E06,D08,D09	依工作項目定位執行與待查狀態
+api	GET	/api/v1/workspaces/{workspaceId}/tasks	listTasks	修改	listTasks	web,api	S6	E06,D08,D09	對照 listRuns，依造訪定位執行、待查與人工決策
 api	GET	/api/v1/workspaces/{workspaceId}/reports	readReport	修改	readReport	web,api	S9	E03,D12	依事件重建指標，分列結案、驗收及費用缺值
 api	GET	/api/v1/workspaces/{workspaceId}/audit	readAudit	修改	readAudit	web,api	S9	E12,D12	去敏追溯項目、造訪及執行事件
 api	GET	/api/v1/workspaces/{workspaceId}/budget	readBudget	修改	readBudget	cli,web,api	S5	E12,D06	組織、工作區及項目額度限制與容量預留
@@ -163,7 +163,7 @@ api	PUT	/api/v1/workspaces/{workspaceId}/retention/hold	holdResource	修改	hold
 api	POST	/api/v1/workspaces/{workspaceId}/retention/preview	previewCleanup	修改	previewCleanup	admin	S9	E12,D13	保留原單相依證據，清理前重驗保留範圍
 api	POST	/api/v1/workspaces/{workspaceId}/retention/execute	executeCleanup	修改	executeCleanup	admin	S9	E12,D13	保留原單相依證據，清理前重驗保留範圍
 api	POST	/api/v1/agents/claims	claimMcp	修改	claimMcp	agent-mcp,bridge	S5	E01,E06,E12,D06,D08	保留工具參數，合成領件與 claimWorkItem 共用唯一嘗試，confirmAgentAcceptance 驗受理，續租不重設進度
-api	POST	/api/v1/agents/cleanup	reportCleanup	修改	reportCleanup	bridge	S6	E06,E12,D08,D09	回收須對應原嘗試，不單憑清理宣告停止
+api	POST	/api/v1/agents/cleanup	reportCleanup	修改	reportCleanup	bridge	S6	E06,E12,D08,D09	只查證原嘗試，reportRunEvent 的 cleanup 也須核實停止、副作用及容量收據
 maintenance	GET	/ops/v1/routes/{routeId}/retention	readRetentionForReceiver	沿用	readRetentionForReceiver	receiver-admin	S9	E12,D13	維運專用入口驗權，與中繼及主庫隔離
 maintenance	PUT	/ops/v1/routes/{routeId}/retention/policy	setRetentionForReceiver	沿用	setRetentionForReceiver	receiver-admin	S9	E12,D13	維運專用入口驗權，與中繼及主庫隔離
 maintenance	PUT	/ops/v1/routes/{routeId}/retention/hold	holdResourceForReceiver	沿用	holdResourceForReceiver	receiver-admin	S9	E12,D13	維運專用入口驗權，與中繼及主庫隔離

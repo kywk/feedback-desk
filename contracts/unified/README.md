@@ -2,6 +2,43 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
+## S6-01 執行監控與可信回收
+
+`wave/s6` 基準 `04f3b6d`，接 S5-QA。依[產品 Q50～52、Q56～58](../../docs/requirements/ai-sdlc.md)、[監控 V13](../../docs/requirements/ai-sdlc-visual.md)、[流程](../../docs/workflows/ai-sdlc.md)及[D07～09](../../docs/tracking/tasks/ai-sdlc.md)。下列四項均為 `planned`，限合成資料。正式自主執行維持關閉。路徑相對於 `/api/v1/workspaces/{workspaceId}`，id 為 S5 ClaimReservation.runId。
+
+| 操作 | 路徑 | 使用方式 |
+| --- | --- | --- |
+| listRuns | GET /runs | 依授權列出實例、未預留的排隊項目及各次執行。服務健康、最後心跳、有效進展分列。 |
+| readRun | GET /runs/{id} | Web 與原受信轉接器依權限讀取有效政策、用量、期限及事件。僅轉接器可見租約識別，識別本身不授權。 |
+| reportRunEvent | POST /runs/{id}/events | 僅原受信合成轉接器，以原預留、租約、遞增序號及 RunSignal 回報。 |
+| controlRun | POST /runs/{id}/actions | 獲授權真人逐次申請 pause、stop、reconcile 或 reassign。不可送入停止或核銷證據。 |
+
+兩項 POST 均帶 Idempotency-Key、readRun 強 ETag 作 If-Match 及當前 context 作 expected。每次先重驗主體、工作區、原單、造訪、輸入、控制版本及操作權，再查收據。原嘗試另以持久預留核對綁定版本、實例、技能、受理版本及外部工作。接手後僅准另授權的查證流程核對舊嘗試。200 的 SdlcReceipt 只確認本地記錄，狀態、收據、稽核與 run.event_recorded 或 run.control_recorded 同交易。重播同鍵同內容回原收據，異內容或序號倒退、重複回 409，失租回 409 lease_lost，缺版本回 428，舊版本回 412。結果不明先查原收據、重讀執行與事件，禁止盲目重送。
+
+### 時鐘與停損
+
+- S5 set_policy、bind_stage 可附完整 runPolicy。未指定時繼承工作區預設。StageDispatch 的 timeoutSeconds、maxRetries、maxDepth 仍是上限，併同組織、工作區、項目累計額度及節點限制取嚴，readRun 回受理時凍結的有效值。政策預覽拒絕短租期不大於查證窗、警告不早於停損等矛盾設定。變更不得延長在途期限。
+- reserved 尚未執行，sent_unknown 保留預留，僅查核，沿 S5 confirmAgentAcceptance 確認受理。accepted 才以伺服器時間起算。開發預設心跳 30 秒，連失 3 次於 90 秒查證，短租期採 120 秒，留一個心跳間隔供查證。有效心跳只續到現在加短租期與硬期限兩者較早者。入口、續租、掃描、核銷共用持久期限，取代舊固定續 60 秒、總長 10 分鐘的判定。達期限即失效。
+- 同嘗試依 sequence 去重，時間軸含系統事件，依 revision 排序。只有新階段、工具結果、測試進度、成果或檢查點經驗證才更新進展。相同測試結果或重複檢查點即使換序號也不算。從開始或最後新進展起 10 分鐘警告並提醒，20 分鐘停損。單次上限 60 分鐘。提醒依嘗試、原因及本次警告或待查起點去重。人工等待另計，S4 期限只提醒或升級。
+- 暫時錯誤最多自動重試 2 次，同錯累計 3 次停損。成果未變的同測試失敗、階段往返、工具、拆分深度、重試、Token 或費用達限制，皆由程式按 RunIncident 判定並保留原因。計數取可信紀錄，跨重試保留項目累計。控制用模型呼叫為零。執行端八種結果與四種系統異常分開，執行端不能指定下一列。
+
+### 查證、停止與定位
+
+1. 連失或程序重啟先掃描持久期限、未結收據及副作用。按能力查詢原執行，queryId 綁定原嘗試及查核用途。查明仍執行且授權、租約、各期限均有效才恢復監控，保留已達警告。查明完成先驗成果、版本與收據，核實回收才推進。查證、重啟或晚到心跳不延長期限，逾期成果僅供對帳。
+2. 求助、暫停、停止、失權、停損或無法查明時，先提高控制版本，保存最新證據與交接，封鎖舊寫入，再依能力請求停止。查無證據即留原列，通知人工，僅准 reconcile 或查看獲授權證據。取消、CANCELLED、離線及 cleanup 回報本身都不能釋放。查核不重派。
+3. 核實同一 runId、attemptId 與預留的停止、容量釋放、副作用對帳三份收據後，同交易核銷一次並投影 S4 StopCheck。**S6-02 須調整 [dispatch_runs](../../services/airedale/db/migrations/V1__init.sql) 的 `released_at IS NULL OR acceptance IS NULL` 限制**，保留原受理紀錄與唯一性。released 仍須依流程及 allowedActions 決定後續。停損或求助轉人工，接手須明確交回，暫停須明確恢復。允許重派時重新走 S5 驗權與唯一認領，建立新嘗試。
+4. V13 清單由 reservation.runId 開啟右抽屜，960px 以下用彈窗，支援減少動態效果。以 context.current 定位項目及造訪，以 decision 對應 readDecision，S4 反向使用 DecisionSummary.runId。切換保留篩選、捲動、焦點、選取及按主體、工作區、決策版本隔離的記憶體草稿。Esc 返回前重驗原列，失權或切區清空內容與草稿，丟棄晚到回應。
+
+### 驗證與影響
+
+[既有操作](sdlc.tsv)無移除或改名，U 系列 CLI、MCP 與 Bridge 不改請求格式。S5 政策新增選填欄位，服務掛載前不送新欄位。[新增操作](sdlc-new.tsv)供 Web、API 與受信合成轉接器使用。執行 `make generate test-contracts check-generated` 核對[合成正反例](examples.cjs)、操作、事件與產生碼。
+
+| 層級 | 證據及限制 |
+| --- | --- |
+| 合成契約 | 固定預留、租約及版本驗回報、提醒、查證、收據缺漏、待查動作與決策定位。JSON 驗證無法證明實際時序、授權或收據真偽。 |
+| 本機整合待驗 | D07 重測冷熱目錄、單端故障、併發與控制模型呼叫數。D08 合成時鐘驗 12 分鐘持續進展、10／20／60 分鐘界線、失聯、亂序及重啟。D09 驗缺證封鎖、核銷競爭、跨中心草稿及 Esc 返回。 |
+| 實站待驗 | 正式執行端、外部通知及真實副作用均未啟用。 |
+
 ## S5-01 代理目錄、技能與合成領件
 
 基準 `5a25422`。依[產品 Q4、Q15～24](../../docs/requirements/ai-sdlc.md)、[視覺 V16～19](../../docs/requirements/ai-sdlc-visual.md)、[認領流程](../../docs/workflows/ai-sdlc.md)與[D06、D07](../../docs/tracking/tasks/ai-sdlc.md)。本波新增九項 HTTP 操作，均已在本機掛載。只供合成執行端，正式自主執行維持關閉。沒有移除操作、擴大既有工具權限或變更舊請求必填欄位。
@@ -144,9 +181,9 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 後續波次在 [新增操作表](sdlc-new.tsv) 追加 operationId、方法、使用端、定義波次及案例，並同步 OpenAPI 和正反例。驗證器依表核對新增操作與事件，保留 S1、S2 的路徑、權限和讀取版本檢查。掛載後再改 x-status 及下表。
 
-## S5-02 本機掛載狀態
+## S6-01 本機掛載狀態
 
-192 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 180 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+196 項 HTTP 操作中，192 項為 `local`，上方 S6 四項為 `planned`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 180 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |

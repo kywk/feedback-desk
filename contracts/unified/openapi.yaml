@@ -12210,6 +12210,159 @@ paths:
         "428": { $ref: '#/components/responses/Error428' }
         "429": { $ref: '#/components/responses/Error429' }
         "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/runs:
+    get:
+      operationId: listRuns
+      summary: 依授權列出合成執行、健康、排隊、心跳、進展及用量
+      x-status: planned
+      x-wave: S6
+      x-acceptance: [D07, D08, D09]
+      x-access: authorized-run-observer
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunList' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/runs/{id}:
+    get:
+      operationId: readRun
+      summary: 重驗同一造訪，讀取期限、時間軸、停止證據與決策定位
+      x-status: planned
+      x-wave: S6
+      x-acceptance: [D07, D08, D09]
+      x-access: authorized-run-participant
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/runId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunDetail' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/runs/{id}/events:
+    post:
+      operationId: reportRunEvent
+      summary: 核對原預留及租約，依序記錄合成執行事件或查證證據
+      x-status: planned
+      x-wave: S6
+      x-acceptance: [D07, D08, D09]
+      x-access: trusted-synthetic-adapter
+      x-callers: [api]
+      x-idempotency: operation-key
+      x-if-match-source: readRun
+      x-event: run.event_recorded
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/runId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReportRunEvent' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/runs/{id}/actions:
+    post:
+      operationId: controlRun
+      summary: 逐次驗權，待查只准對帳，可信回收後才可申請重派
+      x-status: planned
+      x-wave: S6
+      x-acceptance: [D08, D09]
+      x-access: authorized-human-run-controller
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readRun
+      x-event: run.control_recorded
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/runId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ControlRun' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
 components:
   securitySchemes:
     receiverMaintenance:
@@ -12232,6 +12385,11 @@ components:
       name: X-Signature
   parameters:
     decisionId:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/SdlcId' }
+    runId:
       name: id
       in: path
       required: true
@@ -13852,6 +14010,284 @@ components:
             context: { $ref: '#/components/schemas/DispatchContext' }
             attemptId: { $ref: '#/components/schemas/SdlcId' }
             state: { enum: [accepted, sent_unknown] }
+        - type: object
+          required: [kind, runId, attemptId, revision, state]
+          properties:
+            kind: { type: string, enum: [run.event_recorded, run.control_recorded] }
+            runId: { $ref: '#/components/schemas/SdlcId' }
+            attemptId: { $ref: '#/components/schemas/SdlcId' }
+            revision: { $ref: '#/components/schemas/SdlcRevision' }
+            state: { $ref: '#/components/schemas/RunState' }
+    RunPolicy:
+      description: 工作區預設與節點覆寫受上層限制，採用時凍結有效值。短租期須長於連失查證窗，警告早於停損。受理起算硬期限，僅有效心跳可續至伺服器現在加短租期與硬期限較早者。
+      type: object
+      additionalProperties: false
+      required: [heartbeatSeconds, missedHeartbeats, leaseSeconds, warnSeconds, stallSeconds, timeoutSeconds, maxRetries, sameErrorLimit, unchangedFailureLimit, roundTripLimit, toolLimit, maxDepth, tokenLimit, costLimitMicros]
+      properties:
+        heartbeatSeconds: { type: integer, minimum: 1, default: 30 }
+        missedHeartbeats: { type: integer, minimum: 1, default: 3 }
+        leaseSeconds: { type: integer, minimum: 1, default: 120 }
+        warnSeconds: { type: integer, minimum: 1, default: 600 }
+        stallSeconds: { type: integer, minimum: 1, default: 1200 }
+        timeoutSeconds: { type: integer, minimum: 1, default: 3600 }
+        maxRetries: { type: integer, minimum: 0, default: 2 }
+        sameErrorLimit: { type: integer, minimum: 1, default: 3 }
+        unchangedFailureLimit: { $ref: '#/components/schemas/SdlcRevision' }
+        roundTripLimit: { $ref: '#/components/schemas/SdlcRevision' }
+        toolLimit: { $ref: '#/components/schemas/SdlcRevision' }
+        maxDepth: { type: integer, minimum: 0 }
+        tokenLimit: { type: integer, minimum: 0 }
+        costLimitMicros: { type: integer, minimum: 0 }
+    RunState:
+      enum: [reserved, sent_unknown, running, warning, probing, verifying, stopping, pending, released]
+    RunAction:
+      enum: [pause, stop, reconcile, reassign]
+    RunSignal:
+      description: 僅受信合成轉接器回報。證據為受控參照，查證及回收須綁定伺服器已發出的查核，均不直接授權釋放。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: { const: heartbeat }
+        - type: object
+          additionalProperties: false
+          required: [kind, source, evidenceId]
+          properties:
+            kind: { const: progress }
+            source: { enum: [stage, tool, test, artifact, checkpoint] }
+            evidenceId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          additionalProperties: false
+          required: [kind, result, reasonId, evidenceId, receiptId]
+          properties:
+            kind: { const: result }
+            result: { enum: [COMPLETED, NEEDS_INPUT, NEEDS_DECISION, NEEDS_APPROVAL, BLOCKED, VALIDATION_FAILED, FAILED, CANCELLED] }
+            reasonId: { $ref: '#/components/schemas/SdlcId' }
+            evidenceId: { $ref: '#/components/schemas/SdlcId' }
+            receiptId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          additionalProperties: false
+          required: [kind, errorId, evidenceId]
+          properties:
+            kind: { const: error }
+            errorId: { $ref: '#/components/schemas/SdlcId' }
+            evidenceId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          additionalProperties: false
+          required: [kind, queryId, status, evidenceId]
+          properties:
+            kind: { const: probe }
+            queryId: { $ref: '#/components/schemas/SdlcId' }
+            status: { enum: [running, completed, stopped, unknown] }
+            evidenceId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          additionalProperties: false
+          required: [kind, queryId, stopReceiptId, releaseReceiptId, reconciliationId]
+          properties:
+            kind: { const: cleanup }
+            queryId: { $ref: '#/components/schemas/SdlcId' }
+            stopReceiptId: { $ref: '#/components/schemas/SdlcId' }
+            releaseReceiptId: { $ref: '#/components/schemas/SdlcId' }
+            reconciliationId: { $ref: '#/components/schemas/SdlcId' }
+    ReportRunEvent:
+      description: 租約識別不作憑證。原嘗試序號嚴格遞增，舊租約僅可在獨立查核權限下提交 probe 或 cleanup 證據，不續租、不採用過期成果。
+      type: object
+      additionalProperties: false
+      required: [synthetic, expected, reservation, leaseId, sequence, signal]
+      properties:
+        synthetic: { const: true }
+        expected: { $ref: '#/components/schemas/DispatchContext' }
+        reservation: { $ref: '#/components/schemas/ClaimReservation' }
+        leaseId: { $ref: '#/components/schemas/SdlcId' }
+        sequence: { $ref: '#/components/schemas/SdlcRevision' }
+        signal: { $ref: '#/components/schemas/RunSignal' }
+    ControlRun:
+      description: 只受理人工意圖。先封鎖再請求停止，查核不派工。重派須依 S5 另建嘗試。
+      type: object
+      additionalProperties: false
+      required: [synthetic, expected, attemptId, action]
+      properties:
+        synthetic: { const: true }
+        expected: { $ref: '#/components/schemas/DispatchContext' }
+        attemptId: { $ref: '#/components/schemas/SdlcId' }
+        action: { $ref: '#/components/schemas/RunAction' }
+    RunUsage:
+      description: 累計值由服務端核算，未知用量或餘額省略，不補零。
+      type: object
+      additionalProperties: false
+      required: [elapsedSeconds, humanWaitSeconds, retries, reassignments, sameErrors, unchangedFailures, roundTrips, toolCalls, depth, controlModelCalls]
+      properties:
+        elapsedSeconds: { type: integer, minimum: 0 }
+        humanWaitSeconds: { type: integer, minimum: 0 }
+        retries: { type: integer, minimum: 0 }
+        reassignments: { type: integer, minimum: 0 }
+        sameErrors: { type: integer, minimum: 0 }
+        unchangedFailures: { type: integer, minimum: 0 }
+        roundTrips: { type: integer, minimum: 0 }
+        toolCalls: { type: integer, minimum: 0 }
+        depth: { type: integer, minimum: 0 }
+        tokens: { type: integer, minimum: 0 }
+        costMicros: { type: integer, minimum: 0 }
+        remainingTokens: { type: integer, minimum: 0 }
+        remainingCostMicros: { type: integer, minimum: 0 }
+        controlModelCalls: { const: 0 }
+    RunClock:
+      description: 伺服器持久時間。無心跳或有效進展時分別由開始時間起算。重啟、查證、重播不得展延。
+      type: object
+      additionalProperties: false
+      required: [startedAt, deadlineAt, leaseExpiresAt, probeAt, warnAt, stallAt]
+      properties:
+        startedAt: { type: string, format: date-time }
+        deadlineAt: { type: string, format: date-time }
+        leaseExpiresAt: { type: string, format: date-time }
+        probeAt: { type: string, format: date-time }
+        warnAt: { type: string, format: date-time }
+        stallAt: { type: string, format: date-time }
+        lastHeartbeatAt: { type: string, format: date-time }
+        lastProgressAt: { type: string, format: date-time }
+    RunIncident:
+      type: object
+      additionalProperties: false
+      required: [code, reason]
+      properties:
+        code: { enum: [TIMEOUT, STALLED, CONNECTION_LOST, BUDGET_EXCEEDED] }
+        reason: { type: string }
+      oneOf:
+        - properties: { code: { const: TIMEOUT }, reason: { const: deadline } }
+        - properties: { code: { const: CONNECTION_LOST }, reason: { enum: [missed_heartbeats, lease_expired] } }
+        - properties: { code: { const: STALLED }, reason: { enum: [no_progress, repeated_error, unchanged_test, round_trips] } }
+        - properties: { code: { const: BUDGET_EXCEEDED }, reason: { enum: [tools, depth, retries, tokens, cost] } }
+    RunSummary:
+      description: 原預留及造訪供定位。待查留原列，僅已核銷且重新驗權通過才可重派。
+      type: object
+      additionalProperties: false
+      required: [synthetic, context, reservation, revision, state, health, usage, allowedActions]
+      properties:
+        synthetic: { const: true }
+        context: { $ref: '#/components/schemas/DispatchContext' }
+        reservation: { $ref: '#/components/schemas/ClaimReservation' }
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+        state: { $ref: '#/components/schemas/RunState' }
+        health: { enum: [online, busy, offline, unknown, revoked] }
+        usage: { $ref: '#/components/schemas/RunUsage' }
+        clock: { $ref: '#/components/schemas/RunClock' }
+        incident: { $ref: '#/components/schemas/RunIncident' }
+        decision: { $ref: '#/components/schemas/DecisionRef' }
+        stop: { $ref: '#/components/schemas/StopCheck' }
+        allowedActions: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/RunAction' } }
+      allOf:
+        - if: { properties: { state: { enum: [reserved, sent_unknown] } } }
+          then: { properties: { clock: false } }
+          else: { required: [clock] }
+        - if: { properties: { state: { const: released } } }
+          then:
+            required: [stop]
+            properties:
+              stop: { properties: { state: { const: stopped } } }
+              allowedActions: { items: { const: reassign } }
+          else:
+            properties:
+              stop: { properties: { state: { enum: [stopping, unknown] } } }
+              allowedActions: { items: { enum: [pause, stop, reconcile] } }
+        - if: { properties: { state: { enum: [stopping, pending, released] } } }
+          then: { required: [stop] }
+          else: { properties: { stop: false } }
+        - if: { properties: { state: { enum: [sent_unknown, probing, verifying, stopping, pending] } } }
+          then: { properties: { allowedActions: { items: { const: reconcile } } } }
+    RunInstance:
+      description: 只投影可見實例及負載，不列出其他執行內容。服務在線不代表執行仍存活。
+      type: object
+      additionalProperties: false
+      required: [instanceId, health, capacity, reserved]
+      properties:
+        instanceId: { $ref: '#/components/schemas/SdlcId' }
+        health: { enum: [online, busy, offline, unknown, revoked] }
+        capacity: { $ref: '#/components/schemas/SdlcRevision' }
+        reserved: { type: integer, minimum: 0 }
+    RunList:
+      description: 未取得預留的排隊項目沒有執行識別，與已預留嘗試分列。
+      type: object
+      additionalProperties: false
+      required: [instances, runs, queued]
+      properties:
+        instances: { type: array, items: { $ref: '#/components/schemas/RunInstance' } }
+        runs: { type: array, items: { $ref: '#/components/schemas/RunSummary' } }
+        queued: { type: array, items: { $ref: '#/components/schemas/DispatchContext' } }
+    RunTimelineEvent:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [revision, recordedAt, kind, sequence, signal, effectiveProgress]
+          properties:
+            revision: { $ref: '#/components/schemas/SdlcRevision' }
+            recordedAt: { type: string, format: date-time }
+            kind: { const: report }
+            sequence: { $ref: '#/components/schemas/SdlcRevision' }
+            signal: { $ref: '#/components/schemas/RunSignal' }
+            effectiveProgress: { type: boolean }
+          if: { properties: { effectiveProgress: { const: true } } }
+          then: { properties: { signal: { properties: { kind: { const: progress } } } } }
+        - type: object
+          additionalProperties: false
+          required: [revision, recordedAt, kind, evidenceId]
+          properties:
+            revision: { $ref: '#/components/schemas/SdlcRevision' }
+            recordedAt: { type: string, format: date-time }
+            kind: { enum: [warning, restart_reconcile, fenced, stop_requested, released] }
+            evidenceId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          additionalProperties: false
+          required: [revision, recordedAt, kind, reason, notificationId]
+          properties:
+            revision: { $ref: '#/components/schemas/SdlcRevision' }
+            recordedAt: { type: string, format: date-time }
+            kind: { const: notified }
+            reason: { enum: [no_progress, reconciliation_required, human_required] }
+            notificationId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          additionalProperties: false
+          required: [revision, recordedAt, kind, queryId]
+          properties:
+            revision: { $ref: '#/components/schemas/SdlcRevision' }
+            recordedAt: { type: string, format: date-time }
+            kind: { enum: [probe_requested, cleanup_requested] }
+            queryId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          additionalProperties: false
+          required: [revision, recordedAt, kind, incident]
+          properties:
+            revision: { $ref: '#/components/schemas/SdlcRevision' }
+            recordedAt: { type: string, format: date-time }
+            kind: { const: incident }
+            incident: { $ref: '#/components/schemas/RunIncident' }
+        - type: object
+          additionalProperties: false
+          required: [revision, recordedAt, kind, action]
+          properties:
+            revision: { $ref: '#/components/schemas/SdlcRevision' }
+            recordedAt: { type: string, format: date-time }
+            kind: { const: control }
+            action: { $ref: '#/components/schemas/RunAction' }
+    RunDetail:
+      description: 依 revision 遞增。leaseId 僅原受信轉接器可見。最新有效證據供中斷交接，重讀時逐項重驗來源。
+      type: object
+      additionalProperties: false
+      required: [run, policy, lastSequence, events]
+      properties:
+        run: { $ref: '#/components/schemas/RunSummary' }
+        policy: { $ref: '#/components/schemas/RunPolicy' }
+        lastSequence: { type: integer, minimum: 0 }
+        events: { type: array, items: { $ref: '#/components/schemas/RunTimelineEvent' } }
+        leaseId: { $ref: '#/components/schemas/SdlcId' }
+        latestEvidenceId: { $ref: '#/components/schemas/SdlcId' }
+    RunOutcome:
+      type: object
+      additionalProperties: false
+      required: [run, receipt]
+      properties:
+        run: { $ref: '#/components/schemas/RunSummary' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
     AgentCatalogKey:
       description: 連同工作區及相同刷新範圍去重。啟用及定期探索，心跳與通知僅更新可用性，派工只刷新必要的過期候選。
       type: object
@@ -13934,6 +14370,7 @@ components:
       additionalProperties: false
       required: [strategy, organizationConcurrency, organizationCostMicros, workspaceConcurrency, workspaceTokens, workspaceCostMicros, itemSeconds, itemCostMicros]
       properties:
+        runPolicy: { $ref: '#/components/schemas/RunPolicy' }
         strategy: { enum: [default, priority, load, capability, cost, continuity] }
         organizationConcurrency: { $ref: '#/components/schemas/SdlcRevision' }
         organizationCostMicros: { type: integer, minimum: 0 }
@@ -13947,6 +14384,7 @@ components:
       additionalProperties: false
       required: [strategy, workspaceConcurrency, workspaceTokens, workspaceCostMicros, itemSeconds, itemCostMicros]
       properties:
+        runPolicy: { $ref: '#/components/schemas/RunPolicy' }
         strategy: { enum: [default, priority, load, capability, cost, continuity] }
         workspaceConcurrency: { $ref: '#/components/schemas/SdlcRevision' }
         workspaceTokens: { type: integer, minimum: 0 }
@@ -13959,6 +14397,7 @@ components:
       additionalProperties: false
       required: [nodeId, roles, skillVersionIds, mode, autoReassign, timeoutSeconds, maxRetries, delegation, maxDepth]
       properties:
+        runPolicy: { $ref: '#/components/schemas/RunPolicy' }
         nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
         roles: { type: array, minItems: 1, uniqueItems: true, items: { $ref: '#/components/schemas/WorkflowNodeId' } }
         skillVersionIds: { $ref: '#/components/schemas/SdlcIds' }

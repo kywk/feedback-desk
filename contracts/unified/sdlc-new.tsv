@@ -21,3 +21,7 @@ trialAgentBinding	POST	合成試跑	S5	D06,D07	以合成範例檢驗階段綁定
 readAgentClaim	GET	合成領件端	S5	D06,D07	重驗原單、造訪與可見實例後讀取合成領件狀態
 claimWorkItem	POST	合成領件端	S5	D06,D07	合成待辦唯一認領，原子建立嘗試與容量預留，競爭失敗回 409
 confirmAgentAcceptance	POST	合成領件端	S5	D06,D07	只接受原嘗試的可信合成受理回報，結果不明保留預留並封鎖重派
+listRuns	GET	執行監控中心	S6	D07,D08,D09	依授權列出合成執行、健康、排隊、心跳、進展及用量
+readRun	GET	執行監控中心	S6	D07,D08,D09	重驗同一造訪，讀取期限、時間軸、停止證據與決策定位
+reportRunEvent	POST	合成轉接器	S6	D07,D08,D09	核對原預留及租約，依序記錄合成執行事件或查證證據
+controlRun	POST	執行監控中心	S6	D08,D09	逐次驗權，待查只准對帳，可信回收後才可申請重派

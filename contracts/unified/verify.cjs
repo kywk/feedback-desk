@@ -172,6 +172,10 @@ const sdlc = new Map([
     'readAgentClaim', 'agent.claim_decided']],
   ['confirmAgentAcceptance', ['/work-items/{id}/claim/acceptance', 'S5', 'trusted-synthetic-adapter',
     'readAgentClaim', 'agent.acceptance_recorded']],
+  ['listRuns', ['/runs', 'S6', 'authorized-run-observer']],
+  ['readRun', ['/runs/{id}', 'S6', 'authorized-run-participant']],
+  ['reportRunEvent', ['/runs/{id}/events', 'S6', 'trusted-synthetic-adapter', 'readRun', 'run.event_recorded']],
+  ['controlRun', ['/runs/{id}/actions', 'S6', 'authorized-human-run-controller', 'readRun', 'run.control_recorded']],
 ])
 const sdlcEvents = resolve(doc['x-events'].sdlc).oneOf.flatMap(branch => branch.properties.kind.enum)
 assert.equal(new Set(sdlcEvents).size, sdlcEvents.length)
@@ -182,7 +186,7 @@ function checkSdlc(path, op, header) {
   assert.equal(op['x-wave'], wave, id)
   if (['S1', 'S2', 'S3', 'S4', 'S5'].includes(wave)) assert(mounted.has(id), id)
   assert.equal(op['x-access'], access, id)
-  const callers = id === 'confirmAgentAcceptance' ? ['api']
+  const callers = access === 'trusted-synthetic-adapter' ? ['api']
     : access === 'authorized-dispatch-participant' ? ['web', 'api', 'agent-mcp', 'bridge'] : ['web', 'api']
   assert.deepEqual(op['x-callers'], callers, id)
   assert.deepEqual(op.security ?? doc.security, [{ bearer: [] }], id)

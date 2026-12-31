@@ -675,6 +675,116 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       reject(schema('AdapterAcceptance'), { ...acceptance, externalWorkId: undefined })
       reject(schema('AdapterAcceptance'), { ...acceptance, state: 'sent_unknown' })
       reject(schema('AdapterAcceptance'), { ...acceptance, acceptanceVersion: 0 })
+      // S6 D07～D09。固定已受理的 S5 預留、S4 決策及伺服器時鐘。
+      const defaults = { heartbeatSeconds: 30, missedHeartbeats: 3, leaseSeconds: 120,
+        warnSeconds: 600, stallSeconds: 1200, timeoutSeconds: 3600, maxRetries: 2, sameErrorLimit: 3 }
+      for (const [key, value] of Object.entries(defaults)) {
+        assert.equal(doc.components.schemas.RunPolicy.properties[key].default, value)
+      }
+      const limits = { ...defaults, unchangedFailureLimit: 2, roundTripLimit: 4, toolLimit: 50,
+        maxDepth: 2, tokenLimit: 400, costLimitMicros: 70 }
+      valid(schema('WorkspaceDispatchPolicy'), { ...policy, itemSeconds: 7200, runPolicy: limits })
+      valid(schema('StageDispatch'), { ...dispatchStage, timeoutSeconds: 3600, maxRetries: 2, runPolicy: limits })
+      for (const key of Object.keys(limits)) reject(schema('RunPolicy'), { ...limits, [key]: -1 })
+      const usage = { elapsedSeconds: 30, humanWaitSeconds: 0, retries: 0, reassignments: 0, sameErrors: 0,
+        unchangedFailures: 0, roundTrips: 0, toolCalls: 1, depth: 0, tokens: 10, remainingTokens: 390, controlModelCalls: 0 }
+      const after = seconds => new Date(Date.parse(at) + seconds * 1000).toISOString()
+      const clock = { startedAt: at, lastHeartbeatAt: after(30), leaseExpiresAt: after(150), probeAt: after(120),
+        warnAt: after(600), stallAt: after(1200), deadlineAt: after(3600) }
+      const run = { synthetic: true, context, reservation, revision: 2, state: 'running', health: 'busy',
+        usage, clock, allowedActions: ['pause', 'stop'] }
+      const list = response('listRuns')
+      const instances = [{ instanceId: rd1.instanceId, health: 'busy', capacity: 1, reserved: 1 }]
+      valid(list, { instances, runs: [run], queued: [] })
+      valid(list, { instances: [], runs: [], queued: [context] })
+      reject(list, { instances, runs: [{ ...run, usage: { ...usage, controlModelCalls: 1 } }], queued: [] })
+      const heartbeat = { kind: 'heartbeat' }
+      const leaseId = id(135)
+      const report = { synthetic: true, expected: context, reservation, leaseId, sequence: 1, signal: heartbeat }
+      const eventInput = request('reportRunEvent')
+      const nextReport = compile({ allOf: [json(ops.get('reportRunEvent').requestBody).schema,
+        { properties: { expected: { const: context }, reservation: { const: reservation },
+          leaseId: { const: leaseId }, sequence: { minimum: 2 } } }] })
+      const evidenceId = id(136)
+      const progress = { kind: 'progress', source: 'test', evidenceId }
+      const next = { ...report, sequence: 2, signal: progress }
+      valid(nextReport, next)
+      for (const patch of [{ sequence: 1 }, { leaseId: id(137) }, { reservation: { ...reservation, key: outage.key } },
+        { expected: { ...context, current: { ...current, controlVersion: 2 } } }]) reject(nextReport, { ...next, ...patch })
+      for (const source of ['stage', 'tool', 'test', 'artifact', 'checkpoint']) {
+        valid(eventInput, { ...next, signal: { ...progress, source } })
+      }
+      const resultSignal = { kind: 'result', reasonId: id(138), evidenceId, receiptId: id(139) }
+      for (const result of ['COMPLETED', 'NEEDS_INPUT', 'NEEDS_DECISION', 'NEEDS_APPROVAL', 'BLOCKED',
+        'VALIDATION_FAILED', 'FAILED', 'CANCELLED']) valid(eventInput, { ...next, signal: { ...resultSignal, result } })
+      valid(eventInput, { ...next, signal: { kind: 'error', errorId: id(140), evidenceId } })
+      const queryId = id(141)
+      for (const status of ['running', 'completed', 'stopped', 'unknown']) {
+        valid(eventInput, { ...next, signal: { kind: 'probe', queryId, status, evidenceId } })
+      }
+      for (const signal of [{ ...heartbeat, evidenceId }, { ...progress, evidenceId: undefined },
+        { ...resultSignal, result: 'TIMEOUT' }, { ...resultSignal, result: 'COMPLETED', nextNode: 'end' },
+        { kind: 'probe', status: 'running', evidenceId }, { kind: 'released' }]) reject(eventInput, { ...next, signal })
+      for (const patch of [{ synthetic: false }, { sequence: 0 }, { deadlineAt: after(7200) }]) {
+        reject(eventInput, { ...report, ...patch })
+      }
+      const entry = { revision: 2, recordedAt: after(30), kind: 'report', sequence: 1, signal: heartbeat, effectiveProgress: false }
+      const detail = { run, policy: limits, lastSequence: 1, events: [entry], leaseId }
+      valid(response('readRun'), detail)
+      reject(response('readRun'), { ...detail, events: [{ ...entry, effectiveProgress: true }] })
+      const timeline = schema('RunTimelineEvent')
+      for (const effectiveProgress of [true, false]) valid(timeline, { ...entry, signal: progress, effectiveProgress })
+      const stamp = { revision: 3, recordedAt: after(120) }
+      for (const kind of ['warning', 'restart_reconcile', 'fenced', 'stop_requested', 'released']) {
+        valid(timeline, { ...stamp, kind, evidenceId })
+      }
+      const reminder = { ...stamp, kind: 'notified', reason: 'no_progress', notificationId: id(145) }
+      valid(timeline, reminder)
+      reject(timeline, { ...reminder, notificationId: undefined })
+      for (const kind of ['probe_requested', 'cleanup_requested']) valid(timeline, { ...stamp, kind, queryId })
+      for (const [code, reason] of [['TIMEOUT', 'deadline'], ['CONNECTION_LOST', 'missed_heartbeats'],
+        ['STALLED', 'unchanged_test'], ['BUDGET_EXCEEDED', 'cost']]) {
+        valid(timeline, { ...stamp, kind: 'incident', incident: { code, reason } })
+      }
+      reject(timeline, { ...stamp, kind: 'incident', incident: { code: 'TIMEOUT', reason: 'tokens' } })
+      const control = { synthetic: true, expected: context, attemptId: attempt.attemptId, action: 'stop' }
+      for (const action of ['pause', 'stop', 'reconcile', 'reassign']) valid(request('controlRun'), { ...control, action })
+      const stop = { runId, attemptId: attempt.attemptId, state: 'unknown' }
+      const checking = { ...run, revision: 3, state: 'pending', decision: ref4, allowedActions: ['reconcile'], stop }
+      const checkRun = schema('RunSummary')
+      valid(checkRun, checking)
+      for (const state of ['sent_unknown', 'probing', 'verifying', 'stopping', 'pending']) {
+        const waiting = { ...checking, state, clock: state === 'sent_unknown' ? undefined : clock,
+          stop: ['stopping', 'pending'].includes(state) ? stop : undefined }
+        valid(checkRun, waiting)
+        reject(checkRun, { ...waiting, allowedActions: ['reassign'] })
+      }
+      const proof = { stopReceiptId: id(142), releaseReceiptId: id(143), reconciliationId: id(144) }
+      const cleanup = { kind: 'cleanup', queryId, ...proof }
+      valid(eventInput, { ...next, signal: cleanup })
+      for (const patch of [{ action: 'release' }, { ...proof }, { synthetic: false }]) {
+        reject(request('controlRun'), { ...control, ...patch })
+      }
+      const released = { ...checking, revision: 4, state: 'released', allowedActions: ['reassign'],
+        stop: { ...stop, state: 'stopped', ...proof } }
+      valid(checkRun, released)
+      // 模擬伺服器查回同次嘗試的三份收據。一般 JSON Schema 不會比對跨資源的識別。
+      const verifiedRelease = compile({ allOf: [{ $ref: '#/components/schemas/RunSummary' },
+        { required: ['stop'], properties: { reservation: { const: reservation }, stop: { const: released.stop } } }] })
+      valid(verifiedRelease, released)
+      for (const field of ['runId', 'attemptId', ...Object.keys(proof)]) {
+        reject(verifiedRelease, { ...released, stop: { ...released.stop, [field]: id(146) } })
+      }
+      reject(checkRun, { ...released, stop })
+      for (const field of Object.keys(proof)) {
+        reject(checkRun, { ...released, stop: { ...released.stop, [field]: undefined } })
+        reject(eventInput, { ...next, signal: { ...cleanup, [field]: undefined } })
+      }
+      const runEvent = { runId, attemptId: attempt.attemptId, revision: run.revision, state: run.state }
+      writes.push(
+        ['reportRunEvent', report, { run }, runEvent],
+        ['controlRun', control, { run: checking }, { ...runEvent, revision: checking.revision, state: checking.state }],
+      )
       writes.push(
         ['createSkillVersion', skillDraft, { skill }, { skillVersionId }],
         ['previewAgentChange', skillReview, { ...agentPreview, expiresAt: catalog.validUntil, affectedNodes: ['work'],
@@ -708,6 +818,11 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       reject(check, { ...body, code: 'recorded' })
     }
     // verify.cjs checks each operation references these shared responses.
+    error('reportRunEvent', 409, 'lease_lost')
+    error('reportRunEvent', 412, 'stale')
+    error('controlRun', 428, 'precondition_required')
+    error('controlRun', 409, 'conflict')
+    error('readRun', 404, 'hidden')
     error('claimWorkItem', 409, 'conflict')
     error('confirmAgentAcceptance', 412, 'stale')
     error('applyAgentChange', 428, 'precondition_required')

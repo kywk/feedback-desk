@@ -12834,7 +12834,7 @@ paths:
     get:
       operationId: readDeliveries
       summary: 核對全單各庫、環境門檻與缺證
-      x-status: planned
+      x-status: local
       x-wave: S8
       x-acceptance: [D11]
       x-access: authorized-delivery-reader
@@ -12868,7 +12868,7 @@ paths:
     post:
       operationId: planDelivery
       summary: 宣告逐項逐庫範圍、相依順序與必要環境
-      x-status: planned
+      x-status: local
       x-wave: S8
       x-acceptance: [D11]
       x-access: authorized-delivery-planner
@@ -12911,7 +12911,7 @@ paths:
     post:
       operationId: actOnDelivery
       summary: 逐庫申請隔離作業、查回或安全清理
-      x-status: planned
+      x-status: local
       x-wave: S8
       x-acceptance: [D11]
       x-access: authorized-delivery-operator
@@ -12954,7 +12954,7 @@ paths:
     post:
       operationId: decideDelivery
       summary: 真人核對版本與證據後裁決指定關卡
-      x-status: planned
+      x-status: local
       x-wave: S8
       x-acceptance: [D11]
       x-access: authorized-human-delivery-reviewer
@@ -12997,7 +12997,7 @@ paths:
     post:
       operationId: reportDeliveryEvidence
       summary: 受信任本機轉接器查證原操作並回報合成收據
-      x-status: planned
+      x-status: local
       x-wave: S8
       x-acceptance: [D11]
       x-access: trusted-synthetic-adapter

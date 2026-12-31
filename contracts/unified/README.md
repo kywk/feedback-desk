@@ -4,7 +4,7 @@
 
 ## S8-01 逐庫工程交付
 
-基準 `abc181f`。依[產品 Q59～67](../../docs/requirements/ai-sdlc.md)、[視覺 V26、V27、V29](../../docs/requirements/ai-sdlc-visual.md)、[ADR 0015](../../docs/adr/0015-repository-access.md)及[D11](../../docs/tracking/tasks/ai-sdlc.md)。本波只定義合成三庫與受信任本機轉接器。[新增五項操作](sdlc-new.tsv)均為 `planned`。路徑以 `/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries` 為根。
+基準 `abc181f`。依[產品 Q59～67](../../docs/requirements/ai-sdlc.md)、[視覺 V26、V27、V29](../../docs/requirements/ai-sdlc-visual.md)、[ADR 0015](../../docs/adr/0015-repository-access.md)及[D11](../../docs/tracking/tasks/ai-sdlc.md)。本波只定義合成三庫與受信任本機轉接器。[新增五項操作](sdlc-new.tsv)均已在本機掛載。路徑以 `/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries` 為根。
 
 | 方法與相對路徑 | operationId | 接入規則 |
 | --- | --- | --- |
@@ -240,9 +240,9 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 後續波次在 [新增操作表](sdlc-new.tsv) 追加 operationId、方法、使用端、定義波次及案例，並同步 OpenAPI 和正反例。驗證器依表核對新增操作與事件，保留 S1、S2 的路徑、權限和讀取版本檢查。掛載後再改 x-status 及下表。
 
-## S8-01 本機掛載狀態
+## S8-02 本機掛載狀態
 
-213 個 HTTP 操作中，208 項為 `local`，S8 新增 5 項為 `planned`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 196 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+213 個 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 201 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
@@ -251,6 +251,7 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 | 代理與技能 | `readAgentResources`、`previewAgentChange`、`applyAgentChange`、`listSkills`、`createSkillVersion`、`trialAgentBinding`、`readAgentClaim`、`claimWorkItem`、`confirmAgentAcceptance` |
 | 執行監控與可信回收 | `listRuns`、`readRun`、`reportRunEvent`、`controlRun` |
 | 規範、記憶與交接 | `readRules`、`previewRuleChange`、`applyRuleChange`、`readMemory`、`proposeMemory`、`reviewMemory`、`listMarkdownSources`、`exportMarkdown`、`readRunContext`、`supplementRunContext`、`readRunHandoff`、`recordRunHandoff` |
+| 逐庫工程交付 | `readDeliveries`、`planDelivery`、`actOnDelivery`、`decideDelivery`、`reportDeliveryEvidence` |
 | 登入與工作階段 | `loginLocal`、`readSession`、`logout`、`switchWorkspace`、`readPrincipal`、`startOidc`、`finishOidc` |
 | 組織 | `listOrganizations`、`createOrganization`、`readOrganization`、`updateOrganization` |
 | 本機使用者與組織成員 | `createLocalUser`、`listOrganizationMembers`、`readOrganizationMember`、`putOrganizationMember`、`removeOrganizationMember` |

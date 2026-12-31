@@ -110,3 +110,9 @@
 - `113edbf` 主庫 V1 更新，限空庫或同版復工。依來源重驗五層規範、提案、歷史輸入與交接匯出。Token 採合成估算，衝突依明確指令比對。首次測資漏升原單修訂遭拒，修正測資後通過。`b2053ba` 編輯、比較、提案與預算介面，260 項單元通過。合併 `220b427`。
 - `3eb0d8f9e7c7b5134e22f5da595b474f0c623496` make generate test-contracts check-generated、test-airedale test-dbcheck check-boundaries、Web 建置通過。獨立 QA 以 sh internal/api/test.sh 驗 TestSDLCD10Postgres、TestSDLCD09Postgres、TestSDLCD08Postgres、TestSDLCD06Postgres，涵蓋跨區撤權、必要內容超量、衝突及重建。TestD07 六情境通過。合成 API 在 Chromium、WebKit 三寬度跑 context.test.cjs 6 組與 run.test.cjs 12 組通過。
 - 容器、子終端與分樹已回收。日誌見 ~/workspace/tests/airedale/s7-qa-*。未驗實站。另查 main 與 ui/bilingual 均已前進到 `bceefe2`，依架構提前分派 S9 語系整合，未改來源分支。
+
+## S8 工程交付及 S9 雙語整合
+
+- S8-01 `9715a9d` 新增五項逐庫操作，合成契約與 make generate test-contracts check-generated 通過。S8-02 負責 API、主庫及合成轉接器，S8-03 負責 Web，接續 `3fb8bd5`。
+- S9 先行整合。`sdlc/s9-locale` 由 `b2053ba` 合入雙語 `bceefe2`，`2be0bb8` 解決十處衝突，沿用 DogStack 1.7.0 同步檔。原檢查指出 27 個新檔待譯。`sdlc/s9-en-{work,ctx,ops}` 三分樹 `95e12b4`、`08e61fb`、`f097c44` 完成，未放寬語系掃描。獨立 QA `0a5435d` 通過 Web 270 項、型別、正式與預覽建置、雙引擎三寬度合成 language.test.cjs 24 組及 shell.test.cjs 18 組。預覽有共用 CSS 靜態與動態匯入提示。D13 角色、觸控及多庫待驗。
+- 同一基準分派 `sdlc/s8-api`、`sdlc/s8-web`。主代理同步掛載及產生碼。整合與實站待驗。

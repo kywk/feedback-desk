@@ -1,6 +1,10 @@
 # Airedale 開發交接
 
-## W2 驗收通過，W3 可接續
+## W3 驗收通過，待回收 QA 提交
+
+WA05、WA06 已在 `8a6b2d57e355f11c55a4aeaed25230b8690cc990` 通過獨立 QA。實庫與雙引擎覆蓋跨區隔離、收藏、換證競態、回上一頁與失權，1、10、50 區的查詢量及延遲已量測。回收 `w3/qa` 的證據提交後，W4 依整合基準接續。[W3 獨立 QA](../devlog/w3.md) · [W 任務卡](../tasks/workspace-hub.md) · [W 系列驗收](../acceptance-w.md)
+
+## W1、W2 驗收沿革
 
 W1-F1、W1-F2 已整合至 `feature/workspace-hub`，WA01、WA02 通過獨立 QA。受測整合 SHA 為 `e78adc245b686f508e4eb73cb375dde287f464dc`，證據提交 `67bd50ea55662521a21fabef15bf9bc7f67a7c68` 已快轉至整合分支。[W1 獨立 QA](../devlog/w1.md)
 
@@ -8,12 +12,11 @@ W1 的 Chromium、WebKit 模擬回歸、本機整合建置與驗證、兩項 Pos
 
 1. W2-F 含 W2-C，先合入 `474728201ce01b5913f54fcb10ce3cd4765d2b40`，再合入 W2-B `0aeb11e4360aa2f198c7fc874ceb4e2025d10d0f`。獨立 QA 在 `baf81fa0130cae2f96c2436b35a6791ceca7e3d4` 發現完成卡退件，於 `d1bd5f396914a08354aff83581a087ace2bc3b02` 複驗通過。WA03、WA04 已驗收。[W2 獨立 QA](../devlog/w2.md) · [W 任務卡](../tasks/workspace-hub.md)
 2. W2 更新主庫 V1 與驗庫指紋，舊庫須保留現場。驗證採空庫新裝或同版復工。本批空庫驗證及單區批次查詢通過。[W 系列驗收](../acceptance-w.md)
-3. W3 驗證跨區隔離、換證及 1、10、50 工作區的查詢量。接手時核對 `git status` 與 `git rev-parse HEAD`，依工作台架構、流程和 RBAC 判定與交易實作。[架構](../../architecture/workspace-hub.md) · [流程圖](../../workflows/workspace-hub.md) · [RBAC](../../architecture/workspace-rbac.md)
 
 ## 前一輪維護基準
 
 1. 先核對 `git status` 與 `git rev-parse HEAD`。前輪[看板與流程效能驗證](../devlog/desk-flow.md)以 `fda525d` 為基準，包含先前的 Web 子路徑與 Corgi 代理前綴修正。
-2. [S1～S9](../tasks/ai-sdlc.md) 已合入 main。[本機驗收紀錄](../devlog/ai-sdlc.md)涵蓋 Linux arm64 新裝、同版復工及隔離還原。現行[單一契約](../../../contracts/unified/README.md)有 216 項 HTTP 操作及 1 個外送 Webhook。依[驗證規則](../../../.agent-rules/verification.md)重建隔離環境。
+2. [S1～S9](../tasks/ai-sdlc.md) 已合入 main。[本機驗收紀錄](../devlog/ai-sdlc.md)涵蓋 Linux arm64 新裝、同版復工及隔離還原。現行[單一契約](../../../contracts/unified/README.md)有 220 項 HTTP 操作及 1 個外送 Webhook。依[驗證規則](../../../.agent-rules/verification.md)重建隔離環境。
 3. 尚未正式發行。須重新凍結候選，以同一 SHA 核對[建置](../../../scripts/release/BUILD.md)、[發行](../../../deploy/release/README.md)與[驗收矩陣](../acceptance-u.md)。若獲授權部署 LabMasa，先讀主機上的 `/nfs/src/AGENTS.md`，盤點既有服務、資料和掛載。禁止覆寫現有資料。
 
 ## 放行缺口

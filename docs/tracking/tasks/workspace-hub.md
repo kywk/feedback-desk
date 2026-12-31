@@ -2,7 +2,7 @@
 
 [Issue #1](https://github.com/kywk/airedale/issues/1) · [規格](../../requirements/workspace-hub.md) · [畫面](../../requirements/workspace-hub-visual.md) · [架構](../../architecture/workspace-hub.md) · [流程](../../workflows/workspace-hub.md) · [RBAC](../../architecture/workspace-rbac.md) · [驗收](../acceptance-w.md)
 
-W0 規格完成。W1 實作與 QA 證據已整合至 `feature/workspace-hub`。W2 獨立 QA 已通過，W3 可接續，W4～W6 各待前批 QA。接手時核對並記錄任務卡的實際基準 SHA。[目前交接](../handoff/current.md)
+W0 規格完成。W1 實作與 QA 證據已整合至 `feature/workspace-hub`。W2、W3 獨立 QA 已通過，W3 證據待回收，W5、W6 依序待前批 QA。接手時核對並記錄任務卡的實際基準 SHA。[目前交接](../handoff/current.md)
 
 ## 依賴與交付
 
@@ -41,8 +41,9 @@ W0 規格完成。W1 實作與 QA 證據已整合至 `feature/workspace-hub`。W
 
 ### W3　跨區工作台
 
-- W3-C 定義總覽、收藏、集合版本與收據查核。W3-B 以 auth.go、projects.go 建立唯讀逐區投影、穩定續頁和收藏 RLS。先驗 R02、R06、R07、R11。
-- W3-F 擴充外殼與 navigation.ts，依圖 01、04、08 做收藏、搜尋、總數、切區序列化、返回及無權降級。W3-QA 核對 WA05～06。
+- **W3-C、W3-B（已整合）** 定義總覽、收藏、集合版本與收據查核，建立唯讀逐區投影、穩定續頁和收藏 RLS。
+- **W3-F（已整合）** 擴充外殼與側欄，提供收藏、搜尋、總數、切區序列化、返回及無權降級。
+- **W3-QA（通過）** WA05、WA06 於整合 SHA `8a6b2d57e355f11c55a4aeaed25230b8690cc990` 通過。已驗 W 系列 R02、R06、R07、R11、換證競態、返回、失權與 1、10、50 區量測。證據待回收。[W3 獨立 QA](../devlog/w3.md)
 
 ### W4　Agent 狀態
 

@@ -8,11 +8,17 @@ unset GOROOT
 umask 077
 service=$(pwd -P)
 test -f "$service/db/migrations/V1__init.sql"
-root=$HOME/workspace/tests/airedale/api
+root=${AIREDALE_TEST_ROOT:-$HOME/workspace/tests/airedale/api}
+case "$root/" in
+    */../*|*/./*|*//*) exit 2 ;;
+    "$HOME/workspace/tests/airedale/"?*/) ;;
+    *) echo "AIREDALE_TEST_ROOT must be under ~/workspace/tests/airedale/" >&2; exit 2 ;;
+esac
 mkdir -p "$root/docker"
-test "$(cd "$root" && pwd -P)" = "$root"
+test "$(cd "$root/docker" && pwd -P)" = "$root/docker"
 run=$(mktemp -d "$root/docker/run.XXXXXXXX")
-mkdir "$run/data"
+mkdir "$run/data" "$run/fixtures"
+export TMPDIR="$run/fixtures" GOTMPDIR="$run/fixtures"
 name="airedale-api-${run##*.}"
 echo "Isolated PostgreSQL: $name ($run)"
 
@@ -30,7 +36,7 @@ cleanup() {
     docker rm "$name" >/dev/null
     docker run --rm --pull=never --network none -v "$run/data:/data" --entrypoint sh "$pg_image" \
         -c 'find /data -mindepth 1 -delete'
-    rm -f "$run"/*.test && rmdir "$run/data" "$run"
+    rm -f "$run"/*.test && rmdir "$run/data" "$run/fixtures" "$run"
 }
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
@@ -42,7 +48,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$(docker version --format '{{.Server.Arch}}')"
 export CGO_ENABLED GOOS GOARCH
 for package in $packages; do go test -c -o "$run/$package.test" "./internal/$package"; done
 docker run --pull=never -d --name "$name" --network none -v "$run/data:/var/lib/postgresql/data" \
-    -e POSTGRES_HOST_AUTH_METHOD=trust "$pg_image" -c fsync=off >/dev/null
+    -v "$run/fixtures:/fixtures" -e POSTGRES_HOST_AUTH_METHOD=trust "$pg_image" -c fsync=off >/dev/null
 for i in $(seq 1 60); do
     if docker exec "$name" pg_isready -q -h 127.0.0.1 -U postgres; then break; fi
     sleep 0.5
@@ -99,10 +105,11 @@ fi
 socket=/var/run/postgresql
 pg_env="-e PGHOST=$socket -e PGDATABASE=airedale -e PGUSER=postgres"
 worker_env="-e AIREDALE_SYNTHETIC=1 -e WORKER_TEST_SOCKET=$socket"
-for test in ${*:-TestUnifiedPostgres TestConversationPostgres TestReportPostgres TestUploadPostgres \
+for test in ${*:-TestUnifiedPostgres TestSDLCD01Postgres TestSDLCD02Postgres TestConversationPostgres TestReportPostgres TestUploadPostgres \
     TestNotificationPostgres TestPairingPostgres TestProviderPostgres TestRoutingPostgres TestVaultAPI TestTicketListPostgres \
     TestResumeExpiredPM TestRecovery TestPM TestApply TestSourceSyncStorage TestConfiguredReadiness}; do
     case "$test" in
+        TestSDLCD01Postgres | TestSDLCD02Postgres) api "$test" -e TMPDIR=/fixtures -e AIREDALE_SDLC_EMPTY_DB=1 ;;
         TestUnifiedPostgres) api "$test" -e "AIREDALE_U103_EMPTY_DATABASE_URL=host=127.0.0.1 dbname=airedale user=airedale_app" ;;
         TestConversationPostgres) api "$test" -e "AIREDALE_U301_DIALOG_EMPTY_DATABASE_URL=$app" ;;
         TestReportPostgres) api "$test" -e "AIREDALE_REPORT_EMPTY_DATABASE_URL=$app" ;;

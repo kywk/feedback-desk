@@ -14,16 +14,17 @@ import (
 )
 
 type Config struct {
-	Name         string   `json:"name"`
-	Mode         string   `json:"mode"`
-	Locator      string   `json:"locator"`
-	GrantID      string   `json:"grantId,omitempty"`
-	InstanceID   string   `json:"instanceId,omitempty"`
-	BaseBranch   string   `json:"baseBranch"`
-	Purpose      string   `json:"purpose"`
-	Stack        []string `json:"stack"`
-	Dependencies []string `json:"dependencies"`
-	Rules        []Rule   `json:"rules"`
+	Engineering  *EngineeringPolicy `json:"engineering,omitempty"`
+	Name         string             `json:"name"`
+	Mode         string             `json:"mode"`
+	Locator      string             `json:"locator"`
+	GrantID      string             `json:"grantId,omitempty"`
+	InstanceID   string             `json:"instanceId,omitempty"`
+	BaseBranch   string             `json:"baseBranch"`
+	Purpose      string             `json:"purpose"`
+	Stack        []string           `json:"stack"`
+	Dependencies []string           `json:"dependencies"`
+	Rules        []Rule             `json:"rules"`
 }
 type Rule struct {
 	Action   string   `json:"action"`
@@ -91,6 +92,9 @@ func Decode(m map[string]any) (Config, bool) {
 }
 
 func (c Config) valid() bool {
+	if c.Engineering != nil && !c.Engineering.valid() {
+		return false
+	}
 	if strings.TrimSpace(c.Name) == "" || strings.TrimSpace(c.Purpose) == "" || !branch(c.BaseBranch) || !unique(c.Stack, false) || !unique(c.Dependencies, true) || len(c.Rules) == 0 {
 		return false
 	}

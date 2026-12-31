@@ -149,6 +149,9 @@ reject 'GRANT SELECT ON connections TO airedale_vault' 'REVOKE SELECT ON connect
 reject 'ALTER ROLE airedale_vault BYPASSRLS' 'ALTER ROLE airedale_vault NOBYPASSRLS'
 reject 'ALTER TABLE connection_grants NO FORCE ROW LEVEL SECURITY' 'ALTER TABLE connection_grants FORCE ROW LEVEL SECURITY'
 reject 'ALTER TABLE tasks NO FORCE ROW LEVEL SECURITY' 'ALTER TABLE tasks FORCE ROW LEVEL SECURITY'
+reject 'GRANT INSERT ON delivery_evidence TO airedale_app' 'REVOKE INSERT ON delivery_evidence FROM airedale_app'
+reject 'GRANT UPDATE(settings) ON delivery_bindings TO airedale_app' 'REVOKE UPDATE(settings) ON delivery_bindings FROM airedale_app'
+reject 'ALTER TABLE delivery_plans NO FORCE ROW LEVEL SECURITY' 'ALTER TABLE delivery_plans FORCE ROW LEVEL SECURITY'
 reject 'GRANT DELETE ON source_refs TO airedale_app' 'REVOKE DELETE ON source_refs FROM airedale_app'
 reject 'ALTER TABLE tickets ADD COLUMN drift text' 'ALTER TABLE tickets DROP COLUMN drift'
 reject "UPDATE flyway_schema_history SET version='2'" "UPDATE flyway_schema_history SET version='1'"

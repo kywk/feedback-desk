@@ -81,6 +81,18 @@ func (q *request) resolutionView(tid string) object {
  WHERE t.id=$1 AND ((sr.kind='native' AND r.id=t.id AND r.deleted_at IS NULL)
  OR (sr.kind<>'native' AND NOT sr.external_deleted))`, tid, peers, externalRevision).Scan(&view, &fence))
 	view["cases"] = groups
-	q.tag(q.actor, fence, externalRevision, view)
+	if p := q.engineeringPlan(tid); p.ID != "" {
+		require(q.kind == "session", 403)
+		p = q.currentEngineering(tid)
+		view["deliveryRevision"] = p.revision
+		checks := []any{}
+		for _, c := range p.Checks {
+			checks = append(checks, publicCheck(c, p.Invitation != ""))
+		}
+		view["checks"] = append(checks, view["checks"].([]any)...)
+		q.tag(q.actor, fence, externalRevision, view, p.view(q))
+	} else {
+		q.tag(q.actor, fence, externalRevision, view)
+	}
 	return view
 }

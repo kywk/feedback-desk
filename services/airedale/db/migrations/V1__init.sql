@@ -3377,3 +3377,57 @@ CREATE POLICY revoke_rule ON workflow_resource_versions FOR UPDATE TO airedale_a
         AND kind='rule' AND state='revoked' AND EXISTS (
             SELECT FROM context_records r WHERE r.kind='rule' AND r.id=workflow_resource_versions.id
             AND r.body->>'state'='revoked' AND r.body->>'reviewerId'=scope_id('user_id')::text));
+
+-- S8. Operator-only local capability bindings and immutable platform receipts.
+-- No application credential can mint a capability or attest an operation.
+CREATE TABLE delivery_bindings (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    repository_id uuid NOT NULL,
+    requirement_id uuid NOT NULL,
+    input_revision text NOT NULL,
+    rule_version bigint NOT NULL CHECK (rule_version>0),
+    adapter_session uuid NOT NULL,
+    settings jsonb NOT NULL CHECK (jsonb_typeof(settings)='object'),
+    PRIMARY KEY (organization_id,workspace_id,ticket_id,repository_id),
+    FOREIGN KEY (organization_id,workspace_id,ticket_id) REFERENCES tickets,
+    FOREIGN KEY (organization_id,workspace_id,repository_id) REFERENCES repositories
+);
+CREATE TABLE delivery_evidence (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    id uuid NOT NULL,
+    report jsonb NOT NULL CHECK ((report->>'adapterReceiptId'=id::text AND report->>'synthetic'='true') IS TRUE),
+    PRIMARY KEY (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id,ticket_id) REFERENCES tickets
+);
+CREATE TABLE delivery_plans (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    ticket_id uuid NOT NULL,
+    id uuid NOT NULL,
+    revision bigint NOT NULL CHECK (revision>1),
+    body jsonb NOT NULL CHECK ((body->>'planId'=id::text AND body#>>'{ticket,ticketId}'=ticket_id::text
+        AND jsonb_array_length(body->'rows')>0) IS TRUE),
+    PRIMARY KEY (organization_id,workspace_id,id),
+    UNIQUE (organization_id,workspace_id,ticket_id,revision),
+    FOREIGN KEY (organization_id,workspace_id,ticket_id) REFERENCES tickets
+);
+DO $$
+DECLARE tbl text;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY['delivery_bindings','delivery_evidence','delivery_plans'] LOOP
+        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
+        EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
+        EXECUTE format('CREATE POLICY tenant ON %I TO airedale_app USING (
+          organization_id=scope_id(''organization_id'') AND workspace_id=scope_id(''workspace_id'') AND scope_id(''user_id'') IS NOT NULL)
+          WITH CHECK (%s)',tbl,CASE WHEN tbl='delivery_plans' THEN
+          'organization_id=scope_id(''organization_id'') AND workspace_id=scope_id(''workspace_id'') AND scope_id(''user_id'') IS NOT NULL'
+          ELSE 'false' END);
+    END LOOP;
+END $$;
+GRANT SELECT, UPDATE(id) ON delivery_evidence TO airedale_app;
+GRANT SELECT, UPDATE(ticket_id) ON delivery_bindings TO airedale_app;
+GRANT SELECT, INSERT, UPDATE(revision,body) ON delivery_plans TO airedale_app;

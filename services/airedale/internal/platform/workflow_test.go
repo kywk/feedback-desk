@@ -62,7 +62,15 @@ func TestWorkflow(t *testing.T) {
 	evidence := func(action string, attempt pgtype.UUID) pgtype.UUID {
 		t.Helper()
 		id := NewID()
-		exec(operation, o, w, id, NewID(), action, attempt.String(), "digest")
+		// Recovery proofs must refer to this exact attempt and to distinct
+		// checked worker receipts, just as the release trigger requires.
+		if action == "result" {
+			exec(operation, o, w, id, NewID(), action, attempt.String(), "digest")
+		} else {
+			exec(`INSERT INTO operation_receipts(organization_id,workspace_id,id,operation_id,actor_ref,operation_key,action,target_ref,request_digest,state,external_ref,checked_at,result)
+ VALUES($1,$2,$3,$3,'worker',$4||':'||$5,$4,$5,'digest','recorded',$4||':'||$5,clock_timestamp(),
+ jsonb_build_object('status','cancelled','proofRef','proof:'||$5,'stopRef','stop:'||$5,'releaseRef','release:'||$5))`, o, w, id, action, attempt.String())
+		}
 		return id
 	}
 

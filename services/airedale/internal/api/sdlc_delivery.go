@@ -219,6 +219,25 @@ func (q *request) verifiedInvitation(tid string) bool {
 func (q *request) acceptDelivery(tid string, m object, action string) {
 	require(action != "resolved" || m["status"] == "waiting", 409)
 	s := q.deliveryState(tid)
+	p := q.engineeringPlan(tid)
+	if p.ID != "" && action == "resolved" {
+		require(p.Acceptance == "invited", 409)
+	}
+	if p.ID != "" && p.Acceptance == "invited" {
+		var latest string
+		check(q.row(`SELECT coalesce((SELECT payload->>'receiptId' FROM report_events WHERE report_id=$1
+ AND payload->>'action'='request_confirmation' ORDER BY revision DESC LIMIT 1),'')`, tid).Scan(&latest))
+		require(latest == p.Invitation, 409)
+		require(!s.blocked && p.Ticket["inputRevision"] == m["inputRevision"] && p.Ticket["round"] == m["round"] && p.Ticket["controlVersion"] == m["controlVersion"] && q.input["publicResultIds"] == nil, 409)
+		p.ticket.id = tid
+		p.Acceptance = "rejected"
+		if action == "resolved" {
+			p.Acceptance = "accepted"
+		}
+		p.Proof = q.receipt
+		p.save(q)
+		return
+	}
 	if action == "resolved" {
 		require(!s.blocked, 409)
 		if s.saved["stamp"] == nil {

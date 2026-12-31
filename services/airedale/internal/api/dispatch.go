@@ -72,7 +72,7 @@ func (q *request) dispatchCatalogView() *dispatchCatalog {
  'revision',coalesce((SELECT revision FROM dispatch_settings),0)) FROM
  (SELECT count(*) n,coalesce(sum(tokens),0) tokens,coalesce(sum(cost),0) cost FROM dispatch_runs WHERE released_at IS NULL) u
  LEFT JOIN dispatch_budget b ON true`)
-	claim := q.op == "readAgentClaim" || q.op == "claimWorkItem" || q.op == "confirmAgentAcceptance" || runOperation(q.op) || q.op == "readOperation"
+	claim := deliveryOperation(q.op) || q.op == "readAgentClaim" || q.op == "claimWorkItem" || q.op == "confirmAgentAcceptance" || runOperation(q.op) || q.op == "readOperation"
 	for _, s := range collect[object](q, `SELECT jsonb_build_object('id',s.id,'revision',s.revision,'enabled',s.enabled,
  'key',jsonb_build_object('connectionId',s.id,'bindingVersion',s.binding_version),'adapter',adapter,
  'definition',definition,'instance',instance,'permissions',permissions,

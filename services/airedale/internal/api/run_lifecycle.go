@@ -305,6 +305,7 @@ func (x *runRecord) control(q *request, action string) {
 	case "reconcile":
 		x.reconcileCleanup(q)
 	case "reassign":
+		require(!q.deliveryHold(x.item), 409)
 		// Queue only. S5 must independently authorize and acquire a new hold.
 		q.exec("UPDATE work_items SET control_version=control_version+1,state='waiting_agent',write_blocked=false,waiting_reason='等待重新認領' WHERE id=$1", x.item)
 		x.refresh(q)

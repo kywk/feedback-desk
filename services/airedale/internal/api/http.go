@@ -135,6 +135,7 @@ func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Tim
 	registerRouting(route)
 	registerAnalysis(route)
 	registerResolution(route)
+	registerDeliveries(route)
 	registerQueue(route)
 	registerInspection(route)
 	registerAssist(route)
@@ -300,6 +301,9 @@ func (q *request) parse(w http.ResponseWriter) {
 		// MCP operation keys and revisions belong to the tool arguments.
 		require(len(r.Header.Values("Idempotency-Key")) == 0 && len(r.Header.Values("If-Match")) == 0, 400)
 	} else if r.Method != "GET" {
+		if deliveryOperation(q.op) {
+			require(q.key != "", 428)
+		}
 		require(operationKey.MatchString(q.key), 400)
 	}
 	query, e := url.ParseQuery(r.URL.RawQuery)
@@ -376,7 +380,7 @@ func (q *request) parse(w http.ResponseWriter) {
 	if r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" {
 		dec := json.NewDecoder(bytes.NewReader(b))
 		switch q.op {
-		case "previewRuleChange", "applyRuleChange", "proposeMemory", "reviewMemory", "exportMarkdown", "supplementRunContext", "recordRunHandoff", "controlRun", "reportRunEvent", "previewAgentChange", "applyAgentChange", "trialAgentBinding", "createSkillVersion", "claimWorkItem", "confirmAgentAcceptance",
+		case "planDelivery", "actOnDelivery", "decideDelivery", "reportDeliveryEvidence", "previewRuleChange", "applyRuleChange", "proposeMemory", "reviewMemory", "exportMarkdown", "supplementRunContext", "recordRunHandoff", "controlRun", "reportRunEvent", "previewAgentChange", "applyAgentChange", "trialAgentBinding", "createSkillVersion", "claimWorkItem", "confirmAgentAcceptance",
 			"saveWorkflowDraft", "validateWorkflowDraft", "publishWorkflowVersion", "previewWorkflowTransfer", "transferTicketWorkflow":
 			dec.UseNumber()
 			q.input = workflowObject(workflowValue(dec, 0))
@@ -402,7 +406,7 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		require(e == nil && ok && !exists, 400)
 		var raw json.RawMessage
 		require(d.Decode(&raw) == nil, 400)
-		integer := depth == 0 && slices.Contains([]string{"days", "intervalSeconds", "size", "instructionRevision", "concurrency", "leaseToken", "exitCode",
+		integer := depth == 0 && slices.Contains([]string{"deliveryRevision", "days", "intervalSeconds", "size", "instructionRevision", "concurrency", "leaseToken", "exitCode",
 			"version", "policyVersion", "maxTokens", "maxCost", "maxRounds", "questionsPerRound", "autoScore", "maxRisk", "maxAttempts", "minutes", "maxParallel", "tokenBudget", "costLimit", "tokenLimit", "priority"}, k) ||
 			(depth == 2 || depth == 3) && k == "sequence" || depth == 1 && k == "revision" || depth == 2 && (k == "controlVersion" || k == "round") ||
 			(depth == 2 || depth == 3) && k == "revision" ||
@@ -410,6 +414,12 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		rpcInteger := rpc && (depth == 0 && k == "id" ||
 			depth == 2 && (k == "leaseToken" || k == "limit") ||
 			depth == 5 && k == "score")
+		if depth == 0 && k == "engineering" {
+			decoder := json.NewDecoder(bytes.NewReader(raw))
+			decoder.UseNumber()
+			m[k] = workflowObject(workflowValue(decoder, 0))
+			continue
+		}
 		if (integer || rpcInteger) && raw[0] != '"' {
 			var n *int64
 			require(json.Unmarshal(raw, &n) == nil && n != nil, 400)

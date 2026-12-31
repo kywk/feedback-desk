@@ -157,3 +157,23 @@ func whippetGrant(ctx context.Context, tx pgx.Tx, s Scope) (string, error) {
 	}
 	return binding, nil
 }
+
+// DeliveryProof reuses the local proof store for a delivery inspection whose
+// targets come from the S8 ledger instead of the legacy repair tables.
+func DeliveryProof(ctx context.Context, tx pgx.Tx, s Scope, r Request, version string, since time.Time) (string, string, string, error) {
+	grant, err := whippetGrant(ctx, tx, s)
+	if err != nil {
+		return "", "", "", err
+	}
+	if r.Mode == "inspect" {
+		return "deployed", "", grant, nil
+	}
+	proof, err := readProof(version, r.Mode, s.ActorID, grant, since)
+	if err != nil {
+		return "", "", "", err
+	}
+	if r.Mode == "manual" && (r.Manual == nil || !r.Manual.matches(proof.Manual)) {
+		return "", "", "", ErrBlocked
+	}
+	return proof.Result, proof.ProofID, hash([]any{grant, proof}), nil
+}

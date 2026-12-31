@@ -175,6 +175,9 @@ func claimWorkItem(q *request) {
 	x := q.claimView()
 	m := q.input
 	claimShape(m, false)
+	if x.run["reservation"] == nil {
+		require(!q.deliveryHold(x.item), 409)
+	}
 	mode := m["mode"].(string)
 	s := x.source(q, m, mode)
 	blocked := q.output["contextBlockers"] != nil

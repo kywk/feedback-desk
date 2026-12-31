@@ -31,6 +31,16 @@ func resolution(q *request) {
 	var input string
 	check(q.row("SELECT input_revision FROM tickets WHERE id=$1 FOR UPDATE", tid).Scan(&input))
 	q.status = 202
+	p := q.engineeringPlan(tid)
+	if p.ID != "" {
+		p = q.currentEngineering(tid)
+		require(q.input["deliveryRevision"] != nil, 428)
+		require(q.input["planId"] == p.ID, 412)
+		require(!q.engineeringAdapter(), 403)
+		for _, r := range p.Rows {
+			require(q.session != r.session, 403)
+		}
+	}
 	if q.replay(tid) {
 		return
 	}
@@ -38,6 +48,14 @@ func resolution(q *request) {
 	q.precondition()
 	s := verification.Scope{OrganizationID: q.org, WorkspaceID: q.ws, TicketID: tid, ActorID: q.member, InputRevision: input,
 		PlanID: q.input["planId"].(string), EnvironmentID: q.input["environmentId"].(string)}
+	if p.ID != "" {
+		require(amount(q.input, "deliveryRevision") == p.revision, 412)
+		p.resolve(q, s, req, status)
+		q.record(tid)
+		q.finish(false)
+		return
+	}
+	require(q.input["deliveryRevision"] == nil, 412)
 	s.Authorize = func(ctx context.Context) error { return q.resolutionAccess(ctx, s) }
 	if req.Mode != "inspect" {
 		q.requireLatest(view, s)
@@ -103,6 +121,11 @@ func checkVerification(err error) {
 
 func resolutionInput(op string, m object) verification.Request {
 	var r verification.Request
+	if m["deliveryRevision"] != nil {
+		sdlcPositive(m, "deliveryRevision")
+		m = maps.Clone(m)
+		delete(m, "deliveryRevision")
+	}
 	registryID(m["planId"])
 	registryID(m["environmentId"])
 	if op == "inviteAcceptance" {
@@ -166,8 +189,10 @@ func (q *request) requireLatest(view object, s verification.Scope) {
 }
 
 func (q *request) invite(s verification.Scope, previous, evidence, version string) {
-	q.exec(`INSERT INTO repair_invitations(organization_id,workspace_id,ticket_id,plan_id,environment_id,receipt_id,evidence_digest)
+	if q.input["deliveryRevision"] == nil {
+		q.exec(`INSERT INTO repair_invitations(organization_id,workspace_id,ticket_id,plan_id,environment_id,receipt_id,evidence_digest)
  VALUES($1,$2,$3,$4,$5,$6,$7)`, q.org, q.ws, s.TicketID, s.PlanID, s.EnvironmentID, q.receipt, evidence)
+	}
 	var rev int64
 	check(q.row(`UPDATE reports SET status='waiting',confirmation_started_at=clock_timestamp(),reminded_days='{}',
  revision=revision+1,latest_activity_at=clock_timestamp() WHERE id=$1 RETURNING revision`, s.TicketID).Scan(&rev))

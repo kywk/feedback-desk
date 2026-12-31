@@ -98,6 +98,14 @@ SELECT current_database()=$2::text AND current_user=session_user
          AND (SELECT count(*)=1 AND bool_and(polcmd='*' AND polqual IS NOT NULL
                    AND pg_get_expr(polwithcheck,polrelid)='false')
               FROM pg_policy WHERE polrelid=b.oid))
+     AND (SELECT count(*)=3 FROM business b WHERE relname IN ('delivery_plans','delivery_evidence','delivery_bindings')
+         AND has_table_privilege(oid,'SELECT') AND NOT has_table_privilege(oid,'DELETE,UPDATE')
+         AND has_any_column_privilege(oid,'INSERT')=(relname='delivery_plans')
+         AND (relname='delivery_plans' OR (SELECT count(*)=1 FROM pg_policy WHERE polrelid=b.oid AND pg_get_expr(polwithcheck,polrelid)='false'))
+         AND ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid=b.oid AND attnum>0
+                   AND NOT attisdropped AND has_column_privilege(b.oid,attnum,'UPDATE') ORDER BY attname)
+             = CASE relname WHEN 'delivery_plans' THEN ARRAY['body','revision']
+               WHEN 'delivery_bindings' THEN ARRAY['ticket_id'] ELSE ARRAY['id'] END)
      AND EXISTS (SELECT FROM business WHERE relname='context_records'
          AND has_table_privilege(oid,'SELECT') AND has_table_privilege(oid,'INSERT')
          AND NOT has_any_column_privilege(oid,'UPDATE') AND NOT has_table_privilege(oid,'DELETE'))

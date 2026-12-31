@@ -93,7 +93,7 @@ func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Tim
 					w.Header().Set("Retry-After", "60")
 				}
 				q.output = object{"requestId": q.trace, "code": errorCodes[q.status], "message": http.StatusText(q.status)}
-				if membershipWrite(q.op) && q.status < 500 {
+				if (membershipWrite(q.op) || groupWrite(q.op)) && q.status < 500 {
 					slog.Warn("membership denied", "reason", errorCodes[q.status], "requestId", q.trace)
 					if q.status == 409 && q.adminConflict != "" {
 						q.output["message"] = q.adminConflict
@@ -212,7 +212,7 @@ func transaction(q *request, p *pgxpool.Pool, fn func(), writer ...http.Response
 	}
 	run := func(step func()) error {
 		isolation := pgx.ReadCommitted
-		if q.op == "readBoard" || q.op == "readOverview" || q.op == "readFavorites" || q.op == "lookupFavoritesReceipt" {
+		if directoryRead(q.op) || q.op == "readBoard" || q.op == "readOverview" || q.op == "readFavorites" || q.op == "lookupFavoritesReceipt" {
 			isolation = pgx.RepeatableRead
 		}
 		return pgx.BeginTxFunc(q.ctx, p, pgx.TxOptions{IsoLevel: isolation}, func(tx pgx.Tx) error {
@@ -297,7 +297,7 @@ var uuid = regexp.MustCompile("^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-[a-fA-F0-9]{4}-[a-
 func (q *request) parse(w http.ResponseWriter) {
 	r := q.r
 	require(r.Method != "HEAD", 405)
-	for _, k := range []string{"workspaceId", "organizationId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId", "taskId", "providerId", "connectionId", "grantId", "repositoryId", "secretId", "accountId", "knowledgeId", "templateId", "id"} {
+	for _, k := range []string{"workspaceId", "organizationId", "groupId", "operationId", "userId", "tokenId", "ticketId", "commentId", "draftId", "attachmentId", "subscriptionId", "eventId", "taskId", "providerId", "connectionId", "grantId", "repositoryId", "secretId", "accountId", "knowledgeId", "templateId", "id"} {
 		if v := r.PathValue(k); v != "" {
 			require(uuid7.MatchString(v), 400)
 			r.SetPathValue(k, strings.ToLower(v))
@@ -311,7 +311,7 @@ func (q *request) parse(w http.ResponseWriter) {
 	q.match = r.Header.Get("If-Match")
 	require(q.match == "" || strongTag.MatchString(q.match), 400)
 	rpc := q.op == "reportMcp" || q.op == "claimMcp"
-	if rpc || q.op == "lookupFavoritesReceipt" || membershipLookup(q.op) {
+	if rpc || q.op == "lookupOrganizationGroupReceipt" || q.op == "lookupFavoritesReceipt" || membershipLookup(q.op) {
 		// MCP carries keys in arguments. Lookup only accepts the original key in its body.
 		require(len(r.Header.Values("Idempotency-Key")) == 0 && len(r.Header.Values("If-Match")) == 0, 400)
 	} else if r.Method != "GET" {
@@ -343,9 +343,9 @@ func (q *request) parse(w http.ResponseWriter) {
 			n, e := strconv.Atoi(v[0])
 			require(e == nil && n >= 1 && n <= 100, 400)
 			q.limit = n
-			require(q.op == "readOverview" || strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "searchKnowledge" || q.op == "readAudit", 400)
+			require(q.op == "readAccessMatrix" || q.op == "readOverview" || strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "searchKnowledge" || q.op == "readAudit", 400)
 		case "cursor":
-			require(q.op == "readOverview" || strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges" || q.op == "searchKnowledge" || q.op == "readAudit", 400)
+			require(q.op == "readAccessMatrix" || q.op == "readOverview" || strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges" || q.op == "searchKnowledge" || q.op == "readAudit", 400)
 		case "kind", "sort", "decisionKind":
 			if k == "kind" && q.op == "readOverview" {
 				choices(v, "direct escalated required_vote reply execute review")
@@ -375,7 +375,13 @@ func (q *request) parse(w http.ResponseWriter) {
 				require(q.op == "readBoard", 400)
 				choices(strings.Split(v[0], ","), "responsibility health")
 			}
+		case "groupId", "workspaceIds":
+			require(q.op == "readAccessMatrix", 400)
 		case "search":
+			if q.op == "readAccessMatrix" || q.op == "listOrganizationGroups" {
+				require(utf8.ValidString(v[0]) && utf8.RuneCountInString(v[0]) <= 128 && !strings.ContainsRune(v[0], 0), 400)
+				continue
+			}
 			require(q.op == "readBoard" && utf8.RuneCountInString(v[0]) <= 200 && utf8.ValidString(v[0]) && !strings.ContainsRune(v[0], 0), 400)
 		case "keyword":
 			require(q.op == "listTickets" || q.op == "searchKnowledge", 400)
@@ -531,7 +537,7 @@ func fields(m object, required, optional string) {
 		case "bases", "rules":
 			a, ok := v.([]object)
 			require(ok && len(a) > 0, 400)
-		case "workspaceIds", "coverage", "actions", "stack", "dependencies", "sources", "modules", "keywords", "roles", "scopes", "labels", "publicResultIds", "attachmentIds", "ticketIds", "sourceRefs":
+		case "userIds", "workspaceIds", "coverage", "actions", "stack", "dependencies", "sources", "modules", "keywords", "roles", "scopes", "labels", "publicResultIds", "attachmentIds", "ticketIds", "sourceRefs":
 			_, ok := v.([]string)
 			require(ok, 400)
 		case "days", "intervalSeconds", "size", "limit", "riskFloor":

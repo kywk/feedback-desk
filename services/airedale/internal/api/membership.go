@@ -89,13 +89,9 @@ func account(q *request) {
 	} else {
 		memberOp := strings.Contains(q.op, "OrganizationMember")
 		if memberOp {
-			require(q.selectedOrg != "", 403)
-			require(q.r.PathValue("organizationId") == q.selectedOrg, 404)
-		}
-		om := q.orgAdmin()
-		if memberOp {
-			require(q.exists(`SELECT FROM credentials c JOIN organization_members o ON o.user_id=c.user_id
- WHERE c.id=$1 AND o.id=$2 AND c.created_at>=o.updated_at AND c.expires_at>clock_timestamp()`, q.session, om), 404)
+			q.directoryAdmin()
+		} else {
+			q.orgAdmin()
 		}
 	}
 	if membershipLookup(q.op) {
@@ -179,6 +175,12 @@ func (q *request) setOrgMember(user string) object {
 	if state == "disabled" {
 		require(q.output["state"] != "eligible", 404)
 		change["workspaces"] = q.disableAssignments(user)
+		change["removedGroupIds"] = collect[string](q, `WITH removed AS (
+ DELETE FROM organization_group_members WHERE organization_id=$1 AND organization_member_id=(
+ SELECT id FROM organization_members WHERE user_id=$2) RETURNING group_id
+ ), bumped AS (
+ UPDATE organization_groups SET name=name WHERE id IN (SELECT group_id FROM removed) RETURNING id
+ ) SELECT id FROM bumped ORDER BY id`, q.org, user)
 	}
 	q.exec(`INSERT INTO organization_members(id,organization_id,user_id,role,state) VALUES($1,$2,$3,$4,$5)
  ON CONFLICT(organization_id,user_id) DO UPDATE SET role=excluded.role,state=excluded.state`, id(), q.org, user, role, state)

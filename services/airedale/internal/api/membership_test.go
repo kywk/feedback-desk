@@ -114,6 +114,9 @@ func TestMembershipPostgres(t *testing.T) {
 	f.writeHub(200, f.other, fav, id(), tag(f.other, fav), object{"workspaceIds": []string{f.ws, f.ws2}})
 	oldCard := f.call(200, f.dev, card, "", "", nil)
 	oldTag := f.tag
+	group := f.call(200, f.viewer, org+"/groups", "roster", "", object{"name": "Operations", "userIds": []string{f.user}})
+	groupPath := org + "/groups/" + group["target"].(string)
+	rosterTag := tag(f.viewer, groupPath)
 	disableTag := tag(f.viewer, own)
 	if w := remove(f.viewer, own, "disable", disableTag); w.Code != 409 || !strings.Contains(w.Body.String(), f.ws2) {
 		t.Fatal(w.Code, w.Body)
@@ -121,6 +124,9 @@ func TestMembershipPostgres(t *testing.T) {
 	lookup(404, f.viewer, org, "removeOrganizationMember", f.user, "disable")
 	f.call(200, api, "/me", "", "", nil)
 	verify(`SELECT count(*)=2 FROM workspace_favorites`)
+	if tag(f.viewer, groupPath) != rosterTag {
+		t.Fatal("rollback changed roster")
+	}
 	verify(`SELECT count(*)=0 FROM system_audit WHERE action='removeOrganizationMember'`)
 	otherPath := second + "/members/" + viewer
 	if m := f.call(200, f.other, otherPath, "", "", nil); m["state"] != "eligible" {
@@ -133,6 +139,9 @@ func TestMembershipPostgres(t *testing.T) {
 		}
 	}
 	verify(`SELECT NOT EXISTS(SELECT FROM workspace_favorites) AND (SELECT revision>1 FROM favorite_sets)`)
+	if roster := f.call(200, f.viewer, groupPath, "", "", nil); f.tag == rosterTag || len(roster["userIds"].([]any)) != 0 {
+		t.Fatal(roster)
+	}
 	removed := lookup(200, f.viewer, org, "removeOrganizationMember", f.user, "disable")
 	verify(`SELECT count(*)=1 AND bool_and(id=$1 AND jsonb_array_length(membership_change->'workspaces')=2)
  FROM system_audit WHERE action='removeOrganizationMember'`, removed)
@@ -142,6 +151,7 @@ func TestMembershipPostgres(t *testing.T) {
 	f.call(404, f.dev, card+"/actions", "", oldTag, object{"ticket": oldCard["ticket"], "expected": oldCard["current"], "action": "supplement", "reason": "查核"})
 	lookup(404, f.dev, org, "putOrganizationMember", viewer, "promote")
 	f.writeHub(200, f.viewer, own, id(), tag(f.viewer, own), admin)
+	verify(`SELECT NOT EXISTS(SELECT FROM organization_group_members)`)
 	self := ws + "/members/" + f.user
 	if m := f.call(200, f.viewer, self, "", "", nil); m["state"] != "eligible" {
 		t.Fatal(m)

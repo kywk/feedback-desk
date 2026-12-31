@@ -4,7 +4,7 @@
 
 ## W6-C 組織矩陣與群組凍結
 
-基準 `3c7285af631ae855a57e6aa9652a8c24734d7d69`。[WA11、WA12](../../docs/tracking/acceptance-w.md) 新增 [7 項操作](sdlc-new.tsv)，共 229 項 HTTP 操作及 1 個外送 Webhook。以下路徑接在 `/api/v1/organizations/{organizationId}`，均待 B 掛載。沿用 W5 成員操作及其收據。
+基準 `3c7285af631ae855a57e6aa9652a8c24734d7d69`。[WA11、WA12](../../docs/tracking/acceptance-w.md) 新增 [7 項操作](sdlc-new.tsv)，共 229 項 HTTP 操作及 1 個外送 Webhook。以下路徑接在 `/api/v1/organizations/{organizationId}`，均已掛載於本機 API。沿用 W5 成員操作及其收據。
 
 | 方法與路徑 | operationId | 輸入與 200 結果 |
 | --- | --- | --- |
@@ -412,10 +412,11 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 ## 本機掛載狀態
 
-229 個 HTTP 操作中，W6 的 7 項為 `planned`，其餘 222 項為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 210 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+229 個 HTTP 操作均為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 217 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
+| 組織矩陣與群組 | `readAccessMatrix`、`listOrganizationGroups`、`createOrganizationGroup`、`readOrganizationGroup`、`replaceOrganizationGroup`、`deleteOrganizationGroup`、`lookupOrganizationGroupReceipt` |
 | 本人工作總覽與收藏 | `readOverview`、`readFavorites`、`replaceFavorites`、`lookupFavoritesReceipt` |
 | 流程編輯與整單移轉 | `readWorkflowDraft`、`saveWorkflowDraft`、`validateWorkflowDraft`、`publishWorkflowVersion`、`previewWorkflowTransfer`、`transferTicketWorkflow` |
 | 人工決策 | `readDecision`、`voteDecision` |

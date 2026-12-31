@@ -14,6 +14,13 @@ func registerProjects(add routes) {
 	add("POST /api/v1/organizations", "createOrganization", organization)
 	add("GET /api/v1/organizations/{organizationId}", "readOrganization", organization)
 	add("PUT /api/v1/organizations/{organizationId}", "updateOrganization", organization)
+	add("GET /api/v1/organizations/{organizationId}/access-matrix", "readAccessMatrix", directory)
+	add("GET /api/v1/organizations/{organizationId}/groups", "listOrganizationGroups", directory)
+	add("POST /api/v1/organizations/{organizationId}/groups", "createOrganizationGroup", directory)
+	add("GET /api/v1/organizations/{organizationId}/groups/{groupId}", "readOrganizationGroup", directory)
+	add("PUT /api/v1/organizations/{organizationId}/groups/{groupId}", "replaceOrganizationGroup", directory)
+	add("DELETE /api/v1/organizations/{organizationId}/groups/{groupId}", "deleteOrganizationGroup", directory)
+	add("POST /api/v1/organizations/{organizationId}/group-receipt-lookup", "lookupOrganizationGroupReceipt", directory)
 	add("POST /api/v1/organizations/{organizationId}/users", "createLocalUser", account)
 	add("POST /api/v1/organizations/{organizationId}/membership-receipt-lookup", "lookupOrganizationMembershipReceipt", account)
 	add("GET /api/v1/organizations/{organizationId}/members", "listOrganizationMembers", account)
@@ -67,12 +74,12 @@ func (q *request) orgAccess() (string, string) {
 	q.scope(q.user)
 	// Serialize membership mutations before reading either administrator.
 	// A waiter gets a fresh READ COMMITTED snapshot after a concurrent removal.
-	if membershipWrite(q.op) {
+	if membershipWrite(q.op) || groupWrite(q.op) {
 		q.exec("SELECT id FROM organizations WHERE id=$1 FOR UPDATE", q.org)
 	}
 	var om, role string
 	lock := " FOR SHARE OF g,o"
-	if (q.r.Method != "GET" && !membershipLookup(q.op)) || runOperation(q.op) {
+	if (q.r.Method != "GET" && !membershipLookup(q.op) && q.op != "lookupOrganizationGroupReceipt") || runOperation(q.op) {
 		lock = " FOR UPDATE OF g,o"
 	}
 	err := q.row(`SELECT o.id,o.role FROM organizations g JOIN organization_members o ON o.organization_id=g.id

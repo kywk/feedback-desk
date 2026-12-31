@@ -153,6 +153,18 @@ SELECT current_database()=$2::text AND current_user=session_user
           AND NOT has_any_column_privilege(b.oid,'UPDATE') AND NOT has_table_privilege(b.oid,'DELETE'))
      AND EXISTS (SELECT FROM pg_policy WHERE polrelid=to_regclass('public.auth_assignment_index')
           AND polname='revoke_member' AND polcmd='r' AND polqual IS NOT NULL)
+     AND (SELECT count(*)=2 FROM business b WHERE relname IN ('organization_groups','organization_group_members')
+          AND has_table_privilege(oid,'SELECT') AND has_table_privilege(oid,'DELETE')
+          AND has_any_column_privilege(oid,'INSERT')
+          AND ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid=b.oid AND attnum>0
+              AND NOT attisdropped AND has_column_privilege(b.oid,attnum,'UPDATE'))
+              = CASE WHEN relname='organization_groups' THEN ARRAY['name'] ELSE ARRAY[]::text[] END
+          AND (SELECT count(*)=1 AND bool_and(polname='directory_admin' AND polcmd='*')
+               FROM pg_policy WHERE polrelid=b.oid))
+     AND EXISTS (SELECT FROM pg_trigger WHERE tgrelid=to_regclass('public.organization_groups')
+          AND tgname='version' AND tgenabled='O')
+     AND (SELECT count(*)=2 FROM pg_constraint WHERE conrelid=to_regclass('public.organization_group_members')
+          AND contype='f' AND array_length(conkey,1)=2 AND convalidated)
      AND (SELECT count(*)=2 FROM business b WHERE relname IN ('favorite_sets','workspace_favorites')
           AND has_table_privilege(oid,'SELECT') AND has_any_column_privilege(oid,'INSERT')
           AND has_table_privilege(oid,'DELETE')=(relname='workspace_favorites')

@@ -11158,7 +11158,7 @@ paths:
       operationId: readWorkflowDraft
       summary: 讀取工作區草稿與生效版本
       description: 初始空草稿亦有強 ETag。指定 compareVersionId 時另回傳同區歷史快照與相對草稿的差異。
-      x-status: planned
+      x-status: local
       x-wave: S3
       x-acceptance: [D01, D03, D04]
       x-access: human-workspace-admin
@@ -11203,7 +11203,7 @@ paths:
       operationId: saveWorkflowDraft
       summary: 儲存正規化草稿
       description: 圖形與 YAML 共用定義。遞增草稿修訂並使舊驗證失效，回傳新草稿 ETag。
-      x-status: planned
+      x-status: local
       x-wave: S3
       x-acceptance: [D01, D03, D04]
       x-access: human-workspace-admin
@@ -11262,7 +11262,7 @@ paths:
       operationId: validateWorkflowDraft
       summary: 驗證指定草稿
       description: 核對入口、可達性、合法終點、有界退修、優先序、條件、技能與規範資格、人工替代與例外出口。純人工不要求 Agent。失敗只回診斷與收據，不發驗證識別。
-      x-status: planned
+      x-status: local
       x-wave: S3
       x-acceptance: [D01, D03, D04]
       x-access: human-workspace-admin
@@ -11318,7 +11318,7 @@ paths:
       operationId: publishWorkflowVersion
       summary: 發布已驗證的同版草稿
       description: 核對驗證識別、草稿修訂與內容，重驗資格。建立不可變快照並原子切換唯一生效指標，僅新單採用。
-      x-status: planned
+      x-status: local
       x-wave: S3
       x-acceptance: [D01, D03, D04]
       x-access: human-workspace-admin
@@ -11374,7 +11374,7 @@ paths:
       operationId: previewWorkflowTransfer
       summary: 預覽工單移轉影響
       description: 管理員另須原單操作權。預覽綁主體、原單、來源及目標流程、所有受影響造訪和版本，不更動工作項目。
-      x-status: planned
+      x-status: local
       x-wave: S3
       x-acceptance: [D01, D03, D04]
       x-access: human-workspace-admin-and-ticket-operator
@@ -11431,7 +11431,7 @@ paths:
       operationId: transferTicketWorkflow
       summary: 套用工單移轉預覽
       description: 管理員另須原單操作權。核對預覽識別、版本、期限與完整影響範圍，過期回 412。未映射或未完成停止對帳回 409。原子更新綁定、失效相關成果及核准並建立新造訪。
-      x-status: planned
+      x-status: local
       x-wave: S3
       x-acceptance: [D01, D03, D04]
       x-access: human-workspace-admin-and-ticket-operator

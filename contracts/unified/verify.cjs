@@ -133,7 +133,6 @@ function mountedOperations() {
   return mounted
 }
 // S1-01 defines the contract. x-wave tracks the first serving wave.
-const requiredSdlcRoutes = new Set(['readWorkItem', 'createWorkItem', 'transitionWorkItem', 'readBoard', 'actOnWorkItem'])
 const sdlc = new Map([
   ['readWorkflowDraft', ['/workflow/draft', 'S3', 'human-workspace-admin']],
   ['saveWorkflowDraft', ['/workflow/draft', 'S3', 'human-workspace-admin',
@@ -163,7 +162,7 @@ function checkSdlc(path, op, header) {
   const [suffix, wave, access, source, event] = sdlc.get(id)
   assert.equal(path, '/api/v1/workspaces/{workspaceId}' + suffix, id)
   assert.equal(op['x-wave'], wave, id)
-  if (requiredSdlcRoutes.has(id)) assert(mounted.has(id), id)
+  if (['S1', 'S2', 'S3'].includes(wave)) assert(mounted.has(id), id)
   assert.equal(op['x-access'], access, id)
   assert.deepEqual(op['x-callers'], ['web', 'api'], id)
   assert.deepEqual(op.security ?? doc.security, [{ bearer: [] }], id)

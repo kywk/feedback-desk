@@ -2,6 +2,34 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
+## S4-01 人工決策與停止查核
+
+依[需求 Q36～43、Q53～55、Q77](../../docs/requirements/ai-sdlc.md)、[V12、V14、V15](../../docs/requirements/ai-sdlc-visual.md)及[D04、D05](../../docs/tracking/tasks/ai-sdlc.md)。基準 1c4029e。本波沒有移除操作或必填化既有回應欄位。下列 S4 行為待後端與 Web 實作。新增兩項 `planned`，路徑相對於 `/api/v1/workspaces/{workspaceId}`。
+
+| 入口 | 使用方式 |
+| --- | --- |
+| 沿用 listDecisions | 保留原 kind 及摘要，選填 decision 提供單筆識別、版本、急迫度、期限、受阻項目與 runId。decisionKind 篩選業務類別。sort 可用 workspace、urgency、waiting、blocked。每次只查目前授權區，跨區檢視依工作區授權分別取得，切區不可沿用前區憑證或游標。 |
+| GET /decisions/{id} · readDecision | 逐筆重驗，取得 DecisionDetail 和強 ETag。清單沒有 decision 時沿用原入口。 |
+| POST /decisions/{id}/votes · voteDecision | 用 readDecision 的強 ETag 作 If-Match，另帶 Idempotency-Key。expected 原樣帶回 binding，另填 vote 與 reason。200 回決策、尚缺票數或下一步及收據，同交易記 decision.voted，重播不加票。 |
+| 沿用 readWorkItem 與 actOnWorkItem | 使用單卡強 ETag、冪等鍵、ticket、expected。同一入口接受 WorkItemAction 或 WorkItemDecisionAction。原卡片的 allowedActions 和 decisions 保留既有列舉，新增動作從 decisionActions 讀取，未提供即禁止。決策紀錄見 DecisionDetail.history。處理待辦時附 decision 版本，重驗決策及卡片雙方可用動作。help 附問題、背景、方案、建議、影響、證據與等待項目。assign 不授權也不解除封鎖。choose 只選當輪方案，answer 自訂答覆，supplement 補件，request_evidence 要求更多證據。核准審查者要求補件走票決入口，不計同意票。 |
+| 沿用 controlTicket、acceptTicket、listHandoffs | 工程師預設 takeover 單卡，明確整單才走 controlTicket。報案人 acceptTicket 的 help 一律停整單。交接可帶範圍、造訪、決策與執行。assistTicket 只供已授權內部建議。原方案審查及原單驗收權限不變。 |
+
+### 票決及期限
+
+人工節點的 decisionPolicy 設責任人、備援群組、工作日曆、期限、提醒及逐級通知。無合格人選轉備援。以伺服器開立時間及工作分鐘計算，重啟不延長期限，逾時只提醒或升級。approval 必須與 approvalRequired 一致。single 指定一人，any 任一，all 全員，quorum 至少 minimum 位不同真人，sequential 依 targets 順序核對 nextVoterId。發布時拒絕不可達門檻或歧義順序。
+
+每輪固定工作項目、造訪、雙層輸入與控制版、成果版、政策、程式庫基底及放行範圍。每次在交易內重新驗來源、主體、指定資格、禁止自批、獨立審查及證據。票況改變更新決策修訂。不同鍵重複投票或順序錯誤回 409，禁止自批回 403，失效版本回 412。缺證列出 missingEvidence 並提供補件，缺票或缺獨立審查仍等待。核准只放行指定範圍，退回另建修正工作。釐清後按最新輸入與流程重評，建議返回節點不決定去向。
+
+### 停止與畫面
+
+先提高控制版本，封鎖舊回寫、發布及重派，保存來源節點、交接、執行與證據，再請求停止。原執行逾時同樣先停再對帳。停止不明留在原列，僅准 reconcile 查核及導向對應中心。StopCheck 只讀，須由伺服器核對同一 runId、attemptId 的停止、容量釋放與副作用對帳收據。一般人不能送入證明。所有必要嘗試確認後才轉人工列，環境依政策保留。接手後須明確 return_ai，主動暫停須 resume，恢復前重新核對授權、版本及舊執行。查核本身不派工。
+
+Web 並排與清單共用投影。先顯示問題、建議與影響，再查證據及填意見。草稿按主體、工作區、決策與版本隔離。進入 runId 後返回須重驗單筆，恢復原篩選、位置、焦點與選取。失權或離開授權範圍清除內容及草稿，丟棄晚到回應。
+
+### 合成驗證
+
+執行 `make generate test-contracts check-generated`。[正反例](examples.cjs)涵蓋 D04 的 DBA 求助、相依後端等待與獨立前端續行，以及 D05 的雙人票決、缺證、重票、自批、逾時、舊版本與停止收據。合成案例以固定資格和版本比對，無法由單份 JSON 判定實際授權、動態票數或交易順序。S4-QA 另驗撤權、同輪只匯合一次、變更只失效相關成果及票決、通知時鐘、接手後晚到結果拒寫與可信回收。實站待驗。
+
 ## S3-01 流程編輯、發布與在途移轉
 
 依 [S3 與 D03、D04](../../docs/tracking/tasks/ai-sdlc.md)、[產品決策](../../docs/requirements/ai-sdlc.md)、[V1～V4](../../docs/requirements/ai-sdlc-visual.md)及[架構](../../docs/architecture/ai-sdlc.md)。沿用下方 S1 表的六項流程操作，均已在本機掛載。S2 已掛載的看板與單卡操作仍需驗證 S3 行為。[新增操作對照](sdlc-new.tsv)保留首次定義波次。組織政策範本沿用 [U9 對照](sdlc.tsv)，與流程範本分開。
@@ -64,7 +92,7 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 ## S2-01 人工看板與來源驗收
 
-依 [S2 分工及 D02](../../docs/tracking/tasks/ai-sdlc.md)、[Q3、Q7、Q8、Q11、Q45、Q48、Q49、Q76、Q77](../../docs/requirements/ai-sdlc.md) 和 [V5～V11](../../docs/requirements/ai-sdlc-visual.md)。本波只新增 `POST /api/v1/workspaces/{workspaceId}/work-items/{id}/actions`（`actOnWorkItem`）。它和 `readBoard` 均已掛載，另有六項 S3 流程操作待掛載。既有路由的 `local` 只表示已掛載。驗收範圍見[分波紀錄](../../docs/tracking/devlog/ai-sdlc.md)。
+依 [S2 分工及 D02](../../docs/tracking/tasks/ai-sdlc.md)、[Q3、Q7、Q8、Q11、Q45、Q48、Q49、Q76、Q77](../../docs/requirements/ai-sdlc.md) 和 [V5～V11](../../docs/requirements/ai-sdlc-visual.md)。本波只新增 `POST /api/v1/workspaces/{workspaceId}/work-items/{id}/actions`（`actOnWorkItem`）。它和 `readBoard` 均已掛載，六項 S3 流程操作也已掛載。既有路由的 `local` 只表示已掛載。驗收範圍見[分波紀錄](../../docs/tracking/devlog/ai-sdlc.md)。
 
 ### 受理與查詢
 
@@ -88,7 +116,7 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 ## S3-02 本機掛載狀態
 
-181 個 HTTP 操作中有 181 個標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 169 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+183 個 HTTP 操作中有 181 個標為 `local`，其餘 2 個標為 `planned`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 169 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |

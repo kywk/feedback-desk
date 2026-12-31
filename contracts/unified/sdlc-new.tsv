@@ -6,7 +6,9 @@ publishWorkflowVersion	POST	流程編輯器	S1	D01,D03,D04	僅發布驗證通過
 previewWorkflowTransfer	POST	流程管理	S1	D01,D03,D04	預覽節點映射、待辦、失效成果及核准，不改在途項目
 transferTicketWorkflow	POST	流程管理	S1	D01,D03,D04	核對預覽、相依項目、原單修訂與停止證據，拒絕未映射階段
 readBoard	GET	工作區看板	S1	D01,D02,D03	只計可見卡片，搜尋與待我處理或異常取交集，同階段同處理者類型共欄，舊欄清空才收起
-readWorkItem	GET	卡片詳情	S1	D01,D02,D04	依角色裁切造訪、執行、成果引用及分支群組，停止不明只供查核
+readWorkItem	GET	卡片詳情	S1	D01,D02,D04,D05	依角色裁切造訪、執行、成果引用及分支群組，停止不明只供查核
 createWorkItem	POST	工作區看板	S1	D01,D02,D04	同單同階段可有獨立項目，前置相依不得成環，重播不重建
 transitionWorkItem	POST	工作區看板	S1	D01,D02,D04	重驗造訪及移轉權限，同輪只匯合一次，退回建立新造訪
-actOnWorkItem	POST	人工卡片	S2	D01,D02,D04	單卡回答、提交版本成果或接手，沿引用封鎖過期寫入，不影響無關卡片
+actOnWorkItem	POST	人工卡片	S2	D01,D02,D04,D05	單卡求助、指派、回答、提交成果、接手、查核或交回，沿引用封鎖過期寫入，不影響無關卡片
+readDecision	GET	人工決策中心	S4	D04,D05	依造訪及決策版本讀取受阻範圍、期限、缺票、缺證與停止回收收據
+voteDecision	POST	人工決策中心	S4	D04,D05	真人逐輪驗版本、票數、順序與獨立性，禁止待查、缺證或逾時自動放行

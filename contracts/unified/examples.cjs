@@ -447,7 +447,132 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       { publicResultIds: [publicId, publicId] }, { workItemId: current.workItemId }]) {
       reject(request('acceptTicket'), { ...back, ...patch })
     }
+    // S4 D04。DBA 求助，後端等待，前端仍可繼續。受阻集合由伺服器計算。
+    const backend = sibling.current.workItemId
+    const frontend = id(94)
+    const question = { background: '資料表調整', question: '欄位是否可空？', options: ['可空', '必填'],
+      suggestion: '必填', evidenceIds: [id(82)], impact: '影響後端驗證', waitingItemIds: [backend] }
+    const ask = { ...base, action: 'help', help: question }
+    valid(action, ask)
+    valid(read, { ...card, decisionActions: ['help'] })
+    reject(read, { ...card, state: 'stopping', nextSteps: [], allowedActions: ['reconcile'], decisionActions: ['return_ai'] })
+    for (const key of Object.keys(question)) reject(action, { ...ask, help: { ...question, [key]: undefined } })
+    reject(action, { ...ask, blockedItemIds: [frontend] })
+    const ref4 = { decisionId: id(101), revision: 2, round: 1 }
+    const owner = { type: 'person', id: id(102) }
+    const pending = { ref: ref4, workspaceId: item.workspaceId, current, kind: 'approval', urgency: 'high',
+      openedAt: at, dueAt: '2026-12-27T02:00:00Z', overdue: false, blockedItemIds: [current.workItemId, backend],
+      scope: 'item', runId, state: 'pending' }
+    const waitingBackend = { ...sibling, state: 'waiting_dependency', dependencies: { mode: 'all', itemIds: [current.workItemId] },
+      waitingReason: '待 DBA', nextSteps: [], allowedActions: [] }
+    const independent = { ...item, displayKey: 'AD-3', current: { ...current, workItemId: frontend, visit: { ...visit, visitId: id(95) } } }
+    valid(detail, { ...internal, workItems: [
+      { ...item, state: 'needs_help', nextSteps: [], allowedActions: ['answer'] }, waitingBackend, independent] })
+    const handoff = { handoffId: id(114), authorRef: 'dev', authorName: '工程師', occurredAt: at, body: '待釐清' }
+    valid(schema('ReportingHandoff'), handoff)
+    valid(schema('ReportingHandoff'), { ...handoff, scope: 'item', current, decision: ref4, runId })
+    reject(schema('ReportingHandoff'), { ...handoff, scope: 'item' })
+    const oldRow = { ticketId, background: '欄位', suggestion: '必填', reason: '檢查', risk: '高', impact: '後端', kind: 'review' }
+    const list = response('listDecisions')
+    valid(list, { items: [oldRow, { ...oldRow, decision: pending }] })
+    reject(list, { items: [{ ...oldRow, decision: { ...pending, dueAt: 'soon' } }] })
+    const taskAction = { ...base, decision: ref4 }
+    for (const assignee of [owner, { type: 'role', role: 'developer' }, { type: 'group', id: id(103) },
+      { type: 'repository_maintainer', id: id(104) }, ...['ticket_owner', 'item_owner', 'agent_owner', 'reporter',
+        'workspace_admin'].map(type => ({ type }))]) valid(action, { ...taskAction, action: 'assign', assignee })
+    reject(action, { ...taskAction, action: 'assign', assignee: { ...owner, grant: true } })
+    valid(action, { ...taskAction, action: 'choose', option: '必填' })
+    valid(action, { ...taskAction, action: 'answer', answer: '使用預設值' })
+    for (const name of ['supplement', 'request_evidence', 'return_ai', 'reconcile', 'takeover']) {
+      const input = { ...taskAction, action: name, reason: '確認欄位' }
+      valid(action, input)
+      for (const key of ['stopReceiptId', 'releaseReceiptId', 'stopped', 'stops']) reject(action, { ...input, [key]: id(107) })
+    }
+    reject(request('controlTicket'), { action: 'reconcile', stopReceiptId: id(107) })
+    reject(request('reconcileOperation'), { reason: '查核', releaseReceiptId: id(108) })
+
+    // D05。投票者取自登入主體。兩名獨立人員，改版後原票只供稽核。
+    const second = id(105)
+    const rule = { mode: 'quorum', minimum: 2, targets: [owner, { type: 'person', id: second }],
+      independentReview: true, prohibitSelfApproval: true, requiredEvidence: ['測試'] }
+    const policy = { kind: 'approval', owner, fallbackGroupId: id(103), calendarId: id(106), dueMinutes: 60,
+      reminderMinutes: [30], escalations: [{ afterMinutes: 60, target: { type: 'workspace_admin' } }], approval: rule }
+    valid(schema('WorkflowProcessor'), { ...processor, approvalRequired: true, decisionPolicy: policy })
+    for (const mode of ['single', 'any', 'all', 'sequential']) {
+      valid(schema('ApprovalRule'), { ...rule, mode, minimum: undefined, targets: mode === 'single' ? [owner] : rule.targets })
+      reject(schema('ApprovalRule'), { ...rule, mode })
+    }
+    for (const patch of [{ minimum: 0 }, { minimum: undefined }, { targets: [owner, owner] },
+      { mode: 'single', minimum: undefined, targets: [{ type: 'reporter' }] }]) reject(schema('ApprovalRule'), { ...rule, ...patch })
+    for (const patch of [{ dueMinutes: 0 }, { reminderMinutes: [-1] }, { approval: undefined }, { autoApprove: true }]) {
+      reject(schema('DecisionPolicy'), { ...policy, ...patch })
+    }
+    const expected = { decision: ref4, ticket: binding, current, results: [version], scope: '欄位契約',
+      policyVersionId: id(109), repositoryBases: [{ repositoryId: id(104), baseRevision: 'synthetic-1' }] }
+    const ballot = { expected, vote: 'approve', reason: '已驗證' }
+    // 固定本例的最新授權版本。過期輸入仍可符合一般格式，須與伺服器快照比對。
+    const currentVote = compile({ allOf: [json(ops.get('voteDecision').requestBody).schema,
+      { properties: { expected: { const: expected } } }] })
+    valid(currentVote, ballot)
+    for (const change of [{ current: { ...current, controlVersion: 2 } }, { results: [{ ...version, revision: 2 }] },
+      { decision: { ...ref4, revision: 1 } }, { policyVersionId: id(113) }, { repositoryBases: [] }]) {
+      reject(currentVote, { ...ballot, expected: { ...expected, ...change } })
+    }
+    const vote = request('voteDecision')
+    for (const choice of ['approve', 'return', 'reject', 'request_evidence']) valid(vote, { ...ballot, vote: choice })
+    for (const field of Object.keys(expected)) reject(vote, { ...ballot, expected: { ...expected, [field]: undefined } })
+    for (const patch of [{ voterId: id(83) }, { approved: true }, { reason: ' ' }, { stopReceiptId: id(107) }]) {
+      reject(vote, { ...ballot, ...patch })
+    }
+    const approval = { proposerId: id(83), eligibleIds: [owner.id, second], approvedBy: [owner.id],
+      remaining: 1, independentReviewPending: true }
+    const decision = { summary: pending, binding: expected, help: question, policy, sourceNodeId: visit.nodeId,
+      suggestedReturnNodeId: 'work', assignee: owner, escalationLevel: 0, stops: [], missingEvidence: [],
+      approval, allowedActions: ['approve', 'return'], nextStep: 'wait' }
+    const readDecision = response('readDecision')
+    valid(readDecision, decision)
+    valid(readDecision, { ...decision, summary: { ...pending, overdue: true }, escalationLevel: 1 })
+    valid(readDecision, { ...decision, missingEvidence: ['測試'], allowedActions: ['request_evidence'], nextStep: 'supply_evidence' })
+    reject(readDecision, { ...decision, missingEvidence: ['測試'] })
+    reject(readDecision, { ...decision, summary: { ...pending, state: 'invalidated' } })
+    const unknown = { runId, attemptId: id(110), state: 'unknown' }
+    const checking = { ...decision, stops: [unknown], summary: { ...pending, state: 'checking' },
+      allowedActions: ['reconcile'], nextStep: 'check_stop' }
+    valid(readDecision, checking)
+    valid(read, { ...card, state: 'reconciliation_required', nextSteps: [], allowedActions: ['reconcile'],
+      detail: { ...card.detail, pendingDecisions: [checking.summary], stops: [unknown] } })
+    valid(readDecision, { ...decision, policy: { ...policy, kind: 'clarification', approval: undefined },
+      summary: { ...pending, kind: 'clarification' }, approval: undefined, allowedActions: ['choose', 'answer'] })
+    for (const name of ['approve', 'takeover', 'return_ai', 'resume']) reject(readDecision, { ...checking, allowedActions: [name] })
+    reject(read, { ...card, detail: { ...card.detail, stops: [unknown] } })
+    const confirmed = { ...unknown, state: 'stopped', stopReceiptId: id(107), releaseReceiptId: id(108), reconciliationId: id(111) }
+    for (const key of ['stopReceiptId', 'releaseReceiptId', 'reconciliationId']) {
+      reject(readDecision, { ...decision, stops: [{ ...confirmed, [key]: undefined }] })
+    }
+    const votedRef = { ...ref4, revision: ref4.revision + 1 }
+    const approved = { ...decision, stops: [confirmed], summary: { ...pending, ref: votedRef, state: 'approved' },
+      binding: { ...expected, decision: votedRef },
+      history: [{ decision: votedRef, actorId: second, action: 'approve', at, reason: ballot.reason }],
+      approval: { ...approval, remaining: 0, independentReviewPending: false, approvedBy: [owner.id, second] },
+      allowedActions: [], nextStep: 'released' }
+    valid(readDecision, approved)
+    // 本輪兩票且禁止自批。動態門檻和人員資格由服務端依當輪政策查驗。
+    const quorum = compile({ allOf: [json(ops.get('readDecision').responses[200]).schema,
+      { properties: { approval: { properties: { approvedBy: { minItems: rule.minimum,
+        items: { enum: approval.eligibleIds, not: { const: approval.proposerId } } } } } } }] })
+    valid(quorum, approved)
+    for (const approvedBy of [[owner.id], [owner.id, approval.proposerId], [owner.id, owner.id]]) {
+      reject(quorum, { ...approved, approval: { ...approved.approval, approvedBy } })
+    }
+    for (const patch of [{ remaining: 1 }, { approvedBy: [owner.id, owner.id] }, { independentReviewPending: true }]) {
+      reject(readDecision, { ...approved, approval: { ...approved.approval, ...patch } })
+    }
+    for (const patch of [{ missingEvidence: ['測試'] }, { stops: [unknown] }, { summary: { ...pending, state: 'invalidated' } }]) {
+      reject(readDecision, { ...approved, ...patch })
+    }
+
     const writes = [
+      ['voteDecision', ballot, { decision: approved }, { ticket: binding, current, decision: votedRef, vote: 'approve' }],
       ['saveWorkflowDraft', { draftRevision: 1, definition }, { draft }, { workflowId, draftRevision }],
       ['validateWorkflowDraft', { draftRevision }, validation, { workflowId, draftRevision, valid: true }],
       ['publishWorkflowVersion', publish, published, { workflowId, draftRevision, workflowVersionId }, 201],
@@ -467,6 +592,9 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       reject(check, { ...body, code: 'recorded' })
     }
     // verify.cjs checks each operation references these shared responses.
+    error('voteDecision', 403, 'denied')
+    error('voteDecision', 409, 'conflict')
+    error('voteDecision', 412, 'stale')
     error('readBoard', 403, 'denied')
     error('readWorkItem', 404, 'hidden')
     error('createWorkItem', 409, 'conflict')

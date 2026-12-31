@@ -9326,6 +9326,7 @@ paths:
     get:
       operationId: listDecisions
       summary: 只顯示授權待辦
+      description: S4 每區各自查詢，游標綁身分、篩選與排序。跨區合併仍須逐區重驗。
       parameters:
         - name: workspaceId
           in: path
@@ -9335,6 +9336,12 @@ paths:
             format: uuid
         - $ref: "#/components/parameters/cursor"
         - $ref: "#/components/parameters/limit"
+        - name: sort
+          in: query
+          schema: { type: string, enum: [workspace, urgency, waiting, blocked] }
+        - name: decisionKind
+          in: query
+          schema: { $ref: '#/components/schemas/DecisionKind' }
         - name: kind
           in: query
           description: todo 限本人追蹤，保留實際決策類型。handover 為待介入，review 為待審查。
@@ -9360,6 +9367,7 @@ paths:
                       type: object
                       additionalProperties: false
                       properties:
+                        decision: { $ref: '#/components/schemas/DecisionSummary' }
                         ticketId:
                           type: string
                           format: uuid
@@ -11532,6 +11540,50 @@ paths:
           $ref: "#/components/responses/Error429"
         "503":
           $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/decisions/{id}:
+    get:
+      operationId: readDecision
+      summary: 重驗可見性並讀取單筆決策與停止證據
+      description: 強 ETag 涵蓋決策、票況、相依版本及停止查核。只回傳獲授權內容。
+      x-status: planned
+      x-wave: S4
+      x-acceptance: [D04, D05]
+      x-access: engineer-or-human-reviewer
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/decisionId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionDetail"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
   /api/v1/workspaces/{workspaceId}/work-items/{id}:
     get:
       operationId: readWorkItem
@@ -11539,7 +11591,7 @@ paths:
       description: 重驗原單與相依資源後裁切內容及動作。ETag 綁本卡及工單控制與輸入，不因無關卡異動失效。
       x-status: local
       x-wave: S1
-      x-acceptance: [D01, D02, D04]
+      x-acceptance: [D01, D02, D04, D05]
       x-access: workspace-member-filtered
       x-callers: [web, api]
       x-idempotency: read
@@ -11693,11 +11745,11 @@ paths:
   /api/v1/workspaces/{workspaceId}/work-items/{id}/actions:
     post:
       operationId: actOnWorkItem
-      summary: 單卡人工處理、提交成果或接手
-      description: 預設只控制本卡並阻擋受影響的相依項目。重驗原單、造訪、雙層版本與 allowedActions。停止未確認只准 reconcile。提交成果不代表移轉、公開或驗收。
+      summary: 單卡求助、指派、回答、提交成果、接手、查核及交回
+      description: 預設只控制本卡並阻擋受影響的相依項目。重驗原單、造訪、雙層版本與 allowedActions 或 decisionActions。停止未確認只准 reconcile。提交成果不代表移轉、公開或驗收。處理待辦須帶 decision，單純回答原卡可省。resume 只重啟主動暫停，接手須明確 return_ai。
       x-status: local
       x-wave: S2
-      x-acceptance: [D01, D02, D04]
+      x-acceptance: [D01, D02, D04, D05]
       x-access: human-developer
       x-callers: [web, api]
       x-idempotency: operation-key
@@ -11713,7 +11765,9 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/WorkItemAction"
+              oneOf:
+                - $ref: "#/components/schemas/WorkItemAction"
+                - $ref: "#/components/schemas/WorkItemDecisionAction"
       responses:
         "200":
           description: 已記錄結果及收據
@@ -11725,6 +11779,63 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/WorkItemResult"
+        "400":
+          $ref: "#/components/responses/Error400"
+        "401":
+          $ref: "#/components/responses/Error401"
+        "403":
+          $ref: "#/components/responses/Error403"
+        "404":
+          $ref: "#/components/responses/Error404"
+        "409":
+          $ref: "#/components/responses/Error409"
+        "412":
+          $ref: "#/components/responses/Error412"
+        "413":
+          $ref: "#/components/responses/Error413"
+        "422":
+          $ref: "#/components/responses/Error422"
+        "428":
+          $ref: "#/components/responses/Error428"
+        "429":
+          $ref: "#/components/responses/Error429"
+        "503":
+          $ref: "#/components/responses/Error503"
+  /api/v1/workspaces/{workspaceId}/decisions/{id}/votes:
+    post:
+      operationId: voteDecision
+      summary: 依當輪決策版本投票
+      description: 逐票驗真人、角色、授權、版本、順序、獨立性及證據。不同鍵重複投票或順序不符回 409，禁止自批回 403，失效版本回 412。逾時不得自動計票。
+      x-status: planned
+      x-wave: S4
+      x-acceptance: [D04, D05]
+      x-access: human-decision-voter
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readDecision
+      x-event: decision.voted
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/decisionId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecisionVote"
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecisionVoteResult"
         "400":
           $ref: "#/components/responses/Error400"
         "401":
@@ -11768,6 +11879,11 @@ components:
       in: header
       name: X-Signature
   parameters:
+    decisionId:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/SdlcId' }
     workItemId:
       name: id
       in: path
@@ -12314,6 +12430,12 @@ components:
             type: { const: human }
             role: { type: string, pattern: '\S' }
             approvalRequired: { type: boolean }
+            decisionPolicy: { $ref: '#/components/schemas/DecisionPolicy' }
+          if: { required: [decisionPolicy], properties: { decisionPolicy: { required: [approval] } } }
+          then: { properties: { approvalRequired: { const: true } } }
+          else:
+            if: { required: [decisionPolicy] }
+            then: { properties: { approvalRequired: { const: false } } }
         - type: object
           additionalProperties: false
           required: [type, roles, skillVersionIds, manualNodeId, exceptionNodeId]
@@ -12784,6 +12906,255 @@ components:
         submittedAt: { type: string, format: date-time }
         result: { $ref: '#/components/schemas/ManualResult' }
         valid: { type: boolean }
+    DecisionTarget:
+      description: 由伺服器解析合格人選，指派不授權。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [type, id]
+          properties:
+            type: { type: string, enum: [person, group, repository_maintainer] }
+            id: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          additionalProperties: false
+          required: [type, role]
+          properties:
+            type: { const: role }
+            role: { $ref: '#/components/schemas/WorkText' }
+        - type: object
+          additionalProperties: false
+          required: [type]
+          properties:
+            type: { type: string, enum: [ticket_owner, item_owner, agent_owner, reporter, workspace_admin] }
+    DecisionKind:
+      type: string
+      enum: [clarification, decision, approval, review, assistance, takeover, acceptance, memory, exception]
+    ApprovalRule:
+      type: object
+      additionalProperties: false
+      required: [mode, targets, prohibitSelfApproval, independentReview, requiredEvidence]
+      properties:
+        mode: { type: string, enum: [single, any, all, quorum, sequential] }
+        targets:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/DecisionTarget' }
+        minimum: { $ref: '#/components/schemas/SdlcRevision' }
+        prohibitSelfApproval: { type: boolean }
+        independentReview: { type: boolean }
+        requiredEvidence: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/WorkText' } }
+      allOf:
+        - if: { properties: { mode: { const: quorum } } }
+          then: { required: [minimum] }
+          else: { properties: { minimum: false } }
+        - if: { properties: { mode: { const: single } } }
+          then:
+            properties:
+              targets: { maxItems: 1, items: { properties: { type: { const: person } } } }
+    DecisionPolicy:
+      description: 以工作日曆的工作分鐘計時。逐級通知依開立後的偏移遞增，無合格人員時轉備援群組。
+      type: object
+      additionalProperties: false
+      required: [kind, owner, fallbackGroupId, calendarId, dueMinutes, reminderMinutes, escalations]
+      properties:
+        kind: { $ref: '#/components/schemas/DecisionKind' }
+        owner: { $ref: '#/components/schemas/DecisionTarget' }
+        fallbackGroupId: { $ref: '#/components/schemas/SdlcId' }
+        calendarId: { $ref: '#/components/schemas/SdlcId' }
+        dueMinutes: { $ref: '#/components/schemas/SdlcRevision' }
+        reminderMinutes: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/SdlcRevision' } }
+        escalations:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [afterMinutes, target]
+            properties:
+              afterMinutes: { $ref: '#/components/schemas/SdlcRevision' }
+              target: { $ref: '#/components/schemas/DecisionTarget' }
+        approval: { $ref: '#/components/schemas/ApprovalRule' }
+      if: { properties: { kind: { const: approval } } }
+      then: { required: [approval] }
+    HelpRequest:
+      type: object
+      additionalProperties: false
+      required: [background, question, options, suggestion, evidenceIds, impact, waitingItemIds]
+      properties:
+        background: { $ref: '#/components/schemas/WorkText' }
+        question: { $ref: '#/components/schemas/WorkText' }
+        options: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/WorkText' } }
+        suggestion: { $ref: '#/components/schemas/WorkText' }
+        evidenceIds: { $ref: '#/components/schemas/SdlcIds' }
+        impact: { $ref: '#/components/schemas/WorkText' }
+        waitingItemIds: { $ref: '#/components/schemas/SdlcIds' }
+    DecisionRef:
+      type: object
+      additionalProperties: false
+      required: [decisionId, revision, round]
+      properties:
+        decisionId: { $ref: '#/components/schemas/SdlcId' }
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+        round: { $ref: '#/components/schemas/SdlcRevision' }
+    DecisionBinding:
+      description: 每輪固定授權標的。比較全部欄位及來源修訂，結果失效不得沿用舊票。
+      type: object
+      additionalProperties: false
+      required: [decision, ticket, current, results, policyVersionId, repositoryBases, scope]
+      properties:
+        decision: { $ref: '#/components/schemas/DecisionRef' }
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        current: { $ref: '#/components/schemas/WorkItemVersion' }
+        results: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/ResultVersion' } }
+        policyVersionId: { $ref: '#/components/schemas/SdlcId' }
+        repositoryBases:
+          type: array
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [repositoryId, baseRevision]
+            properties:
+              repositoryId: { $ref: '#/components/schemas/SdlcId' }
+              baseRevision: { $ref: '#/components/schemas/WorkText' }
+        scope: { $ref: '#/components/schemas/WorkText' }
+    DecisionVote:
+      description: 僅真人。由登入身分認定投票人，不接受代投或客端票數。缺證時只能要求補件或退回。
+      type: object
+      additionalProperties: false
+      required: [expected, vote, reason]
+      properties:
+        expected: { $ref: '#/components/schemas/DecisionBinding' }
+        vote: { type: string, enum: [approve, reject, return, request_evidence] }
+        reason: { $ref: '#/components/schemas/WorkText' }
+    StopCheck:
+      description: 只讀。逐一查證原嘗試、外部副作用及容量回收。未知時不得離開原列或再次執行。
+      type: object
+      readOnly: true
+      additionalProperties: false
+      required: [runId, attemptId, state]
+      properties:
+        runId: { $ref: '#/components/schemas/SdlcId' }
+        attemptId: { $ref: '#/components/schemas/SdlcId' }
+        state: { type: string, enum: [stopping, unknown, stopped] }
+        stopReceiptId: { $ref: '#/components/schemas/SdlcId' }
+        releaseReceiptId: { $ref: '#/components/schemas/SdlcId' }
+        reconciliationId: { $ref: '#/components/schemas/SdlcId' }
+      if: { properties: { state: { const: stopped } } }
+      then: { required: [stopReceiptId, releaseReceiptId, reconciliationId] }
+    DecisionSummary:
+      type: object
+      additionalProperties: false
+      required: [ref, workspaceId, current, kind, urgency, openedAt, dueAt, overdue, blockedItemIds, scope, state]
+      properties:
+        ref: { $ref: '#/components/schemas/DecisionRef' }
+        workspaceId: { $ref: '#/components/schemas/SdlcId' }
+        current: { $ref: '#/components/schemas/WorkItemVersion' }
+        kind: { $ref: '#/components/schemas/DecisionKind' }
+        urgency: { type: string, enum: [low, normal, high, critical] }
+        openedAt: { type: string, format: date-time }
+        dueAt: { type: string, format: date-time }
+        overdue: { type: boolean }
+        blockedItemIds: { $ref: '#/components/schemas/SdlcIds' }
+        scope: { type: string, enum: [item, ticket] }
+        runId: { $ref: '#/components/schemas/SdlcId' }
+        state: { type: string, enum: [pending, checking, approved, returned, rejected, invalidated, resolved] }
+    DecisionDetail:
+      type: object
+      additionalProperties: false
+      required: [summary, binding, help, policy, sourceNodeId, assignee, escalationLevel, stops, missingEvidence, allowedActions, nextStep]
+      properties:
+        summary: { $ref: '#/components/schemas/DecisionSummary' }
+        binding: { $ref: '#/components/schemas/DecisionBinding' }
+        help: { $ref: '#/components/schemas/HelpRequest' }
+        policy: { $ref: '#/components/schemas/DecisionPolicy' }
+        sourceNodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+        suggestedReturnNodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+        assignee: { $ref: '#/components/schemas/DecisionTarget' }
+        escalationLevel: { type: integer, minimum: 0 }
+        history:
+          description: 依授權裁切的決策紀錄。舊輪票只供稽核。
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [decision, actorId, action, at, reason]
+            properties:
+              decision: { $ref: '#/components/schemas/DecisionRef' }
+              actorId: { $ref: '#/components/schemas/SdlcId' }
+              action: { type: string, enum: [help, assign, choose, supplement, answer, request_evidence, approve, reject, return, takeover, reconcile, return_ai, resume] }
+              at: { type: string, format: date-time }
+              reason: { $ref: '#/components/schemas/WorkText' }
+        lastNotificationAt: { type: string, format: date-time }
+        nextNotificationAt: { type: string, format: date-time }
+        stops: { type: array, items: { $ref: '#/components/schemas/StopCheck' } }
+        missingEvidence: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/WorkText' } }
+        approval:
+          type: object
+          additionalProperties: false
+          required: [proposerId, eligibleIds, approvedBy, remaining, independentReviewPending]
+          properties:
+            proposerId: { $ref: '#/components/schemas/SdlcId' }
+            eligibleIds: { $ref: '#/components/schemas/SdlcIds' }
+            approvedBy: { $ref: '#/components/schemas/SdlcIds' }
+            remaining: { type: integer, minimum: 0 }
+            independentReviewPending: { type: boolean }
+            nextVoterId: { $ref: '#/components/schemas/SdlcId' }
+        allowedActions:
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [answer, choose, supplement, request_evidence, assign, approve, reject, return, takeover, reconcile, return_ai, resume] }
+        nextStep: { type: string, enum: [check_stop, wait, supply_evidence, correct, reevaluate, released, closed] }
+      allOf:
+        - if: { properties: { policy: { required: [approval] } } }
+          then: { required: [approval] }
+          else: { properties: { approval: false } }
+        - if: { properties: { allowedActions: { contains: { type: string, enum: [approve, reject, return] } } } }
+          then:
+            required: [approval]
+            properties:
+              summary: { properties: { state: { const: pending } } }
+              policy: { required: [approval] }
+        - if: { properties: { summary: { properties: { kind: { const: approval } } } } }
+          then:
+            required: [approval]
+            properties: { policy: { required: [approval] } }
+        - if: { properties: { stops: { contains: { properties: { state: { type: string, enum: [stopping, unknown] } } } } } }
+          then:
+            properties: { summary: { properties: { state: { const: checking } } } }
+        - if: { properties: { summary: { properties: { state: { const: checking } } } } }
+          then:
+            properties:
+              stops: { contains: { properties: { state: { type: string, enum: [stopping, unknown] } } } }
+              allowedActions: { items: { const: reconcile } }
+              nextStep: { const: check_stop }
+        - if: { properties: { missingEvidence: { minItems: 1 } } }
+          then:
+            properties:
+              allowedActions: { items: { not: { const: approve } } }
+        - if: { properties: { summary: { properties: { state: { const: approved } } } } }
+          then:
+            required: [approval]
+            properties:
+              policy: { required: [approval] }
+              missingEvidence: { maxItems: 0 }
+              approval:
+                properties:
+                  remaining: { const: 0 }
+                  independentReviewPending: { const: false }
+                  approvedBy: { minItems: 1 }
+              nextStep: { const: released }
+          else:
+            properties: { nextStep: { not: { const: released } } }
+        - if: { properties: { summary: { properties: { state: { type: string, enum: [approved, returned, rejected, invalidated, resolved] } } } } }
+          then: { properties: { allowedActions: { maxItems: 0 } } }
+    DecisionVoteResult:
+      type: object
+      additionalProperties: false
+      required: [decision, receipt]
+      properties:
+        decision: { $ref: '#/components/schemas/DecisionDetail' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
     WorkItemAction:
       type: object
       required: [ticket, expected]
@@ -12798,10 +13169,45 @@ components:
           required: [action, result]
         - properties:
             action: { const: answer }
+            decision: { $ref: '#/components/schemas/DecisionRef' }
             answer: { $ref: '#/components/schemas/WorkText' }
           required: [action, answer]
         - properties:
             action: { type: string, enum: [pause, takeover, terminate, reconcile, resume] }
+            decision: { $ref: '#/components/schemas/DecisionRef' }
+            reason: { $ref: '#/components/schemas/WorkText' }
+          required: [action, reason]
+    WorkItemDecisionAction:
+      type: object
+      required: [ticket, expected]
+      properties:
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        expected: { $ref: '#/components/schemas/WorkItemVersion' }
+      unevaluatedProperties: false
+      oneOf:
+        - properties:
+            action: { const: help }
+            help: { $ref: '#/components/schemas/HelpRequest' }
+          required: [action, help]
+        - properties:
+            action: { const: assign }
+            decision: { $ref: '#/components/schemas/DecisionRef' }
+            assignee: { $ref: '#/components/schemas/DecisionTarget' }
+          required: [action, decision, assignee]
+        - properties:
+            action: { const: choose }
+            decision: { $ref: '#/components/schemas/DecisionRef' }
+            option: { $ref: '#/components/schemas/WorkText' }
+          required: [action, decision, option]
+        - properties:
+            action: { type: string, enum: [supplement, request_evidence] }
+            decision: { $ref: '#/components/schemas/DecisionRef' }
+            reason: { $ref: '#/components/schemas/WorkText' }
+            evidenceIds: { $ref: '#/components/schemas/SdlcIds' }
+          required: [action, decision, reason]
+        - properties:
+            action: { const: return_ai }
+            decision: { $ref: '#/components/schemas/DecisionRef' }
             reason: { $ref: '#/components/schemas/WorkText' }
           required: [action, reason]
     WorkflowJoin:
@@ -12830,6 +13236,8 @@ components:
       additionalProperties: false
       required: [requirements, acceptanceCriteria, results, decisions, runs]
       properties:
+        pendingDecisions: { type: array, items: { $ref: '#/components/schemas/DecisionSummary' } }
+        stops: { type: array, items: { $ref: '#/components/schemas/StopCheck' } }
         joins:
           type: array
           items: { $ref: '#/components/schemas/WorkflowJoin' }
@@ -12846,6 +13254,7 @@ components:
             required: [visitId, action, at, reason]
             properties:
               visitId: { $ref: '#/components/schemas/SdlcId' }
+              decision: { $ref: '#/components/schemas/DecisionRef' }
               action: { type: string, enum: [answer, pause, takeover, terminate, resume, return, skip, approve, reject] }
               at: { type: string, format: date-time }
               reason: { $ref: '#/components/schemas/WorkText' }
@@ -12899,6 +13308,11 @@ components:
           type: array
           uniqueItems: true
           items: { type: string, enum: [transition, pause, takeover, terminate, reconcile, resume, review, submit, answer] }
+        decisionActions:
+          description: 單卡新增的決策動作。未提供時一律不開放。
+          type: array
+          uniqueItems: true
+          items: { type: string, enum: [help, assign, choose, supplement, request_evidence, return_ai] }
         updatedAt: { type: string, format: date-time }
       allOf:
         - if:
@@ -12927,6 +13341,12 @@ components:
             properties: { allowedActions: { items: { not: { const: transition } } } }
         - if:
             anyOf:
+              - required: [detail]
+                properties:
+                  detail:
+                    required: [stops]
+                    properties:
+                      stops: { contains: { properties: { state: { enum: [stopping, unknown] } } } }
               - properties: { state: { enum: [stopping, reconciliation_required] } }
               - required: [warnings]
                 properties: { warnings: { contains: { enum: [stop_unconfirmed, result_unknown] } } }
@@ -12934,6 +13354,7 @@ components:
             properties:
               nextSteps: { maxItems: 0 }
               allowedActions: { items: { const: reconcile } }
+              decisionActions: { maxItems: 0 }
     WorkItemResult:
       type: object
       additionalProperties: false
@@ -13036,11 +13457,20 @@ components:
             properties: { version: false, runId: false }
           properties:
             kind: { type: string, enum: [work_item.acted] }
-            action: { type: string, enum: [answer, submit, pause, takeover, terminate, reconcile, resume] }
+            decision: { $ref: '#/components/schemas/DecisionRef' }
+            action: { type: string, enum: [answer, submit, pause, takeover, terminate, reconcile, resume, help, assign, choose, supplement, request_evidence, return_ai] }
             version: { $ref: '#/components/schemas/ResultVersion' }
             runId: { $ref: '#/components/schemas/SdlcId' }
             ticket: { $ref: '#/components/schemas/TicketWorkflow' }
             current: { $ref: '#/components/schemas/WorkItemVersion' }
+        - type: object
+          required: [kind, ticket, current, decision, vote]
+          properties:
+            kind: { type: string, enum: [decision.voted] }
+            ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+            current: { $ref: '#/components/schemas/WorkItemVersion' }
+            decision: { $ref: '#/components/schemas/DecisionRef' }
+            vote: { enum: [approve, reject, return, request_evidence] }
     LocalLogin:
       type: object
       additionalProperties: false
@@ -16800,7 +17230,13 @@ components:
       additionalProperties: false
     ReportingHandoff:
       type: object
+      if: { required: [scope], properties: { scope: { const: item } } }
+      then: { required: [current] }
       properties:
+        scope: { enum: [item, ticket] }
+        current: { $ref: '#/components/schemas/WorkItemVersion' }
+        decision: { $ref: '#/components/schemas/DecisionRef' }
+        runId: { $ref: '#/components/schemas/SdlcId' }
         handoffId:
           type: string
           format: uuid

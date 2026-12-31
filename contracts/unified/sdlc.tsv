@@ -96,7 +96,7 @@ api	GET	/api/v1/workspaces/{workspaceId}/changes	readChanges	修改	readChanges	
 api	POST	/api/v1/workspaces/{workspaceId}/public/sessions	startPublicReport	沿用	startPublicReport	web,cli,api	S2	E04,D02	公開報案僅發短效憑證
 api	POST	/api/v1/workspaces/{workspaceId}/public/tickets	createPublicTicket	修改	createPublicTicket	web,cli,api	S2	E01,E04,E11,D02	公開新單依流程入口受理，僅發限單憑證
 api	PUT	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/read-position	markRead	沿用	markRead	web,cli	S2	E04,D02	已讀標記限本人可見對話
-api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/handoffs	listHandoffs	修改	listHandoffs	web,cli	S4	E04,D04,D05	區分整單與單卡的人員交接範圍
+api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/handoffs	listHandoffs	修改	listHandoffs	web,cli	S4	E04,D04,D05	區分整單與單卡的人員交接範圍，串接決策與原執行
 api	PATCH	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/messages/{commentId}	editMessage	沿用	editMessage	web,cli,mcp	S2	E04,D02	編修及撤回重驗訊息權限
 api	DELETE	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/messages/{commentId}	withdrawMessage	沿用	withdrawMessage	web,cli,mcp	S2	E04,D02	編修及撤回重驗訊息權限
 api	POST	/api/v1/workspaces/{workspaceId}/attachments	startUpload	沿用	startUpload	web,api,cli	S2	E04,D02	限單附件逐次驗權
@@ -150,7 +150,7 @@ api	GET	/api/v1/workspaces/{workspaceId}/knowledge/{knowledgeId}	readKnowledge	�
 api	POST	/api/v1/workspaces/{workspaceId}/knowledge/{knowledgeId}/reviews	reviewKnowledge	修改	reviewKnowledge	web,api	S7	E09,D10	人工審查記憶的合併、取代及撤銷
 api	GET	/api/v1/workspaces/{workspaceId}/cases	listCases	沿用	listCases	web,api	S7	E09,D10	案例與核准記憶分離，逐單驗權
 api	POST	/api/v1/workspaces/{workspaceId}/cases	createCase	沿用	createCase	web,api	S7	E09,D10	案例與核准記憶分離，逐單驗權
-api	GET	/api/v1/workspaces/{workspaceId}/decisions	listDecisions	修改	listDecisions	web,cli,api	S4	E05,D04,D05	依造訪、受阻範圍與票決版本列待辦
+api	GET	/api/v1/workspaces/{workspaceId}/decisions	listDecisions	修改	listDecisions	web,cli,api	S4	E05,D04,D05	依造訪、受阻範圍與票決版本列待辦，支援期限、排序及單筆重驗
 api	GET	/api/v1/workspaces/{workspaceId}/tasks	listTasks	修改	listTasks	web,api	S6	E06,D08,D09	依工作項目定位執行與待查狀態
 api	GET	/api/v1/workspaces/{workspaceId}/reports	readReport	修改	readReport	web,api	S9	E03,D12	依事件重建指標，分列結案、驗收及費用缺值
 api	GET	/api/v1/workspaces/{workspaceId}/audit	readAudit	修改	readAudit	web,api	S9	E12,D12	去敏追溯項目、造訪及執行事件

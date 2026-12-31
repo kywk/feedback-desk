@@ -154,6 +154,9 @@ const sdlc = new Map([
   // S2 adds one single-card write. S3+ can append rows without changing earlier cases.
   ['actOnWorkItem', ['/work-items/{id}/actions', 'S2', 'human-developer',
     'readWorkItem', 'work_item.acted']],
+  ['readDecision', ['/decisions/{id}', 'S4', 'engineer-or-human-reviewer']],
+  ['voteDecision', ['/decisions/{id}/votes', 'S4', 'human-decision-voter',
+    'readDecision', 'decision.voted']],
 ])
 const sdlcEvents = resolve(doc['x-events'].sdlc).oneOf.flatMap(branch => branch.properties.kind.enum)
 assert.equal(new Set(sdlcEvents).size, sdlcEvents.length)

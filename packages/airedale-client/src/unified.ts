@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 8302aeb5c61e0de99c724d83f8da4a703455ba506cae23ecf35aa6f01a688b59
+// SHA-256: 8330e366cac311819f77b5db623282040ac37c0dba8cd5b159a5852b9d4f00c4
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -1981,7 +1981,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 只顯示授權待辦 */
+        /**
+         * 只顯示授權待辦
+         * @description S4 每區各自查詢，游標綁身分、篩選與排序。跨區合併仍須逐區重驗。
+         */
         get: operations["listDecisions"];
         put?: never;
         post?: never;
@@ -2405,6 +2408,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/decisions/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 重驗可見性並讀取單筆決策與停止證據
+         * @description 強 ETag 涵蓋決策、票況、相依版本及停止查核。只回傳獲授權內容。
+         */
+        get: operations["readDecision"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspaceId}/work-items/{id}": {
         parameters: {
             query?: never;
@@ -2475,10 +2498,30 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 單卡人工處理、提交成果或接手
-         * @description 預設只控制本卡並阻擋受影響的相依項目。重驗原單、造訪、雙層版本與 allowedActions。停止未確認只准 reconcile。提交成果不代表移轉、公開或驗收。
+         * 單卡求助、指派、回答、提交成果、接手、查核及交回
+         * @description 預設只控制本卡並阻擋受影響的相依項目。重驗原單、造訪、雙層版本與 allowedActions 或 decisionActions。停止未確認只准 reconcile。提交成果不代表移轉、公開或驗收。處理待辦須帶 decision，單純回答原卡可省。resume 只重啟主動暫停，接手須明確 return_ai。
          */
         post: operations["actOnWorkItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/decisions/{id}/votes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 依當輪決策版本投票
+         * @description 逐票驗真人、角色、授權、版本、順序、獨立性及證據。不同鍵重複投票或順序不符回 409，禁止自批回 403，失效版本回 412。逾時不得自動計票。
+         */
+        post: operations["voteDecision"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2539,6 +2582,7 @@ export interface components {
             type: "human";
             role: string;
             approvalRequired: boolean;
+            decisionPolicy?: components["schemas"]["DecisionPolicy"];
         } | {
             /** @constant */
             type: "ai";
@@ -2853,6 +2897,148 @@ export interface components {
             result: components["schemas"]["ManualResult"];
             valid: boolean;
         };
+        /** @description 由伺服器解析合格人選，指派不授權。 */
+        DecisionTarget: {
+            /** @enum {string} */
+            type: "person" | "group" | "repository_maintainer";
+            id: components["schemas"]["SdlcId"];
+        } | {
+            /** @constant */
+            type: "role";
+            role: components["schemas"]["WorkText"];
+        } | {
+            /** @enum {string} */
+            type: "ticket_owner" | "item_owner" | "agent_owner" | "reporter" | "workspace_admin";
+        };
+        /** @enum {string} */
+        DecisionKind: "clarification" | "decision" | "approval" | "review" | "assistance" | "takeover" | "acceptance" | "memory" | "exception";
+        ApprovalRule: {
+            /** @enum {string} */
+            mode: "single" | "any" | "all" | "quorum" | "sequential";
+            targets: components["schemas"]["DecisionTarget"][];
+            minimum?: components["schemas"]["SdlcRevision"];
+            prohibitSelfApproval: boolean;
+            independentReview: boolean;
+            requiredEvidence: components["schemas"]["WorkText"][];
+        } & (unknown & unknown);
+        /** @description 以工作日曆的工作分鐘計時。逐級通知依開立後的偏移遞增，無合格人員時轉備援群組。 */
+        DecisionPolicy: {
+            kind: components["schemas"]["DecisionKind"];
+            owner: components["schemas"]["DecisionTarget"];
+            fallbackGroupId: components["schemas"]["SdlcId"];
+            calendarId: components["schemas"]["SdlcId"];
+            dueMinutes: components["schemas"]["SdlcRevision"];
+            reminderMinutes: components["schemas"]["SdlcRevision"][];
+            escalations: {
+                afterMinutes: components["schemas"]["SdlcRevision"];
+                target: components["schemas"]["DecisionTarget"];
+            }[];
+            approval?: components["schemas"]["ApprovalRule"];
+        };
+        HelpRequest: {
+            background: components["schemas"]["WorkText"];
+            question: components["schemas"]["WorkText"];
+            options: components["schemas"]["WorkText"][];
+            suggestion: components["schemas"]["WorkText"];
+            evidenceIds: components["schemas"]["SdlcIds"];
+            impact: components["schemas"]["WorkText"];
+            waitingItemIds: components["schemas"]["SdlcIds"];
+        };
+        DecisionRef: {
+            decisionId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
+            round: components["schemas"]["SdlcRevision"];
+        };
+        /** @description 每輪固定授權標的。比較全部欄位及來源修訂，結果失效不得沿用舊票。 */
+        DecisionBinding: {
+            decision: components["schemas"]["DecisionRef"];
+            ticket: components["schemas"]["TicketWorkflow"];
+            current: components["schemas"]["WorkItemVersion"];
+            results: components["schemas"]["ResultVersion"][];
+            policyVersionId: components["schemas"]["SdlcId"];
+            repositoryBases: {
+                repositoryId: components["schemas"]["SdlcId"];
+                baseRevision: components["schemas"]["WorkText"];
+            }[];
+            scope: components["schemas"]["WorkText"];
+        };
+        /** @description 僅真人。由登入身分認定投票人，不接受代投或客端票數。缺證時只能要求補件或退回。 */
+        DecisionVote: {
+            expected: components["schemas"]["DecisionBinding"];
+            /** @enum {string} */
+            vote: "approve" | "reject" | "return" | "request_evidence";
+            reason: components["schemas"]["WorkText"];
+        };
+        /** @description 只讀。逐一查證原嘗試、外部副作用及容量回收。未知時不得離開原列或再次執行。 */
+        StopCheck: {
+            runId: components["schemas"]["SdlcId"];
+            attemptId: components["schemas"]["SdlcId"];
+            /** @enum {string} */
+            state: "stopping" | "unknown" | "stopped";
+            stopReceiptId?: components["schemas"]["SdlcId"];
+            releaseReceiptId?: components["schemas"]["SdlcId"];
+            reconciliationId?: components["schemas"]["SdlcId"];
+        };
+        DecisionSummary: {
+            ref: components["schemas"]["DecisionRef"];
+            workspaceId: components["schemas"]["SdlcId"];
+            current: components["schemas"]["WorkItemVersion"];
+            kind: components["schemas"]["DecisionKind"];
+            /** @enum {string} */
+            urgency: "low" | "normal" | "high" | "critical";
+            /** Format: date-time */
+            openedAt: string;
+            /** Format: date-time */
+            dueAt: string;
+            overdue: boolean;
+            blockedItemIds: components["schemas"]["SdlcIds"];
+            /** @enum {string} */
+            scope: "item" | "ticket";
+            runId?: components["schemas"]["SdlcId"];
+            /** @enum {string} */
+            state: "pending" | "checking" | "approved" | "returned" | "rejected" | "invalidated" | "resolved";
+        };
+        DecisionDetail: {
+            summary: components["schemas"]["DecisionSummary"];
+            binding: components["schemas"]["DecisionBinding"];
+            help: components["schemas"]["HelpRequest"];
+            policy: components["schemas"]["DecisionPolicy"];
+            sourceNodeId: components["schemas"]["WorkflowNodeId"];
+            suggestedReturnNodeId?: components["schemas"]["WorkflowNodeId"];
+            assignee: components["schemas"]["DecisionTarget"];
+            escalationLevel: number;
+            /** @description 依授權裁切的決策紀錄。舊輪票只供稽核。 */
+            history?: {
+                decision: components["schemas"]["DecisionRef"];
+                actorId: components["schemas"]["SdlcId"];
+                /** @enum {string} */
+                action: "help" | "assign" | "choose" | "supplement" | "answer" | "request_evidence" | "approve" | "reject" | "return" | "takeover" | "reconcile" | "return_ai" | "resume";
+                /** Format: date-time */
+                at: string;
+                reason: components["schemas"]["WorkText"];
+            }[];
+            /** Format: date-time */
+            lastNotificationAt?: string;
+            /** Format: date-time */
+            nextNotificationAt?: string;
+            stops: components["schemas"]["StopCheck"][];
+            missingEvidence: components["schemas"]["WorkText"][];
+            approval?: {
+                proposerId: components["schemas"]["SdlcId"];
+                eligibleIds: components["schemas"]["SdlcIds"];
+                approvedBy: components["schemas"]["SdlcIds"];
+                remaining: number;
+                independentReviewPending: boolean;
+                nextVoterId?: components["schemas"]["SdlcId"];
+            };
+            allowedActions: ("answer" | "choose" | "supplement" | "request_evidence" | "assign" | "approve" | "reject" | "return" | "takeover" | "reconcile" | "return_ai" | "resume")[];
+            /** @enum {string} */
+            nextStep: "check_stop" | "wait" | "supply_evidence" | "correct" | "reevaluate" | "released" | "closed";
+        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown & unknown);
+        DecisionVoteResult: {
+            decision: components["schemas"]["DecisionDetail"];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
         WorkItemAction: {
             ticket: components["schemas"]["TicketWorkflow"];
             expected: components["schemas"]["WorkItemVersion"];
@@ -2863,10 +3049,41 @@ export interface components {
         } | {
             /** @constant */
             action: "answer";
+            decision?: components["schemas"]["DecisionRef"];
             answer: components["schemas"]["WorkText"];
         } | {
             /** @enum {string} */
             action: "pause" | "takeover" | "terminate" | "reconcile" | "resume";
+            decision?: components["schemas"]["DecisionRef"];
+            reason: components["schemas"]["WorkText"];
+        });
+        WorkItemDecisionAction: {
+            ticket: components["schemas"]["TicketWorkflow"];
+            expected: components["schemas"]["WorkItemVersion"];
+        } & ({
+            /** @constant */
+            action: "help";
+            help: components["schemas"]["HelpRequest"];
+        } | {
+            /** @constant */
+            action: "assign";
+            decision: components["schemas"]["DecisionRef"];
+            assignee: components["schemas"]["DecisionTarget"];
+        } | {
+            /** @constant */
+            action: "choose";
+            decision: components["schemas"]["DecisionRef"];
+            option: components["schemas"]["WorkText"];
+        } | {
+            /** @enum {string} */
+            action: "supplement" | "request_evidence";
+            decision: components["schemas"]["DecisionRef"];
+            reason: components["schemas"]["WorkText"];
+            evidenceIds?: components["schemas"]["SdlcIds"];
+        } | {
+            /** @constant */
+            action: "return_ai";
+            decision?: components["schemas"]["DecisionRef"];
             reason: components["schemas"]["WorkText"];
         });
         /** @description 只讀。本輪選入的成員在分支時固定。群組及輪次只能產生一次匯合，遲到結果不可再次推進。 */
@@ -2882,12 +3099,15 @@ export interface components {
         };
         /** @description 只在單卡詳情提供。依來源、角色與保存政策裁切，執行與成果分別識別。 */
         WorkItemDetail: {
+            pendingDecisions?: components["schemas"]["DecisionSummary"][];
+            stops?: components["schemas"]["StopCheck"][];
             joins?: components["schemas"]["WorkflowJoin"][];
             requirements: components["schemas"]["WorkText"];
             acceptanceCriteria: components["schemas"]["WorkText"];
             results: components["schemas"]["WorkItemResultRecord"][];
             decisions: {
                 visitId: components["schemas"]["SdlcId"];
+                decision?: components["schemas"]["DecisionRef"];
                 /** @enum {string} */
                 action: "answer" | "pause" | "takeover" | "terminate" | "resume" | "return" | "skip" | "approve" | "reject";
                 /** Format: date-time */
@@ -2930,6 +3150,8 @@ export interface components {
             dependencies: components["schemas"]["WorkItemDependencies"];
             nextSteps: components["schemas"]["WorkItemTransition"][];
             allowedActions: ("transition" | "pause" | "takeover" | "terminate" | "reconcile" | "resume" | "review" | "submit" | "answer")[];
+            /** @description 單卡新增的決策動作。未提供時一律不開放。 */
+            decisionActions?: ("help" | "assign" | "choose" | "supplement" | "request_evidence" | "return_ai")[];
             /** Format: date-time */
             updatedAt: string;
         } & (unknown & unknown & unknown & unknown & unknown & unknown);
@@ -3003,12 +3225,21 @@ export interface components {
         } | {
             /** @enum {string} */
             kind: "work_item.acted";
+            decision?: components["schemas"]["DecisionRef"];
             /** @enum {string} */
-            action: "answer" | "submit" | "pause" | "takeover" | "terminate" | "reconcile" | "resume";
+            action: "answer" | "submit" | "pause" | "takeover" | "terminate" | "reconcile" | "resume" | "help" | "assign" | "choose" | "supplement" | "request_evidence" | "return_ai";
             version?: components["schemas"]["ResultVersion"];
             runId?: components["schemas"]["SdlcId"];
             ticket: components["schemas"]["TicketWorkflow"];
             current: components["schemas"]["WorkItemVersion"];
+        } | {
+            /** @enum {string} */
+            kind: "decision.voted";
+            ticket: components["schemas"]["TicketWorkflow"];
+            current: components["schemas"]["WorkItemVersion"];
+            decision: components["schemas"]["DecisionRef"];
+            /** @enum {unknown} */
+            vote: "approve" | "reject" | "return" | "request_evidence";
         });
         LocalLogin: {
             login: string;
@@ -4155,6 +4386,11 @@ export interface components {
             through: string;
         };
         ReportingHandoff: {
+            /** @enum {unknown} */
+            scope?: "item" | "ticket";
+            current?: components["schemas"]["WorkItemVersion"];
+            decision?: components["schemas"]["DecisionRef"];
+            runId?: components["schemas"]["SdlcId"];
             /** Format: uuid */
             handoffId: string;
             authorRef: string;
@@ -5836,6 +6072,7 @@ export interface components {
         };
     };
     parameters: {
+        decisionId: components["schemas"]["SdlcId"];
         workItemId: components["schemas"]["SdlcId"];
         providerId: string;
         taskId: string;
@@ -11750,6 +11987,8 @@ export interface operations {
             query?: {
                 cursor?: components["parameters"]["cursor"];
                 limit?: components["parameters"]["limit"];
+                sort?: "workspace" | "urgency" | "waiting" | "blocked";
+                decisionKind?: components["schemas"]["DecisionKind"];
                 /** @description todo 限本人追蹤，保留實際決策類型。handover 為待介入，review 為待審查。 */
                 kind?: "todo" | "handover" | "review";
             };
@@ -11771,6 +12010,7 @@ export interface operations {
                 content: {
                     "application/json": {
                         items: {
+                            decision?: components["schemas"]["DecisionSummary"];
                             /** Format: uuid */
                             ticketId: string;
                             background: string;
@@ -12985,6 +13225,39 @@ export interface operations {
             503: components["responses"]["Error503"];
         };
     };
+    readDecision: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["decisionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionDetail"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
     readWorkItem: {
         parameters: {
             query?: never;
@@ -13117,7 +13390,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["WorkItemAction"];
+                "application/json": components["schemas"]["WorkItemAction"] | components["schemas"]["WorkItemDecisionAction"];
             };
         };
         responses: {
@@ -13129,6 +13402,48 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["WorkItemResult"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    voteDecision: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["decisionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DecisionVote"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DecisionVoteResult"];
                 };
             };
             400: components["responses"]["Error400"];

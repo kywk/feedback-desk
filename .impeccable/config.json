@@ -1,0 +1,14 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "overused-font",
+        "value": "inter",
+        "createdAt": "2026-12-28T22:01:44.380Z",
+        "reason": "Matches project DESIGN.md 2.1.0 and packages/ui/src/style.css typography"
+      }
+    ]
+  }
+}

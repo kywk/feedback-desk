@@ -1,8 +1,12 @@
 # Airedale 開發交接
 
-## W4 驗收通過，待回收 QA 提交
+## W5 驗收通過，待回收 QA 提交
 
-WA07、WA08 在 `80d70dc0c832ab0ca6a6050ce48f29548b1a1969` 通過獨立 QA。實庫與雙引擎已驗健康過期、零卡異常追查、監控授權、降權及停用 AI 的人工交付。可信觀測寫入及真實代理離線與恢復待實站證據。回收 `w4/qa` 後接續 W5，W6 執行完整整合。[W4 獨立 QA](../devlog/w4.md) · [W 任務卡](../tasks/workspace-hub.md) · [W 系列驗收](../acceptance-w.md)
+WA09、WA10 通過獨立 QA。`3ef0805b980150b1621a9907beb6ebe20fa60807` 的實庫證據涵蓋兩會話互撤、跨區回滾、權杖失效與收據對帳。WA10 的 Web 阻擋區提示在 `09581917c25ebdd32ed1ab47f3040e61248ab9c3` 通過雙引擎三寬度複驗。回收 `w5/qa` 後接續 W6 組織矩陣、群組與完整整合。[W5 獨立 QA](../devlog/w5.md) · [W 任務卡](../tasks/workspace-hub.md) · [W 系列驗收](../acceptance-w.md)
+
+## W4 驗收沿革
+
+WA07、WA08 在 `80d70dc0c832ab0ca6a6050ce48f29548b1a1969` 通過獨立 QA。實庫與雙引擎已驗健康過期、零卡異常追查、監控授權、降權及停用 AI 的人工交付。證據已納入 W5 整合基準。可信觀測寫入及真實代理離線與恢復待實站證據。[W4 獨立 QA](../devlog/w4.md)
 
 ## W3 驗收沿革
 
@@ -20,7 +24,7 @@ W1 的 Chromium、WebKit 模擬回歸、本機整合建置與驗證、兩項 Pos
 ## 前一輪維護基準
 
 1. 先核對 `git status` 與 `git rev-parse HEAD`。前輪[看板與流程效能驗證](../devlog/desk-flow.md)以 `fda525d` 為基準，包含先前的 Web 子路徑與 Corgi 代理前綴修正。
-2. [S1～S9](../tasks/ai-sdlc.md) 已合入 main。[本機驗收紀錄](../devlog/ai-sdlc.md)涵蓋 Linux arm64 新裝、同版復工及隔離還原。現行[單一契約](../../../contracts/unified/README.md)有 220 項 HTTP 操作及 1 個外送 Webhook。依[驗證規則](../../../.agent-rules/verification.md)重建隔離環境。
+2. [S1～S9](../tasks/ai-sdlc.md) 已合入 main。[本機驗收紀錄](../devlog/ai-sdlc.md)涵蓋 Linux arm64 新裝、同版復工及隔離還原。現行[單一契約](../../../contracts/unified/README.md)有 222 項 HTTP 操作及 1 個外送 Webhook。依[驗證規則](../../../.agent-rules/verification.md)重建隔離環境。
 3. 尚未正式發行。須重新凍結候選，以同一 SHA 核對[建置](../../../scripts/release/BUILD.md)、[發行](../../../deploy/release/README.md)與[驗收矩陣](../acceptance-u.md)。若獲授權部署 LabMasa，先讀主機上的 `/nfs/src/AGENTS.md`，盤點既有服務、資料和掛載。禁止覆寫現有資料。
 
 ## 放行缺口

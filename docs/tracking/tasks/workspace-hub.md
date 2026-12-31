@@ -2,7 +2,7 @@
 
 [Issue #1](https://github.com/kywk/airedale/issues/1) · [規格](../../requirements/workspace-hub.md) · [畫面](../../requirements/workspace-hub-visual.md) · [架構](../../architecture/workspace-hub.md) · [流程](../../workflows/workspace-hub.md) · [RBAC](../../architecture/workspace-rbac.md) · [驗收](../acceptance-w.md)
 
-W0 規格完成。W1～W3 實作與 QA 證據已納入 `feature/workspace-hub`。W4 獨立 QA 已通過，證據待回收，W5、W6 依序接續。接手時核對並記錄任務卡的實際基準 SHA。[目前交接](../handoff/current.md)
+W0 規格完成。W1～W4 實作與 QA 證據已納入 W5 整合基準。W5 獨立 QA 通過，證據待回收，接續 W6。接手時核對並記錄任務卡的實際基準 SHA。[目前交接](../handoff/current.md)
 
 ## 依賴與交付
 
@@ -49,12 +49,13 @@ W0 規格完成。W1～W3 實作與 QA 證據已納入 `feature/workspace-hub`�
 
 - **W4-C、W4-B（已整合）** 定義健康摘要及異常投影，依監控授權、流程版本綁定和可見排隊資料彙整。無監控權省略，無有效觀測顯示未知。
 - **W4-F（已整合）** 欄首、群組、平鋪列及總覽依版本呈現，沿用換證與重驗進入相符監控。
-- **W4-QA（通過）** WA07、WA08 於 `80d70dc0c832ab0ca6a6050ce48f29548b1a1969` 通過。已驗 W 系列 R03、R05、到期、零卡異常、人工交付及 1、10、50 區異常總覽。證據待回收，實站可信觀測與代理離線恢復待驗。[W4 獨立 QA](../devlog/w4.md)
+- **W4-QA（通過）** WA07、WA08 於 `80d70dc0c832ab0ca6a6050ce48f29548b1a1969` 通過。已驗 W 系列 R03、R05、到期、零卡異常、人工交付及 1、10、50 區異常總覽。證據已納入 W5 整合基準，實站可信觀測與代理離線恢復待驗。[W4 獨立 QA](../devlog/w4.md)
 
 ### W5　工作區 RBAC
 
-- W5-C 先盤點現有 members 操作、eligible、候選與對帳缺口，只補缺少的介面。W5-B 按 RBAC 規格核對 membership.go、receipt.go、projects.go 的鎖定、重播、撤銷、差異稽核及原子回滾。
-- W5-F 延伸 members.ts、members-editor.ts，加入範圍確認、角色差異、失權與待對帳。W5-QA 核對 WA09～10。
+- **W5-C、W5-B（已整合）** 沿用現有成員及候選操作，補工作區與組織成員的原鍵收據查詢。已實作撤權交易鎖定、冪等重播、角色差異稽核及跨區回滾。
+- **W5-F（已整合）** 加入範圍確認、角色差異、失權及待對帳。最後一位人類管理員的保護規則拒絕停用時，提示阻擋區及接任方式。
+- **W5-QA（通過）** WA09、WA10 的實庫及主要回歸以 `3ef0805b980150b1621a9907beb6ebe20fa60807` 為基準。WA10 的 Web 阻擋區提示在 `09581917c25ebdd32ed1ab47f3040e61248ab9c3` 通過複驗。證據待回收。[W5 獨立 QA](../devlog/w5.md)
 
 ### W6　組織人員與整合
 

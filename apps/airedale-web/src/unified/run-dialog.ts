@@ -1,3 +1,5 @@
+import { note, list } from '../locale.ts'
+import { runText as t, confirmations } from '../locales/sdlc-ops.ts'
 import { h, nextTick, ref, shallowRef, type VNodeChild } from 'vue'
 import { ApiError } from './api.ts'
 import { button } from './controls.ts'
@@ -5,7 +7,6 @@ import { actions, control, labels, originOf, readRun, receipts, type Action, typ
 import { RunContext } from './context-run.ts'
 import { runView } from './run-view.ts'
 import type { PageContext } from './views.ts'
-import { failure } from './work-data.ts'
 
 type Decision = {
   enter: (run: Run) => Promise<void>
@@ -21,7 +22,7 @@ export function useRunDialog(ctx: PageContext, signal: AbortSignal, failed: (e: 
   back: () => void, decision?: Decision) {
   const dialog = ref<HTMLDialogElement>(), link = ref<HTMLButtonElement>()
   const current = shallowRef<Snapshot>(), visible = ref(false), busy = ref(false), inDecision = ref(false)
-  const notice = ref(''), confirm = ref<Action>()
+  const notice = note(), confirm = ref<Action>()
   const unknown = unresolved.get(ctx) ?? new Map<string, { revision: number; action: Action }>()
   unresolved.set(ctx, unknown)
   let controller: AbortController | undefined
@@ -56,7 +57,7 @@ export function useRunDialog(ctx: PageContext, signal: AbortSignal, failed: (e: 
         try {
           const receipt = await control(ctx, before, action, active)
           active.throwIfAborted()
-          notice.value = '已記錄申請 · 收據 ' + receipt.receiptId
+          notice.value = () => t.recorded(receipt.receiptId)
         } catch (e) {
           if (active.aborted || e instanceof ApiError && e.status < 500) throw e
           unknown.set(origin.runId, { revision: before.data.run.revision, action })
@@ -77,8 +78,7 @@ export function useRunDialog(ctx: PageContext, signal: AbortSignal, failed: (e: 
         const { revision, action } = unresolvedAction
         if (fresh.data.events.some(e => e.revision > revision && e.kind === 'control' && e.action === action))
           unknown.delete(origin.runId)
-        notice.value = '上次操作結果不明，已重讀執行。請核對事件與原收據，勿重複送出。' +
-          (ids.length ? '此執行的可見收據 ' + ids.join('、') : '查無可核對的收據。')
+        notice.value = () => t.uncertain(list(ids))
       }
       current.value = fresh
     } catch (e) { if (!active.aborted) fail(e) }
@@ -106,7 +106,7 @@ export function useRunDialog(ctx: PageContext, signal: AbortSignal, failed: (e: 
     decision?.leave()
     inDecision.value = false
     await load()
-    if (message && current.value) notice.value = message
+    if (message && current.value) notice.value = () => message
     await nextTick()
     if (dialog.value) {
       dialog.value.scrollTop = scroll
@@ -132,25 +132,25 @@ export function useRunDialog(ctx: PageContext, signal: AbortSignal, failed: (e: 
   function render(label: string, extra?: VNodeChild) {
     if (!visible.value) return
     const d = current.value?.data, a = confirm.value
-    return h('dialog', { ref: dialog, class: 'decision-run', 'aria-label': inDecision.value ? '人工決策中心' : '對應執行',
+    return h('dialog', { ref: dialog, class: 'decision-run', 'aria-label': inDecision.value ? t.decision : t.linked,
       onKeydown: (e: KeyboardEvent) => { if (e.key === 'Escape') e.stopPropagation() },
       onCancel: (e: Event) => { e.preventDefault(); close() } }, [
       h('div', { class: 'stack' }, [
-        h('div', { class: 'row' }, [h('h2', inDecision.value ? '人工決策中心' : '執行監控中心'),
-          button(inDecision.value ? '返回執行' : label, close, false, inDecision.value ? decision?.saving() : busy.value && writing)]),
+        h('div', { class: 'row' }, [h('h2', inDecision.value ? t.decision : t.center),
+          button(inDecision.value ? t.returnRun : label, close, false, inDecision.value ? decision?.saving() : busy.value && writing)]),
         inDecision.value ? decision?.render() : [
-          busy.value && h('p', { role: 'status' }, '重驗執行中…'),
+          busy.value && h('p', { role: 'status' }, t.checking),
           notice.value && h('p', { role: 'status' }, notice.value),
           d && [
             h('div', { class: 'row' }, [
-              button('重新查核執行', () => load()),
-              decision && d.run.decision && h('button', { type: 'button', ref: link, onClick: enter }, '查看對應決策'),
+              button(t.recheck, () => load()),
+              decision && d.run.decision && h('button', { type: 'button', ref: link, onClick: enter }, t.viewDecision),
               ...actions(d.run).map(key => button(labels[key], () => { confirm.value = key }, false,
                 locked(key))),
             ]),
-            a && h('div', { class: 'row' }, [h('strong', a === 'reconcile' ? '只查核原嘗試，不會重派。' :
-              a === 'reassign' ? '重新驗權並申請新的嘗試。' : '將封鎖舊寫入並請求停止，仍須確認回收。'),
-              button('確認' + labels[a], () => send(a)), button('取消', () => { confirm.value = undefined })]),
+            a && h('div', { class: 'row' }, [h('strong', a === 'reconcile' ? t.reconcile :
+              a === 'reassign' ? t.reassign : t.stop),
+              button(confirmations[a], () => send(a)), button(t.cancel, () => { confirm.value = undefined })]),
             h(RunContext, { ctx, detail: d, fail, key: d.run.reservation.runId }), ...runView(d), extra,
           ],
         ],

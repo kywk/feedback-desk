@@ -1,3 +1,4 @@
+import { runStates as states, health, actions as labels } from '../locales/sdlc-ops.ts'
 import { ApiError, id, readAll, uuid, type Schema } from './api.ts'
 import { incomplete, post, sameTicket, sameVersion } from './work-data.ts'
 import type { PageContext } from './views.ts'
@@ -6,10 +7,7 @@ export type Run = Schema['RunSummary']
 export type Action = Schema['RunAction']
 export type Origin = { runId: string; context: Run['context']; reservation?: Run['reservation']; attemptId?: string }
 export type Snapshot = { data: Schema['RunDetail']; etag: string }
-export const states = { reserved: '已預留', sent_unknown: '受理不明', running: '執行中', warning: '無進展警告',
-  probing: '失聯查證中', verifying: '驗證中', stopping: '停止中', pending: '待對帳', released: '已核銷' }
-export const health = { online: '在線', busy: '忙碌', offline: '離線', unknown: '不明', revoked: '已撤銷' }
-export const labels = { pause: '暫停', stop: '停止', reconcile: '查核對帳', reassign: '重派' }
+export { states, health, labels }
 export const pending = (r: Run) => ['sent_unknown', 'probing', 'verifying', 'stopping', 'pending'].includes(r.state)
 export const originOf = (r: Run): Origin => ({ runId: r.reservation.runId, context: r.context, reservation: r.reservation })
 

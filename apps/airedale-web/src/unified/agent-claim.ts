@@ -1,3 +1,4 @@
+import { agentText as t } from '../locales/sdlc-ops.ts'
 import { blocked } from './context-shared.ts'
 import { useRunDialog } from './run-dialog.ts'
 import { h, nextTick, ref, shallowRef } from 'vue'
@@ -23,14 +24,14 @@ export function validateClaim(view: View, { item }: Snapshot) {
 }
 
 function status(d: Decision, a?: View['acceptance']) {
-  if (d.state !== 'reserved') return (d.state === 'queued' ? '已排隊' : '轉人工處理') + ' · ' + blockers[d.reason]
+  if (d.state !== 'reserved') return (d.state === 'queued' ? t.queued : t.manual) + ' · ' + blockers[d.reason]
   const r = d.reservation
   return [
-    h('p', '已預留容量 · ' + r.instanceId + ' · ' + r.reservationId),
-    h('p', '執行 ' + r.runId + ' · 嘗試 ' + r.attemptId + ' · 技能版本 ' + list(r.skillVersionIds)),
-    r.contextVersionId && h('p', '當次輸入 ' + r.contextVersionId + ' · 規範版本 ' + list(r.ruleVersionIds ?? [])),
-    h('strong', !a ? '等候受理，尚未確認執行' : a.state === 'sent_unknown' ? '受理不明，保留預留。請對帳或人工查核，禁止重派。' :
-      '已受理 · ' + a.externalWorkId + ' · v' + a.acceptanceVersion),
+    h('p', t.capacityHeld + ' · ' + r.instanceId + ' · ' + r.reservationId),
+    h('p', t.claimRun(r.runId, r.attemptId, list(r.skillVersionIds))),
+    r.contextVersionId && h('p', t.claimInput(r.contextVersionId, list(r.ruleVersionIds ?? []))),
+    h('strong', !a ? t.waiting : a.state === 'sent_unknown' ? t.uncertain :
+      t.accepted + ' · ' + a.externalWorkId + ' · v' + a.acceptanceVersion),
   ]
 }
 
@@ -97,30 +98,30 @@ export function useClaim(ctx: PageContext, snapshot: Snapshot, signal: AbortSign
   }
   function render() {
     if (!visible() || signal.aborted) return
-    if (!active.value) return button('查核合成領件', () => run(read))
+    if (!active.value) return button(t.checkClaim, () => run(read))
     const { view, resources } = state.value ?? {}
     const reservation = view?.decision?.reservation
     return h('fieldset', { class: 'agent-claim stack', disabled: busy.value }, [
-      h('legend', '合成領件'), busy.value && h('p', { role: 'status' }, '查核中…'),
+      h('legend', t.claim), busy.value && h('p', { role: 'status' }, t.checking),
       !!view?.contextBlockers?.length && h('strong', { role: 'alert' },
-        '禁止新預留 · ' + list(view.contextBlockers.map(x => blocked[x]))),
+        t.blocked + ' · ' + list(view.contextBlockers.map(x => blocked[x]))),
       view?.decision && h('div', { role: 'status' }, [status(view.decision, view.acceptance)]),
       view && reservation && h('button', { type: 'button', ref: trigger, onClick: () =>
-        monitor.open({ runId: reservation.runId, context: view.context, reservation }) }, '查核執行與停損政策'),
-      monitor.render('返回合成領件'),
-      receipt.value && h('small', '收據 ' + receipt.value),
-      view && !view.candidates.length && h('p', '沒有可見候選。'),
+        monitor.open({ runId: reservation.runId, context: view.context, reservation }) }, t.inspect),
+      monitor.render(t.backClaim),
+      receipt.value && h('small', t.receipt(receipt.value)),
+      view && !view.candidates.length && h('p', t.noCandidates),
       view?.candidates.map(c => {
         const i = resources?.instances.find(x => x.instanceId === c.instanceId)
         const name = resources ? instanceName(resources, c.instanceId) : c.instanceId
         return h('div', { class: 'ds-group' }, [
           h('p', name + ' · ' + eligibility(c)),
-          resources && !i && h('small', '缺少可見綁定，無法指定。'),
-          i && c.eligible && button('選擇 ' + name, () => { selected.value = i.instanceId }),
+          resources && !i && h('small', t.noBinding),
+          i && c.eligible && button(t.select(name), () => { selected.value = i.instanceId }),
         ])
       }),
-      selected.value && resources && button('確認人工指定 ' + instanceName(resources, selected.value), () => run(claim), true),
-      button('重新查核領件', () => run(read)), button('返回單卡操作', clear),
+      selected.value && resources && button(t.assign(instanceName(resources, selected.value)), () => run(claim), true),
+      button(t.recheckClaim, () => run(read)), button(t.backCard, clear),
     ])
   }
   return { active, busy, render }

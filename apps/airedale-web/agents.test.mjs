@@ -5,6 +5,7 @@ import { setImmediate as settle } from 'node:timers/promises'
 import { mount } from './test-renderer.mjs'
 import fixture from './agent-fixture.cjs'
 import { Agents } from './src/unified/agents.ts'
+import { locale } from './src/locale.ts'
 import { ApiError } from './src/unified/api.ts'
 import { useClaim, validateClaim } from './src/unified/agent-claim.ts'
 import { permitted, resolve } from './src/unified/routes.ts'
@@ -23,12 +24,35 @@ function setup(t, overrides = {}, respond) {
     } }
   const ui = mount(t, Agents, { ctx })
   const pick = async (title, value) => {
-    ui.nodes('select').find(n => n.props.title === title).props.onChange({ target: { value } })
+    const select = ui.nodes('select').find(n => n.props.title === title)
+    if (title === '資源管理') value = select.children.find(option => option.text === value).props.value
+    select.props.onChange({ target: { value } })
     await settle()
   }
   const click = async name => { await ui.click(name); await settle() }
   return { ui, ...data, controller, pick, click, calls, ctx }
 }
+
+test('切換語言保留代理設定分頁與未送出的角色代號', async t => {
+  const { ui, pick, calls } = setup(t)
+  await settle()
+  await pick('資源管理', '角色與綁定')
+  ui.node('input').props.onInput({ target: { value: 'qa_role' } })
+  const requests = calls.length
+  try {
+    locale.value = 'en'
+    await settle()
+    assert.equal(ui.node('select').props.value, 'bindings')
+    assert.match(ui.text(), /Workspace roles/)
+    assert.equal(ui.node('input').props.value, 'qa_role')
+  } finally {
+    locale.value = 'zh-TW'
+    await settle()
+  }
+  assert.match(ui.text(), /工作區角色/)
+  assert.equal(ui.node('input').props.value, 'qa_role')
+  assert.equal(calls.length, requests)
+})
 
 test('設定預設資源總覽，階段直達限管理員與合法節點', () => {
   const route = (role, filter) => resolve('#/w/settings' + filter, 'w', permitted([role], false))

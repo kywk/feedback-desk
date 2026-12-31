@@ -1,6 +1,6 @@
 # 從報案到開發交付的工作流程
 
-2026-12-31，基準 5c21903。Q1～Q77 與[視覺決策 V1～V29](ai-sdlc-visual.md)均已確認。新增詞彙見[詞彙表](../../GLOSSARY.md)。下一版以本頁為準，未變更處沿用[整併決策](unified-airedale.md)。允許不相容變更，範圍見[重建規格](../../SPECS.md)。實作與驗證狀態見[分波紀錄](../tracking/devlog/ai-sdlc.md)。見[技術設計](../architecture/ai-sdlc.md)與[分波任務及驗收](../tracking/tasks/ai-sdlc.md)。
+2026-12-31，基準 5c21903。Q1～Q77 與[視覺決策 V1～V29](ai-sdlc-visual.md)均已確認。新增詞彙見[詞彙表](../../GLOSSARY.md)。S 系列以本頁為準，未變更處沿用[整併決策](unified-airedale.md)。S0 的不相容變更授權只適用當時的整併。現行邊界見[重建規格](../../SPECS.md)。實作與驗證狀態見[分波紀錄](../tracking/devlog/ai-sdlc.md)。見[技術設計](../architecture/ai-sdlc.md)與[分波任務及驗收](../tracking/tasks/ai-sdlc.md)。
 
 ## 這次要解決的問題
 

@@ -1,5 +1,7 @@
 # Collie 現代工作區系統機制與架構流程
 
+> R 系列歷史設計。Collie 已退役。現行系統見[單站架構](unified.md)與[工作看板規格](../../DESIGN.md#兩種看板與決策流程)。
+
 [部署與收件總覽](overview.md) · [Monorepo 結構](monorepo.md) · [工單生命週期](../workflows/ticket-lifecycle.md) · [設計規格](../requirements/collie-ui-design.md) · [功能規格](../requirements/collie-workbench-spec.md) · [R12 任務卡](../tracking/tasks/R12.md)
 
 本文件說明 Collie 現代工作區的前後端分層架構、看板跨欄強版本控制時序、Human-in-the-Loop（HITL）狀態流轉機制，以及已升級之安全工具鏈基線。
@@ -133,4 +135,4 @@ stateDiagram-v2
 
 ## 4. 工具鏈與驗證
 
-依[本機建置](../../README.md#本機建置)與[鎖檔](../../pnpm-lock.yaml)取得版本。安全檢查依 [V25](../tracking/tasks/R12.md)執行，[R12 驗收紀錄](../tracking/devlog/R12.md)僅適用當時的受測版本。
+依[本機建置](../history/pre-u0/README.md#本機建置)與[鎖檔](../../pnpm-lock.yaml)取得版本。安全檢查依 [V25](../tracking/tasks/R12.md)執行，[R12 驗收紀錄](../tracking/devlog/R12.md)僅適用當時的受測版本。

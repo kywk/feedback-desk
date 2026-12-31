@@ -1,12 +1,8 @@
 # Airedale 重建規格
 
-## AI SDLC 下一版重建順序
+## 現行基準
 
-先讀[已確認的產品規格](docs/requirements/ai-sdlc.md)與[視覺規格](docs/requirements/ai-sdlc-visual.md)，再按[系統架構](docs/architecture/ai-sdlc.md)、[流程與競態](docs/workflows/ai-sdlc.md)及[任務與驗收](docs/tracking/tasks/ai-sdlc.md)分批交付。S0 凍結設計，S1 起實作。S 系列明確改動處以新規格為準，未變更處沿用 U 系列。引用題號時註明系列。
-
-本次允許所有必要的不相容變更，包含公開 API、事件、產生的型別、資料結構、Worker、前端路由與舊流程。每批列出移除項目、替代方式、受影響用戶端與驗證步驟，同批更新使用端與測試。不保留舊版相容層。每庫只保留單一 Flyway V1，在隔離空庫新裝或同版復工。既有資料庫原樣保留。權限、稽核、必要人工決策與 DogStack 共用規範仍適用。
-
-## U 系列現行基準
+重建一個 Web、一個 CLI 與同一組公開 API。以[產品決策 S Q1～Q77](docs/requirements/ai-sdlc.md)與[視覺決策 S V1～V29](docs/requirements/ai-sdlc-visual.md)為準，未變更處沿用 U 系列。S0 當時允許的破壞性整併已結束。維護時保留公開契約、收據、事件與既有使用端行為。
 
 照本頁順序可重建同一套系統。目標是讓一張報案從提交、AI 初判、人工介入到驗收都能追溯。本頁定義骨架與不變條件，細節由連結文件負責。
 
@@ -15,7 +11,7 @@
 | 使用情境與規則 | [產品故事](docs/requirements/product.md)、[決策 Q1～Q35](docs/requirements/unified-airedale.md) |
 | 模組、資料責任、公開操作 | [整併架構](docs/architecture/unified.md)、[ADR 0021](docs/adr/0021-unified-airedale.md)、[0022](docs/adr/0022-modular-airedale.md)、[0023](docs/adr/0023-unified-release.md) |
 | 狀態、競態、中斷 | [流程](docs/workflows/unified.md) |
-| 欄位、路徑、狀態碼 | [OpenAPI](contracts/unified/openapi.yaml)，共 170 項操作 |
+| 欄位、路徑、狀態碼 | [OpenAPI](contracts/unified/openapi.yaml)，共 216 項 HTTP 操作，另有 1 個外送 Webhook |
 | 資料表、RLS、權限 | [主庫 V1](services/airedale/db/migrations/V1__init.sql)、[Receiver V1](services/webhook-receiver/db/migrations/V1__init.sql) |
 | 畫面與互動 | [DESIGN.md](DESIGN.md) |
 | AI 接入與限制 | [AI 契約](docs/requirements/ai-integration.md) |
@@ -48,6 +44,20 @@
 8. **資料庫單版**：每庫一份 V1，附結構指紋。只允許空庫新裝或同版復工，不符即停。
 9. **前端清空**：切換範圍、失權或過期時清除內容、取消請求、丟棄晚到回應。
 
+## 從原單到交付
+
+先以停用 AI 的內建報案走通以下路徑。資料責任見 [S 架構](docs/architecture/ai-sdlc.md)，狀態轉移與失敗復原見 [S 流程](docs/workflows/ai-sdlc.md)。各列對應[驗收案例 D01～D13](docs/tracking/tasks/ai-sdlc.md)。
+
+| 階段 | 必須能觀察到的行為 | 驗收 |
+| --- | --- | --- |
+| 報案與拆分 | 原單承載來源、公開對話與整單驗收。工作項目有獨立版本與節點造訪，同一原單可有多張同階段卡。更新一張卡不鎖死無關卡。 | D01、D02 |
+| 發布與流轉 | 新單取生效版本，舊單沿用原版。一般分支取符合條件且優先數字最小的唯一路徑，同名次有歧義即停止。平行分支保留全部匹配路徑，同順位按定義順序。匯合只觸發一次。 | D03、D04 |
+| 人工決策 | 求助只阻擋相依項。報案人要求真人協助則封鎖整單自動寫入。依票數、身分及證據核准，輸入改變使相關成果與票決失效。 | D02、D04、D05 |
+| 領件與停止 | 核對技能版本、容量與租約。競爭領件只產生一次有效執行。心跳與有效進展分開計時，停止缺收據只准查核。 | D06～D09 |
+| 規範與交接 | 規範矛盾或必要內容超出預算即停。排除待審記憶，撤權後歷史輸入、檢索與匯出也須遮蔽。 | D09、D10 |
+| 工程交付 | 各庫分別核對提交、CI、環境及結構證據。缺一庫不得報驗。UAT 人工核准，正式環境由真人執行，最後由來源驗收。 | D11 |
+| 通知與營運 | 事件重送不重複通知。報表可由事件重建，未知成本保留缺值，來源結案與驗收通過分列。 | D12、D13 |
+
 ## 實作約定
 
 契約看不出來、但重做時容易走樣的決定。
@@ -67,7 +77,7 @@
 | 登入頁 | JS gzip 60 KB、CSS gzip 5 KB、圖片 100 KB 以內 |
 | 無障礙 | axe WCAG 2.2 AA 零違規，獨立控制項至少 24px，375px 無橫向溢位 |
 | 依賴 | `pnpm audit` 與 `govulncheck` 零已知漏洞 |
-| 測試 | 契約、單元、16 組實庫、雙引擎三寬度全數通過，不得略過 |
+| 測試 | 契約、單元、[實庫腳本](services/airedale/internal/api/test.sh)預設全部案例、雙引擎三寬度全數通過，不得略過 |
 
 ## 重建順序
 
@@ -83,7 +93,7 @@
 | 8 工程與知識 | 修復、案例、知識、報表 | 撤權後引用消失，報表可由事件重建 |
 | 9 發行 | 離線包、啟停、備份復原 | [驗收矩陣](docs/tracking/acceptance-u.md) 對同一 SHA 簽核 |
 
-第 4 步前先完成停止派工與封鎖舊寫入，才能啟用 AI。各步完成即執行 `make verify`、[實庫測試與瀏覽器回歸](.agent-rules/verification.md)。
+第 4、5 步串接 S1～S3 人工看板與流程，第 6 步串接 S4～S7 決策、執行與交接，第 8、9 步串接 S8～S9 交付、營運與復原。完成停止派工與封鎖舊寫入後才能啟用 AI。各步完成即執行 `make verify`、[實庫測試與瀏覽器回歸](.agent-rules/verification.md)。
 
 ## 規格變更
 

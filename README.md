@@ -4,7 +4,7 @@
 
 Airedale 將內建報案、外部工單、AI 初判與人工審查整合在同一工作區。報案人可隨時追蹤進度、補件或要求真人協助，工程師可追溯每次授權與驗證。
 
-**V1.0 開發中，尚未正式發行。** 單站功能與本機整合已完成，離線包、備份復原及實站驗收仍待驗。進度與缺口見[目前交接](docs/tracking/handoff/current.md)。
+**V1.0 開發中，尚未正式發行。** 單站與 [AI SDLC](docs/requirements/ai-sdlc.md) 已完成本機整合。S9 曾驗證 Linux arm64 離線新裝、同版復工及隔離還原。發行仍需凍結新候選並補齊實站驗收。進度與缺口見[目前交接](docs/tracking/handoff/current.md)。
 
 [產品故事](docs/requirements/product.md) · [重建規格](SPECS.md) · [介面](DESIGN.md) · [架構圖](docs/architecture/unified.md) · [文件索引](docs/README.md) · [開發規則](AGENTS.md)
 
@@ -25,7 +25,7 @@ make verify
 
 | 元件 | 用途 |
 | --- | --- |
-| [Web](apps/airedale-web/SHELL.md) | 報案、工作台、審查、管理與報表 |
+| [Web](apps/airedale-web/SHELL.md) | 報案、工單、工作看板、流程編輯、人工決策、執行監控與報表 |
 | CLI | 同一組公開 API 的命令列入口 |
 | [API、Worker 與管理命令](services/airedale/internal/api/README.md) | 工單、授權、AI 派工與來源同步，使用 PostgreSQL |
 | [Receiver](services/webhook-receiver/README.md) | 選配的 DMZ Webhook 收件，使用獨立專庫 |

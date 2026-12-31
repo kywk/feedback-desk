@@ -10,9 +10,9 @@
 
 - `go run ./cmd/airedale bootstrap` 只收標準輸入 JSON。必填 organization、project、slug、keyPrefix、admin。admin 含 login、displayName、password（至少 12 位元組）。可選 publicReporting 與 members 陣列，成員格式同 admin，服務成員只填 displayName 與 service=true。已有帳號或組織即拒絕。只輸出組織、工作區與組織成員 ID，順序為管理員再接 members。
 - `go run ./cmd/airedale` 預設監聽 127.0.0.1:8080，可設 AIREDALE_ADDR。GET /readyz 驗庫。外層須保護傳輸及停用憑證和本文記錄。
-- `sh internal/api/test.sh [測試名…]` 在斷網容器逐組建立空庫，驗證 API、自動化、資料範圍、來源同步與初判寫入，共 16 組。`bench` 改量測 5,000 張工單的清單。成功後移除容器與資料，失敗則保留現場。預設映像為 `postgres:16.16-alpine` 與 `flyway/flyway:13.15.0`，可用 `AIREDALE_TEST_PG`、`AIREDALE_TEST_FLYWAY` 改用已快取的版本，並在證據註明。
+- `sh internal/api/test.sh [測試名…]` 在斷網容器逐組建立空庫，驗證 API、自動化、資料範圍、來源同步、初判寫入與 AI SDLC。預設清單見 [test.sh](test.sh)。`bench` 改量測 5,000 張工單的清單。成功後移除容器與資料，失敗則保留現場。預設映像為 `postgres:16.16-alpine` 與 `flyway/flyway:13.15.0`，可用 `AIREDALE_TEST_PG`、`AIREDALE_TEST_FLYWAY` 改用已快取的版本，並在證據註明。
 
-依[整併契約](../../../../contracts/unified/README.md)呼叫。寫入帶 Idempotency-Key，更新與刪除帶單筆 GET 的 If-Match。登入 session 有效 12 小時。公開 sessions 每個專案每個直連 IP 每分鐘 20 次，15 分鐘內換取 30 天限單憑證。憑證只回一次。清單與看板共用 listTickets，登入送單以 resourceId 查詳情。
+依[整併契約](../../../../contracts/unified/README.md)呼叫。寫入帶 Idempotency-Key，更新與刪除帶單筆 GET 的 If-Match。登入 session 有效 12 小時。公開 sessions 每個專案每個直連 IP 每分鐘 20 次，15 分鐘內換取 30 天限單憑證。憑證只回一次。工單清單與四欄看板共用 listTickets，工作項目看板另用 readBoard，登入送單以 resourceId 查詳情。
 
 專案、成員與權杖管理限 session。新增授權時先用組織成員 ID 讀取候選人，再 PUT 並保存回傳的工作區 memberId。初始一般與服務成員皆為 reporter。管理員須先授予服務成員團隊角色，才可為其簽發 service。changes 只接受具 changes:read 的 service。變更成員授權會撤銷既有權杖。
 

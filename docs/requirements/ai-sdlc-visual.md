@@ -1,6 +1,6 @@
 # AI SDLC 視覺設計訪談
 
-依[產品決策](ai-sdlc.md)及 [Airedale 設計規範](../../DESIGN.md)進行。僅記錄設計選擇，正式產品待實作。
+依[產品決策](ai-sdlc.md)及 [Airedale 設計規範](../../DESIGN.md)進行。本頁記錄設計選擇。實作與驗收範圍見[分波紀錄](../tracking/devlog/ai-sdlc.md)。
 
 ## Workflow 編輯器已確認
 

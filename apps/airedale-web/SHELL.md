@@ -2,13 +2,13 @@
 
 子路徑部署時，使用 Vite 的 `--base /airedale/`，靜態檔與 API 共用同源前綴。反向代理將 `/airedale/api/v1/` 轉至服務的 `/api/v1/`，根目錄建置沿用預設路徑。
 
-正式建置從 `index.html` 載入 `src/index.ts`，同源呼叫 `/api/v1`。合成入口見 [PREVIEW.md](PREVIEW.md)。兩者共用 DESIGN 2.6.0 的側欄、工作台元件、表單、品牌與樣式。共用元件 `dogstack.css` 由 DogStack 同步，隨工作區頁面載入，不進登入頁關鍵路徑。沿用 Whippet 1.0.0、Husky 1.0.1 的側欄斷點與鍵盤行為，功能分組依 Airedale Q22。
+正式建置從 `index.html` 載入 `src/index.ts`，同源呼叫 `/api/v1`。合成入口見 [PREVIEW.md](PREVIEW.md)。兩者共用 DESIGN 2.6.0 的側欄、工作台元件、表單、品牌與樣式。共用元件 `dogstack.css` 由 DogStack 同步，隨工作區頁面載入，不進登入頁關鍵路徑。沿用 Whippet 1.0.0、Husky 1.0.1 的側欄斷點與鍵盤行為，功能分組與可見身分依 [導覽與權限](../../DESIGN.md#導覽與權限)。
 
 ## 登入與切區
 
 - `#/login` 支援本機帳密及提供者 ID。OIDC 導回正式頁，讀取 query 的 code、state 後立即移除，透過同源 Cookie 完成回呼。提供者與安全 Cookie 須由伺服器配置。
 - `#/choose` 讓使用者選組織、工作區。先讀工作階段 ETag，切換後換發憑證，再核對登入者、組織、工作區與角色。平台管理、工作區管理、審查及報案分開授權。
-- 工作階段、單案憑證、送件重試與案件內容只留在記憶體。重新載入須登入並選區。瀏覽器僅保存主題與語言選擇、該分頁的側欄偏好及依使用者、工作區區分的預設頁，進入時重驗頁面權限。
+- 工作階段、單案憑證、送件重試與案件內容只留在記憶體。重新載入須登入並選區。瀏覽器僅保存主題與語言選擇、該分頁的側欄偏好及依使用者、工作區區分的預設頁與工作看板密度，進入時重驗頁面權限。
 - 直接開啟 `#/public/{workspaceId}/{productId}` 可指定工作區和產品，產品可省略。限單查詢用 `#/lookup/{workspaceId}`，另輸入案件 UUID 與限單憑證。公開頁無內部導覽。
 
 ## 載入與換頁
@@ -64,6 +64,10 @@
 - 工作區管理員可進入 `settings?filter=agents|workspace|members|integration|providers|policy|identity|retention`。原有來源管理保留在 `sources`。組織管理員可進入 `system?filter=workspace|members|integration|vault|retention`。只有平台管理權時系統管理僅開放 workspace 與 vault 分區，分區內依實際身分限制操作。未指定分區時，工作區設定顯示資源總覽，系統管理顯示概況與範本。
 - `ctx.orgRequest` 固定目前組織，`ctx.request` 固定目前工作區，空字串指向該資源本身。`ctx.platformRequest` 限組織集合與主金鑰操作。權限或目錄異動可用 `ctx.refreshDirectory()` 返回選區重讀，`ctx.reload()` 重驗本頁，`ctx.invalidate()` 清除登入狀態。
 - 在 Web 目錄以 Node 26 執行 `node --test shell.test.mjs`，涵蓋 31 種非空工作區角色組合、分區直連、組管辨識、失權通知與路徑限制。
+
+## S2 工作看板
+
+`board` 使用 [readBoard](src/unified/work-data.ts)，依流程節點及版本呈現工作項目。網址尾段是工作項目 ID。工單頁的四欄看板使用 `listTickets`，尾段是工單 ID。兩者的搜尋草稿均留在當前頁面，輸入時不重繪卡片。工單查無結果時可清除篩選並回到第一頁，保留目前身分與頁面範圍。
 
 ## S3-03 工作流程
 

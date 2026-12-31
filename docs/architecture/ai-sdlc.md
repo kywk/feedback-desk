@@ -65,7 +65,7 @@ API 與 Worker 共用同一個流程判定模組。看板拖曳、人工回覆�
 
 ## API 契約規劃
 
-以現行 `/api/v1/workspaces/{workspaceId}` 為相對根。下列為增修清單，尚未掛載。先核對 [170 項操作](../../contracts/unified/README.md)，新增或修改唯一機器契約及正反例後執行 `make generate`，不得手改用戶端。
+以現行 `/api/v1/workspaces/{workspaceId}` 為相對根。下列為 S0 設計時的增修清單。掛載範圍依[整併契約](../../contracts/unified/README.md)及 `make test-contracts` 核對。新增或修改唯一機器契約及正反例後執行 `make generate`，不得手改用戶端。
 
 | 資源與操作草案 | 核心輸入與回應 |
 | --- | --- |

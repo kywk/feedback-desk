@@ -7,7 +7,7 @@ navigation-pattern: sidebar
 
 > **共用設計以 [DogStack](https://github.com/kywk/DogStack) 為準。** 任何介面、版型或樣式工作開始前，必須先讀 DogStack 的 [DESIGN.md](https://github.com/kywk/DogStack/blob/main/DESIGN.md)（本機位於 `~/workspace/DogStack`）。嚴格共用層與本檔衝突時，以 DogStack 為準。本專案的 `packages/ui/src/dogstack.css` 由 DogStack 同步，禁止直接修改；共用元件的異動先改 DogStack，再同步回來。主色由本專案的 `--color-brand-*` 覆寫。
 
-本頁只寫 Airedale 自己的規則與保留差異。操作依據為 [Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。登入框架、導覽版型與官網規範由七個產品共用，重大變更須同步更新。
+本頁只寫 Airedale 自己的規則與保留差異。操作依據為 [S 系列視覺決策](docs/requirements/ai-sdlc-visual.md)及 [U Q21～Q28](docs/requirements/unified-airedale.md#第四輪已定案)，程式接點見 [SHELL](apps/airedale-web/SHELL.md)。登入框架、導覽版型與官網規範由七個產品共用，重大變更須同步更新。
 
 ## 原則
 
@@ -112,16 +112,20 @@ navigation-pattern: sidebar
 | --- | --- | --- |
 | 無標題 | 首頁 `home` | 所有成員 |
 | 報案中心 | 我要報案 `new`、我的報案 `reports` | reporter、developer |
-| 處理工作台 | 全部工單 `tickets` | developer、reviewer、viewer |
-| 處理工作台 | 我的待辦 `todo`、待人工介入 `handoffs`、問題案例 `cases` | developer |
-| AI 協作 | AI 任務 `tasks`／待審查 `reviews`／執行紀錄 `runs` | developer／reviewer／workspace_admin |
-| 知識庫 | 問題知識 `knowledge`、文件與規格 `documents` | developer、reviewer、viewer |
-| 報表與統計 | 工作區營運與 AI 成效 `metrics` | developer、reviewer、viewer |
+| 日常工作 | 工作看板 `board`、全部工單 `tickets` | developer、reviewer、viewer |
+| 日常工作 | 我的待辦 `todo`、待人工介入 `handoffs` | developer |
+| 日常工作 | 待審查 `reviews` | reviewer |
+| 開發與驗證 | AI 任務 `tasks`、問題案例 `cases` | developer |
+| 開發與驗證 | 執行紀錄 `runs` | workspace_admin |
+| 開發與驗證 | 文件與規格 `documents` | developer、reviewer、viewer |
+| 工作區管理 | 工作流程 `workflow` | workspace_admin |
+| 工作區管理 | 規範與記憶 `context` | workspace_admin、developer、reviewer、組織管理員 |
+| 工作區管理 | 問題知識 `knowledge`、工作區營運與 AI 成效 `metrics` | developer、reviewer、viewer |
 | 設定 | 工作區設定 `settings`、整合與來源 `sources` | workspace_admin |
 | 設定 | 系統管理 `system` | 平台管理員、組織管理員 |
 | 設定 | 個人設定 `profile` | 所有成員 |
 
-網址為 `#/{workspaceId}/{page}[/{ticketId}][?filter=]`。登入、選區及公開入口為 `#/login`、`#/choose`、`#/public`、`#/lookup`。側欄、首頁捷徑、網址與預設首頁共用 [routes.ts](apps/airedale-web/src/unified/routes.ts) 的同一組規則，無權網址改回首頁。
+依 [taskMenu](apps/airedale-web/src/unified/routes.ts) 順序過濾，隱藏空群組。多重角色取聯集，頁面可見仍須逐次驗權。基本網址為 `#/{workspaceId}/{page}`。工單與決策頁可附 `/{ticketId}`，工作看板可附 `/{workItemId}` 及 `?filter=all|mine|exception`。登入、選區及公開入口為 `#/login`、`#/choose`、`#/public`、`#/lookup`。側欄、首頁捷徑、網址與預設首頁共用 [routes.ts](apps/airedale-web/src/unified/routes.ts) 的同一組規則，無權網址改回首頁。
 
 ## 狀態用語
 
@@ -134,7 +138,7 @@ navigation-pattern: sidebar
 
 每個狀態在 [controls.ts](apps/airedale-web/src/unified/controls.ts) 定義圖示、文字與色調，由 `badge()` 輸出 `ds-status`。選項與可讀名稱只取文字。
 
-沒有派工、執行確認或收據時顯示待確認或待對帳，不推定完成。等待接手與 AI 停止中可同時出現。看板四欄為待處理（灰）、處理中（藍）、等待回覆（琥珀）、已完成（綠），各欄只計本頁。
+沒有派工、執行確認或收據時顯示待確認或待對帳，不推定完成。等待接手與 AI 停止中可同時出現。工單看板四欄為待處理（灰）、處理中（藍）、等待回覆（琥珀）、已完成（綠），各欄只計本頁。
 
 ## 互動與回饋
 
@@ -158,12 +162,22 @@ navigation-pattern: sidebar
 - 看板可拖放，也可用選單移動，兩者都須確認。高風險操作先展開證據並填寫理由。
 - 附件支援貼圖、拖放與選檔，單檔 32 MiB。縮圖接近畫面才載入，左右鍵切換，Esc 先關預覽再關詳情。
 
+## 兩種看板與決策流程
+
+- **工單**以原單為單位。來源結案、完成、已解決或取消優先歸到已完成。待補件與待驗收進等待回覆，已受理進待處理，其餘進處理中。報案人只依公開進度分欄。每欄保持當頁順序，空欄保留標題、零筆與空狀態。
+- **搜尋**在輸入時保留草稿，切清單與看板不重查。送出或改篩選才取第一頁。工單篩選零筆時顯示「清除篩選」，鍵盤可操作。清除後保留檢視方式與頁面身分範圍，焦點回頁碼摘要或結果區。載入失敗及撤權顯示警示，不提供清除篩選捷徑。
+- **工作看板**依伺服器回傳的流程節點、處理者及版本分欄，保留舊版欄位。桌面顯示所有欄，752px 以下單欄，篩選時略過無卡的非舊版欄。預設按需展開，也可選精簡或摘要，偏好按使用者與工作區保存。卡片可開對話框、浮動面板或完整頁。回原單看各庫交付證據。
+- **流程編輯**讓列表、流程圖、看板預覽及 YAML 共用草稿。節點屬性分基本設定、代理與技能、規範與脈絡、輸入與成果、路徑與條件、心跳與停損。發布前驗證，既有原單另行預覽移轉。
+- **決策與執行**預設並排，也可切換清單。區分看原單、回答決策及查看執行。執行詳情桌面用右側抽屜，960px 以下用彈窗。Esc 逐層關閉，重驗後回原列。停止未確認時保留待對帳提示。
+
+重建時以 [Web 入口](apps/airedale-web/SHELL.md)核對操作，以 [D01～D13](docs/tracking/tasks/ai-sdlc.md)核對結果。下方 01～10 為合成預覽情境，正式功能還須驗證工作看板、流程、決策、執行、記憶與交付。
+
 ## 保留差異
 
 | 項目 | 理由 |
 | --- | --- |
 | 看板移動用卡片內的選單，沒有 Husky 的批次與部署資訊 | 案件移動須先選目標並確認，沒有發佈流程 |
-| 看板欄首不附說明 | 四欄固定，名稱已足夠 |
+| 工單看板欄首不附說明 | 四欄固定，名稱已足夠 |
 | 知識、成員與報表的查詢表單保留可見標籤 | 欄位需輸入 ID 或日期，提示文字不足以說明格式 |
 | 表單欄位維持 40px 與較深框線 | 長表單需要清楚的輸入範圍 |
 | 展示版主情境的看板不提供移動 | 合成資料沒有寫入收據，情境 11 使用正式工作台 |
@@ -171,7 +185,7 @@ navigation-pattern: sidebar
 ## 無障礙與效能
 
 - 目標 WCAG 2.2 AA。換頁後焦點移至 `h1`，標題不畫焦點環。互動元件一律顯示焦點環，獨立的連結與核取方塊至少 24px。狀態變化使用 `status` 或 `alert`。遵循減少動態與強制色彩模式。
-- 登入前只下載外殼與登入元件。預算為 JS gzip 60 KB、CSS gzip 5 KB、圖片 100 KB。2026-12-31 實測為 40.9、3.4、68 KB，另有 `theme.js` 1 KB。
+- 登入前只下載外殼與登入元件。預算為 JS gzip 60 KB、CSS gzip 5 KB、圖片 100 KB。2026-12-31 實測為 41.70、3.47、68.03 KB，另有 `theme.js` 1 KB。
 - 同工作區換頁只等待一輪並行驗權，再讀頁面資料。開啟詳情時，對話與工作區能力同時讀取。
 - 靜態檔壓縮並以內容雜湊長期快取，HTML 每次重驗。API 不壓縮，以保留強 ETag。
 

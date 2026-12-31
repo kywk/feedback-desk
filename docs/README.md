@@ -5,6 +5,12 @@
 - 工程依[模組與資料](architecture/unified.md)、[流程與競態](workflows/unified.md)、[交付 ADR](adr/0023-unified-release.md)。
 - 執行依[分波計畫](tracking/roadmap.md)、[任務卡](tracking/tasks/U.md)、[驗收與指標](tracking/acceptance-u.md)、[U9 候選與復原](tracking/tasks/U.md#u9-候選與復原)。
 
+## AI SDLC 下一版設計
+
+[77 項需求](requirements/ai-sdlc.md) · [29 項視覺決策與樣稿](requirements/ai-sdlc-visual.md) · [技術與 API 設計](architecture/ai-sdlc.md) · [流程圖與競態](workflows/ai-sdlc.md) · [開發順序與驗收](tracking/tasks/ai-sdlc.md)
+
+這組文件描述下一版。現行行為及已掛載 API 仍依上方 V1.0 入口。
+
 ## 單站建置與驗證
 
 1. 依[快速開始](../README.md#快速開始)準備工具鏈，按[整併契約](../contracts/unified/README.md)及[驗證規則](../.agent-rules/verification.md)核對變更。

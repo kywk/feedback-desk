@@ -1,4 +1,12 @@
-# Airedale V1.0 交付路線圖
+# Airedale 交付路線圖
+
+## AI SDLC
+
+[分工與驗收](tasks/ai-sdlc.md) · [開工交接](handoff/current.md) · [流程圖](../workflows/ai-sdlc.md)
+
+S0 設計完成。S1～S2 先交付隔離契約與完整人工看板，S3～S4 交付流程編輯與人工決策，S5～S7 交付受控派工、停損與跨工作階段記憶，S8～S9 串接工程交付、營運與放行。每波通過獨立驗收後才進下一波。現行 U 系列候選的驗證結果不移作 S 系列證據。
+
+## V1.0 交付路線圖
 
 [目前交接](handoff/current.md) · [決策](../requirements/unified-airedale.md) · [分工卡](tasks/U.md) · [驗收與放行](acceptance-u.md)
 

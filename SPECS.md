@@ -1,5 +1,13 @@
 # Airedale 重建規格
 
+## AI SDLC 下一版重建順序
+
+先讀[已確認的產品規格](docs/requirements/ai-sdlc.md)與[視覺規格](docs/requirements/ai-sdlc-visual.md)，再按[系統架構](docs/architecture/ai-sdlc.md)、[流程與競態](docs/workflows/ai-sdlc.md)及[任務與驗收](docs/tracking/tasks/ai-sdlc.md)分批交付。S0 凍結設計，S1 起實作。S 系列明確改動處以新規格為準，未變更處沿用 U 系列。引用題號時註明系列。
+
+本次允許所有必要的不相容變更，包含公開 API、事件、產生的型別、資料結構、Worker、前端路由與舊流程。每批列出移除項目、替代方式、受影響用戶端與驗證步驟，同批更新使用端與測試。不保留舊版相容層。每庫只保留單一 Flyway V1，在隔離空庫新裝或同版復工。既有資料庫原樣保留。權限、稽核、必要人工決策與 DogStack 共用規範仍適用。
+
+## U 系列現行基準
+
 照本頁順序可重建同一套系統。目標是讓一張報案從提交、AI 初判、人工介入到驗收都能追溯。本頁定義骨架與不變條件，細節由連結文件負責。
 
 | 要重建的內容 | 唯一依據 |

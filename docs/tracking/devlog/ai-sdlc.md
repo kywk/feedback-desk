@@ -1,0 +1,9 @@
+# AI SDLC 設計交接
+
+2026-12-31，分支 `feature/ai-sdlc`，基準 `5c21903389ab2ff617ee398ca4af7821ca1a2f18`。工作樹位於 ~/workspace/worktrees/airedale/ai-sdlc。S0 授權提交文件與文件檢查。未推送、外送、發布或操作資料庫。
+
+- 已確認[需求](../../requirements/ai-sdlc.md)與[視覺方案](../../requirements/ai-sdlc-visual.md)。新決策見 [0024](../../adr/0024-workflow-work-items.md)、[0025](../../adr/0025-workflow-versions.md)、[0026](../../adr/0026-agent-dispatch.md)、[0027](../../adr/0027-project-memory.md)、[0028](../../adr/0028-programmatic-control.md)。
+- [技術設計](../../architecture/ai-sdlc.md)與[開發順序](../tasks/ai-sdlc.md)已確認，允許不相容變更。見[流程與競態](../../workflows/ai-sdlc.md)。下一步 S1-01，先盤點既有 170 操作，再改唯一 OpenAPI。不得手改產生碼或改寫既有資料庫。
+- 模擬：六輪互動樣稿以合成資料演示，瀏覽器操作不會建立 Git、代理或部署任務。預覽使用當地 DogStack 資源，未改共用元件。
+- 本機：分輪以 Chromium 進行不同寬度、語系、主題與樣稿操作檢查。既有 U0 文件檢查只涵蓋整併版，S0 以 `python3 -B scripts/verify-s0.py` 核對決策、波次、任務依賴及文件連結。樣稿保留於 ~/workspace/tests/airedale/ 的 sdlc-visual-01 至 06，各有 KEEP.md。
+- 待驗：新 API、資料庫、Worker、正式 Web、跨產品回歸與外部服務均待驗。既有 U 系列交付限制仍依[目前交接](../handoff/current.md)。

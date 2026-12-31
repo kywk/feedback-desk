@@ -70,3 +70,9 @@
 
 - S4-01 自 `1c4029e` 接續，`c33f2fe` 定義決策明細、票決、接手及停止查核。合成範例、make generate test-contracts check-generated 與型別檢查通過。新增兩項尚未掛載。S4-02 分工為 API 與主庫、發布時政策檢驗。S4-03 負責 Web。
 - 同一基準分派 `sdlc/s4-api`、`sdlc/s4-policy`、`sdlc/s4-web`。主代理同步掛載及產生碼。整合與實站待驗。
+
+### S4-02、S4-03 與 S4-QA 本機通過
+
+- `26c7be6` 檢驗發布政策及固定指派，`084b814` 重驗票決、成員版本及停止證據。主庫 V1 指紋更新，限新空庫或同版復工。未配置工作日曆時採台北週一至週五 09:00–18:00。提醒及升級為站內投影。`9f7dd23` 並排與清單、查核及政策編輯。沿用工作階段逐區切換，不同區決策不在同一畫面混列。合併 `16a2261`。
+- 本機驗收 `fb1234a24dcb3bbca38dc0ebe323cad286725269`。make generate test-contracts check-generated、test-airedale test-dbcheck check-boundaries 及 Web 建置通過。隔離 PostgreSQL 以 sh internal/api/test.sh 驗 TestSDLCD04Postgres、TestSDLCD05Postgres、TestSDLCStopPostgres、TestSDLCWorkflowPostgres、TestSDLCJoinPostgres。合成發布快照涵蓋部分阻擋、重票、自批、逾時、失權及缺停止收據。Web 分樹 229 項單元通過，整合合成 API 在 Chromium、WebKit 三寬度跑 decision-center.test.cjs 與 workflow.test.cjs 各 18 組通過。
+- 首次 QA 因日誌遮蔽規則中斷，校正後通過。保留現場與摘要見 ~/workspace/tests/airedale/s4-qa-*。Web QA 已清除暫時 dist 連結，工作樹乾淨。容器與子終端已回收。外送與實站未驗。

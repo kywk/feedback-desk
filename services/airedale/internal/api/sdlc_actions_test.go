@@ -126,17 +126,7 @@ func TestSDLCDeliveryDecode(t *testing.T) {
 func (f *sdlcFixture) itemStop() {
 	card := f.add("Running")
 	item := f.call(200, f.dev, card, "", "", nil)["current"].(object)["workItemId"]
-	task, attempt := id(), id()
-	f.sql("UPDATE work_items SET processor='ai',state='agent_running',control_version=control_version+1 WHERE id=$1", item)
-	f.sql(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,work_item_id,visit_id,subtask_key,
- item_input_revision,item_control_version,round,input_revision,source_revision,control_version,binding_version,stage,target)
- SELECT i.organization_id,i.workspace_id,$1,t.id,i.id,i.current_visit_id,'qa',i.input_revision,i.control_version,t.round,
- t.input_revision,t.source_revision,t.control_version,b.row_version,'qa','synthetic'
- FROM work_items i JOIN tickets t ON t.id=i.ticket_id JOIN source_refs s ON s.id=t.source_ref_id
- JOIN source_bindings b ON b.id=s.binding_id WHERE i.id=$2`, task, item)
-	f.sql(`INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
- SELECT organization_id,workspace_id,$1,id,1,source_revision,control_version,binding_version,'synthetic',now()+interval '1 minute' FROM tasks WHERE id=$2`, attempt, task)
-	f.sql("UPDATE task_attempts SET phase='running',execution_ref='synthetic',started_at=now() WHERE id=$1", attempt)
+	attempt := f.runningAttempt(item)
 	act := func(action string, want int) object {
 		v := f.call(200, f.dev, card, "", "", nil)
 		return f.call(want, f.dev, card+"/actions", "", f.tag, object{"action": action, "reason": "查核", "ticket": v["ticket"], "expected": v["current"]})
@@ -181,4 +171,19 @@ func (f *sdlcFixture) checkTicketCards(want int) {
 	if err != nil {
 		f.t.Fatal(err)
 	}
+}
+
+func (f *sdlcFixture) runningAttempt(item any) string {
+	task, attempt := id(), id()
+	f.sql("UPDATE work_items SET processor='ai',state='agent_running',control_version=control_version+1 WHERE id=$1", item)
+	f.sql(`INSERT INTO tasks(organization_id,workspace_id,id,ticket_id,work_item_id,visit_id,subtask_key,
+ item_input_revision,item_control_version,round,input_revision,source_revision,control_version,binding_version,stage,target)
+ SELECT i.organization_id,i.workspace_id,$1,t.id,i.id,i.current_visit_id,'qa',i.input_revision,i.control_version,t.round,
+ t.input_revision,t.source_revision,t.control_version,b.row_version,'qa','synthetic'
+ FROM work_items i JOIN tickets t ON t.id=i.ticket_id JOIN source_refs s ON s.id=t.source_ref_id
+ JOIN source_bindings b ON b.id=s.binding_id WHERE i.id=$2`, task, item)
+	f.sql(`INSERT INTO task_attempts(organization_id,workspace_id,id,task_id,attempt,source_revision,control_version,binding_version,holder_ref,lease_until)
+ SELECT organization_id,workspace_id,$1,id,1,source_revision,control_version,binding_version,'synthetic',now()+interval '1 minute' FROM tasks WHERE id=$2`, attempt, task)
+	f.sql("UPDATE task_attempts SET phase='running',execution_ref='synthetic',started_at=now() WHERE id=$1", attempt)
+	return attempt
 }

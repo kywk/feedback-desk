@@ -6,6 +6,10 @@ import (
 	"airedale/internal/flow"
 )
 
+func requiresApproval(n flow.Node) bool {
+	return n.Human() && (*n.Processor.ApprovalRequired || slices.ContainsFunc(n.Outputs, func(o flow.Output) bool { return o.Required && o.Verification == "human_review" }))
+}
+
 func (q *request) eligibleStage(n flow.Node) bool {
 	ok, err := flow.Eligible(q.ctx, q.tx, q.org, q.ws, n)
 	check(err)
@@ -38,7 +42,16 @@ func (q *request) steps(t itemTicket, item string, v, history object, x flow.Fac
 	from := v["current"].(object)["visit"].(object)["nodeId"].(string)
 	steps := []object{}
 	for _, event := range []string{"complete", "return", "skip", "help", "resume"} {
-		edges := t.flow.Select(from, event, x)
+		if requiresApproval(t.flow.Node(from)) && !x.Approved && event != "return" {
+			continue
+		}
+		// Only a verified ballot can select an approval edge. The card
+		// contract exposes completion, never a client-supplied approval.
+		trigger := event
+		if event == "complete" && x.Approved && slices.ContainsFunc(t.flow.Edges, func(e flow.Edge) bool { return e.From == from && e.Event == "approve" }) {
+			trigger = "approve"
+		}
+		edges := t.flow.Select(from, trigger, x)
 		if len(edges) != 1 {
 			continue
 		}

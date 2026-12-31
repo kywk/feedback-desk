@@ -386,6 +386,7 @@ CREATE TABLE read_positions (
 );
 
 CREATE TABLE handoff_notes (
+    context jsonb NOT NULL DEFAULT '{}',
     id uuid PRIMARY KEY,
     created_at timestamptz NOT NULL DEFAULT now(),
     organization_id uuid NOT NULL,
@@ -2372,6 +2373,63 @@ CREATE TABLE item_repositories (
     FOREIGN KEY (organization_id, workspace_id, repository_id) REFERENCES repositories
 );
 
+-- Provisioned locally. The application may lock, but never supply, directory
+-- membership, working hours, or observed repository revisions.
+CREATE TABLE decision_resources (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    kind text NOT NULL CHECK (kind IN ('group','calendar','repository_maintainer','agent_owner','base')),
+    id uuid NOT NULL,
+    data jsonb NOT NULL CHECK (jsonb_typeof(data)='object'),
+    PRIMARY KEY (organization_id,workspace_id,kind,id),
+    FOREIGN KEY (organization_id,workspace_id) REFERENCES workspaces(organization_id,id)
+);
+ALTER TABLE decision_resources ENABLE ROW LEVEL SECURITY;
+ALTER TABLE decision_resources FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON decision_resources TO airedale_app USING
+    (organization_id=scope_id('organization_id') AND workspace_id=scope_id('workspace_id')
+     AND scope_id('user_id') IS NOT NULL) WITH CHECK (false);
+GRANT SELECT, UPDATE (id) ON decision_resources TO airedale_app;
+
+CREATE TABLE decisions (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL CHECK (id::text ~ '^.{14}7...-[89ab]'),
+    work_item_id uuid NOT NULL,
+    visit_id uuid NOT NULL,
+    opened_at timestamptz NOT NULL,
+    due_at timestamptz NOT NULL CHECK (due_at>opened_at),
+    schedule jsonb NOT NULL,
+    snapshot jsonb NOT NULL,
+    confirmed_current jsonb,
+    revision bigint NOT NULL DEFAULT 1 CHECK (revision>0),
+    state text NOT NULL CHECK (state IN ('pending','checking','approved','returned','rejected','invalidated','resolved')),
+    assignee jsonb NOT NULL,
+    history jsonb NOT NULL DEFAULT '[]',
+    PRIMARY KEY (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id,work_item_id,visit_id) REFERENCES stage_visits(organization_id,workspace_id,work_item_id,id)
+);
+CREATE UNIQUE INDEX active_decision ON decisions(organization_id,workspace_id,work_item_id)
+    WHERE state IN ('pending','checking');
+CREATE TABLE decision_votes (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    decision_id uuid NOT NULL,
+    revision bigint NOT NULL CHECK (revision>0),
+    voter_id uuid NOT NULL,
+    vote text NOT NULL CHECK (vote IN ('approve','reject','return','request_evidence')),
+    reason text NOT NULL CHECK (length(reason) BETWEEN 1 AND 4000),
+    receipt_id uuid NOT NULL,
+    PRIMARY KEY (organization_id,workspace_id,decision_id,revision),
+    FOREIGN KEY (organization_id,workspace_id,decision_id) REFERENCES decisions,
+    FOREIGN KEY (organization_id,workspace_id,voter_id) REFERENCES workspace_members(organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id,receipt_id) REFERENCES operation_receipts(organization_id,workspace_id,id)
+);
+CREATE UNIQUE INDEX one_ballot ON decision_votes(organization_id,workspace_id,decision_id,voter_id)
+    WHERE vote<>'request_evidence';
+GRANT SELECT, INSERT, UPDATE (state,revision,assignee,history,confirmed_current) ON decisions TO airedale_app;
+GRANT SELECT, INSERT ON decision_votes TO airedale_app;
+
 -- A plan and its receipts must identify the same ticket even within one workspace.
 ALTER TABLE repair_plans ADD UNIQUE (organization_id, workspace_id, ticket_id, id);
 
@@ -2717,7 +2775,7 @@ DECLARE
     tbl text;
     predicate text := 'organization_id = scope_id(''organization_id'') AND workspace_id = scope_id(''workspace_id'') AND scope_id(''user_id'') IS NOT NULL';
 BEGIN
-    FOREACH tbl IN ARRAY ARRAY['source_sync','source_imports','source_deliveries','source_changes',
+    FOREACH tbl IN ARRAY ARRAY['decisions','decision_votes','source_sync','source_imports','source_deliveries','source_changes',
                                'external_accounts','cases','case_links','knowledge_versions',
                                'workflows','workflow_versions','work_items','stage_visits','item_dependencies','item_repositories',
                                'source_bindings','source_refs','tickets','repair_plans','tasks','task_attempts',
@@ -2833,6 +2891,7 @@ BEGIN
           FOR SHARE;
     END IF;
     IF item.write_blocked OR item.state NOT IN ('waiting_agent','agent_running')
+       OR EXISTS (SELECT FROM decisions d WHERE (d.organization_id,d.workspace_id,d.work_item_id)=(item.organization_id,item.workspace_id,item.id) AND d.state IN ('checking','pending'))
        OR (item.workflow_version_id, item.current_visit_id, item.input_revision, item.control_version)
           IS DISTINCT FROM (ticket.workflow_version_id, work.visit_id, work.item_input_revision, work.item_control_version)
        OR (work.source_revision, work.control_version, work.binding_version)
@@ -2881,6 +2940,21 @@ BEGIN
           (NEW.execution_ref, NEW.started_at) IS DISTINCT FROM (OLD.execution_ref, OLD.started_at)
        OR (NEW.lease_until <> OLD.lease_until AND NEW.phase NOT IN ('claimed','running')) THEN
         RAISE EXCEPTION 'invalid attempt transition' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.phase = 'released' AND NOT EXISTS (
+        SELECT FROM operation_receipts c
+        JOIN operation_receipts s ON s.id=NEW.stop_receipt_id AND s.external_ref=c.result->>'stopRef'
+        JOIN operation_receipts r ON r.id=NEW.release_receipt_id AND r.external_ref=c.result->>'releaseRef'
+        WHERE (c.organization_id,c.workspace_id)=(NEW.organization_id,NEW.workspace_id)
+          AND (s.organization_id,s.workspace_id)=(NEW.organization_id,NEW.workspace_id)
+          AND (r.organization_id,r.workspace_id)=(NEW.organization_id,NEW.workspace_id)
+          AND c.id=NEW.reconciliation_id AND c.result->>'status' IN ('failed','cancelled')
+          AND c.result->>'proofRef' ~ '[^[:space:]]' AND s.external_ref<>r.external_ref
+          AND s.external_ref ~ '[^[:space:]]' AND r.external_ref ~ '[^[:space:]]'
+          AND c.actor_ref='worker' AND s.actor_ref='worker' AND r.actor_ref='worker'
+          AND c.checked_at IS NOT NULL AND s.checked_at IS NOT NULL AND r.checked_at IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION 'unverified release' USING ERRCODE = '23514';
     END IF;
     FOR evidence IN SELECT * FROM (VALUES
         (NEW.receipt_id, 'result'), (NEW.reconciliation_id, 'reconcile'),

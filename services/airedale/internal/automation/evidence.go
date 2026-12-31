@@ -33,7 +33,7 @@ func RecordVerification(ctx context.Context, tx pgx.Tx, org, ws string, l Lease,
 			return ErrFenced
 		}
 	case "cancelled", "failed":
-		if strings.TrimSpace(v.StopRef) == "" || strings.TrimSpace(v.ReleaseRef) == "" {
+		if strings.TrimSpace(v.StopRef) == "" || strings.TrimSpace(v.ReleaseRef) == "" || v.StopRef == v.ReleaseRef {
 			return ErrFenced
 		}
 	default:

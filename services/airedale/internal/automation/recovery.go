@@ -98,6 +98,7 @@ func Reconcile(ctx context.Context, tx pgx.Tx, org, ws, attemptID string) error 
  WHERE (a.organization_id,a.workspace_id,a.id)=($1,$2,$3) AND a.phase='stopping'
  AND c.target_ref=a.id::text AND c.action='reconcile' AND c.result->>'status' IN ('cancelled','failed')
  AND c.result->>'proofRef' ~ '[^[:space:]]'
+ AND s.external_ref<>r.external_ref AND s.external_ref ~ '[^[:space:]]' AND r.external_ref ~ '[^[:space:]]'
  AND c.actor_ref='worker' AND s.actor_ref='worker' AND r.actor_ref='worker'
  AND c.checked_at IS NOT NULL AND s.checked_at IS NOT NULL AND r.checked_at IS NOT NULL
  AND c.state='recorded' AND s.state='recorded' AND r.state='recorded'`, org, ws, attemptID)

@@ -45,11 +45,16 @@ func handoffs(q *request) {
 	q.authorize("tickets:read")
 	require(q.editor(), 403)
 	items := collect[object](q, `SELECT jsonb_strip_nulls(jsonb_build_object('handoffId',h.id,'authorRef',h.author_id,
- 'authorName',u.display_name,'occurredAt',h.created_at,'body',h.body,'assigneeId',o2.user_id))
+ 'authorName',u.display_name,'occurredAt',h.created_at,'body',h.body,'assigneeId',o2.user_id) || h.context)
  FROM handoff_notes h JOIN workspace_members w ON w.id=h.author_id
  JOIN organization_members o ON o.id=w.member_id JOIN users u ON u.id=o.user_id
  LEFT JOIN workspace_members a ON a.id=h.assignee_id LEFT JOIN organization_members o2 ON o2.id=a.member_id
  WHERE h.report_id=$1 AND h.id::text>$2 ORDER BY h.id LIMIT $3`, q.r.PathValue("ticketId"), q.cursor(), q.limit+1)
+	for _, note := range items {
+		if current, ok := note["current"].(object); ok {
+			q.itemRepositories(collect[string](q, "SELECT repository_id FROM item_repositories WHERE work_item_id=$1 ORDER BY repository_id", current["workItemId"]))
+		}
+	}
 	q.page(items, "handoffId")
 	q.tag(q.output)
 }

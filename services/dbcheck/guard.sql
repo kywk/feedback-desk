@@ -84,12 +84,12 @@ SELECT current_database()=$2::text AND current_user=session_user
              AND EXISTS (SELECT FROM pg_policy WHERE polrelid=b.oid AND polwithcheck IS NOT NULL))))
  -- A pre-SDLC V1 cannot be trusted even with its matching old manifest.
  AND ($1<>'airedale' OR (
-     (SELECT count(*)=22 FROM business WHERE relname IN
-        ('organizations','reports','source_bindings','source_refs','tickets','tasks',
+     (SELECT count(*)=25 FROM business WHERE relname IN
+        ('decisions','decision_votes','decision_resources','organizations','reports','source_bindings','source_refs','tickets','tasks',
          'task_attempts','operation_receipts','outbox_events','vault_secrets','vault_versions',
          'vault_master','connections','connection_grants','repositories',
          'workflows','workflow_versions','workflow_resource_versions','work_items','stage_visits','item_dependencies','item_repositories'))
-     AND EXISTS (SELECT FROM business b WHERE relname='workflow_resource_versions'
+     AND (SELECT count(*)=2 FROM business b WHERE relname IN ('decision_resources','workflow_resource_versions')
          AND has_table_privilege(b.oid,'SELECT')
          AND NOT has_table_privilege(b.oid,'UPDATE,DELETE')
          AND NOT has_any_column_privilege(b.oid,'INSERT')
@@ -98,16 +98,20 @@ SELECT current_database()=$2::text AND current_user=session_user
          AND (SELECT count(*)=1 AND bool_and(polcmd='*' AND polqual IS NOT NULL
                    AND pg_get_expr(polwithcheck,polrelid)='false')
               FROM pg_policy WHERE polrelid=b.oid))
+     AND EXISTS (SELECT FROM business b WHERE relname='decisions'
+         AND ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid=b.oid AND attnum>0
+                   AND NOT attisdropped AND has_column_privilege(b.oid,attnum,'UPDATE') ORDER BY attname)
+             = ARRAY['assignee','confirmed_current','history','revision','state'])
      AND (SELECT count(*)=2 FROM business b JOIN pg_attribute a ON a.attrelid=b.oid
           WHERE (b.relname,a.attname) IN (('work_items','manual_detail'),('tickets','manual_delivery'))
             AND NOT a.attisdropped AND a.atttypid='jsonb'::regtype
             AND a.attnotnull=(b.relname='work_items')
             AND has_column_privilege(b.oid,a.attnum,'UPDATE'))
      AND NOT EXISTS (SELECT FROM business WHERE relname IN
-         ('workflows','workflow_versions','work_items','stage_visits','item_dependencies','item_repositories')
+         ('decisions','decision_votes','workflows','workflow_versions','work_items','stage_visits','item_dependencies','item_repositories')
          AND (NOT has_table_privilege(oid,'SELECT') OR NOT has_table_privilege(oid,'INSERT')
            OR has_table_privilege(oid,'UPDATE,DELETE')
-           OR (relname NOT IN ('workflows','work_items') AND has_any_column_privilege(oid,'UPDATE'))))
+           OR (relname NOT IN ('decisions','workflows','work_items') AND has_any_column_privilege(oid,'UPDATE'))))
      AND NOT EXISTS (SELECT FROM pg_proc p WHERE pronamespace='public'::regnamespace
        AND (prosecdef OR pg_get_userbyid(proowner)<>'airedale_migrator'
             OR EXISTS (SELECT FROM aclexplode(coalesce(proacl,acldefault('f',proowner))) WHERE grantee=0)))

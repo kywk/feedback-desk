@@ -157,6 +157,12 @@ func readAuthorizedOperation(q *request) {
  FROM operation_receipts o WHERE operation_id=$1 AND actor_ref=$2
  AND (result?'resourceId' OR action IN ('createWorkItem','transitionWorkItem','actOnWorkItem','saveWorkflowDraft','validateWorkflowDraft','publishWorkflowVersion','previewWorkflowTransfer','transferTicketWorkflow'))`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
 	switch action {
+	case "voteDecision":
+		t, _, _, view := q.loadDecision(target)
+		require(slices.Contains(view["approval"].(object)["eligibleIds"].([]string), q.user), 404)
+		q.output["ticketId"] = t.id
+		q.etag = ""
+		return
 	case "saveWorkflowDraft", "validateWorkflowDraft", "publishWorkflowVersion":
 		require(q.kind == "session" && q.admin(), 404)
 		return

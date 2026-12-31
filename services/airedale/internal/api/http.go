@@ -309,7 +309,7 @@ func (q *request) parse(w http.ResponseWriter) {
 			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "searchKnowledge" || q.op == "readAudit", 400)
 		case "cursor":
 			require(strings.HasPrefix(q.op, "list") || q.op == "inspectTickets" || q.op == "readChanges" || q.op == "searchKnowledge" || q.op == "readAudit", 400)
-		case "kind":
+		case "kind", "sort", "decisionKind":
 			require(q.op == "listDecisions", 400)
 		case "role", "phase":
 			require(q.op == "readAgentRules", 400)
@@ -387,7 +387,7 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		require(d.Decode(&raw) == nil, 400)
 		integer := depth == 0 && slices.Contains([]string{"days", "intervalSeconds", "size", "instructionRevision", "concurrency", "leaseToken", "exitCode",
 			"version", "policyVersion", "maxTokens", "maxCost", "maxRounds", "questionsPerRound", "autoScore", "maxRisk", "maxAttempts", "minutes", "maxParallel", "tokenBudget", "costLimit", "tokenLimit", "priority"}, k) ||
-			depth == 2 && k == "sequence" ||
+			(depth == 2 || depth == 3) && k == "sequence" || depth == 1 && k == "revision" || depth == 2 && (k == "controlVersion" || k == "round") ||
 			(depth == 2 || depth == 3) && k == "revision" ||
 			depth == 1 && (k == "controlVersion" || k == "round" || k == "riskFloor" || k == "priority" || k == "tokenLimit" || k == "costLimit")
 		rpcInteger := rpc && (depth == 0 && k == "id" ||
@@ -430,7 +430,7 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		case '{':
 			m[k] = readObject(json.NewDecoder(bytes.NewReader(raw)), depth+1, rpc)
 		case '[':
-			if depth == 0 && (k == "rules" || k == "routes" || k == "candidates" || k == "bases") || depth == 1 && (k == "routes" || k == "results" || k == "publicResults") {
+			if depth == 0 && (k == "rules" || k == "routes" || k == "candidates" || k == "bases") || depth == 1 && (k == "routes" || k == "results" || k == "repositoryBases" || k == "publicResults") {
 				arr := json.NewDecoder(bytes.NewReader(raw))
 				_, err := arr.Token()
 				check(err)

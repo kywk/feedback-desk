@@ -122,7 +122,7 @@ func (q *request) joinItems(t itemTicket, item string, join flow.Node, x flow.Fa
 					continue
 				}
 				valid = true
-				approved := approvedResult(projected, r)
+				approved := q.released(t, r)
 				for _, o := range stage.Outputs {
 					if o.Present(r["result"].(object), approved) {
 						x.Artifacts[o.Key] = true
@@ -150,6 +150,8 @@ func (q *request) joinItems(t itemTicket, item string, join flow.Node, x flow.Fa
 			peer["_optional"] = true
 			if join.Remaining == "stop" {
 				peer["_stopAfterJoin"] = true
+				q.retireDecision(member)
+				q.exec("UPDATE work_items SET control_version=control_version+1 WHERE id=$1", member)
 				busy := q.controlItemTasks(member, false)
 				q.exec(`UPDATE work_items SET control_version=control_version+1,write_blocked=true,
  state=CASE WHEN $2 THEN 'stopping' ELSE 'failed' END,

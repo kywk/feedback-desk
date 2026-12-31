@@ -11,11 +11,37 @@ import (
 func validateItemAction(m object) string {
 	validateTicketVersion(m)
 	validateExpected(m)
-	require(len(m) == 4, 400)
+	size := 4
+	if ref, ok := m["decision"].(object); ok {
+		validateRef(ref)
+		size++
+	}
+	if m["evidenceIds"] != nil {
+		require(m["action"] == "supplement" || m["action"] == "request_evidence", 400)
+		sdlcIDs(m, "evidenceIds")
+		size++
+	}
+	require(len(m) == size, 400)
 	action := sdlcString(m, "action")
 	text := func(o object, k string) { require(utf8.RuneCountInString(sdlcString(o, k)) <= 4000, 400) }
 	switch action {
+	case "assign", "choose", "supplement", "request_evidence", "return_ai":
+		require(m["decision"] != nil || action == "return_ai", 400)
+		switch action {
+		case "assign":
+			target, _ := m["assignee"].(object)
+			validateTarget(target)
+		case "choose":
+			text(m, "option")
+		default:
+			text(m, "reason")
+		}
+	case "help":
+		require(m["decision"] == nil, 400)
+		h, _ := m["help"].(object)
+		validateHelp(h)
 	case "submit":
+		require(m["decision"] == nil, 400)
 		r, _ := m["result"].(object)
 		text(r, "summary")
 		for k := range r {
@@ -41,7 +67,7 @@ func validateItemAction(m object) string {
 
 func (q *request) itemExecution(item string) (busy, stopping, unknown bool) {
 	check(q.row(`SELECT count(*)>0, count(*) FILTER(WHERE a.phase='stopping')>0,
- count(*) FILTER(WHERE a.phase IN ('sent_unknown','committed_unacked'))>0
+ count(*) FILTER(WHERE a.phase IN ('sent_unknown','committed_unacked') OR a.phase IN ('claimed','running') AND a.lease_until<=clock_timestamp())>0
  FROM tasks k LEFT JOIN task_attempts a ON a.task_id=k.id
  WHERE k.work_item_id=$1 AND ((a.id IS NULL AND NOT k.write_blocked) OR a.phase NOT IN ('completed','not_sent','released'))`, item).Scan(&busy, &stopping, &unknown))
 	return
@@ -199,6 +225,13 @@ func (q *request) submitResult(detail, current, ticket, event object) {
 
 func (q *request) controlItemTasks(item string, reconcile bool) bool {
 	if reconcile {
+		var expired bool
+		check(q.row(`SELECT EXISTS(SELECT FROM task_attempts a JOIN tasks k ON k.id=a.task_id WHERE k.work_item_id=$1 AND a.phase IN ('running','claimed') AND a.lease_until<=clock_timestamp())`, item).Scan(&expired))
+		if expired {
+			q.exec("UPDATE work_items SET control_version=control_version+1,write_blocked=true WHERE id=$1", item)
+			q.controlItemTasks(item, false)
+			q.fenceDependants(item)
+		}
 		for _, attempt := range collect[string](q, `SELECT a.id FROM task_attempts a JOIN tasks k ON k.id=a.task_id WHERE k.work_item_id=$1 AND a.phase IN ('stopping','committed_unacked','sent_unknown') ORDER BY k.id`, item) {
 			check(automation.Reconcile(q.ctx, q.tx, q.org, q.ws, attempt))
 		}
@@ -221,26 +254,17 @@ func (q *request) controlItemTasks(item string, reconcile bool) bool {
 // Only follow blocked dependency edges. A satisfied alternative in an
 // any-join isolates that branch from the intervention.
 func (q *request) fenceDependants(item string) {
-	ids := collect[string](q, `WITH RECURSIVE affected(id) AS (
- SELECT $1::uuid
- UNION
- SELECT i.id FROM affected a JOIN item_dependencies d ON d.depends_on_id=a.id
- JOIN work_items i ON i.id=d.work_item_id
- WHERE i.state<>'completed' AND (i.dependency_mode='all' OR NOT EXISTS (
- SELECT FROM item_dependencies other JOIN work_items p ON p.id=other.depends_on_id
- WHERE other.work_item_id=i.id AND p.state='completed' AND NOT p.write_blocked)))
- SELECT id FROM affected WHERE id<>$1 ORDER BY id`, item)
+	ids := collect[string](q, blockedItems, item)
 	for _, dep := range ids {
 		var state string
 		check(q.row("SELECT state FROM work_items WHERE id=$1 FOR UPDATE", dep).Scan(&state))
+		q.retireDecision(dep)
+		q.exec("UPDATE work_items SET control_version=control_version+1 WHERE id=$1", dep)
 		if q.controlItemTasks(dep, false) {
 			q.exec(`UPDATE work_items SET state='stopping',waiting_reason='等待停止與釋放證據',
  write_blocked=true,control_version=control_version+1 WHERE id=$1`, dep)
-		} else if state == "paused" || state == "failed" || state == "stopping" || state == "reconciliation_required" {
-			q.exec("UPDATE work_items SET control_version=control_version+1 WHERE id=$1", dep)
-		} else {
-			q.exec(`UPDATE work_items SET state='waiting_dependency',waiting_reason='等待前置項目完成',
- control_version=control_version+1 WHERE id=$1`, dep)
+		} else if state != "paused" && state != "failed" && state != "stopping" && state != "reconciliation_required" {
+			q.exec(`UPDATE work_items SET state='waiting_dependency',waiting_reason='等待前置項目完成' WHERE id=$1`, dep)
 		}
 	}
 }
@@ -251,13 +275,18 @@ func actOnWorkItem(q *request) {
 	v := q.itemView(t, item)
 	action := validateItemAction(q.input)
 	require(q.match != "", 428)
-	require(v["assignee"] == nil || v["assignee"] == q.user, 403)
+	if v["assignee"] != nil && v["assignee"] != q.user {
+		require(q.input["decision"] != nil && (action == "answer" || action == "choose" || action == "supplement" || action == "request_evidence") && (slices.Contains(v["allowedActions"].([]string), action) || slices.Contains(v["decisionActions"].([]string), action)), 403)
+	}
 	if action == "submit" {
 		ids, _ := q.input["result"].(object)["evidenceIds"].([]string)
-		if len(ids) > 0 {
-			visible := collect[string](q, "SELECT a.id "+itemEvidenceSQL+" AND a.report_id=$1 AND a.id=ANY($2::uuid[]) ORDER BY a.id FOR SHARE OF a,o", t.id, ids)
-			require(len(visible) == len(ids), 404)
-		}
+		q.evidence(t, ids)
+	}
+	if action == "help" {
+		q.evidence(t, q.input["help"].(object)["evidenceIds"].([]string))
+	}
+	if ids, ok := q.input["evidenceIds"].([]string); ok {
+		q.evidence(t, ids)
 	}
 	if q.replayItem(t, item) {
 		return
@@ -265,8 +294,24 @@ func actOnWorkItem(q *request) {
 	q.precondition()
 	current := v["current"].(object)
 	require(hash(q.input["ticket"], q.input["expected"]) == hash(t.version, current), 412)
-	require(slices.Contains(v["allowedActions"].([]string), action), 409)
+	d := q.activeDecision(item)
+	if q.input["decision"] != nil || d != nil && (d["taken"] != true || action == "reconcile" || action == "return_ai") {
+		require(d != nil && hash(q.input["decision"]) == hash(decisionRef(d)), 412)
+	}
+	require(slices.Contains(v["allowedActions"].([]string), action) || slices.Contains(v["decisionActions"].([]string), action), 409)
 	event := object{"action": action}
+	if q.decisionAction(t, item, action, v, d, event) {
+		q.finishItem(t, item, "work_item.acted", event)
+		return
+	}
+	source := current["visit"].(object)["nodeId"].(string)
+	stage := t.flow.Node(source)
+	var opening, kind string
+	var question, result object
+	keepTakeover := d != nil && d["taken"] == true && (action == "answer" || action == "submit" && !requiresApproval(stage) || action == "pause" || action == "resume")
+	if action != "reconcile" && !keepTakeover {
+		q.retireDecision(item)
+	}
 	detail := q.itemHistory(item)
 	state, reason, blocked := "human_running", "", false
 	if action == "submit" {
@@ -283,6 +328,16 @@ func actOnWorkItem(q *request) {
 		}
 		q.invalidateReferences(t, item, replaced)
 		q.submitResult(detail, current, t.version, event)
+		if stage.Human() && *stage.Processor.ApprovalRequired {
+			state, reason = "waiting_approval", "等待人工核准"
+			opening, kind = source, "approval"
+			results := asList(detail["results"])
+			result = results[len(results)-1].(object)
+			question = itemQuestion(v, reason)
+			if ids := q.input["result"].(object)["evidenceIds"]; ids != nil {
+				question["evidenceIds"] = ids
+			}
+		}
 		if len(refs) > 0 {
 			results := detail["results"].([]any)
 			results[len(results)-1].(object)["upstreamResults"] = refs
@@ -296,6 +351,9 @@ func actOnWorkItem(q *request) {
 	}
 	switch action {
 	case "pause", "terminate", "takeover", "reconcile":
+		if action != "reconcile" {
+			q.exec("UPDATE work_items SET control_version=control_version+1 WHERE id=$1", item)
+		}
 		busy := q.controlItemTasks(item, action == "reconcile")
 		if action != "reconcile" {
 			q.fenceDependants(item)
@@ -308,9 +366,35 @@ func actOnWorkItem(q *request) {
 				intent, _ = decisions[len(decisions)-1].(object)["action"].(string)
 			}
 		}
+		if action == "reconcile" && d != nil {
+			if busy {
+				q.changeDecision(d, "checking", action, q.input["reason"], nil)
+				q.finishItem(t, item, "work_item.acted", event)
+				return
+			}
+			require(t.writable && hash(d["binding"].(object)["ticket"], d["binding"].(object)["current"]) == hash(t.version, current), 412)
+			q.changeDecision(d, "pending", action, q.input["reason"], nil)
+			intent = "help"
+			if d["taken"] == true {
+				intent = "takeover"
+			}
+			opening, kind, question = d["sourceNodeId"].(string), "assistance", d["help"].(object)
+		}
+		if intent == "takeover" && v["processor"] == "ai" {
+			opening, kind = source, "takeover"
+			if question == nil {
+				question = itemQuestion(v, q.input["reason"].(string))
+			}
+		}
 		switch {
 		case busy:
 			state, reason, blocked = "stopping", "等待停止與釋放證據", true
+		case intent == "help" && t.writable:
+			n := q.questionStage(t, item, v, detail, opening)
+			if n.NodeID != source {
+				q.moveStage(t, item, n)
+			}
+			state, reason = "needs_help", question["question"].(string)
 		case intent == "terminate" || detail["_stopAfterJoin"] == true:
 			state, reason, blocked = "failed", "已終止", true
 		case intent == "takeover" && t.writable && v["processor"] == "ai":
@@ -335,5 +419,29 @@ func actOnWorkItem(q *request) {
 	q.saveDetail(item, detail)
 	q.exec(`UPDATE work_items SET control_version=control_version+1,state=$2,waiting_reason=nullif($3,''),write_blocked=$4,
  assignee_id=CASE WHEN $5 THEN $6::uuid ELSE assignee_id END WHERE id=$1`, item, state, reason, blocked, action == "takeover", q.member)
+	if keepTakeover {
+		if action == "answer" || action == "resume" {
+			why := q.input["reason"]
+			if action == "answer" {
+				why = q.input["answer"]
+			}
+			q.changeDecision(d, "pending", action, why, nil)
+		} else {
+			q.exec("UPDATE decisions SET revision=revision+1 WHERE id=$1", d["id"])
+		}
+	}
+	if action == "reconcile" && d != nil || keepTakeover {
+		fresh := q.one(`SELECT jsonb_build_object('workItemId',i.id,'inputRevision',i.input_revision,'controlVersion',i.control_version,
+ 'visit',jsonb_build_object('visitId',v.id,'nodeId',v.node_id,'sequence',v.sequence,'enteredAt',v.entered_at))
+ FROM work_items i JOIN stage_visits v ON v.id=i.current_visit_id WHERE i.id=$1`, item)
+		q.exec("UPDATE decisions SET confirmed_current=$2 WHERE id=$1", d["id"], fresh)
+		event["decision"] = decisionRef(q.activeDecision(item))
+	} else if opening != "" {
+		if result != nil {
+			results := asList(q.itemHistory(item)["results"])
+			result = results[len(results)-1].(object)
+		}
+		event["decision"] = q.openDecision(t, item, opening, kind, question, result, state == "stopping")
+	}
 	q.finishItem(t, item, "work_item.acted", event)
 }

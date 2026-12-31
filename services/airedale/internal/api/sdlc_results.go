@@ -7,19 +7,6 @@ import (
 	"airedale/internal/flow"
 )
 
-func approvedResult(detail, r object) bool {
-	if r["valid"] != true {
-		return false
-	}
-	for _, raw := range slices.Backward(detail["decisions"].([]any)) {
-		d := raw.(object)
-		if d["visitId"] == r["current"].(object)["visit"].(object)["visitId"] && hash(d["version"]) == hash(r["version"]) && (d["action"] == "approve" || d["action"] == "reject") {
-			return d["action"] == "approve"
-		}
-	}
-	return false
-}
-
 // Only the current visit can satisfy completion. Older visits, declared
 // dependencies and fork ancestors may supply versioned inputs.
 func (q *request) itemFacts(t itemTicket, v, detail object) (flow.Facts, []object, bool) {
@@ -43,7 +30,10 @@ func (q *request) itemFacts(t itemTicket, v, detail object) (flow.Facts, []objec
 			}
 			origin := r["current"].(object)["visit"].(object)
 			here := same && origin["visitId"] == visit["visitId"]
-			approved := approvedResult(history, r)
+			approved := q.released(t, r)
+			if !here && requiresApproval(t.flow.Node(origin["nodeId"].(string))) && !approved {
+				continue
+			}
 			result := r["result"].(object)
 			if here {
 				x.Submitted = true
@@ -139,6 +129,8 @@ func (q *request) invalidateReferences(t itemTicket, item string, seeds []object
 			}
 		}
 		q.saveDetail(key, history)
+		q.retireDecision(key)
+		q.exec("UPDATE work_items SET control_version=control_version+1 WHERE id=$1", key)
 		if q.controlItemTasks(key, false) {
 			q.exec("UPDATE work_items SET state='stopping',waiting_reason='等待停止與釋放證據',write_blocked=true,control_version=control_version+1 WHERE id=$1", key)
 		} else {

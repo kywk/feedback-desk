@@ -1,6 +1,8 @@
 package api
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"airedale/internal/intake"
@@ -9,6 +11,8 @@ import (
 )
 
 func registerQueue(add routes) {
+	add("GET /api/v1/workspaces/{workspaceId}/decisions/{id}", "readDecision", readDecision)
+	add("POST /api/v1/workspaces/{workspaceId}/decisions/{id}/votes", "voteDecision", voteDecision)
 	add("GET /api/v1/workspaces/{workspaceId}/decisions", "listDecisions", listDecisions)
 	add("GET /api/v1/workspaces/{workspaceId}/workbench", "readWorkbench", readWorkbench)
 }
@@ -20,23 +24,108 @@ func listDecisions(q *request) {
 	if kind != "" {
 		choices([]string{kind}, "todo handover review")
 	}
-	bind := func(pos string) string { return hash(q.controlBinding(pos), kind) }
-	var after string
+	filter, order := q.query.Get("decisionKind"), q.query.Get("sort")
+	if filter != "" {
+		choices([]string{filter}, "clarification decision approval review assistance takeover acceptance memory exception")
+	}
+	if order != "" {
+		choices([]string{order}, "workspace urgency waiting blocked")
+	}
+	bind := func(pos string) string { return hash(q.controlBinding(pos), kind, filter, order) }
+	var after, decisionAfter string
 	if cursor := q.query.Get("cursor"); cursor != "" {
 		pos, proof, ok := strings.Cut(cursor, ".")
-		require(ok && uuid7.MatchString(pos) && proof == bind(pos), 400)
-		after = pos
+		require(ok && proof == bind(pos), 400)
+		if strings.HasPrefix(pos, "d-") {
+			decisionAfter = pos[2:]
+			require(uuid7.MatchString(decisionAfter), 400)
+		} else {
+			after = pos
+			require(uuid7.MatchString(after), 400)
+		}
 	}
-	items := collect[object](q, decisionRows, q.member, q.editor(), kind, after, q.limit+1)
-	if q.editor() && (kind == "" || kind == "handover") {
-		items = q.externalDecisions(items, after)
+	items := []object{}
+	if after == "" && q.kind == "session" {
+		for _, key := range collect[string](q, "SELECT id FROM decisions WHERE state IN ('pending','checking') AND ($1='' OR snapshot#>>'{policy,kind}'=$1) ORDER BY id", filter) {
+			if row := q.queueDecision(key, kind); row != nil {
+				items = append(items, row)
+			}
+		}
+		slices.SortStableFunc(items, func(a, b object) int {
+			x, y := a["decision"].(object), b["decision"].(object)
+			switch order {
+			case "blocked":
+				return cmp.Compare(len(y["blockedItemIds"].([]string)), len(x["blockedItemIds"].([]string)))
+			case "waiting":
+				return strings.Compare(x["openedAt"].(string), y["openedAt"].(string))
+			case "urgency":
+				rank := map[any]int{"low": 0, "normal": 1, "high": 2, "critical": 3}
+				return cmp.Compare(rank[y["urgency"]], rank[x["urgency"]])
+			}
+			return 0
+		})
+		if decisionAfter != "" {
+			index := slices.IndexFunc(items, func(row object) bool { return row["decision"].(object)["ref"].(object)["decisionId"] == decisionAfter })
+			require(index >= 0, 400)
+			items = items[index+1:]
+		}
+	}
+	if filter == "" && len(items) <= q.limit {
+		legacy := collect[object](q, decisionRows, q.member, q.editor(), kind, after, q.limit+1)
+		if q.editor() && (kind == "" || kind == "handover") {
+			legacy = q.externalDecisions(legacy, after)
+		}
+		items = append(items, legacy...)
 	}
 	q.page(items, "ticketId")
 	if pos, ok := q.output["nextCursor"].(string); ok {
+		if summary, ok := items[q.limit-1]["decision"].(object); ok {
+			pos = "d-" + summary["ref"].(object)["decisionId"].(string)
+		}
 		q.output["nextCursor"] = pos + "." + bind(pos)
 	} else {
 		delete(q.output, "nextCursor")
 	}
+}
+
+func (q *request) queueDecision(key, filter string) object {
+	defer func() {
+		if v := recover(); v != nil {
+			if f, ok := v.(failure); !ok || statusOf(f.err) != 404 {
+				panic(v)
+			}
+		}
+	}()
+	t, v, d, view := q.loadDecision(key)
+	q.etag = ""
+	summary := view["summary"].(object)
+	if summary["state"] == "invalidated" {
+		return nil
+	}
+	kind := "handover"
+	if view["approval"] != nil {
+		kind = "review"
+	}
+	if filter == "todo" {
+		item := v["current"].(object)["workItemId"].(string)
+		mine := slices.Contains(q.decisionCandidates(item, view["assignee"].(object), false), q.user)
+		if a, ok := view["approval"].(object); ok {
+			mine = mine || slices.Contains(a["eligibleIds"].([]string), q.user)
+		}
+		for i, raw := range asList(d["policy"].(object)["escalations"]) {
+			e := raw.(object)
+			if view["escalationLevel"].(float64) > float64(i) && slices.Contains(q.decisionCandidates(item, e["target"].(object), true), q.user) {
+				mine = true
+			}
+		}
+		if !mine {
+			return nil
+		}
+	} else if filter != "" && filter != kind {
+		return nil
+	}
+	h := view["help"].(object)
+	return object{"ticketId": t.id, "kind": kind, "decision": summary, "background": h["background"], "suggestion": h["suggestion"], "reason": h["question"], "risk": summary["urgency"], "impact": h["impact"]}
 }
 
 const pendingDraftSQL = `SELECT m.id,m.body FROM message_drafts m JOIN tasks k ON k.id=m.id AND k.ticket_id=m.report_id

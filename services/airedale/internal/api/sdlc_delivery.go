@@ -82,9 +82,9 @@ func (q *request) deliveryState(tid string) deliveryState {
 	s.cards = collect[object](q, `SELECT jsonb_build_object('id',i.id,'stamp',i.row_version,'state',i.state,
  'optional',i.manual_detail->'_optional','processor',i.processor,
  'blocked',i.write_blocked,'version',r.value->'version','node',v.node_id,
- 'approved',(SELECT d->>'action'='approve' FROM jsonb_array_elements(i.manual_detail->'decisions') WITH ORDINALITY a(d,n)
- WHERE d->>'visitId'=v.id::text AND d->'version'=r.value->'version' AND d->>'action' IN ('approve','reject')
- ORDER BY n DESC LIMIT 1))
+ 'record',r.value,'ticket',jsonb_build_object('ticketId',t.id,'workflowVersionId',t.workflow_version_id,
+ 'sourceRevision',CASE WHEN t.progress='waiting_confirmation' AND t.manual_delivery->'stamp'->i.id::text=to_jsonb(i.row_version)
+ THEN t.manual_delivery->>'approvalSource' ELSE t.source_revision END,'inputRevision',t.input_revision,'controlVersion',t.control_version,'round',t.round))
  FROM work_items i JOIN tickets t ON t.id=i.ticket_id
  LEFT JOIN LATERAL (SELECT value FROM jsonb_array_elements(i.manual_detail->'results') WITH ORDINALITY a(value,n)
  WHERE value->'valid'='true' AND value#>>'{current,workItemId}'=i.id::text
@@ -100,6 +100,11 @@ func (q *request) deliveryState(tid string) deliveryState {
  LEFT JOIN stage_visits v ON v.work_item_id=i.id AND v.id::text=r.value#>>'{current,visit,visitId}'
  WHERE i.ticket_id=$1 ORDER BY i.id`, tid)
 	for _, c := range s.cards {
+		if r, ok := c["record"].(object); ok {
+			c["approved"] = q.released(itemTicket{id: tid, flow: s.flow, version: c["ticket"].(object)}, r)
+		}
+		delete(c, "record")
+		delete(c, "ticket")
 		if node, ok := c["node"].(string); ok && !q.eligibleStage(s.flow.Node(node)) {
 			s.blocked = true
 		}
@@ -123,7 +128,7 @@ func (s deliveryState) ready() bool {
 		required = true
 		node, _ := c["node"].(string)
 		n := s.flow.Node(node)
-		if c["state"] != "completed" || c["blocked"] != false || c["version"] == nil || !n.Human() || *n.Processor.ApprovalRequired && c["approved"] != true {
+		if c["state"] != "completed" || c["blocked"] != false || c["version"] == nil || !n.Human() || requiresApproval(n) && c["approved"] != true {
 			return false
 		}
 	}
@@ -166,6 +171,9 @@ func (q *request) requestDelivery(tid string, m object) {
 	}
 	saved := maps.Clone(d)
 	saved["stamp"], saved["round"], saved["input"], saved["control"] = s.stamp(), m["round"], m["inputRevision"], m["controlVersion"]
+	// The invitation itself advances the native report revision. Keep
+	// its exact pre-invitation source for rechecking the frozen ballots.
+	saved["approvalSource"] = m["sourceRevision"]
 	saved["receiptId"] = q.receipt
 	saved["carry"] = s.saved["carry"]
 	public := []object{}

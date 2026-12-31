@@ -19,6 +19,7 @@ type Node struct {
 		Type, Role, ManualNodeID, ExceptionNodeID string
 		Roles, SkillVersionIDs                    []string
 		ApprovalRequired                          *bool
+		DecisionPolicy                            map[string]any
 	}
 	Inputs, RuleVersionIDs []string
 	Outputs                []Output

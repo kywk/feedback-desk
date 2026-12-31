@@ -239,7 +239,7 @@ func (f *sdlcFixture) checkResultImpact() {
 			f.t.Fatal("stale dependent")
 		}
 		detail := v["detail"].(object)
-		if len(asList(detail["decisions"])) != 1 || approvedResult(detail, asList(detail["results"])[0].(object)) {
+		if len(asList(detail["decisions"])) != 1 || asList(detail["results"])[0].(object)["valid"] != false {
 			f.t.Fatal("invalidated approval remained effective")
 		}
 	}

@@ -161,8 +161,10 @@ func (q *request) projectItem(t itemTicket, item string, full bool) object {
 		}
 		detail["requirements"] = view["title"]
 		detail["acceptanceCriteria"] = "核對本輪成果與驗證紀錄，交由原單驗收"
+		detail["stops"] = q.stopChecks(item)
 		view["detail"] = detail
 	}
+	q.decisionActions(t, item, view, full)
 	return view
 }
 
@@ -270,6 +272,12 @@ func transitionWorkItem(q *request) {
 		}
 		recordDecision(detail, current, event, q.input["reason"].(string))
 		q.saveDetail(item, detail)
+	}
+	if d := q.activeDecision(item); d != nil {
+		require(d["taken"] == true, 409)
+		target := q.destination(t, t.flow.Resolve(key, x))
+		require(target.Kind == "end" || target.Human(), 409)
+		q.exec("UPDATE decisions SET state='resolved',revision=revision+1 WHERE id=$1", d["id"])
 	}
 	q.advance(t, item, t.flow.Resolve(key, x), x)
 	q.finishItem(t, item, "work_item.transitioned", nil)

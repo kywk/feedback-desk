@@ -3142,6 +3142,10 @@ CREATE TABLE dispatch_sources (
     definition jsonb NOT NULL,
     instance jsonb NOT NULL,
     permissions jsonb NOT NULL DEFAULT '{}',
+    -- Supplied by the trusted instance observer. Reading a board never refreshes a sample.
+    health_observed_at timestamptz,
+    health_expires_at timestamptz,
+    CHECK (health_expires_at IS NULL OR (health_observed_at IS NOT NULL AND health_expires_at > health_observed_at)),
     CHECK ((adapter->>'channel' IN ('corgi','a2a_1.0') AND adapter->>'handshake'='push'
         OR adapter->>'channel' IN ('mcp','bridge') AND adapter->>'handshake'='pull') IS TRUE),
     CHECK ((instance->>'capacity')::bigint>0 AND instance?'capacity'),

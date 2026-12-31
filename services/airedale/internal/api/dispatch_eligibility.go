@@ -50,7 +50,7 @@ func (c *dispatchCatalog) candidates(stage, usage object) []object {
 	return out
 }
 
-func (c *dispatchCatalog) evaluate(stage, src, u object) object {
+func (c *dispatchCatalog) bindingReasons(stage, src object) ([]string, []string) {
 	d, i, g := dispatchMap(src, "definition"), dispatchMap(src, "instance"), dispatchMap(src, "permissions")
 	reasons, missing := []string{}, []string{}
 	block := func(s string) {
@@ -108,6 +108,17 @@ func (c *dispatchCatalog) evaluate(stage, src, u object) object {
 			block("role")
 		}
 		needs(draft)
+	}
+	return reasons, missing
+}
+
+func (c *dispatchCatalog) evaluate(stage, src, u object) object {
+	i, g := dispatchMap(src, "instance"), dispatchMap(src, "permissions")
+	reasons, missing := c.bindingReasons(stage, src)
+	block := func(s string) {
+		if !slices.Contains(reasons, s) {
+			reasons = append(reasons, s)
+		}
 	}
 	if u["depthBlocked"] == true {
 		block("depth")

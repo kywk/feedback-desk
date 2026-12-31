@@ -28,7 +28,7 @@ func (f *sdlcFixture) duties(auth, query string) []object {
 
 func TestBoardResponsibilityPostgres(t *testing.T) {
 	f := newSDLCFixture(t)
-	for _, bad := range []string{"", "health", "responsibility,", "responsibility,responsibility", "responsibility&include=responsibility"} {
+	for _, bad := range []string{"", "health,health", "alerts", "responsibility,", "responsibility,responsibility", "responsibility&include=responsibility"} {
 		f.call(400, f.dev, f.path+"/board?include="+bad, "", "", nil)
 	}
 	f.board(f.dev, "?filter=mine", 1)

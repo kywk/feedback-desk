@@ -73,14 +73,22 @@ func (q *request) dispatchCatalogView() *dispatchCatalog {
  (SELECT count(*) n,coalesce(sum(tokens),0) tokens,coalesce(sum(cost),0) cost FROM dispatch_runs WHERE released_at IS NULL) u
  LEFT JOIN dispatch_budget b ON true`)
 	claim := deliveryOperation(q.op) || q.op == "readAgentClaim" || q.op == "claimWorkItem" || q.op == "confirmAgentAcceptance" || runOperation(q.op) || q.op == "readOperation"
+	c.loadBindings(q, claim)
+	return c
+}
+
+func (c *dispatchCatalog) loadBindings(q *request, claim bool) {
 	for _, s := range collect[object](q, `SELECT jsonb_build_object('id',s.id,'revision',s.revision,'enabled',s.enabled,
  'key',jsonb_build_object('connectionId',s.id,'bindingVersion',s.binding_version),'adapter',adapter,
  'definition',definition,'instance',instance,'permissions',permissions,
  'ownerActive',EXISTS(SELECT FROM workspace_members w JOIN organization_members o ON o.id=w.member_id
  JOIN users u ON u.id=o.user_id JOIN member_roles r ON r.member_id=w.id
  WHERE u.id::text=s.definition->>'ownerId' AND u.disabled_at IS NULL AND o.state='active' AND w.state='active' AND r.role='developer'),
- 'reserved',(SELECT count(*) FROM dispatch_runs WHERE released_at IS NULL AND instance_id::text=instance->>'instanceId'))
- FROM dispatch_sources s ORDER BY s.id FOR SHARE OF s`) {
+ 'reserved',coalesce(held.n,0))
+ FROM dispatch_sources s LEFT JOIN (
+ SELECT instance_id::text AS instance_id,count(*) n FROM dispatch_runs WHERE released_at IS NULL GROUP BY instance_id
+ ) held ON held.instance_id=s.instance->>'instanceId'
+ ORDER BY s.id FOR SHARE OF s`) {
 		d := dispatchMap(s, "definition")
 		if d["scope"] == "personal" && d["ownerId"] != q.user && (!q.admin() || claim) {
 			continue
@@ -119,7 +127,6 @@ func (q *request) dispatchCatalogView() *dispatchCatalog {
  FROM dispatch_skills s ORDER BY s.id FOR SHARE OF s`, !claim) {
 		c.skills[v["skillVersionId"].(string)] = v
 	}
-	return c
 }
 
 func (c *dispatchCatalog) stages() object {

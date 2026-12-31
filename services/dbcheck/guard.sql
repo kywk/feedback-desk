@@ -123,6 +123,10 @@ SELECT current_database()=$2::text AND current_user=session_user
              WHERE polrelid=business.oid AND pg_get_expr(polwithcheck,polrelid)='false'))
      AND (SELECT count(*)=2 FROM pg_policy WHERE polrelid=to_regclass('public.workflow_resource_versions')
          AND polname IN ('activate_rule','revoke_rule') AND polwithcheck IS NOT NULL)
+     AND (SELECT count(*)=2 FROM pg_attribute
+          WHERE attrelid=to_regclass('public.dispatch_sources') AND NOT attisdropped
+          AND attname IN ('health_observed_at','health_expires_at') AND atttypid='timestamptz'::regtype
+          AND NOT attnotnull AND NOT atthasdef)
      AND (SELECT count(*)=9 FROM business b WHERE relname IN
          ('dispatch_evidence','dispatch_sources','dispatch_settings','dispatch_previews','dispatch_reviews','dispatch_skills',
           'dispatch_runs','dispatch_budget','workflow_resource_versions')

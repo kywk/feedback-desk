@@ -156,7 +156,7 @@ func (q *request) pageKey(scope string, last object) object {
 	check(err)
 	box, err := cipher.NewGCMWithRandomNonce(block)
 	check(err)
-	aad := []byte(hash(scope, q.query.Get("kind"), q.limit))
+	aad := []byte(hash(scope, q.query.Get("kind"), q.query.Get("include"), q.limit))
 	enc := base64.RawURLEncoding.Strict()
 	if last != nil {
 		data, err := json.Marshal(object{"priority": last["priority"], "workspaceId": last["workspaceId"],
@@ -181,6 +181,8 @@ func (q *request) overview(asOf time.Time, grants []hubGrant, ids []string, scop
 	kind := q.query.Get("kind")
 	spaces, top := []object{}, []object{}
 	total, filtered := 0, 0
+	var alerts []object
+	incomplete := false
 	for _, g := range grants {
 		row := object{"workspaceId": g.Workspace, "favorite": slices.Contains(ids, g.Workspace)}
 		spaces = append(spaces, row)
@@ -191,6 +193,13 @@ func (q *request) overview(asOf time.Time, grants []hubGrant, ids []string, scop
 		}
 		zone.scope(zone.user)
 		b := zone.overviewBoard()
+		if b.health != nil {
+			if alerts == nil {
+				alerts = []object{}
+			}
+			alerts = append(alerts, b.health.alerts...)
+			incomplete = incomplete || b.health.incomplete
+		}
 		count := 0
 		for _, column := range b.columns {
 			kept := 0
@@ -222,10 +231,16 @@ func (q *request) overview(asOf time.Time, grants []hubGrant, ids []string, scop
 		items = append(items, overviewItem(card))
 	}
 	q.output = object{"organizationId": q.org, "asOf": asOf, "workspaces": spaces, "total": total, "filteredTotal": filtered, "items": items}
+	if alerts != nil {
+		if incomplete {
+			alerts = nil
+		}
+		q.output["alerts"] = alerts
+	}
 	if len(top) > q.limit {
 		q.pageKey(scope, top[q.limit-1])
 	}
-	q.tag(scope, q.output)
+	q.tag(scope, q.query, q.output)
 }
 
 func (q *request) overviewBoard() boardColumns {

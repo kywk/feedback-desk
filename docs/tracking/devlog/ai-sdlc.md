@@ -58,3 +58,10 @@
 
 - S3-01 從 `248c515` 開始。`5fea6cd` 更新六項流程契約、圖形、驗證診斷、比較與移轉。合成範例及本機 `make generate test-contracts check-generated` 通過，六項仍待掛載。
 - S3-02 同基準分派 `sdlc/s3-versions`（編輯、發布及移轉）、`sdlc/s3-engine`（分合及成果失效）、`sdlc/s3-db`（V1 與規範及技能版本資格），S3-03 由 `sdlc/s3-web` 負責編輯器。主代理同步掛載及產生碼。D03、D04 分合待驗，正式自主執行關閉。
+
+### S3-02、S3-03 與 S3-QA 本機通過
+
+- `9493848` 主庫 V1 與守衛只允許同區鎖讀資格，須空庫安裝或同版復工。S5、S7 待接版本寫入。`2487108` 六路由與八範本，移轉預覽採 15 分鐘。`bb7a4d2` 分合引擎與成果依賴，替換舊線性案例。`3699b4d` 六分頁與圖形及 YAML 往返。合併 `5598538`。
+- `1c4a379` 本機 make generate test-contracts check-generated 通過，181 項 HTTP 均已掛載。Web 正式建置與 workflow.test.mjs 9 項通過。合成 API 搭配 Chromium、WebKit 三寬度，workflow.test.cjs、shell.test.cjs 各 18 組通過。
+- 整合編譯發現移轉呼叫已移除的失效函式。`980019b042bf07185e2e6bca2fd06739e68453f7` 改用共用邏輯。make test-airedale、test-dbcheck、check-boundaries 通過。獨立 QA 以 sh internal/api/test.sh 在隔離 PostgreSQL 驗 TestSDLCWorkflowPostgres、TestSDLCJoinPostgres、TestSDLCManualPostgres。撤銷技能後發布 409、舊寫入 412。三卡並行同輪只匯合一次，模擬 DBA 阻擋及局部失效通過。
+- 工作樹、子終端及測試容器已回收。去敏摘要見 ~/workspace/tests/airedale/s3-qa-*。S4 接續實作求助與票決。未外送、未驗實站。

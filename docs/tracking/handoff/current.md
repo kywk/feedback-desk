@@ -1,10 +1,10 @@
 # Airedale 開發交接
 
-## AI SDLC 首張未完成卡 S3-01
+## AI SDLC 首張未完成卡 S4-01
 
 2026-12-31，在 ~/workspace/worktrees/airedale/ai-sdlc 依[分工與驗收](../tasks/ai-sdlc.md)及[分波紀錄](../devlog/ai-sdlc.md)接續。各波本機驗收後併入 `feature/sdlc-waves`，S9 完整驗收後才回到 `feature/ai-sdlc`。不動 main、ui/bilingual 或既有環境，不推送、部署、發布或外送。
 
-- S2 本機驗收通過，整合至 `40ed2f8`。175 項 HTTP 操作已掛載，6 項流程操作待掛載。S3-01 先定義八種範本、條件、診斷、版本差異、移轉與 YAML 往返，S3-02 與 S3-03 再並行。D03、D04 分合與舊卡流程版本待驗。
+- S3 於 `980019b` 通過 D03、D04 分合驗收。181 項 HTTP 已掛載。S4-01 先定義求助、指派、分級核准、接手交回與停止查核。D04 人工阻擋與 D05 待驗。
 - 從工作樹根目錄載入 `source ~/workspace/tests/airedale/s1-preflight/local/env.sh`。依[驗證規則](../../../.agent-rules/verification.md)使用隔離空庫與合成資料。正式外部服務及實站待驗。
 
 ## U 系列基準與發行現況

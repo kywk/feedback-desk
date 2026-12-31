@@ -3084,3 +3084,169 @@ GRANT UPDATE (claimed_at) ON uploads TO airedale_app;
 GRANT DELETE ON member_roles, rate_limits TO airedale_app;
 GRANT UPDATE (state, expires_at, deleted_at) ON objects TO airedale_app;
 GRANT UPDATE (available_at, attempts, lease_until, lease_token, delivered_at) ON outbox_events TO airedale_app;
+
+-- S5. Only the isolated fixture operator provisions synthetic endpoints,
+-- session grants and review evidence. No endpoint URL or executable is stored.
+CREATE TABLE dispatch_sources (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL,
+    revision bigint NOT NULL CHECK (revision > 0),
+    binding_version bigint NOT NULL CHECK (binding_version > 0),
+    enabled boolean NOT NULL DEFAULT false,
+    adapter jsonb NOT NULL,
+    definition jsonb NOT NULL,
+    instance jsonb NOT NULL,
+    permissions jsonb NOT NULL DEFAULT '{}',
+    CHECK ((adapter->>'channel' IN ('corgi','a2a_1.0') AND adapter->>'handshake'='push'
+        OR adapter->>'channel' IN ('mcp','bridge') AND adapter->>'handshake'='pull') IS TRUE),
+    CHECK ((instance->>'capacity')::bigint>0 AND instance?'capacity'),
+    CHECK (instance?'instanceId' AND definition?'definitionId'),
+    PRIMARY KEY (organization_id, workspace_id, id),
+    FOREIGN KEY (organization_id, workspace_id) REFERENCES workspaces (organization_id,id)
+);
+CREATE UNIQUE INDEX dispatch_source_instance ON dispatch_sources (organization_id,workspace_id,(instance->>'instanceId'));
+CREATE TABLE dispatch_settings (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    settings jsonb NOT NULL,
+    revision bigint NOT NULL DEFAULT 1,
+    PRIMARY KEY (organization_id,workspace_id),
+    FOREIGN KEY (organization_id,workspace_id) REFERENCES workspaces (organization_id,id)
+);
+ALTER TABLE workflow_versions ADD COLUMN dispatch jsonb NOT NULL DEFAULT '{}';
+CREATE TABLE dispatch_previews (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL,
+    actor uuid NOT NULL,
+    etag text NOT NULL,
+    change jsonb NOT NULL,
+    expires_at timestamptz NOT NULL,
+    PRIMARY KEY (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id) REFERENCES workspaces (organization_id,id)
+);
+CREATE TABLE dispatch_skills (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL,
+    draft jsonb NOT NULL,
+    review text NOT NULL DEFAULT 'pending' CHECK (review IN ('pending','approved','rejected','revoked')),
+    enabled boolean NOT NULL DEFAULT false CHECK (NOT enabled OR review='approved'),
+    evidence_id uuid,
+    PRIMARY KEY (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id) REFERENCES workspaces (organization_id,id),
+    CHECK (review NOT IN ('approved','rejected') OR evidence_id IS NOT NULL)
+);
+CREATE UNIQUE INDEX dispatch_skill_version ON dispatch_skills
+    (organization_id,workspace_id,(draft->>'skillKey'),(draft->>'version'));
+CREATE TABLE dispatch_reviews (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL,
+    skill_id uuid NOT NULL,
+    source_verified boolean NOT NULL,
+    security_passed boolean NOT NULL,
+    PRIMARY KEY (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id,skill_id) REFERENCES dispatch_skills
+);
+CREATE TABLE dispatch_runs (
+    organization_id uuid NOT NULL,
+    workspace_id uuid NOT NULL,
+    id uuid NOT NULL,
+    work_item_id uuid NOT NULL,
+    instance_id uuid NOT NULL,
+    context jsonb NOT NULL,
+    reservation jsonb NOT NULL,
+    acceptance jsonb,
+    seconds bigint NOT NULL CHECK (seconds>0),
+    tokens bigint NOT NULL CHECK (tokens>0),
+    cost bigint NOT NULL CHECK (cost>=0),
+    released_at timestamptz,
+    PRIMARY KEY (organization_id,workspace_id,id),
+    FOREIGN KEY (organization_id,workspace_id,work_item_id) REFERENCES work_items,
+    CHECK (released_at IS NULL OR acceptance IS NULL),
+    CHECK ((reservation->>'runId'=id::text AND reservation->>'instanceId'=instance_id::text
+        AND reservation?'attemptId' AND reservation?'reservationId'
+        AND context#>>'{current,workItemId}'=work_item_id::text) IS TRUE),
+    CHECK (acceptance IS NULL OR (acceptance->>'state' IN ('sent_unknown','accepted')
+        AND acceptance->>'attemptId'=reservation->>'attemptId'
+        AND acceptance->>'reservationId'=reservation->>'reservationId'))
+);
+CREATE UNIQUE INDEX dispatch_attempt ON dispatch_runs (organization_id,workspace_id,(reservation->>'attemptId'));
+CREATE UNIQUE INDEX dispatch_reservation ON dispatch_runs (organization_id,workspace_id,(reservation->>'reservationId'));
+CREATE UNIQUE INDEX dispatch_active ON dispatch_runs (organization_id,workspace_id,work_item_id) WHERE released_at IS NULL;
+CREATE UNIQUE INDEX dispatch_external ON dispatch_runs (organization_id,workspace_id,instance_id,(acceptance->>'externalWorkId'));
+ALTER TABLE work_items ADD COLUMN dispatch_parent uuid,
+    ADD COLUMN dispatch_approved boolean NOT NULL DEFAULT false,
+    ADD CHECK (dispatch_parent IS DISTINCT FROM id),
+    ADD FOREIGN KEY (organization_id,workspace_id,ticket_id,dispatch_parent)
+        REFERENCES work_items (organization_id,workspace_id,ticket_id,id);
+
+DO $$
+DECLARE tbl text;
+BEGIN
+    FOREACH tbl IN ARRAY ARRAY['dispatch_sources','dispatch_settings','dispatch_previews',
+        'dispatch_skills','dispatch_reviews','dispatch_runs'] LOOP
+        EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY',tbl);
+        EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY',tbl);
+        EXECUTE format('CREATE POLICY tenant ON %I TO airedale_app USING
+            (organization_id=scope_id(''organization_id'') AND workspace_id=scope_id(''workspace_id'')
+            AND scope_id(''user_id'') IS NOT NULL) WITH CHECK (%s)',tbl,
+            CASE WHEN tbl IN ('dispatch_sources','dispatch_reviews') THEN 'false'
+            ELSE 'organization_id=scope_id(''organization_id'') AND workspace_id=scope_id(''workspace_id'') AND scope_id(''user_id'') IS NOT NULL' END);
+    END LOOP;
+END $$;
+-- An operator's per-reservation proof is required to unwind an unsent
+-- synthetic attempt. Unknown and accepted attempts retain their holds.
+CREATE FUNCTION guard_dispatch_run() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$
+BEGIN
+    IF OLD.released_at IS NOT NULL OR OLD.acceptance->>'state'='accepted'
+       OR (OLD.acceptance IS NOT NULL AND NEW.acceptance->>'state' IS DISTINCT FROM 'accepted')
+       OR (NEW.released_at IS NOT NULL AND NOT EXISTS (
+           SELECT FROM dispatch_sources s WHERE s.id::text=OLD.reservation#>>'{key,connectionId}'
+           AND s.binding_version::text=OLD.reservation#>>'{key,bindingVersion}'
+           AND s.instance->>'instanceId'=OLD.instance_id::text
+           AND s.permissions->'notSentReservationIds' ? (OLD.reservation->>'reservationId'))) THEN
+        RAISE EXCEPTION 'invalid synthetic attempt transition' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION guard_dispatch_run() FROM PUBLIC;
+CREATE TRIGGER guard BEFORE UPDATE ON dispatch_runs FOR EACH ROW EXECUTE FUNCTION guard_dispatch_run();
+
+GRANT SELECT, UPDATE(id) ON dispatch_sources, dispatch_reviews TO airedale_app;
+GRANT SELECT, INSERT ON dispatch_settings, dispatch_previews, dispatch_skills, dispatch_runs TO airedale_app;
+GRANT UPDATE(settings,revision) ON dispatch_settings TO airedale_app;
+GRANT UPDATE(review,enabled,evidence_id) ON dispatch_skills TO airedale_app;
+GRANT UPDATE(acceptance,released_at) ON dispatch_runs TO airedale_app;
+
+-- The organization lock taken during workspace entry serializes reservations.
+-- Only counters cross workspace boundaries.
+CREATE TABLE dispatch_budget (
+    organization_id uuid PRIMARY KEY REFERENCES organizations(id),
+    concurrency bigint NOT NULL DEFAULT 8 CHECK (concurrency>0),
+    budget bigint NOT NULL DEFAULT 10000000 CHECK (budget>=0),
+    reserved bigint NOT NULL DEFAULT 0 CHECK (reserved>=0),
+    spent bigint NOT NULL DEFAULT 0 CHECK (spent>=0)
+);
+ALTER TABLE dispatch_budget ENABLE ROW LEVEL SECURITY;
+ALTER TABLE dispatch_budget FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant ON dispatch_budget TO airedale_app USING
+    (organization_id=scope_id('organization_id') AND scope_id('user_id') IS NOT NULL)
+    WITH CHECK (organization_id=scope_id('organization_id') AND scope_id('user_id') IS NOT NULL);
+GRANT SELECT, INSERT(organization_id), UPDATE(reserved,spent) ON dispatch_budget TO airedale_app;
+
+-- S3 rules remain read-only. A skill may only be activated after review,
+-- or permanently revoked. Never change its kind or revive a tombstone.
+CREATE POLICY activate ON workflow_resource_versions FOR INSERT TO airedale_app WITH CHECK (
+    organization_id=scope_id('organization_id') AND workspace_id=scope_id('workspace_id') AND kind='skill'
+    AND EXISTS (SELECT FROM dispatch_skills s WHERE s.id=workflow_resource_versions.id
+        AND ((s.enabled AND s.review='approved' AND state='active') OR (s.review='revoked' AND state='revoked'))));
+CREATE POLICY revoke ON workflow_resource_versions FOR UPDATE TO airedale_app USING (
+    organization_id=scope_id('organization_id') AND workspace_id=scope_id('workspace_id') AND kind='skill' AND state='active')
+    WITH CHECK (organization_id=scope_id('organization_id') AND workspace_id=scope_id('workspace_id')
+        AND kind='skill' AND state='revoked');
+REVOKE UPDATE(id) ON workflow_resource_versions FROM airedale_app;
+GRANT INSERT, UPDATE(state) ON workflow_resource_versions TO airedale_app;

@@ -12,7 +12,7 @@ import (
 const pmVisit = ` EXISTS (SELECT FROM stage_visits fv JOIN workflow_versions fw ON fw.id=fv.workflow_version_id
  CROSS JOIN LATERAL jsonb_array_elements(fw.definition->'nodes') fn
  WHERE fv.id=wi.current_visit_id AND fv.work_item_id=wi.id AND fn->>'nodeId'=fv.node_id
- AND fn->'ruleVersionIds'='[]' AND (fn#>>'{processor,type}'='human' OR
+ AND NOT (fw.dispatch ? fv.node_id) AND fn->'ruleVersionIds'='[]' AND (fn#>>'{processor,type}'='human' OR
  (fn#>'{processor,roles}'='["pm"]' AND fn#>'{processor,skillVersionIds}'='[]'))) `
 
 // Ticket-level intake targets only the first item. Filter AFTER choosing it:

@@ -105,11 +105,11 @@ fi
 socket=/var/run/postgresql
 pg_env="-e PGHOST=$socket -e PGDATABASE=airedale -e PGUSER=postgres"
 worker_env="-e AIREDALE_SYNTHETIC=1 -e WORKER_TEST_SOCKET=$socket"
-for test in ${*:-TestUnifiedPostgres TestSDLCStopPostgres TestSDLCD04Postgres TestSDLCD05Postgres TestSDLCD01Postgres TestSDLCWorkflowPostgres TestSDLCJoinPostgres TestSDLCD02Postgres TestSDLCManualPostgres TestSDLCHelpPostgres TestConversationPostgres TestReportPostgres TestUploadPostgres \
+for test in ${*:-TestUnifiedPostgres TestSDLCD06Postgres TestSDLCStopPostgres TestSDLCD04Postgres TestSDLCD05Postgres TestSDLCD01Postgres TestSDLCWorkflowPostgres TestSDLCJoinPostgres TestSDLCD02Postgres TestSDLCManualPostgres TestSDLCHelpPostgres TestConversationPostgres TestReportPostgres TestUploadPostgres \
     TestNotificationPostgres TestPairingPostgres TestProviderPostgres TestRoutingPostgres TestVaultAPI TestTicketListPostgres \
     TestResumeExpiredPM TestRecovery TestPM TestApply TestSourceSyncStorage TestConfiguredReadiness}; do
     case "$test" in
-        TestSDLCStopPostgres | TestSDLCD04Postgres | TestSDLCD05Postgres | TestSDLCD01Postgres | TestSDLCWorkflowPostgres | TestSDLCJoinPostgres | TestSDLCD02Postgres | TestSDLCManualPostgres | TestSDLCHelpPostgres) api "$test" -e TMPDIR=/fixtures -e AIREDALE_SDLC_EMPTY_DB=1 ;;
+        TestSDLCD06Postgres | TestSDLCStopPostgres | TestSDLCD04Postgres | TestSDLCD05Postgres | TestSDLCD01Postgres | TestSDLCWorkflowPostgres | TestSDLCJoinPostgres | TestSDLCD02Postgres | TestSDLCManualPostgres | TestSDLCHelpPostgres) api "$test" -e TMPDIR=/fixtures -e AIREDALE_SDLC_EMPTY_DB=1 ;;
         TestUnifiedPostgres) api "$test" -e "AIREDALE_U103_EMPTY_DATABASE_URL=host=127.0.0.1 dbname=airedale user=airedale_app" ;;
         TestConversationPostgres) api "$test" -e "AIREDALE_U301_DIALOG_EMPTY_DATABASE_URL=$app" ;;
         TestReportPostgres) api "$test" -e "AIREDALE_REPORT_EMPTY_DATABASE_URL=$app" ;;

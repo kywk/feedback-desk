@@ -133,6 +133,7 @@ func handlerWithVault(p *pgxpool.Pool, vault *secrets.Vault) http.Handler {
 	registerControl(route)
 	registerTickets(route)
 	registerSDLC(route)
+	registerDispatch(route)
 	registerWorkflowEditor(route)
 	registerUploads(route)
 	registerRetention(route)
@@ -360,7 +361,8 @@ func (q *request) parse(w http.ResponseWriter) {
 	if r.Method == "POST" || r.Method == "PUT" || r.Method == "PATCH" {
 		dec := json.NewDecoder(bytes.NewReader(b))
 		switch q.op {
-		case "saveWorkflowDraft", "validateWorkflowDraft", "publishWorkflowVersion", "previewWorkflowTransfer", "transferTicketWorkflow":
+		case "previewAgentChange", "applyAgentChange", "trialAgentBinding", "createSkillVersion", "claimWorkItem", "confirmAgentAcceptance",
+			"saveWorkflowDraft", "validateWorkflowDraft", "publishWorkflowVersion", "previewWorkflowTransfer", "transferTicketWorkflow":
 			dec.UseNumber()
 			q.input = workflowObject(workflowValue(dec, 0))
 		default:

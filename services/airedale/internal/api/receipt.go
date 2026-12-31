@@ -151,12 +151,30 @@ func readAuthorizedOperation(q *request) {
 	var action, target string
 	check(q.row(`SELECT action,target_ref,jsonb_build_object('operationId',operation_id,'receiptId',id,
  'resourceId',CASE WHEN action IN ('createWorkItem','transitionWorkItem','actOnWorkItem') THEN result#>>'{item,current,workItemId}'
+ WHEN action='createSkillVersion' THEN result#>>'{skill,skillVersionId}'
+ WHEN action='previewAgentChange' THEN result->>'previewId'
+ WHEN action IN ('trialAgentBinding','claimWorkItem','confirmAgentAcceptance') THEN target_ref
  WHEN action='publishWorkflowVersion' THEN result->>'workflowVersionId'
  WHEN action IN ('saveWorkflowDraft','validateWorkflowDraft','previewWorkflowTransfer','transferTicketWorkflow') THEN target_ref
  ELSE result->>'resourceId' END,'actorRef',actor_ref,'action',action,'updatedAt',updated_at) || `+operationStatus+`
  FROM operation_receipts o WHERE operation_id=$1 AND actor_ref=$2
- AND (result?'resourceId' OR action IN ('createWorkItem','transitionWorkItem','actOnWorkItem','saveWorkflowDraft','validateWorkflowDraft','publishWorkflowVersion','previewWorkflowTransfer','transferTicketWorkflow'))`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
+ AND (result?'resourceId' OR action IN ('createSkillVersion','previewAgentChange','trialAgentBinding','claimWorkItem','confirmAgentAcceptance','createWorkItem','transitionWorkItem','actOnWorkItem','saveWorkflowDraft','validateWorkflowDraft','publishWorkflowVersion','previewWorkflowTransfer','transferTicketWorkflow'))`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
 	switch action {
+	case "claimWorkItem", "confirmAgentAcceptance":
+		q.itemReceipt(action, target)
+		return
+	case "previewAgentChange", "applyAgentChange":
+		require(q.kind == "session", 404)
+		key := target
+		if action == "previewAgentChange" {
+			key = q.output["resourceId"].(string)
+		}
+		m := q.one("SELECT change FROM dispatch_previews WHERE actor=$1 AND id=$2", q.actor, key)
+		q.authorizeChange(m)
+		return
+	case "trialAgentBinding", "createSkillVersion":
+		require(q.kind == "session" && q.admin(), 404)
+		return
 	case "voteDecision":
 		t, _, _, view := q.loadDecision(target)
 		require(slices.Contains(view["approval"].(object)["eligibleIds"].([]string), q.user), 404)

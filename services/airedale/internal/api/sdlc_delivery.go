@@ -76,6 +76,8 @@ func (q *request) deliveryState(tid string) deliveryState {
  EXISTS(SELECT FROM repair_plans WHERE ticket_id=t.id)
  OR EXISTS(SELECT FROM item_repositories r JOIN work_items i ON i.id=r.work_item_id WHERE i.ticket_id=t.id),
  t.write_blocked OR t.control<>'active' OR EXISTS(
+ SELECT FROM dispatch_runs r JOIN work_items i ON i.id=r.work_item_id WHERE i.ticket_id=t.id AND r.released_at IS NULL)
+ OR EXISTS(
  SELECT FROM tasks k LEFT JOIN task_attempts a ON a.task_id=k.id WHERE k.ticket_id=t.id
  AND (a.phase IN ('claimed','sent_unknown','running','stopping','committed_unacked') OR a.id IS NULL AND NOT k.write_blocked))
  FROM tickets t JOIN workflow_versions v ON v.id=t.workflow_version_id WHERE t.id=$1`, tid).Scan(&s.workflowVersionID, &s.flow, &s.saved, &s.engineering, &s.blocked))

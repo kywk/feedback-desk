@@ -266,6 +266,12 @@ func (q *request) workflowDiagnostics(d object) []object {
 		if issue := q.workflowResourceIssue("skill", p["skillVersionIds"].([]any)); issue != "" {
 			report(issue, ptr+"/processor/skillVersionIds", "無法驗證指定的技能版本")
 		}
+		if q.hasDispatchStage(key) {
+			if !q.dispatchAvailable(key, p) {
+				report("missing_agent", ptr+"/processor/roles", "缺少符合綁定及技能的代理")
+			}
+			continue
+		}
 		for _, role := range p["roles"].([]any) {
 			var eligible bool
 			check(q.row(`SELECT EXISTS(SELECT FROM agent_definitions d JOIN providers p ON p.id=d.provider_id

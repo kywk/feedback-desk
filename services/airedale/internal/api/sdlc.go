@@ -133,6 +133,9 @@ func (q *request) projectItem(t itemTicket, item string, full bool) object {
  WHERE i.ticket_id=$1 AND i.id=$2 AND i.workflow_version_id=$3`+lock, t.id, item, t.version["workflowVersionId"], t.version).Scan(&view, &blocked, &submitted, &mode, &assignee, &deps))
 	q.itemRepositories(collect[string](q, "SELECT repository_id FROM item_repositories WHERE work_item_id=$1 ORDER BY repository_id", item))
 	ready := q.dependenciesReady(t.id, mode, deps)
+	if q.op == "readAgentClaim" || q.op == "claimWorkItem" || q.op == "confirmAgentAcceptance" {
+		require(ready, 409)
+	}
 	view["ticket"] = t.version
 	view["dependencies"] = object{"mode": mode, "itemIds": deps}
 	if q.editor() && assignee != "" {

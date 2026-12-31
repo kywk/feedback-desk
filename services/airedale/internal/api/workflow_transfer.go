@@ -121,7 +121,7 @@ func (q *request) transferImpacts(t *workflowTransfer) ([]object, string) {
 		attempts := collect[object](q, `SELECT jsonb_build_object('id',a.id,'task',a.task_id,'stamp',a.row_version,'phase',a.phase)
  FROM task_attempts a JOIN tasks k ON k.id=a.task_id WHERE k.work_item_id=$1 ORDER BY a.id FOR UPDATE OF a`, item)
 		card["tasks"], card["attempts"] = tasks, attempts
-		pending := []string{}
+		pending := collect[string](q, "SELECT id FROM dispatch_runs WHERE work_item_id=$1 AND released_at IS NULL", item)
 		active := map[any]bool{}
 		for _, a := range attempts {
 			key := a["task"]

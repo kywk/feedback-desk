@@ -66,7 +66,8 @@ func validateItemAction(m object) string {
 }
 
 func (q *request) itemExecution(item string) (busy, stopping, unknown bool) {
-	check(q.row(`SELECT count(*)>0, count(*) FILTER(WHERE a.phase='stopping')>0,
+	check(q.row(`SELECT count(*)>0 OR EXISTS(SELECT FROM dispatch_runs WHERE work_item_id=$1 AND released_at IS NULL), count(*) FILTER(WHERE a.phase='stopping')>0,
+ EXISTS(SELECT FROM dispatch_runs WHERE work_item_id=$1 AND released_at IS NULL AND acceptance->>'state'='sent_unknown') OR
  count(*) FILTER(WHERE a.phase IN ('sent_unknown','committed_unacked') OR a.phase IN ('claimed','running') AND a.lease_until<=clock_timestamp())>0
  FROM tasks k LEFT JOIN task_attempts a ON a.task_id=k.id
  WHERE k.work_item_id=$1 AND ((a.id IS NULL AND NOT k.write_blocked) OR a.phase NOT IN ('completed','not_sent','released'))`, item).Scan(&busy, &stopping, &unknown))
@@ -224,6 +225,9 @@ func (q *request) submitResult(detail, current, ticket, event object) {
 }
 
 func (q *request) controlItemTasks(item string, reconcile bool) bool {
+	if !reconcile {
+		q.releaseUnsent(item)
+	}
 	if reconcile {
 		var expired bool
 		check(q.row(`SELECT EXISTS(SELECT FROM task_attempts a JOIN tasks k ON k.id=a.task_id WHERE k.work_item_id=$1 AND a.phase IN ('running','claimed') AND a.lease_until<=clock_timestamp())`, item).Scan(&expired))

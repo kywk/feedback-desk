@@ -89,7 +89,7 @@ SELECT current_database()=$2::text AND current_user=session_user
          'task_attempts','operation_receipts','outbox_events','vault_secrets','vault_versions',
          'vault_master','connections','connection_grants','repositories',
          'workflows','workflow_versions','workflow_resource_versions','work_items','stage_visits','item_dependencies','item_repositories'))
-     AND (SELECT count(*)=2 FROM business b WHERE relname IN ('decision_resources','workflow_resource_versions')
+     AND (SELECT count(*)=1 FROM business b WHERE relname='decision_resources'
          AND has_table_privilege(b.oid,'SELECT')
          AND NOT has_table_privilege(b.oid,'UPDATE,DELETE')
          AND NOT has_any_column_privilege(b.oid,'INSERT')
@@ -98,6 +98,17 @@ SELECT current_database()=$2::text AND current_user=session_user
          AND (SELECT count(*)=1 AND bool_and(polcmd='*' AND polqual IS NOT NULL
                    AND pg_get_expr(polwithcheck,polrelid)='false')
               FROM pg_policy WHERE polrelid=b.oid))
+     AND (SELECT count(*)=8 FROM business b WHERE relname IN
+         ('dispatch_sources','dispatch_settings','dispatch_previews','dispatch_reviews','dispatch_skills',
+          'dispatch_runs','dispatch_budget','workflow_resource_versions')
+         AND has_table_privilege(b.oid,'SELECT') AND NOT has_table_privilege(b.oid,'DELETE,UPDATE')
+         AND has_any_column_privilege(b.oid,'INSERT')=(relname NOT IN ('dispatch_sources','dispatch_reviews'))
+         AND ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid=b.oid AND attnum>0
+                   AND NOT attisdropped AND has_column_privilege(b.oid,attnum,'UPDATE') ORDER BY attname)
+             = CASE relname WHEN 'dispatch_settings' THEN ARRAY['revision','settings']
+               WHEN 'dispatch_previews' THEN ARRAY[]::text[] WHEN 'dispatch_budget' THEN ARRAY['reserved','spent']
+               WHEN 'dispatch_runs' THEN ARRAY['acceptance','released_at'] WHEN 'workflow_resource_versions' THEN ARRAY['state']
+               WHEN 'dispatch_skills' THEN ARRAY['enabled','evidence_id','review'] ELSE ARRAY['id'] END)
      AND EXISTS (SELECT FROM business b WHERE relname='decisions'
          AND ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid=b.oid AND attnum>0
                    AND NOT attisdropped AND has_column_privilege(b.oid,attnum,'UPDATE') ORDER BY attname)

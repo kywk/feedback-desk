@@ -95,8 +95,8 @@ func publishWorkflowVersion(q *request) {
 	require(valid, 412)
 	require(len(q.workflowDiagnostics(d["definition"].(object))) == 0, 409)
 	version := id()
-	q.output = q.one(`INSERT INTO workflow_versions(organization_id,workspace_id,id,workflow_id,version,draft_revision,validation_id,definition,receipt_id)
- SELECT organization_id,workspace_id,$1,id,(SELECT coalesce(max(version),0)+1 FROM workflow_versions WHERE workflow_id=$2),draft_revision,$3,definition,$4
+	q.output = q.one(`INSERT INTO workflow_versions(organization_id,workspace_id,id,workflow_id,version,draft_revision,validation_id,definition,receipt_id,dispatch)
+ SELECT organization_id,workspace_id,$1,id,(SELECT coalesce(max(version),0)+1 FROM workflow_versions WHERE workflow_id=$2),draft_revision,$3,definition,$4,coalesce((SELECT settings->'stages' FROM dispatch_settings),'{}'::jsonb)
  FROM workflows WHERE id=$2 RETURNING jsonb_build_object('workspaceId',workspace_id,'workflowId',workflow_id,'workflowVersionId',id,
  'version',version,'draftRevision',draft_revision,'validationId',validation_id,'definition',definition,'publishedAt',published_at)`, version, d["workflowId"], q.input["validationId"], q.receipt)
 	q.exec("UPDATE workflows SET active_version_id=$1 WHERE id=$2", version, d["workflowId"])

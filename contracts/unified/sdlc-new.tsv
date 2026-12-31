@@ -37,3 +37,8 @@ readRunContext	GET	執行監控中心	S7	D09,D10	逐版重驗輸入、引用及�
 supplementRunContext	POST	執行監控中心	S7	D09,D10	補充後建立新評估，保留原清單且不自動重派
 readRunHandoff	GET	執行監控中心	S7	D09,D10	重驗交接、執行版本與停止回收證據
 recordRunHandoff	POST	執行監控中心	S7	D09,D10	保存交接或依最近可信證據重建，不授予執行權
+readDeliveries	GET	開發與交付	S8	D11	核對全單各庫、環境門檻與缺證
+planDelivery	POST	開發與交付	S8	D11	宣告逐項逐庫範圍、相依順序與必要環境
+actOnDelivery	POST	開發與交付	S8	D11	逐庫申請隔離作業、查回或安全清理
+decideDelivery	POST	開發與交付	S8	D11	真人核對版本與證據後裁決指定關卡
+reportDeliveryEvidence	POST	合成本機轉接器	S8	D11	受信任本機轉接器查證原操作並回報合成收據

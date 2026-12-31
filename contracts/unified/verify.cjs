@@ -196,6 +196,15 @@ const sdlc = new Map([
   ['readRunHandoff', ['/runs/{id}/handoff', 'S7', 'authorized-run-participant']],
   ['recordRunHandoff', ['/runs/{id}/handoff', 'S7', 'authorized-run-participant',
     'readRunHandoff', 'handoff.recorded']],
+  ['readDeliveries', ['/tickets/{ticketId}/deliveries', 'S8', 'authorized-delivery-reader']],
+  ['planDelivery', ['/tickets/{ticketId}/deliveries/plans', 'S8', 'authorized-delivery-planner',
+    'readDeliveries', 'delivery.planned']],
+  ['actOnDelivery', ['/tickets/{ticketId}/deliveries/actions', 'S8', 'authorized-delivery-operator',
+    'readDeliveries', 'delivery.requested']],
+  ['decideDelivery', ['/tickets/{ticketId}/deliveries/decisions', 'S8', 'authorized-human-delivery-reviewer',
+    'readDeliveries', 'delivery.decided']],
+  ['reportDeliveryEvidence', ['/tickets/{ticketId}/deliveries/evidence', 'S8', 'trusted-synthetic-adapter',
+    'readDeliveries', 'delivery.observed']],
 ])
 const sdlcEvents = resolve(doc['x-events'].sdlc).oneOf.flatMap(branch => branch.properties.kind.enum)
 assert.equal(new Set(sdlcEvents).size, sdlcEvents.length)

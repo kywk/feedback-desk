@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: b18b37e390e409e8d2271efbd32bf1e79637fe3edf89b60482bab2fb3f0a567a
+// SHA-256: d8c74bf466c74b6ea5a501b9b090768389f4d1c45f433df5f93e1535aa3a920f
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -2889,6 +2889,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 核對全單各庫、環境門檻與缺證 */
+        get: operations["readDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries/plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 宣告逐項逐庫範圍、相依順序與必要環境 */
+        post: operations["planDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries/actions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 逐庫申請隔離作業、查回或安全清理 */
+        post: operations["actOnDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 真人核對版本與證據後裁決指定關卡 */
+        post: operations["decideDelivery"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries/evidence": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 受信任本機轉接器查證原操作並回報合成收據 */
+        post: operations["reportDeliveryEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     ticketStatus: {
@@ -3653,7 +3738,284 @@ export interface components {
             attemptId: components["schemas"]["SdlcId"];
             versionId: components["schemas"]["SdlcId"];
             revision: components["schemas"]["SdlcRevision"];
+        } | {
+            /** @enum {string} */
+            kind: "delivery.planned" | "delivery.requested" | "delivery.decided" | "delivery.observed";
+            ticketId: components["schemas"]["SdlcId"];
+            versionId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
         });
+        /** @description 未配置即拒絕。沿用 repositoryId、ruleVersion、baseBranch 與 dependencies。指令僅引用本機受控設定，權限逐主體取交集。 */
+        EngineeringPolicy: {
+            buildProfileId: components["schemas"]["SdlcId"];
+            testProfileId: components["schemas"]["SdlcId"];
+            agents: components["schemas"]["SdlcIds"];
+            /** @constant */
+            forcePush: false;
+            grants: {
+                principalId: components["schemas"]["SdlcId"];
+                permissions: ("read" | "provision" | "modify" | "test" | "commit" | "push_branch" | "open_request" | "build" | "deploy" | "verify" | "release_capacity" | "reconcile" | "cleanup")[];
+            }[];
+            environments: components["schemas"]["DeliveryEnvironment"][];
+        };
+        /** @description 憑證僅傳本機設定識別。正式環境只登錄真人執行證據。 */
+        DeliveryEnvironment: {
+            environmentId: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            tier: "sandbox" | "development" | "test" | "sit" | "uat" | "production";
+            /** @enum {unknown} */
+            gate: "automatic" | "human_approval" | "human_execution";
+            credentialRefId: components["schemas"]["SdlcId"];
+            verifierId: components["schemas"]["SdlcId"];
+            agents: components["schemas"]["SdlcIds"];
+            operators: components["schemas"]["SdlcIds"];
+            fingerprintRequired: boolean;
+            /** @enum {unknown} */
+            provider: "github_actions" | "gitlab_ci" | "jenkins" | "webhook" | "api" | "runner";
+        } & (unknown & unknown);
+        DeliveryDigest: string;
+        /** @description 每一項目與庫一列。分支由服務逐列配置。範圍以已驗權的目錄或檔案識別表示。 */
+        DeliveryTarget: {
+            expected: components["schemas"]["DispatchContext"];
+            repositoryId: components["schemas"]["SdlcId"];
+            ruleVersion: components["schemas"]["SdlcRevision"];
+            baseCommit: components["schemas"]["ResolutionCommit"];
+            /** @enum {unknown} */
+            isolation: "worktree" | "clone" | "remote_copy";
+            /** @enum {unknown} */
+            executor: "local" | "remote" | "container" | "corgi" | "external_agent";
+            locationId: components["schemas"]["SdlcId"];
+            scopeIds: components["schemas"]["SdlcIds"];
+            /** @enum {unknown} */
+            overlap: "warn" | "queue" | "exclusive";
+            environmentIds: components["schemas"]["SdlcIds"];
+            dependsOn: components["schemas"]["SdlcIds"];
+        };
+        PlanDelivery: {
+            /** @constant */
+            synthetic: true;
+            ticket: components["schemas"]["TicketWorkflow"];
+            requirementVersionId: components["schemas"]["SdlcId"];
+            targets: components["schemas"]["DeliveryTarget"][];
+        };
+        DeliveryActor: {
+            /** @constant */
+            kind: "human";
+            principalId: components["schemas"]["SdlcId"];
+        } | {
+            /** @constant */
+            kind: "agent";
+            reservation: components["schemas"]["ClaimReservation"] & {
+                ruleVersionIds: components["schemas"]["SdlcIds"];
+                contextVersionId: components["schemas"]["SdlcId"];
+            };
+            acceptanceReceiptId: components["schemas"]["SdlcId"];
+            leaseId: components["schemas"]["SdlcId"];
+            runRevision: components["schemas"]["SdlcRevision"];
+            memoryVersionIds: components["schemas"]["SdlcIds"];
+        };
+        DeliveryStep: {
+            /** @enum {unknown} */
+            action: "provision" | "modify" | "test" | "commit" | "push_branch" | "open_request" | "build" | "release_capacity" | "cleanup";
+        } | {
+            /** @enum {unknown} */
+            action: "deploy" | "verify";
+            environmentId: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            tier: "sandbox" | "development" | "test" | "sit" | "uat";
+        } | {
+            /** @constant */
+            action: "reconcile";
+            operationId: components["schemas"]["SdlcId"];
+        };
+        /** @description 服務依原預留及真人身分解析執行者。僅可申請本機合成操作，未知結果只准查回原操作。 */
+        DeliveryAction: {
+            /** @constant */
+            synthetic: true;
+            expected: components["schemas"]["DispatchContext"];
+            planId: components["schemas"]["SdlcId"];
+            repositoryId: components["schemas"]["SdlcId"];
+            step: components["schemas"]["DeliveryStep"];
+        };
+        DeliveryDecision: {
+            /** @constant */
+            synthetic: true;
+            ticket: components["schemas"]["TicketWorkflow"];
+            planId: components["schemas"]["SdlcId"];
+            evidenceDigest: components["schemas"]["DeliveryDigest"];
+            /** @constant */
+            confirmed: true;
+            /** @enum {unknown} */
+            decision: "approve" | "reject";
+            gate: {
+                /** @constant */
+                kind: "plan";
+            } | {
+                /** @enum {unknown} */
+                kind: "review" | "merge";
+                repositoryId: components["schemas"]["SdlcId"];
+                workItemId: components["schemas"]["SdlcId"];
+            } | {
+                /** @constant */
+                kind: "environment";
+                repositoryId: components["schemas"]["SdlcId"];
+                workItemId: components["schemas"]["SdlcId"];
+                environmentId: components["schemas"]["SdlcId"];
+            };
+        };
+        WorkCopy: {
+            copyId: components["schemas"]["SdlcId"];
+            branch: string;
+            /** @enum {unknown} */
+            ownership: "dedicated" | "shared" | "unknown";
+            /** @enum {unknown} */
+            changes: "clean" | "uncommitted" | "unknown";
+            /** @enum {unknown} */
+            phase: "running" | "waiting" | "failed" | "awaiting_merge" | "retained" | "expired" | "removed" | "unknown";
+            /** @enum {unknown} */
+            capacity: "held" | "released" | "unknown";
+            /** Format: date-time */
+            retainUntil?: string;
+            diagnosticId?: components["schemas"]["SdlcId"];
+            cleanupAllowed: boolean;
+        } & (unknown & unknown & unknown & unknown);
+        RequestReadiness: {
+            commit: components["schemas"]["ResolutionCommit"];
+            /** @constant */
+            conflict: "clear";
+            /** @constant */
+            review: "passed";
+            /** @constant */
+            tests: "passed";
+            /** @constant */
+            dependencyTests: "passed";
+        };
+        GitEvidence: {
+            diffDigest: components["schemas"]["DeliveryDigest"];
+            actualScopeIds: components["schemas"]["SdlcIds"];
+            /** @enum {unknown} */
+            conflict: "clear" | "overlap" | "queued" | "manual";
+            review: components["schemas"]["DeliveryCheck"];
+            tests: components["schemas"]["DeliveryCheck"];
+            dependencyTests: components["schemas"]["DeliveryCheck"];
+            commit?: components["schemas"]["ResolutionCommit"];
+            requestId?: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            requestKind?: "pr" | "mr";
+            mergedBy?: components["schemas"]["SdlcId"];
+            mergeCommit?: components["schemas"]["ResolutionCommit"];
+        };
+        /** @enum {unknown} */
+        DeliveryCheck: "pending" | "passed" | "failed" | "unknown";
+        BuildEvidence: {
+            buildId: components["schemas"]["SdlcId"];
+            commit: components["schemas"]["ResolutionCommit"];
+            build: components["schemas"]["DeliveryCheck"];
+            tests: components["schemas"]["DeliveryCheck"];
+            artifactDigest?: components["schemas"]["DeliveryDigest"];
+        };
+        /** @description 逐庫逐環境的最新觀測。版本比對與驗證分列。人工執行者由轉接器核實。 */
+        DeploymentEvidence: {
+            environmentId: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            tier: "sandbox" | "development" | "test" | "sit" | "uat" | "production";
+            /** @enum {unknown} */
+            gate: "automatic" | "human_approval" | "human_execution";
+            fingerprintRequired: boolean;
+            schemaFingerprint?: components["schemas"]["DeliveryDigest"];
+            approvalReceiptId?: components["schemas"]["SdlcId"];
+            buildId?: components["schemas"]["SdlcId"];
+            deploymentId?: components["schemas"]["SdlcId"];
+            deployedDigest?: components["schemas"]["DeliveryDigest"];
+            executedBy?: components["schemas"]["DeliveryActor"];
+            proofId?: components["schemas"]["SdlcId"];
+            deployment: components["schemas"]["DeliveryCheck"];
+            versionCheck: components["schemas"]["DeliveryCheck"];
+            verification: components["schemas"]["DeliveryCheck"];
+        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown);
+        /** @description 只接受受信任本機轉接器查回原操作的去敏觀測。依操作、逐庫目標、執行版本、平台收據與序號驗證，不能直接指定全案結論。 */
+        DeliveryReport: {
+            /** @constant */
+            synthetic: true;
+            planId: components["schemas"]["SdlcId"];
+            expected: components["schemas"]["DispatchContext"];
+            repositoryId: components["schemas"]["SdlcId"];
+            actor: components["schemas"]["DeliveryActor"];
+            operationId: components["schemas"]["SdlcId"];
+            adapterReceiptId: components["schemas"]["SdlcId"];
+            sequence: components["schemas"]["SdlcRevision"];
+            /** Format: date-time */
+            observedAt: string;
+            /** @enum {unknown} */
+            result: "observed" | "failed" | "sent_unknown" | "confirmed_absent";
+            diagnosticId?: components["schemas"]["SdlcId"];
+            copy?: components["schemas"]["WorkCopy"];
+            git?: components["schemas"]["GitEvidence"];
+            ci?: components["schemas"]["BuildEvidence"];
+            environment?: components["schemas"]["DeploymentEvidence"];
+        } & (unknown & unknown);
+        /** @description 所有列皆為本輪必要目標。history 保留每次查回與執行者。服務端依最新有效證據推導投影。 */
+        DeliveryRow: {
+            target: components["schemas"]["DeliveryTarget"];
+            history: components["schemas"]["DeliveryReport"][];
+            environments: components["schemas"]["DeploymentEvidence"][];
+            allowedActions: components["schemas"]["DeliveryStep"][];
+            /** @enum {unknown} */
+            state: "pending" | "blocked" | "failed" | "sent_unknown" | "verified";
+            unknownOperationId?: components["schemas"]["SdlcId"];
+            copy?: components["schemas"]["WorkCopy"];
+            git?: components["schemas"]["GitEvidence"];
+            ci?: components["schemas"]["BuildEvidence"];
+        } & (unknown & unknown & unknown & unknown);
+        DeliveryGap: {
+            repositoryId: components["schemas"]["SdlcId"];
+            workItemId: components["schemas"]["SdlcId"];
+            environmentId?: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            tab: "git" | "ci_cd" | "acceptance";
+            /** @enum {unknown} */
+            reason: "permission" | "stale" | "conflict" | "review" | "tests" | "unknown_result" | "build" | "approval" | "deployment" | "version" | "fingerprint" | "verification" | "missing_evidence";
+        };
+        /** @description 查回本機受理與平台副作用的對照。人工合併及正式交付只可引用核准收據查證。 */
+        DeliveryRequest: {
+            request: components["schemas"]["DeliveryAction"];
+            receipt: components["schemas"]["SdlcReceipt"];
+            actor: components["schemas"]["DeliveryActor"];
+            /** Format: date-time */
+            requestedAt: string;
+            /** @enum {unknown} */
+            state: "pending" | "observed" | "failed" | "sent_unknown" | "confirmed_absent";
+        };
+        /** @description 未規劃時只回原單、修訂與空集合。跨庫不可見時拒絕整份，不依可見子集判定通過。邀驗沿用 readResolution 的強 ETag。 */
+        DeliveryView: {
+            ticket: components["schemas"]["TicketWorkflow"];
+            revision: components["schemas"]["SdlcRevision"];
+            planId?: components["schemas"]["SdlcId"];
+            requirementVersionId?: components["schemas"]["SdlcId"];
+            evidenceDigest?: components["schemas"]["DeliveryDigest"];
+            deploymentDigest?: components["schemas"]["DeliveryDigest"];
+            /** @enum {unknown} */
+            development: "unplanned" | "working" | "complete";
+            /** @enum {unknown} */
+            delivery: "pending" | "blocked" | "verified";
+            /** @enum {unknown} */
+            acceptance: "pending" | "invited" | "accepted" | "rejected";
+            /** @enum {unknown} */
+            source: "open" | "closed";
+            acceptanceProofId?: components["schemas"]["SdlcId"];
+            sourceProofId?: components["schemas"]["SdlcId"];
+            canInvite: boolean;
+            requests: components["schemas"]["DeliveryRequest"][];
+            rows: components["schemas"]["DeliveryRow"][];
+            gaps: components["schemas"]["DeliveryGap"][];
+            decisions: {
+                request: components["schemas"]["DeliveryDecision"];
+                reviewerId: components["schemas"]["SdlcId"];
+                /** Format: date-time */
+                decidedAt: string;
+                receipt: components["schemas"]["SdlcReceipt"];
+            }[];
+        } & (unknown & unknown & unknown & unknown & unknown & unknown & unknown);
         /** @description 僅限去敏合成文字，不執行內嵌指令或載入遠端資源。 */
         LocalMarkdown: string;
         SourceList: components["schemas"]["ContextSource"][];
@@ -6310,6 +6672,7 @@ export interface components {
             config: components["schemas"]["AnalysisRepositoryInput"];
         };
         AnalysisRepositoryInput: {
+            engineering?: components["schemas"]["EngineeringPolicy"];
             name: components["schemas"]["AnalysisText"];
             /** @enum {unknown} */
             mode: "remote" | "local" | "external";
@@ -6355,7 +6718,9 @@ export interface components {
             /** Format: uuid */
             caseId: string;
         };
+        /** @description S8 方案必帶 readResolution 的 deliveryRevision，逐庫核對指定環境及版本，不接受呼叫端縮減必要目標。 */
         ResolutionVerify: {
+            deliveryRevision?: components["schemas"]["SdlcRevision"];
             /** Format: uuid */
             planId: string;
             /** Format: uuid */
@@ -6373,7 +6738,9 @@ export interface components {
                 result: "passed" | "failed" | "inconclusive";
             };
         };
+        /** @description S8 方案必帶 deliveryRevision，重驗全案 canInvite、最新部署與證據摘要及每一必要環境。 */
         ResolutionInvitation: {
+            deliveryRevision?: components["schemas"]["SdlcRevision"];
             /** Format: uuid */
             planId: string;
             /** Format: uuid */
@@ -6386,6 +6753,7 @@ export interface components {
         };
         ResolutionCommit: string;
         ResolutionResolution: {
+            deliveryRevision?: components["schemas"]["SdlcRevision"];
             /** Format: uuid */
             ticketId: string;
             inputRevision: string;
@@ -15747,6 +16115,207 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["RecordRunHandoff"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readDeliveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["AnalysisTicket"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryView"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    planDelivery: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["AnalysisTicket"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PlanDelivery"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    actOnDelivery: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["AnalysisTicket"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryAction"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    decideDelivery: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["AnalysisTicket"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryDecision"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    reportDeliveryEvidence: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                ticketId: components["parameters"]["AnalysisTicket"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DeliveryReport"];
             };
         };
         responses: {

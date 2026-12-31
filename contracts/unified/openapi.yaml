@@ -12830,6 +12830,212 @@ paths:
         "428": { $ref: '#/components/responses/Error428' }
         "429": { $ref: '#/components/responses/Error429' }
         "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries:
+    get:
+      operationId: readDeliveries
+      summary: 核對全單各庫、環境門檻與缺證
+      x-status: planned
+      x-wave: S8
+      x-acceptance: [D11]
+      x-access: authorized-delivery-reader
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/AnalysisTicket"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/DeliveryView' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries/plans:
+    post:
+      operationId: planDelivery
+      summary: 宣告逐項逐庫範圍、相依順序與必要環境
+      x-status: planned
+      x-wave: S8
+      x-acceptance: [D11]
+      x-access: authorized-delivery-planner
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readDeliveries
+      x-event: delivery.planned
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/AnalysisTicket"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PlanDelivery' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries/actions:
+    post:
+      operationId: actOnDelivery
+      summary: 逐庫申請隔離作業、查回或安全清理
+      x-status: planned
+      x-wave: S8
+      x-acceptance: [D11]
+      x-access: authorized-delivery-operator
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readDeliveries
+      x-event: delivery.requested
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/AnalysisTicket"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryAction' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries/decisions:
+    post:
+      operationId: decideDelivery
+      summary: 真人核對版本與證據後裁決指定關卡
+      x-status: planned
+      x-wave: S8
+      x-acceptance: [D11]
+      x-access: authorized-human-delivery-reviewer
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readDeliveries
+      x-event: delivery.decided
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/AnalysisTicket"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryDecision' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/deliveries/evidence:
+    post:
+      operationId: reportDeliveryEvidence
+      summary: 受信任本機轉接器查證原操作並回報合成收據
+      x-status: planned
+      x-wave: S8
+      x-acceptance: [D11]
+      x-access: trusted-synthetic-adapter
+      x-callers: [api]
+      x-idempotency: operation-key
+      x-if-match-source: readDeliveries
+      x-event: delivery.observed
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/AnalysisTicket"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/DeliveryReport' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
 components:
   securitySchemes:
     receiverMaintenance:
@@ -14509,6 +14715,475 @@ components:
             attemptId: { $ref: '#/components/schemas/SdlcId' }
             versionId: { $ref: '#/components/schemas/SdlcId' }
             revision: { $ref: '#/components/schemas/SdlcRevision' }
+        - type: object
+          required: [kind, ticketId, versionId, revision]
+          properties:
+            kind: { type: string, enum: [delivery.planned, delivery.requested, delivery.decided, delivery.observed] }
+            ticketId: { $ref: '#/components/schemas/SdlcId' }
+            versionId: { $ref: '#/components/schemas/SdlcId' }
+            revision: { $ref: '#/components/schemas/SdlcRevision' }
+    EngineeringPolicy:
+      description: 未配置即拒絕。沿用 repositoryId、ruleVersion、baseBranch 與 dependencies。指令僅引用本機受控設定，權限逐主體取交集。
+      type: object
+      additionalProperties: false
+      required: [buildProfileId, testProfileId, agents, grants, environments, forcePush]
+      properties:
+        buildProfileId: { $ref: '#/components/schemas/SdlcId' }
+        testProfileId: { $ref: '#/components/schemas/SdlcId' }
+        agents: { $ref: '#/components/schemas/SdlcIds' }
+        forcePush: { const: false }
+        grants:
+          type: array
+          uniqueItems: true
+          items:
+            type: object
+            additionalProperties: false
+            required: [principalId, permissions]
+            properties:
+              principalId: { $ref: '#/components/schemas/SdlcId' }
+              permissions:
+                type: array
+                uniqueItems: true
+                items: { enum: [read, provision, modify, test, commit, push_branch, open_request, build, deploy, verify, release_capacity, reconcile, cleanup] }
+        environments:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/DeliveryEnvironment' }
+    DeliveryEnvironment:
+      description: 憑證僅傳本機設定識別。正式環境只登錄真人執行證據。
+      type: object
+      additionalProperties: false
+      required: [environmentId, tier, gate, credentialRefId, verifierId, agents, operators, fingerprintRequired, provider]
+      properties:
+        environmentId: { $ref: '#/components/schemas/SdlcId' }
+        tier: { enum: [sandbox, development, test, sit, uat, production] }
+        gate: { enum: [automatic, human_approval, human_execution] }
+        credentialRefId: { $ref: '#/components/schemas/SdlcId' }
+        verifierId: { $ref: '#/components/schemas/SdlcId' }
+        agents: { $ref: '#/components/schemas/SdlcIds' }
+        operators: { $ref: '#/components/schemas/SdlcIds' }
+        fingerprintRequired: { type: boolean }
+        provider: { enum: [github_actions, gitlab_ci, jenkins, webhook, api, runner] }
+      allOf:
+        - if: { properties: { tier: { const: uat } } }
+          then: { properties: { gate: { const: human_approval } } }
+        - if: { properties: { tier: { const: production } } }
+          then: { properties: { gate: { const: human_execution }, agents: { maxItems: 0 } } }
+    DeliveryDigest:
+      type: string
+      pattern: '^sha256:[0-9a-f]{64}$'
+    DeliveryTarget:
+      description: 每一項目與庫一列。分支由服務逐列配置。範圍以已驗權的目錄或檔案識別表示。
+      type: object
+      additionalProperties: false
+      required: [expected, repositoryId, ruleVersion, baseCommit, isolation, executor, locationId, scopeIds, overlap, environmentIds, dependsOn]
+      properties:
+        expected: { $ref: '#/components/schemas/DispatchContext' }
+        repositoryId: { $ref: '#/components/schemas/SdlcId' }
+        ruleVersion: { $ref: '#/components/schemas/SdlcRevision' }
+        baseCommit: { $ref: '#/components/schemas/ResolutionCommit' }
+        isolation: { enum: [worktree, clone, remote_copy] }
+        executor: { enum: [local, remote, container, corgi, external_agent] }
+        locationId: { $ref: '#/components/schemas/SdlcId' }
+        scopeIds: { $ref: '#/components/schemas/SdlcIds', minItems: 1 }
+        overlap: { enum: [warn, queue, exclusive] }
+        environmentIds: { $ref: '#/components/schemas/SdlcIds', minItems: 1 }
+        dependsOn: { $ref: '#/components/schemas/SdlcIds' }
+    PlanDelivery:
+      type: object
+      additionalProperties: false
+      required: [synthetic, ticket, requirementVersionId, targets]
+      properties:
+        synthetic: { const: true }
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        requirementVersionId: { $ref: '#/components/schemas/SdlcId' }
+        targets:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/DeliveryTarget' }
+    DeliveryActor:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [kind, principalId]
+          properties:
+            kind: { const: human }
+            principalId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          additionalProperties: false
+          required: [kind, reservation, acceptanceReceiptId, leaseId, runRevision, memoryVersionIds]
+          properties:
+            kind: { const: agent }
+            reservation:
+              allOf:
+                - $ref: '#/components/schemas/ClaimReservation'
+                - type: object
+                  required: [ruleVersionIds, contextVersionId]
+                  properties:
+                    ruleVersionIds: { $ref: '#/components/schemas/SdlcIds' }
+                    contextVersionId: { $ref: '#/components/schemas/SdlcId' }
+            acceptanceReceiptId: { $ref: '#/components/schemas/SdlcId' }
+            leaseId: { $ref: '#/components/schemas/SdlcId' }
+            runRevision: { $ref: '#/components/schemas/SdlcRevision' }
+            memoryVersionIds: { $ref: '#/components/schemas/SdlcIds' }
+    DeliveryStep:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { enum: [provision, modify, test, commit, push_branch, open_request, build, release_capacity, cleanup] }
+        - type: object
+          additionalProperties: false
+          required: [action, environmentId, tier]
+          properties:
+            action: { enum: [deploy, verify] }
+            environmentId: { $ref: '#/components/schemas/SdlcId' }
+            tier: { enum: [sandbox, development, test, sit, uat] }
+        - type: object
+          additionalProperties: false
+          required: [action, operationId]
+          properties:
+            action: { const: reconcile }
+            operationId: { $ref: '#/components/schemas/SdlcId' }
+    DeliveryAction:
+      description: 服務依原預留及真人身分解析執行者。僅可申請本機合成操作，未知結果只准查回原操作。
+      type: object
+      additionalProperties: false
+      required: [synthetic, expected, planId, repositoryId, step]
+      properties:
+        synthetic: { const: true }
+        expected: { $ref: '#/components/schemas/DispatchContext' }
+        planId: { $ref: '#/components/schemas/SdlcId' }
+        repositoryId: { $ref: '#/components/schemas/SdlcId' }
+        step: { $ref: '#/components/schemas/DeliveryStep' }
+    DeliveryDecision:
+      type: object
+      additionalProperties: false
+      required: [synthetic, ticket, planId, evidenceDigest, confirmed, decision, gate]
+      properties:
+        synthetic: { const: true }
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        planId: { $ref: '#/components/schemas/SdlcId' }
+        evidenceDigest: { $ref: '#/components/schemas/DeliveryDigest' }
+        confirmed: { const: true }
+        decision: { enum: [approve, reject] }
+        gate:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [kind]
+              properties:
+                kind: { const: plan }
+            - type: object
+              additionalProperties: false
+              required: [kind, repositoryId, workItemId]
+              properties:
+                kind: { enum: [review, merge] }
+                repositoryId: { $ref: '#/components/schemas/SdlcId' }
+                workItemId: { $ref: '#/components/schemas/SdlcId' }
+            - type: object
+              additionalProperties: false
+              required: [kind, repositoryId, workItemId, environmentId]
+              properties:
+                kind: { const: environment }
+                repositoryId: { $ref: '#/components/schemas/SdlcId' }
+                workItemId: { $ref: '#/components/schemas/SdlcId' }
+                environmentId: { $ref: '#/components/schemas/SdlcId' }
+    WorkCopy:
+      type: object
+      additionalProperties: false
+      required: [copyId, branch, ownership, changes, phase, capacity, cleanupAllowed]
+      properties:
+        copyId: { $ref: '#/components/schemas/SdlcId' }
+        branch: { type: string, pattern: '^task/[A-Za-z0-9_-]{1,100}$' }
+        ownership: { enum: [dedicated, shared, unknown] }
+        changes: { enum: [clean, uncommitted, unknown] }
+        phase: { enum: [running, waiting, failed, awaiting_merge, retained, expired, removed, unknown] }
+        capacity: { enum: [held, released, unknown] }
+        retainUntil: { type: string, format: date-time }
+        diagnosticId: { $ref: '#/components/schemas/SdlcId' }
+        cleanupAllowed: { type: boolean }
+      allOf:
+        - if: { properties: { phase: { const: waiting } } }
+          then: { properties: { capacity: { const: released } } }
+        - if: { properties: { phase: { const: failed } } }
+          then: { required: [diagnosticId] }
+        - if:
+            anyOf:
+              - properties: { cleanupAllowed: { const: true } }
+              - properties: { phase: { const: removed } }
+          then:
+            required: [retainUntil]
+            properties:
+              ownership: { const: dedicated }
+              changes: { const: clean }
+              capacity: { const: released }
+              phase: { enum: [expired, removed] }
+        - if: { properties: { phase: { const: removed } } }
+          then: { properties: { cleanupAllowed: { const: false } } }
+    RequestReadiness:
+      type: object
+      required: [commit, conflict, review, tests, dependencyTests]
+      properties:
+        commit: { $ref: '#/components/schemas/ResolutionCommit' }
+        conflict: { const: clear }
+        review: { const: passed }
+        tests: { const: passed }
+        dependencyTests: { const: passed }
+    GitEvidence:
+      type: object
+      additionalProperties: false
+      required: [diffDigest, actualScopeIds, conflict, review, tests, dependencyTests]
+      properties:
+        diffDigest: { $ref: '#/components/schemas/DeliveryDigest' }
+        actualScopeIds: { $ref: '#/components/schemas/SdlcIds' }
+        conflict: { enum: [clear, overlap, queued, manual] }
+        review: { $ref: '#/components/schemas/DeliveryCheck' }
+        tests: { $ref: '#/components/schemas/DeliveryCheck' }
+        dependencyTests: { $ref: '#/components/schemas/DeliveryCheck' }
+        commit: { $ref: '#/components/schemas/ResolutionCommit' }
+        requestId: { $ref: '#/components/schemas/SdlcId' }
+        requestKind: { enum: [pr, mr] }
+        mergedBy: { $ref: '#/components/schemas/SdlcId' }
+        mergeCommit: { $ref: '#/components/schemas/ResolutionCommit' }
+      dependentRequired:
+        requestKind: [requestId]
+        requestId: [requestKind, commit]
+        mergedBy: [mergeCommit, requestId]
+        mergeCommit: [mergedBy, requestId]
+      if: { required: [requestId] }
+      then: { $ref: '#/components/schemas/RequestReadiness' }
+    DeliveryCheck:
+      enum: [pending, passed, failed, unknown]
+    BuildEvidence:
+      type: object
+      additionalProperties: false
+      required: [buildId, commit, build, tests]
+      properties:
+        buildId: { $ref: '#/components/schemas/SdlcId' }
+        commit: { $ref: '#/components/schemas/ResolutionCommit' }
+        build: { $ref: '#/components/schemas/DeliveryCheck' }
+        tests: { $ref: '#/components/schemas/DeliveryCheck' }
+        artifactDigest: { $ref: '#/components/schemas/DeliveryDigest' }
+      if: { properties: { build: { const: passed } } }
+      then: { required: [artifactDigest] }
+    DeploymentEvidence:
+      description: 逐庫逐環境的最新觀測。版本比對與驗證分列。人工執行者由轉接器核實。
+      type: object
+      additionalProperties: false
+      required: [environmentId, tier, gate, fingerprintRequired, deployment, versionCheck, verification]
+      properties:
+        environmentId: { $ref: '#/components/schemas/SdlcId' }
+        tier: { enum: [sandbox, development, test, sit, uat, production] }
+        gate: { enum: [automatic, human_approval, human_execution] }
+        fingerprintRequired: { type: boolean }
+        schemaFingerprint: { $ref: '#/components/schemas/DeliveryDigest' }
+        approvalReceiptId: { $ref: '#/components/schemas/SdlcId' }
+        buildId: { $ref: '#/components/schemas/SdlcId' }
+        deploymentId: { $ref: '#/components/schemas/SdlcId' }
+        deployedDigest: { $ref: '#/components/schemas/DeliveryDigest' }
+        executedBy: { $ref: '#/components/schemas/DeliveryActor' }
+        proofId: { $ref: '#/components/schemas/SdlcId' }
+        deployment: { $ref: '#/components/schemas/DeliveryCheck' }
+        versionCheck: { $ref: '#/components/schemas/DeliveryCheck' }
+        verification: { $ref: '#/components/schemas/DeliveryCheck' }
+      allOf:
+        - if: { properties: { tier: { const: uat } } }
+          then: { properties: { gate: { const: human_approval } } }
+        - if: { properties: { tier: { const: production } } }
+          then: { properties: { gate: { const: human_execution } } }
+        - if: { properties: { gate: { const: human_execution } } }
+          then: { properties: { executedBy: { properties: { kind: { const: human } } } } }
+        - if:
+            properties: { gate: { enum: [human_approval, human_execution] } }
+            anyOf:
+              - properties: { deployment: { enum: [passed, failed] } }
+              - required: [deploymentId]
+          then: { required: [approvalReceiptId] }
+        - if: { properties: { deployment: { const: passed } } }
+          then: { required: [deploymentId, buildId, deployedDigest, executedBy] }
+        - if: { properties: { versionCheck: { const: passed } } }
+          then: { properties: { deployment: { const: passed } } }
+        - if: { properties: { verification: { const: passed } } }
+          then:
+            required: [proofId]
+            properties: { versionCheck: { const: passed } }
+            if: { properties: { fingerprintRequired: { const: true } } }
+            then: { required: [schemaFingerprint] }
+    DeliveryReport:
+      description: 只接受受信任本機轉接器查回原操作的去敏觀測。依操作、逐庫目標、執行版本、平台收據與序號驗證，不能直接指定全案結論。
+      type: object
+      additionalProperties: false
+      required: [synthetic, planId, expected, repositoryId, actor, operationId, adapterReceiptId, sequence, observedAt, result]
+      properties:
+        synthetic: { const: true }
+        planId: { $ref: '#/components/schemas/SdlcId' }
+        expected: { $ref: '#/components/schemas/DispatchContext' }
+        repositoryId: { $ref: '#/components/schemas/SdlcId' }
+        actor: { $ref: '#/components/schemas/DeliveryActor' }
+        operationId: { $ref: '#/components/schemas/SdlcId' }
+        adapterReceiptId: { $ref: '#/components/schemas/SdlcId' }
+        sequence: { $ref: '#/components/schemas/SdlcRevision' }
+        observedAt: { type: string, format: date-time }
+        result: { enum: [observed, failed, sent_unknown, confirmed_absent] }
+        diagnosticId: { $ref: '#/components/schemas/SdlcId' }
+        copy: { $ref: '#/components/schemas/WorkCopy' }
+        git: { $ref: '#/components/schemas/GitEvidence' }
+        ci: { $ref: '#/components/schemas/BuildEvidence' }
+        environment: { $ref: '#/components/schemas/DeploymentEvidence' }
+      allOf:
+        - if: { properties: { result: { const: observed } } }
+          then:
+            anyOf: [{ required: [copy] }, { required: [git] }, { required: [ci] }, { required: [environment] }]
+          else: { properties: { copy: false, git: false, ci: false, environment: false } }
+        - if: { properties: { result: { const: failed } } }
+          then: { required: [diagnosticId] }
+    DeliveryRow:
+      description: 所有列皆為本輪必要目標。history 保留每次查回與執行者。服務端依最新有效證據推導投影。
+      type: object
+      additionalProperties: false
+      required: [target, history, environments, allowedActions, state]
+      properties:
+        target: { $ref: '#/components/schemas/DeliveryTarget' }
+        history:
+          type: array
+          items: { $ref: '#/components/schemas/DeliveryReport' }
+        environments:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/DeploymentEvidence' }
+        allowedActions:
+          type: array
+          uniqueItems: true
+          items: { $ref: '#/components/schemas/DeliveryStep' }
+        state: { enum: [pending, blocked, failed, sent_unknown, verified] }
+        unknownOperationId: { $ref: '#/components/schemas/SdlcId' }
+        copy: { $ref: '#/components/schemas/WorkCopy' }
+        git: { $ref: '#/components/schemas/GitEvidence' }
+        ci: { $ref: '#/components/schemas/BuildEvidence' }
+      allOf:
+        - if: { properties: { state: { const: sent_unknown } } }
+          then:
+            required: [unknownOperationId]
+            properties:
+              allowedActions: { items: { properties: { action: { const: reconcile } } } }
+              copy: { properties: { cleanupAllowed: { const: false } } }
+          else: { properties: { unknownOperationId: false } }
+        - if: { properties: { allowedActions: { contains: { properties: { action: { const: open_request } } } } } }
+          then:
+            required: [git]
+            properties: { git: { $ref: '#/components/schemas/RequestReadiness' } }
+        - if: { properties: { allowedActions: { contains: { properties: { action: { const: cleanup } } } } } }
+          then:
+            required: [copy]
+            properties: { copy: { properties: { cleanupAllowed: { const: true } } } }
+        - if: { properties: { state: { const: verified } } }
+          then:
+            required: [git, ci]
+            properties:
+              history: { minItems: 1 }
+              git: { required: [mergeCommit] }
+              ci: { properties: { build: { const: passed }, tests: { const: passed } } }
+              environments: { items: { properties: { verification: { const: passed } } } }
+    DeliveryGap:
+      type: object
+      additionalProperties: false
+      required: [repositoryId, workItemId, tab, reason]
+      properties:
+        repositoryId: { $ref: '#/components/schemas/SdlcId' }
+        workItemId: { $ref: '#/components/schemas/SdlcId' }
+        environmentId: { $ref: '#/components/schemas/SdlcId' }
+        tab: { enum: [git, ci_cd, acceptance] }
+        reason: { enum: [permission, stale, conflict, review, tests, unknown_result, build, approval, deployment, version, fingerprint, verification, missing_evidence] }
+      if: { properties: { reason: { const: fingerprint } } }
+      then: { required: [environmentId] }
+    DeliveryRequest:
+      description: 查回本機受理與平台副作用的對照。人工合併及正式交付只可引用核准收據查證。
+      type: object
+      additionalProperties: false
+      required: [request, receipt, actor, requestedAt, state]
+      properties:
+        request: { $ref: '#/components/schemas/DeliveryAction' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+        actor: { $ref: '#/components/schemas/DeliveryActor' }
+        requestedAt: { type: string, format: date-time }
+        state: { enum: [pending, observed, failed, sent_unknown, confirmed_absent] }
+    DeliveryView:
+      description: 未規劃時只回原單、修訂與空集合。跨庫不可見時拒絕整份，不依可見子集判定通過。邀驗沿用 readResolution 的強 ETag。
+      type: object
+      additionalProperties: false
+      required: [ticket, revision, development, delivery, acceptance, source, rows, gaps, decisions, requests, canInvite]
+      properties:
+        ticket: { $ref: '#/components/schemas/TicketWorkflow' }
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+        planId: { $ref: '#/components/schemas/SdlcId' }
+        requirementVersionId: { $ref: '#/components/schemas/SdlcId' }
+        evidenceDigest: { $ref: '#/components/schemas/DeliveryDigest' }
+        deploymentDigest: { $ref: '#/components/schemas/DeliveryDigest' }
+        development: { enum: [unplanned, working, complete] }
+        delivery: { enum: [pending, blocked, verified] }
+        acceptance: { enum: [pending, invited, accepted, rejected] }
+        source: { enum: [open, closed] }
+        acceptanceProofId: { $ref: '#/components/schemas/SdlcId' }
+        sourceProofId: { $ref: '#/components/schemas/SdlcId' }
+        canInvite: { type: boolean }
+        requests:
+          type: array
+          items: { $ref: '#/components/schemas/DeliveryRequest' }
+        rows:
+          type: array
+          items: { $ref: '#/components/schemas/DeliveryRow' }
+        gaps:
+          type: array
+          items: { $ref: '#/components/schemas/DeliveryGap' }
+        decisions:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [request, reviewerId, decidedAt, receipt]
+            properties:
+              request: { $ref: '#/components/schemas/DeliveryDecision' }
+              reviewerId: { $ref: '#/components/schemas/SdlcId' }
+              decidedAt: { type: string, format: date-time }
+              receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+      allOf:
+        - if: { properties: { development: { const: unplanned } } }
+          then: { properties: { rows: { maxItems: 0 }, decisions: { maxItems: 0 }, planId: false } }
+          else:
+            required: [planId, requirementVersionId, evidenceDigest]
+            properties: { rows: { minItems: 1 } }
+        - if: { properties: { delivery: { const: verified } } }
+          then:
+            required: [deploymentDigest]
+            properties:
+              development: { const: complete }
+              gaps: { maxItems: 0 }
+              requests: { items: { properties: { state: { not: { const: sent_unknown } } } } }
+              decisions: { contains: { properties: { request: { properties: { decision: { const: approve }, gate: { properties: { kind: { const: plan } } } } } } } }
+              rows: { items: { properties: { state: { const: verified } } } }
+          else: { properties: { canInvite: { const: false }, acceptance: { const: pending } } }
+        - if: { properties: { delivery: { const: blocked } } }
+          then: { properties: { gaps: { minItems: 1 } } }
+        - if: { properties: { canInvite: { const: true } } }
+          then: { properties: { acceptance: { const: pending }, source: { const: open } } }
+        - if: { properties: { acceptance: { const: accepted } } }
+          then: { required: [acceptanceProofId] }
+          else:
+            properties:
+              rows:
+                items:
+                  properties:
+                    copy: { properties: { cleanupAllowed: { const: false }, phase: { not: { const: removed } } } }
+        - if: { properties: { acceptance: { const: rejected } } }
+          then: { required: [acceptanceProofId] }
+        - if: { properties: { source: { const: closed } } }
+          then: { required: [sourceProofId] }
+          else: { properties: { sourceProofId: false } }
     LocalMarkdown:
       description: 僅限去敏合成文字，不執行內嵌指令或載入遠端資源。
       type: string
@@ -21296,6 +21971,7 @@ components:
         - dependencies
         - rules
       properties:
+        engineering: { $ref: '#/components/schemas/EngineeringPolicy' }
         name:
           $ref: "#/components/schemas/AnalysisText"
         mode:
@@ -21427,6 +22103,7 @@ components:
               format: uuid
               pattern: ^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$
     ResolutionVerify:
+      description: S8 方案必帶 readResolution 的 deliveryRevision，逐庫核對指定環境及版本，不接受呼叫端縮減必要目標。
       type: object
       additionalProperties: false
       required:
@@ -21434,6 +22111,7 @@ components:
         - environmentId
         - mode
       properties:
+        deliveryRevision: { $ref: '#/components/schemas/SdlcRevision' }
         planId:
           type: string
           format: uuid
@@ -21491,6 +22169,7 @@ components:
         properties:
           manual: false
     ResolutionInvitation:
+      description: S8 方案必帶 deliveryRevision，重驗全案 canInvite、最新部署與證據摘要及每一必要環境。
       type: object
       additionalProperties: false
       required:
@@ -21501,6 +22180,7 @@ components:
         - version
         - steps
       properties:
+        deliveryRevision: { $ref: '#/components/schemas/SdlcRevision' }
         planId:
           type: string
           format: uuid
@@ -21539,6 +22219,7 @@ components:
         - cases
         - checks
       properties:
+        deliveryRevision: { $ref: '#/components/schemas/SdlcRevision' }
         ticketId:
           type: string
           format: uuid

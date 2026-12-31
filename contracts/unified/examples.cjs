@@ -909,6 +909,139 @@ module.exports = ({ doc, ops, compile, resolve }) => {
         for (const patch of [{ content }, { stop: released.stop }, { reassign: true }]) {
           reject(request('recordRunHandoff'), { ...rebuild, ...patch })
         }
+        // S8 D11。MEM-101 的三張卡分別綁定 member-web、member-api、member-db。
+        {
+          const read = response('readDeliveries')
+          const human = { kind: 'human', principalId: id(500) }
+          const agent = { kind: 'agent', reservation: withContext, acceptanceReceiptId: id(501),
+            leaseId, runRevision: run.revision, memoryVersionIds: [id(502)] }
+          const planId = id(503)
+          const requirementVersionId = id(504)
+          const digest = 'sha256:' + 'a'.repeat(64)
+          const environments = ['sit', 'uat', 'production'].map((tier, i) => ({
+            tier, environmentId: id(510 + i), gate: ['automatic', 'human_approval', 'human_execution'][i],
+            credentialRefId: id(520 + i), verifierId: id(530 + i), agents: i === 2 ? [] : [rd1.instanceId],
+            operators: [human.principalId], fingerprintRequired: i === 0, provider: 'runner',
+          }))
+          const policy = { buildProfileId: id(540), testProfileId: id(541), forcePush: false,
+            grants: [{ principalId: human.principalId, permissions: ['read', 'modify', 'test'] }],
+            agents: [rd1.instanceId], environments }
+          const repoInput = { name: 'member-db', mode: 'local', locator: '/synthetic/member-db',
+            baseBranch: 'main', purpose: 'schema', stack: ['sql'], dependencies: [], engineering: policy,
+            rules: [{ action: 'read', effect: 'allow', pathPattern: 'schema/*', riskFloor: 1,
+              sources: [], modules: [], keywords: [] }] }
+          valid(request('createRepository'), repoInput)
+          valid(request('replaceRepository'), repoInput)
+          valid(response('readRepository'), { repositoryId: id(562), ruleVersion: 1, config: repoInput })
+          valid(schema('EngineeringPolicy'), policy)
+          reject(schema('EngineeringPolicy'), { ...policy, forcePush: true })
+          reject(schema('EngineeringPolicy'), { ...policy, grants: [{ principalId: id(500), permissions: ['merge'] }] })
+          for (const env of environments.slice(1)) reject(schema('DeliveryEnvironment'), { ...env, gate: 'automatic' })
+          reject(schema('DeliveryEnvironment'), { ...environments[2], agents: [rd1.instanceId] })
+          const targets = [0, 1, 2].map(i => ({
+            expected: i ? { ticket: binding, current: { ...current, workItemId: id(550 + i) } } : context,
+            repositoryId: id(560 + i), ruleVersion: 1, baseCommit: '1'.repeat(40),
+            isolation: ['worktree', 'clone', 'remote_copy'][i], executor: ['local', 'container', 'remote'][i],
+            locationId: id(570 + i), scopeIds: [id(580 + i)], overlap: i === 2 ? 'exclusive' : 'queue',
+            environmentIds: environments.map(e => e.environmentId), dependsOn: i === 1 ? [id(562)] : [],
+          }))
+          const plan = { synthetic: true, ticket: binding, requirementVersionId, targets }
+          const decision = { synthetic: true, ticket: binding, planId, evidenceDigest: digest,
+            confirmed: true, decision: 'approve', gate: { kind: 'plan' } }
+          const action = { synthetic: true, planId, expected: context, repositoryId: targets[0].repositoryId,
+            step: { action: 'build' } }
+          const ci = { buildId: id(590), commit: '2'.repeat(40), build: 'passed', tests: 'passed', artifactDigest: digest }
+          const report = { synthetic: true, planId, expected: context, repositoryId: action.repositoryId,
+            actor: agent, operationId: id(600), adapterReceiptId: id(601), sequence: 1, observedAt: at,
+            result: 'observed', ci }
+          const event = { ticketId, ...version }
+          writes.push(['planDelivery', plan, version, event], ['actOnDelivery', action, version, event],
+            ['decideDelivery', decision, version, event], ['reportDeliveryEvidence', report, version, event])
+          reject(request('planDelivery'), { ...plan, targets: [] })
+          reject(request('planDelivery'), { ...plan, targets: [targets[0], targets[0]] })
+          reject(request('planDelivery'), { ...plan, targets: [{ ...targets[0], scopeIds: [] }] })
+          reject(request('decideDelivery'), { ...decision, confirmed: false })
+          reject(request('decideDelivery'), { ...decision, gate: { kind: 'environment' } })
+          for (const step of [{ action: 'merge' }, { action: 'force_push' }, { action: 'reconcile' },
+            { action: 'deploy', tier: 'production', environmentId: id(512) }]) {
+            reject(request('actOnDelivery'), { ...action, step })
+          }
+          const checkReport = request('reportDeliveryEvidence')
+          for (const patch of [{ synthetic: false }, { url: 'private' }, { sequence: 0 }, { actor: { ...agent, reservation } },
+            { actor: { ...agent, leaseId: undefined } }, { result: 'sent_unknown' }, { ci: undefined }]) {
+            reject(checkReport, { ...report, ...patch })
+          }
+          const copy = { copyId: id(610), branch: 'task/MEM-101-web', ownership: 'dedicated', changes: 'clean',
+            phase: 'expired', capacity: 'released', retainUntil: at, cleanupAllowed: true }
+          valid(schema('WorkCopy'), copy)
+          for (const patch of [{ changes: 'uncommitted' }, { changes: 'unknown' }, { ownership: 'shared' },
+            { phase: 'running' }, { phase: 'waiting' }, { capacity: 'held' }, { retainUntil: undefined }]) {
+            reject(schema('WorkCopy'), { ...copy, ...patch })
+          }
+          const git = { diffDigest: digest, actualScopeIds: targets[0].scopeIds, conflict: 'clear', review: 'passed',
+            tests: 'passed', dependencyTests: 'passed', commit: '3'.repeat(40), requestId: id(611),
+            requestKind: 'mr', mergedBy: human.principalId, mergeCommit: ci.commit }
+          for (const patch of [{ review: 'pending' }, { tests: 'failed' }, { conflict: 'manual' }]) {
+            reject(schema('GitEvidence'), { ...git, ...patch })
+          }
+          const rows = targets.map((target, i) => {
+            const build = { ...ci, buildId: id(590 + i) }
+            const history = [{ ...report, actor: i ? human : agent, expected: target.expected,
+              repositoryId: target.repositoryId, operationId: id(600 + i * 2), adapterReceiptId: id(601 + i * 2), ci: build }]
+            return { target, history, allowedActions: [], state: 'verified', ci: build,
+              git: { ...git, actualScopeIds: target.scopeIds, requestId: id(611 + i) },
+              environments: environments.map(({ tier, gate, environmentId }, j) => ({
+                tier, gate, environmentId, fingerprintRequired: i === 2 && j === 0,
+                ...(i === 2 && j === 0 ? { schemaFingerprint: digest } : {}),
+                ...(j ? { approvalReceiptId: id(620 + i * 3 + j) } : {}),
+                buildId: build.buildId, deploymentId: id(630 + i * 3 + j), deployedDigest: digest, executedBy: human,
+                proofId: id(640 + i * 3 + j), deployment: 'passed', versionCheck: 'passed', verification: 'passed',
+              })) }
+          })
+          const [web, api, db] = rows
+          const [sit, uat, production] = db.environments
+          const beforeRequest = { ...web, state: 'pending', allowedActions: [{ action: 'open_request' }],
+            git: { ...git, requestId: undefined, requestKind: undefined, mergeCommit: undefined, mergedBy: undefined } }
+          valid(schema('DeliveryRow'), beforeRequest)
+          reject(schema('DeliveryRow'), { ...beforeRequest, git: { ...beforeRequest.git, review: 'pending' } })
+          const verified = { ticket: binding, revision: 3, planId, requirementVersionId, evidenceDigest: digest,
+            deploymentDigest: digest, development: 'complete', delivery: 'verified', acceptance: 'pending',
+            source: 'open', canInvite: true, rows, gaps: [],
+            requests: [{ request: action, receipt: { ...receipt, operationId: report.operationId }, actor: agent,
+              requestedAt: at, state: 'observed' }],
+            decisions: [{ request: decision, reviewerId: human.principalId, decidedAt: at, receipt }] }
+          valid(read, verified)
+          reject(read, { ...verified, requests: [{ ...verified.requests[0], state: 'sent_unknown' }] })
+          const missing = { ...sit, schemaFingerprint: undefined }
+          reject(schema('DeploymentEvidence'), missing)
+          reject(schema('DeploymentEvidence'), { ...uat, approvalReceiptId: undefined })
+          reject(schema('DeploymentEvidence'), { ...production, executedBy: agent })
+          const gap = { repositoryId: db.target.repositoryId, workItemId: db.target.expected.current.workItemId,
+            environmentId: sit.environmentId, tab: 'ci_cd', reason: 'fingerprint' }
+          const incomplete = { ...db, state: 'blocked', environments: [{ ...missing, verification: 'pending' },
+            ...[uat, production].map(({ tier, gate, environmentId }) => ({ tier, gate, environmentId,
+              fingerprintRequired: false, deployment: 'pending', versionCheck: 'pending', verification: 'pending' }))] }
+          const blocked = { ...verified, delivery: 'blocked', canInvite: false, gaps: [gap], rows: [web, api, incomplete] }
+          valid(read, blocked)
+          reject(read, { ...blocked, canInvite: true })
+          reject(read, { ...blocked, acceptance: 'invited' })
+          reject(read, { ...verified, rows: blocked.rows })
+          reject(read, { ...verified, gaps: [gap] })
+          reject(read, { ...verified, rows: [web, { ...api, ci: { ...ci, tests: 'failed' } }, db] })
+          const unknown = { ...web, state: 'sent_unknown', unknownOperationId: report.operationId,
+            copy: { ...copy, phase: 'waiting', cleanupAllowed: false, changes: 'uncommitted' },
+            allowedActions: [{ action: 'reconcile', operationId: report.operationId }] }
+          valid(read, { ...blocked, rows: [unknown, api, incomplete] })
+          for (const action of ['push_branch', 'cleanup']) {
+            reject(read, { ...blocked, rows: [{ ...unknown, allowedActions: [{ action }] }, api, incomplete] })
+          }
+          const accepted = { ...verified, canInvite: false, acceptance: 'accepted', acceptanceProofId: id(660),
+            rows: [{ ...web, copy, allowedActions: [{ action: 'cleanup' }] }, api, db] }
+          valid(read, accepted)
+          valid(read, { ...accepted, source: 'closed', sourceProofId: id(661) })
+          reject(read, { ...accepted, source: 'closed' })
+          reject(read, { ...verified, rows: accepted.rows })
+        }
         const runVersion = { runId, attemptId, ...version }
         writes.push(
           ['previewRuleChange', { change }, impact, { previewId }],
@@ -958,6 +1091,11 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       reject(check, { ...body, code: 'recorded' })
     }
     // verify.cjs checks each operation references these shared responses.
+    error('readDeliveries', 404, 'hidden')
+    error('planDelivery', 428, 'precondition_required')
+    error('actOnDelivery', 409, 'conflict')
+    error('decideDelivery', 403, 'denied')
+    error('reportDeliveryEvidence', 412, 'stale')
     error('reportRunEvent', 409, 'lease_lost')
     error('reportRunEvent', 412, 'stale')
     error('controlRun', 428, 'precondition_required')
@@ -1098,6 +1236,10 @@ module.exports = ({ doc, ops, compile, resolve }) => {
     reject(read, { ...detail, checks: [{ ...row, state: 'failed' }] })
     reject(read, { ...detail, checks: [{ ...row, targets: [{ ...target, grant: 'private' }] }] })
     const invite = { ...endpoint, evidenceDigest, summary: '合成修復', version: deploymentDigest, steps: ['登入'] }
+    valid(read, { ...detail, deliveryRevision: 3 })
+    valid(request('verifyDeployment'), { ...endpoint, mode: 'inspect', deliveryRevision: 3 })
+    valid(request('inviteAcceptance'), { ...invite, deliveryRevision: 3 })
+    reject(request('inviteAcceptance'), { ...invite, deliveryRevision: 0 })
     valid(request('inviteAcceptance'), invite)
     reject(request('inviteAcceptance'), { ...invite, version: 'latest' })
     valid(request('verifyDeployment'), { ...endpoint, mode: 'inspect' })

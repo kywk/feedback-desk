@@ -129,14 +129,14 @@ api	DELETE	/api/v1/workspaces/{workspaceId}/agent-instances/{id}	revokeAgentInst
 api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/analysis	readAnalysis	修改	readAnalysis	web,cli	S2	E01,E02,E08,D02	僅在適用流程節點呈現初判
 api	GET	/api/v1/workspaces/{workspaceId}/analysis-policy	readAnalysisPolicy	修改	readAnalysisPolicy	web,cli	S2	E01,E08,E11,D02	初判政策限制節點行為，首次受理由流程入口決定
 api	PUT	/api/v1/workspaces/{workspaceId}/analysis-policy	replaceAnalysisPolicy	修改	replaceAnalysisPolicy	web,cli	S2	E08,D02	初判政策限制節點行為，首次受理由流程入口決定
-api	GET	/api/v1/workspaces/{workspaceId}/repositories	listRepositories	修改	listRepositories	web,cli	S8	E07,D11	逐庫設定分支、建置、測試及代理授權
-api	POST	/api/v1/workspaces/{workspaceId}/repositories	createRepository	修改	createRepository	web,cli	S8	E07,D11	逐庫設定分支、建置、測試及代理授權
-api	GET	/api/v1/workspaces/{workspaceId}/repositories/{repositoryId}	readRepository	修改	readRepository	web,cli	S8	E07,D11	逐庫設定分支、建置、測試及代理授權
-api	PUT	/api/v1/workspaces/{workspaceId}/repositories/{repositoryId}	replaceRepository	修改	replaceRepository	web,cli	S8	E07,D11	逐庫設定分支、建置、測試及代理授權
-api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/resolution	readResolution	修改	readResolution	web,cli	S8	E07,D11	逐庫關聯工作項目、交付及環境證據
+api	GET	/api/v1/workspaces/{workspaceId}/repositories	listRepositories	修改	listRepositories	web,cli	S8	E07,D11	以 engineering 限制逐庫權限、建置與測試設定、代理及環境門檻
+api	POST	/api/v1/workspaces/{workspaceId}/repositories	createRepository	修改	createRepository	web,cli	S8	E07,D11	以 engineering 限制逐庫權限、建置與測試設定、代理及環境門檻
+api	GET	/api/v1/workspaces/{workspaceId}/repositories/{repositoryId}	readRepository	修改	readRepository	web,cli	S8	E07,D11	以 engineering 限制逐庫權限、建置與測試設定、代理及環境門檻
+api	PUT	/api/v1/workspaces/{workspaceId}/repositories/{repositoryId}	replaceRepository	修改	replaceRepository	web,cli	S8	E07,D11	以 engineering 限制逐庫權限、建置與測試設定、代理及環境門檻
+api	GET	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/resolution	readResolution	修改	readResolution	web,cli	S8	E07,D11	以 deliveryRevision 關聯 readDeliveries 逐庫證據及驗證輪次
 api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/case-links	changeCaseLink	沿用	changeCaseLink	web,cli	S8	E09,D11	關聯案例不授予其他原單權限
-api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/verifications	verifyDeployment	修改	verifyDeployment	web,cli	S8	E07,D11	逐庫核對版本及必要環境證據
-api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/invitations	inviteAcceptance	修改	inviteAcceptance	web,cli	S8	E07,D11	任一必要庫缺證不得邀驗
+api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/verifications	verifyDeployment	修改	verifyDeployment	web,cli	S8	E07,D11	依 deliveryRevision 重驗全案逐庫版本、必要環境及結構指紋
+api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/invitations	inviteAcceptance	修改	inviteAcceptance	web,cli	S8	E07,D11	重驗 deliveryRevision 和雙摘要，任一必要庫缺證不得邀驗
 api	POST	/api/v1/workspaces/{workspaceId}/tickets/{ticketId}/supplements	supplementTicket	修改	supplementTicket	web,api,mcp	S3	E01,E02,E06,D04	補件按成果引用失效相關核准
 api	POST	/api/v1/workspaces/{workspaceId}/operations/{operationId}/reconcile	reconcileOperation	修改	reconcileOperation	web,api	S6	E06,E12,D08,D09	同 controlRun 的 reconcile 只查核，結果不明維持封鎖
 api	POST	/api/v1/workspaces/{workspaceId}/subscriptions	createSubscription	修改	createSubscription	web,api	S9	E04,D12	區分工作區預設及個人偏好，撤權即停送

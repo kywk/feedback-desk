@@ -1,17 +1,16 @@
+import { note } from '../locale.ts'
+import { copy, templates, changes as labels } from '../locales/sdlc-work.ts'
 import { computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch, type PropType, type Ref } from 'vue'
 import { ApiError, id, type Schema } from './api.ts'
 import { button, select, time } from './controls.ts'
 import { viewSwitch } from './layout.ts'
 import { failure, post } from './work-data.ts'
-import { definition, differences, kinds, parseYaml, yaml, type Definition, type Node } from './workflow-data.ts'
+import { WorkflowError, definition, differences, kinds, parseYaml, yaml, type Definition, type Node } from './workflow-data.ts'
 import { addNode, choose, properties } from './workflow-fields.ts'
 import { diagram, title } from './workflow-graph.ts'
 import type { AdminContext } from './views.ts'
 
-const templates = { manual: '純人工看板', bugfix: '修錯', feature: '功能開發', ai_sdlc: '完整 AI SDLC',
-  code_review: '程式審查', research: '研究', maintenance: '維護', blank: '空白' }
-const labels = { added: '新增', removed: '刪除', changed: '修改', moved: '移動' }
-const modes = ['流程圖', '看板', 'YAML'].map(key => ({ key, label: key }))
+const modes = () => [{ key: 'graph', label: copy.graph }, { key: 'board', label: copy.board }, { key: 'YAML', label: 'YAML' }]
 type Editor = Schema['WorkflowEditor']
 type Comparison = Schema['WorkflowComparison']
 const clone = (v: Definition): Definition => definition(JSON.parse(JSON.stringify(v)))
@@ -25,10 +24,10 @@ export const Workflow = defineComponent({
     const controller = new AbortController(), signal = AbortSignal.any([ctx.signal, controller.signal])
     const editor = shallowRef<Editor>(), validation = shallowRef<Schema['WorkflowValidation']>()
     const draft = ref({ nodes: [], edges: [] }) as Ref<Definition>
-    const mode = ref('流程圖'), tab = ref('basic'), index = ref(0), kind = ref<Node['kind']>('stage')
+    const mode = ref('graph'), tab = ref('basic'), index = ref(0), kind = ref<Node['kind']>('stage')
     const list = ref(true), panel = ref(true), full = ref(false), dirty = ref(false), confirming = ref(false)
-    const busy = ref(false), message = ref(''), error = ref(''), template = ref<keyof typeof templates>('manual')
-    const source = ref(''), input = ref<HTMLTextAreaElement>(), invalid = ref('')
+    const busy = ref(false), message = note(), error = note(), template = ref<keyof typeof templates>('manual')
+    const source = ref(''), input = ref<HTMLTextAreaElement>(), invalid = note()
     const left = ref(''), right = ref(''), a = shallowRef<Comparison>(), b = shallowRef<Comparison>()
     let match = '', comparison = 0
     function resetComparison() {
@@ -71,7 +70,7 @@ export const Workflow = defineComponent({
         draft.value = parseYaml(text).value
         invalid.value = ''
         index.value = Math.min(index.value, Math.max(draft.value.nodes.length - 1, 0))
-      } catch (e) { invalid.value = (e as Error).message }
+      } catch (e) { invalid.value = e instanceof WorkflowError ? e.text : () => (e as Error).message }
     }
     function switchMode(v: string) {
       if (invalid.value || (v === 'YAML' && problem.value)) return
@@ -90,7 +89,7 @@ export const Workflow = defineComponent({
       } catch (e) {
         if (signal.aborted) return
         if (!(e instanceof ApiError && [400, 422].includes(e.status) && editor.value)) clear()
-        error.value = failure(e)
+        error.value = () => failure(e)
       } finally { busy.value = false }
     }
     async function load() {
@@ -102,7 +101,7 @@ export const Workflow = defineComponent({
       replace(data.draft.definition, true)
       editor.value = data
       left.value = data.draft.activeVersionId ?? data.versions[0]?.workflowVersionId ?? ''
-      mode.value = '流程圖'
+      mode.value = 'graph'
     }
     onMounted(() => run(load))
     async function save() {
@@ -118,7 +117,7 @@ export const Workflow = defineComponent({
       editor.value = { ...e, draft: data.draft }
       replace(data.draft.definition, true)
       resetComparison()
-      message.value = '草稿已儲存，請驗證新修訂。'
+      message.value = () => copy.saved
     }
     async function validate() {
       if (dirty.value || problem.value) return
@@ -128,7 +127,7 @@ export const Workflow = defineComponent({
       const result = await post<Schema['WorkflowValidation']>(ctx.request, '/workflow/validation', match, { draftRevision }, 200, signal)
       if (result.draftRevision !== draftRevision || result.receipt.state !== 'recorded') throw new ApiError(412)
       validation.value = result
-      message.value = result.valid ? '驗證通過' : '驗證未通過，請依診斷修正。'
+      message.value = () => result.valid ? copy.valid : copy.invalid
     }
     async function publish() {
       const { workflowId, draftRevision } = editor.value!.draft, check = validation.value
@@ -141,7 +140,7 @@ export const Workflow = defineComponent({
       if (result.workspaceId !== ctx.workspace.workspaceId || result.workflowId !== workflowId ||
           result.draftRevision !== draftRevision || result.validationId !== validationId || result.receipt.state !== 'recorded') throw new ApiError(412)
       await load()
-      message.value = '已發布版本 ' + result.version + '，既有工單沿用原版。'
+      message.value = () => copy.published(result.version)
     }
     async function compare() {
       resetComparison()
@@ -162,24 +161,24 @@ export const Workflow = defineComponent({
         if (signal.aborted) return
         if (stamp !== comparison && !(e instanceof ApiError && [401, 403, 404].includes(e.status))) return
         controller.abort()
-        error.value = failure(e)
+        error.value = () => failure(e)
       }
     }
     function history(e: Editor) {
-      const options = e.versions.map(v => ({ value: v.workflowVersionId, label: '版本 ' + v.version + ' · ' + time(v.publishedAt) }))
+      const options = e.versions.map(v => ({ value: v.workflowVersionId, label: copy.version(v.version) + ' · ' + time(v.publishedAt) }))
       const old = a.value, next = b.value?.definition ?? draft.value
       const changes = old && !problem.value && (b.value || dirty.value ? differences(old.definition, next) : old.changes)
       return h('details', [
-        h('summary', '版本比較與複製'), h('div', { class: 'stack' }, [
+        h('summary', copy.comparison), h('div', { class: 'stack' }, [
           h('div', { class: 'row' }, [
-            select('比較基準', left.value, options, v => { left.value = v; resetComparison() }),
-            select('比較目標', right.value, [{ value: '', label: '目前草稿' }, ...options], v => { right.value = v; resetComparison() }),
-            button('比較版本', compare, false, !left.value),
-            old && button('複製基準版本至草稿', () => replace(old.definition)),
+            select(copy.baseline, left.value, options, v => { left.value = v; resetComparison() }),
+            select(copy.compareTo, right.value, [{ value: '', label: copy.draft }, ...options], v => { right.value = v; resetComparison() }),
+            button(copy.compare, compare, false, !left.value),
+            old && button(copy.copyBase, () => replace(old.definition)),
           ]),
           changes && old && [
-            h('p', { role: 'status' }, '差異共 ' + changes.length + ' 項'),
-            ...changes.map(c => h('code', [labels[c.kind], 'before' in c ? ' 原 ' + c.before : '', 'after' in c ? ' 新 ' + c.after : ''])),
+            h('p', { role: 'status' }, copy.differences(changes.length)),
+            ...changes.map(c => h('code', [labels[c.kind], 'before' in c ? ' ' + copy.before(c.before) : '', 'after' in c ? ' ' + copy.after(c.after) : ''])),
             h('div', { class: 'wf-diff' }, [h('pre', yaml(old.definition)), h('pre', yaml(next))]),
           ],
         ]),
@@ -193,11 +192,11 @@ export const Workflow = defineComponent({
           const { start, end, line, col } = parsed.locate(pointer)
           const at = /^\/nodes\/(\d+)(?:\/|$)/.exec(pointer)
           const node = at && draft.value.nodes[Number(at[1])]
-          return [button((pointer || '/') + ' · 第 ' + line + ' 行第 ' + col + ' 欄', () => {
+          return [button((pointer || '/') + ' · ' + copy.position(line, col), () => {
             switchMode('YAML')
             nextTick(() => { input.value?.focus(); input.value?.setSelectionRange(start, end) })
           }), node && node.kind === 'stage' && node.processor.type === 'ai' &&
-            button('配置階段 ' + node.nodeId, () => ctx.go('settings', 'agents:' + node.nodeId), false, dirty.value)]
+            button(copy.configureStage(node.nodeId), () => ctx.go('settings', 'agents:' + node.nodeId), false, dirty.value)]
         }),
       ]))
     }
@@ -216,26 +215,26 @@ export const Workflow = defineComponent({
       }
       return h('div', { class: 'wf-layout' }, [
         list.value && h('section', { class: 'wf-list stack' }, [
-          h('h2', '列表順序'),
+          h('h2', copy.order),
           ...d.nodes.map((node, i) => h('button', { type: 'button', 'aria-pressed': at === i, onClick: () => focus(i) }, title(node))),
           n && h('div', { class: 'row' }, [
-            button('上移', () => move(at - 1), false, !at), button('下移', () => move(at + 1), false, at === d.nodes.length - 1),
-            button('刪除節點與相連路徑', remove),
+            button(copy.up, () => move(at - 1), false, !at), button(copy.down, () => move(at + 1), false, at === d.nodes.length - 1),
+            button(copy.removeNode, remove),
           ]),
         ]),
         h('section', { class: 'wf-diagram stack' }, [
-          h('h2', mode.value), h('div', { class: 'row' }, [
-            choose('節點類型', kind.value, kinds, v => { kind.value = v }),
-            button('新增節點', () => { addNode(d, kind.value); focus(d.nodes.length - 1) }),
+          h('h2', mode.value === 'board' ? copy.board : copy.graph), h('div', { class: 'row' }, [
+            choose(copy.kind, kind.value, kinds, v => { kind.value = v }),
+            button(copy.addNode, () => { addNode(d, kind.value); focus(d.nodes.length - 1) }),
           ]),
-          !n ? h('p', { class: 'ds-empty' }, '請新增節點或套用範本。') : diagram(d, at, focus, mode.value === '看板'),
+          !n ? h('p', { class: 'ds-empty' }, copy.emptyDiagram) : diagram(d, at, focus, mode.value === 'board'),
         ]),
         panel.value && n && h('aside', { class: 'wf-properties stack' }, [
           n.kind === 'stage' && n.processor.type === 'ai' && [
-            button('配置階段代理與技能', () => ctx.go('settings', 'agents:' + n.nodeId), false, dirty.value || !!problem.value),
-            dirty.value && h('small', '請先儲存草稿再配置。'),
+            button(copy.configure, () => ctx.go('settings', 'agents:' + n.nodeId), false, dirty.value || !!problem.value),
+            dirty.value && h('small', copy.saveFirst),
           ],
-          h('h2', '節點屬性 · ' + title(n)), ...properties(d, n, tab.value, v => { tab.value = v }),
+          h('h2', copy.properties + ' · ' + title(n)), ...properties(d, n, tab.value, v => { tab.value = v }),
         ]),
       ])
     }
@@ -252,48 +251,49 @@ export const Workflow = defineComponent({
       const active = e.versions.find(v => v.workflowVersionId === e.draft.activeVersionId)
       return [
         h('div', { class: 'ds-toolbar' }, [
-          h('strong', '草稿修訂 ' + e.draft.draftRevision + (dirty.value ? ' · 未儲存' : '') + (active ? ' · 生效版本 ' + active.version : ' · 尚未發布')),
+          h('strong', [copy.revision(e.draft.draftRevision), dirty.value && copy.unsaved,
+            active ? copy.active(active.version) : copy.unpublished].filter(Boolean).join(' · ')),
           h('div', { class: 'ds-toolbar-end' }, [
-            button('儲存草稿', () => run(save), dirty.value, !dirty.value || !!problem.value),
-            button('驗證草稿', () => run(validate), !dirty.value && !valid, dirty.value || !!problem.value),
-            button('發布版本', () => { confirming.value = true }, !!valid, !valid),
+            button(copy.save, () => run(save), dirty.value, !dirty.value || !!problem.value),
+            button(copy.validate, () => run(validate), !dirty.value && !valid, dirty.value || !!problem.value),
+            button(copy.publish, () => { confirming.value = true }, !!valid, !valid),
           ]),
         ]),
         confirming.value && h('div', { class: 'notice row' }, [
-          '新工單將採用此版。既有工單須另行預覽及移轉。',
-          button('確認發布', () => run(publish)), button('取消', () => { confirming.value = false }),
+          copy.publishHint,
+          button(copy.confirmPublish, () => run(publish)), button(copy.cancel, () => { confirming.value = false }),
         ]),
         problem.value && h('p', { role: 'alert' }, problem.value), diagnostics(),
         h('div', { class: 'row' }, [
-          choose('流程範本', template.value, templates, v => { template.value = v }),
-          button('套用範本', () => replace(e.templates[template.value])),
-          button('匯出 YAML', download, false, !!problem.value),
-          button(full.value ? '退出全螢幕' : '全螢幕編輯', () => { full.value = !full.value }),
+          choose(copy.template, template.value, templates, v => { template.value = v }),
+          button(copy.apply, () => replace(e.templates[template.value])),
+          button(copy.exportYaml, download, false, !!problem.value),
+          button(full.value ? copy.exitFull : copy.full, () => { full.value = !full.value }),
         ]),
         !!e.versions.length && history(e),
         h('div', { class: 'row' }, [
-          viewSwitch('流程檢視', modes, mode.value, switchMode, !!invalid.value),
+          viewSwitch(copy.workflowView, modes(), mode.value, switchMode, !!invalid.value),
           mode.value !== 'YAML' && [
-            button(list.value ? '收合列表' : '展開列表', () => { list.value = !list.value }),
-            button(panel.value ? '收合屬性' : '展開屬性', () => { panel.value = !panel.value }),
+            button(list.value ? copy.hideList : copy.showList, () => { list.value = !list.value }),
+            button(panel.value ? copy.hidePanel : copy.showPanel, () => { panel.value = !panel.value }),
           ],
         ]),
         mode.value === 'YAML' ? [
-          h('label', ['匯入 YAML', h('input', { type: 'file', accept: '.yaml,.yml', async onChange(event: Event) {
+          h('label', [copy.importYaml, h('input', { type: 'file', accept: '.yaml,.yml', async onChange(event: Event) {
             const target = event.target as HTMLInputElement, file = target.files?.[0]
             target.value = ''
             if (file) await run(async () => { const text = await file.text(); signal.throwIfAborted(); editYaml(text) })
           } })]),
-          h('label', ['流程 YAML', h('textarea', { ref: input, spellcheck: false, value: source.value,
+          h('label', [copy.yaml, h('textarea', { ref: input, spellcheck: false, value: source.value,
             onInput: (event: Event) => editYaml((event.target as HTMLTextAreaElement).value) })]),
-          invalid.value ? button('還原上次有效定義', () => replace(draft.value)) : h('small', '格式正確。儲存後請驗證路徑及版本資格。'),
+          invalid.value ? button(copy.restore, () => replace(draft.value)) : h('small', copy.correct),
         ] : graph(draft.value),
       ]
     }
     return () => h('section', { class: ['workflow ds-panel stack', { 'wf-full': full.value }],
       onKeydown: (e: KeyboardEvent) => { if (e.key === 'Escape') full.value = false } }, [
-      error.value && h('div', { role: 'alert' }, [error.value, button('重新讀取', ctx.reload)]),
-      busy.value && h('p', { role: 'status' }, '處理中…'),
+      error.value && h('div', { role: 'alert' }, [error.value, button(copy.reload, ctx.reload)]),
+      busy.value && h('p', { role: 'status' }, copy.processing),
       message.value && h('p', { role: 'status' }, message.value),
       editor.value && h('fieldset', { disabled: busy.value, class: 'stack' }, render(editor.value)),
     ])

@@ -30,7 +30,7 @@ const DICT = {
     'core.step3': 'Changing group permissions could affect every member. The engineer can review the evidence and send the proposal back for revision.',
     'wb.title': 'Workbench preview',
     'wb.openFullDemo': 'Full Demo ↗',
-    'wb.note': 'Select Human review and expand “R3 高風險方案” to see who could be affected. The preview is in Traditional Chinese. Switching tabs resets the synthetic data.',
+    'wb.note': 'Select Human review and expand “High-risk plan (R3)” to see who could be affected. Switching tabs resets the synthetic data.',
     'wb.desk': 'Tickets',
     'wb.detail': 'Conversation',
     'wb.review': 'Human review',
@@ -44,7 +44,7 @@ const DICT = {
     'arch.desc': 'The web app and CLI share one API. Airedale checks workspace and source permissions for each action. Jira and GitLab retain control over closing their tickets.',
     'qs.title': 'Quick Start',
     'qs.demoCardTitle': 'Try it in your browser',
-    'qs.demoCardDesc': 'Choose a role on the Traditional Chinese login screen. The demo uses synthetic data and needs no account.',
+    'qs.demoCardDesc': 'Choose a role on the login screen. The demo uses synthetic data and needs no account.',
     'qs.demoCardBtn': 'Live Demo ↗',
     'qs.localCardTitle': 'Build locally',
     'qs.docs': 'Prerequisites (README)',
@@ -86,7 +86,7 @@ const DICT = {
     'core.step3': '調整群組授權可能影響所有成員。工程師可以先核對證據，必要時退回方案，請團隊修訂。',
     'wb.title': '工作台預覽',
     'wb.openFullDemo': '完整展示 ↗',
-    'wb.note': '選擇「人工審查」，展開「R3 高風險方案」查看可能影響哪些成員。預覽使用繁中，切換分頁會重置合成資料。',
+    'wb.note': '選擇「人工審查」，展開「R3 高風險方案」查看可能影響哪些成員。切換分頁會重置合成資料。',
     'wb.desk': '工單清單',
     'wb.detail': '工單對話',
     'wb.review': '人工審查',
@@ -166,6 +166,16 @@ function applyLocale(locale, persist = true) {
     const active = btn.dataset.locale === currentLocale;
     btn.setAttribute('aria-pressed', String(active));
   }
+  syncDemo();
+}
+
+// A loaded demo switches in place and keeps its state. Before that, the address carries the language.
+function syncDemo() {
+  const frame = document.querySelector('#demo-panel iframe');
+  const src = './embed/index.html?lang=' + currentLocale;
+  const demo = frame.contentWindow?.dogstackLocale;
+  if (demo) demo.set(currentLocale);
+  else if (frame.getAttribute('src') !== src) frame.src = src;
 }
 
 function initNavbar() {

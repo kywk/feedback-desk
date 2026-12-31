@@ -36,7 +36,7 @@ function suite(name, run) {
         controlVersion: 1, sourceRevision: '1', inputRevision: '1',
       }))
       const button = name => page.getByRole('button', { name, exact: true })
-      async function login(destination, respond) {
+      async function open(destination, respond) {
         await page.route('**/*', async route => {
           const req = route.request()
           const { pathname, searchParams } = new URL(req.url())
@@ -53,14 +53,17 @@ function suite(name, run) {
           const reply = await respond(key.slice(root.length), searchParams, req)
           return route.fulfill({ headers: { ETag: '"ticket"' }, ...reply })
         })
-        await page.goto('https://airedale.invalid/#/' + workspaceId + '/' + destination)
+        await page.goto('https://airedale.invalid/#/' + destination)
+      }
+      async function login(destination, respond) {
+        await open(workspaceId + '/' + destination, respond)
         await page.locator('[name=login]').fill('qa')
         await page.locator('[name=password]').fill('synthetic')
         await button('登入').click()
         await button('測試 · qa').click()
         await page.locator('[data-ticket]').first().waitFor()
       }
-      await run({ login, tickets, button, page, width, workspace, responses, session })
+      await run({ open, login, tickets, button, page, width, workspace, responses, session })
       assert.deepEqual(errors, [])
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
     })

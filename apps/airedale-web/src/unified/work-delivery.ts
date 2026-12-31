@@ -1,3 +1,5 @@
+import { note } from '../locale.ts'
+import { copy, milestones } from '../locales/sdlc-work.ts'
 import { defineComponent, h, onBeforeUnmount, reactive, ref, shallowRef, type PropType } from 'vue'
 import { ApiError, id, type Schema } from './api.ts'
 import { button, field, select, time } from './controls.ts'
@@ -8,10 +10,6 @@ import { alerts, evidence, identifiers, state } from './work-content.ts'
 import { checkResult, currentResults, failure, post, readCard, readOperation, sameTicket, workflow, type Snapshot } from './work-data.ts'
 import type { PageContext } from './views.ts'
 
-const milestones = {
-  completed: '已完成', pending: '待完成', not_required: '不需要', delivered: '已交付', failed: '未通過',
-  passed: '已通過', requested: '待驗收', accepted: '驗收通過', returned: '已退回', not_requested: '尚未送驗',
-}
 
 export const Delivery = defineComponent({
   props: {
@@ -46,18 +44,18 @@ export const Delivery = defineComponent({
       if (!signal.aborted) receipt.value = data
     }
     function receiptFields(rows: Schema['OperationReceipt'][]) {
-      const labels = { pending: '等待處理', accepted: '已受理', recorded: '已記錄', reconciling: '待對帳', failed: '失敗' }
+      const labels = { pending: copy.queued, accepted: copy.received, recorded: copy.logged, reconciling: copy.reconciling, failed: copy.failed }
       return [
-        h('h3', '近期操作收據'),
-        h('p', '請依操作編號核對本人操作。狀態未確認前勿重送。'),
+        h('h3', copy.recent),
+        h('p', copy.receiptHint),
         receipt.value && h('strong', { role: 'status' }, receipt.value.operationId + ' · ' + labels[receipt.value.state]),
         ...rows.map(r => button(r.action + ' · ' + time(r.updatedAt) + ' · ' + r.operationId, () => run(() => lookup(r.operationId)))),
-        !rows.length && h('p', '目前沒有可見的操作收據。'),
+        !rows.length && h('p', copy.noReceipts),
       ]
     }
     const checked = shallowRef<Snapshot[]>()
-    const error = ref('')
-    const move = transfer(ctx, t, etag, signal, run, () => emit('reload', '整單流程已移轉。'))
+    const error = note()
+    const move = transfer(ctx, t, etag, signal, run, () => emit('reload', () => copy.transferred))
     function cancel() {
       move.close()
       receipts.value = receipt.value = undefined
@@ -78,8 +76,8 @@ export const Delivery = defineComponent({
       } catch (e) {
         if (signal.aborted) return
         if (e instanceof ApiError && [401, 403, 404].includes(e.status)) emit('denied')
-        else if (e instanceof ApiError && [400, 422].includes(e.status)) error.value = failure(e)
-        else emit('reload', failure(e))
+        else if (e instanceof ApiError && [400, 422].includes(e.status)) error.value = () => failure(e)
+        else emit('reload', () => failure(e))
       } finally { busy.value = false }
     }
     async function verify(action: 'create_work_item' | 'request_confirmation') {
@@ -94,13 +92,13 @@ export const Delivery = defineComponent({
       await verify('create_work_item')
       const result = await post<Schema['WorkItemResult']>(ctx.request, '/tickets/' + t.ticketId + '/work-items', etag, body, 201, signal)
       checkResult(ctx, result, t.ticketId)
-      emit('reload', '已新增工作項目。')
+      emit('reload', () => copy.added)
     }
     async function inspect() {
       const snapshots: Snapshot[] = []
       for (const card of cards) snapshots.push(await readCard(ctx, card.current.workItemId, signal, card))
       await verify('request_confirmation')
-      if (!currentResults(snapshots, workflow(t)).length) error.value = '缺少本輪有效成果，無法送驗。'
+      if (!currentResults(snapshots, workflow(t)).length) error.value = () => copy.noResults
       checked.value = snapshots
     }
     async function deliver() {
@@ -124,72 +122,72 @@ export const Delivery = defineComponent({
       if (receipt.state === 'reconciling' || receipt.state === 'stopping') {
         await readOperation(ctx.request, t.ticketId, receipt.operationId, signal)
         signal.throwIfAborted()
-        emit('reload', '交付待查核，請核對操作收據，勿重送。')
+        emit('reload', () => copy.checkDelivery)
         return
       }
-      emit('reload', '交付已受理，請核對驗收與來源狀態。')
+      emit('reload', () => copy.deliveryReceived)
     }
     function createFields() {
       return [
-        field('工作項目名稱', create.title, v => { create.title = v }),
-        field('負責人 ID（選填）', create.owner, v => { create.owner = v }),
-        field('程式庫 ID（逗號分隔，選填）', create.repos, v => { create.repos = v }),
-        select('相依條件', create.mode, [{ value: 'all', label: '全部完成' }, { value: 'any', label: '任一完成' }], v => { create.mode = v }),
+        field(copy.name, create.title, v => { create.title = v }),
+        field(copy.owner, create.owner, v => { create.owner = v }),
+        field(copy.repos, create.repos, v => { create.repos = v }),
+        select(copy.dependency, create.mode, [{ value: 'all', label: copy.allCompleted }, { value: 'any', label: copy.anyCompleted }], v => { create.mode = v }),
         ...cards.map(c => h('label', { class: 'ds-check' }, [
           h('input', { type: 'checkbox', checked: create.dependencies.includes(c.current.workItemId), onChange(e: Event) {
             create.dependencies = (e.target as HTMLInputElement).checked ? [...create.dependencies, c.current.workItemId]
               : create.dependencies.filter(key => key !== c.current.workItemId)
-          } }), '相依於 ' + c.displayKey + ' · ' + c.title,
+          } }), copy.depends(c.displayKey, c.title),
         ])),
-        button('確認新增', () => run(add), true, !create.title.trim()),
+        button(copy.confirmAdd, () => run(add), true, !create.title.trim()),
       ]
     }
     function deliveryFields(rows: Snapshot[]) {
       const records = currentResults(rows, workflow(t))
       return [
-        h('h3', '核對本輪成果與完整證據'),
+        h('h3', copy.verifyResults),
         ...rows.map(({ item }) => h('section', { class: 'ds-group' }, [
           h('h3', item.displayKey + ' · ' + item.title), ...alerts(item),
           ...['work', 'results', 'runs', 'delivery', 'context'].flatMap(key => evidence(item, key)),
         ])),
         !!records.length && h('div', { class: 'stack', onInput: () => { confirmed.value = false } }, [
-          field('交付目標', form.target, v => { form.target = v }),
-          field('驗證結果', form.verification, v => { form.verification = v }, true),
-          field('正式公開解答', form.body, v => { form.body = v }, true),
+          field(copy.destination, form.target, v => { form.target = v }),
+          field(copy.verificationResult, form.verification, v => { form.verification = v }, true),
+          field(copy.publicAnswer, form.body, v => { form.body = v }, true),
           ...records.map(({ version }) => {
             const key = version.resultId + '/' + version.revision
-            return field('另行核准的公開成果 ' + key + '（留空不公開）', form.summaries[key] || '', v => { form.summaries[key] = v }, true)
+            return field(copy.publicResult(key), form.summaries[key] || '', v => { form.summaries[key] = v }, true)
           }),
         ]),
         !!records.length && h('label', { class: 'ds-check' }, [
           h('input', { type: 'checkbox', checked: confirmed.value,
             onChange: (e: Event) => { confirmed.value = (e.target as HTMLInputElement).checked } }),
-          '已檢視全部必要成果與證據，確認交付、驗證及公開內容。',
+          copy.confirmEvidence,
         ]),
-        !!records.length && button('正式交付並請求驗收', () => run(deliver), true,
+        !!records.length && button(copy.deliver, () => run(deliver), true,
           !confirmed.value || !form.body.trim() || !form.target.trim() || !form.verification.trim()),
       ]
     }
     return () => h('section', { class: 'ds-panel stack work-evidence' }, [
-      h('h2', '工作項目與整單交付'),
-      facts([['必要開發', milestones[delivery.development]], ['指定交付', milestones[delivery.delivery]],
-        ['驗證', milestones[delivery.verification]], ['驗收', milestones[delivery.acceptance]],
-        ['原單來源', t.sourceState === 'closed' ? '已結案' : '尚未結案']]),
+      h('h2', copy.progress),
+      facts([[copy.development, milestones[delivery.development]], [copy.specified, milestones[delivery.delivery]],
+        [copy.verification, milestones[delivery.verification]], [copy.acceptance, milestones[delivery.acceptance]],
+        [copy.source, t.sourceState === 'closed' ? copy.closed : copy.open]]),
       ...cards.map(c => h('div', { class: 'row', key: c.current.workItemId }, [
         button(c.displayKey + ' · ' + c.title, () => ctx.go('board', undefined, c.current.workItemId), false, busy.value),
         state(c), ...alerts(c), c.nextStep,
       ])),
-      !cards.length && h('p', '沒有可見的工作項目。'),
-      busy.value && h('p', { role: 'status' }, '核對版本與權限中…'),
+      !cards.length && h('p', copy.noItems),
+      busy.value && h('p', { role: 'status' }, copy.checking),
       error.value && h('p', { role: 'alert' }, error.value),
       h('fieldset', { class: 'stack', disabled: busy.value }, [
         move.versions.value ? move.render() : receipts.value ? receiptFields(receipts.value) : creating.value ? createFields() : checked.value ? deliveryFields(checked.value) : h('div', { class: 'row' }, [
-          ctx.workspace.roles.includes('developer') && button('查核操作收據', () => run(recent)),
-          canTransfer(ctx, t) && button('移轉整單流程', () => run(move.open)),
-          can('create_work_item') && button('新增工作項目', () => { creating.value = true; emit('editing', true) }),
-          can('request_confirmation') && button('檢視證據與交付', () => run(inspect)),
+          ctx.workspace.roles.includes('developer') && button(copy.receipts, () => run(recent)),
+          canTransfer(ctx, t) && button(copy.migrate, () => run(move.open)),
+          can('create_work_item') && button(copy.add, () => { creating.value = true; emit('editing', true) }),
+          can('request_confirmation') && button(copy.inspect, () => run(inspect)),
         ]),
-        (move.versions.value || creating.value || checked.value || error.value || receipts.value) && button(receipts.value ? '返回交付進度' : '取消', cancel),
+        (move.versions.value || creating.value || checked.value || error.value || receipts.value) && button(receipts.value ? copy.backProgress : copy.cancel, cancel),
       ]),
     ])
   },

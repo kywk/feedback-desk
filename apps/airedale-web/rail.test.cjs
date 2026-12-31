@@ -37,7 +37,7 @@ suite('共用側欄尺寸、設定權限與鍵盤', async ({ page, width }) => {
       assert.equal((await trigger.boundingBox()).width, box.width)
     }
     assert.deepEqual(await menu.locator(':scope > button').allTextContents(), ['個人設定'])
-    assert.deepEqual(await menu.locator('.ds-option').allTextContents(), ['系統', '淺色', '深色'])
+    assert.deepEqual(await menu.locator('.ds-option').allTextContents(), ['系統', '淺色', '深色', '繁體中文', 'English'])
     assert.deepEqual(await menu.evaluate(el => {
       const style = getComputedStyle(el)
       return [style.backgroundColor, style.color]

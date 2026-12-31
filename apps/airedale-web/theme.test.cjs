@@ -81,7 +81,7 @@ suite('主題在登入頁與側欄切換，記住選擇並跟隨系統', async (
   await button('顯示設定').click()
   const group = page.getByRole('group', { name: '主題', exact: true })
   const pressed = () => group.locator('[aria-pressed=true]').innerText()
-  assert.equal(await page.locator('.ds-prefs .ds-pref').count(), 1)
+  assert.equal(await page.locator('.ds-prefs .ds-pref').count(), 2)
   assert.deepEqual(await group.getByRole('button').allTextContents(), ['系統', '淺色', '深色'])
   assert.equal(await pressed(), '系統')
   await readable(page, '登入')
@@ -96,12 +96,12 @@ suite('主題在登入頁與側欄切換，記住選擇並跟隨系統', async (
   await button('登入').click()
   assert.equal(await first, undefined)
 
-  // The choice carries into the workspace, where the same row sits in the settings menu.
+  // The choice carries into the workspace, where the same rows sit in the settings menu.
   assert.equal(await ground(page), light)
   if (width <= 960) await button('開啟側欄').click()
   await button('設定').press('Enter')
   assert.equal(await pressed(), '淺色')
-  assert.equal(await page.locator('.ds-pref').count(), 1)
+  assert.equal(await page.locator('.ds-pref').count(), 2)
   const rail = page.locator('nav.rail')
   await group.getByRole('button', { name: '深色' }).press('Enter')
   assert.equal(await ground(page), dark)

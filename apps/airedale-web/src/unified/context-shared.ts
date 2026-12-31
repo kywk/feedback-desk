@@ -1,33 +1,29 @@
+import { list as join, note, type Text } from '../locale.ts'
+import { copy, categories, kinds } from '../locales/sdlc-ctx.ts'
 import { h, onBeforeUnmount, ref, shallowRef, type VNodeChild } from 'vue'
 import { ApiError, id, type Schema } from './api.ts'
 import { button, field, select } from './controls.ts'
 import { failure, post } from './work-data.ts'
 import type { PageContext } from './views.ts'
 
+export { categories, blocked, kinds } from '../locales/sdlc-ctx.ts'
 export type Source = Schema['ContextSource']
-export const categories = { rules: '規範', roleSkills: '角色與技能', task: '任務', memory: '記憶與知識', artifacts: '成果與程式碼', reserve: '預留' }
 export const keys = Object.keys(categories) as (keyof typeof categories)[]
-export const blocked = { rule_conflict: '規範衝突', revoked_rule: '規範撤銷', missing_skill: '缺少技能',
-  required_overflow: '必要內容超量，請人工處理', source_denied: '來源失權', stale_input: '輸入過期',
-  budget_exhausted: '預算用盡', reconciliation: '等待對帳' }
-export const kinds = { ticket: '工單', run: '執行', evidence: '證據', artifact: '成果', repository: '程式庫',
-  directory: '目錄', rule: '規範', role: '角色', skill: '技能', memory: '記憶', knowledge: '知識',
-  work_item: '工作項目', session: '工作階段', handoff: '交接', authorization: '授權' }
 export const source = (s: Source) => [kinds[s.kind], s.sourceId, s.version].join(' · ')
-export const list = (items?: string[]) => items?.join('、') || '無'
+export const list = (items?: string[]) => items && join(items) || copy.none
 export const lines = (v: string) => v.split('\n').map(x => x.trim()).filter(Boolean)
 export function choice<K extends string>(name: string, labels: Record<K, string>, value: K, set: (v: K) => void) {
   return h('label', [name, select(name, value, Object.keys(labels).map(k => ({ value: k, label: labels[k as K] })), v => set(v as K))])
 }
-export function sources(items: Source[], label = '來源') {
+export function sources(items: Source[], label = copy.source) {
   return h('div', { class: 'stack' }, [
     ...items.map((s, i) => h('div', { class: 'row' }, [
-      choice(label + '類別', kinds, s.kind, v => { s.kind = v }),
+      choice(copy.sourceType(label), kinds, s.kind, v => { s.kind = v }),
       field(label + ' ID', s.sourceId, v => { s.sourceId = v.trim() }),
-      field(label + '版本', s.version, v => { s.version = v.trim() }),
-      button('移除' + label, () => items.splice(i, 1)),
+      field(copy.sourceVersion(label), s.version, v => { s.version = v.trim() }),
+      button(copy.remove(label), () => items.splice(i, 1)),
     ])),
-    button('新增' + label, () => items.push({ kind: 'evidence', sourceId: '', version: '' })),
+    button(copy.add(label), () => items.push({ kind: 'evidence', sourceId: '', version: '' })),
   ])
 }
 export function checked(items: Source[]) {
@@ -37,7 +33,7 @@ export function checked(items: Source[]) {
 }
 export function compare(before: string, after: string) {
   const a = before.split('\n'), b = after.split('\n')
-  return h('div', { class: 'context-diff' }, [h('strong', '原文'), h('strong', '變更後'),
+  return h('div', { class: 'context-diff' }, [h('strong', copy.original), h('strong', copy.changed),
     ...Array.from({ length: Math.max(a.length, b.length) }, (_, i) => [
       h(a[i] === b[i] ? 'span' : 'del', a[i]), h(a[i] === b[i] ? 'span' : 'ins', b[i]),
     ])])
@@ -49,7 +45,7 @@ export function markdown(text: string) {
       .map((s, i) => i % 2 ? h('strong', s.slice(2, -2)) : s))))
 }
 export function editor(value: string, set: (v: string) => void, signal: AbortSignal, load = set) {
-  return [field('Markdown 原始碼', value, set, true), h('label', ['載入本機 Markdown', h('input', {
+  return [field(copy.markdown, value, set, true), h('label', [copy.loadMarkdown, h('input', {
     type: 'file', accept: '.md,.markdown,text/markdown', async onChange(e: Event) {
       const el = e.target as HTMLInputElement, file = el.files?.[0]
       if (!file) return
@@ -57,9 +53,9 @@ export function editor(value: string, set: (v: string) => void, signal: AbortSig
       if (!el.isConnected || signal.aborted || el.files?.[0] !== file) return
       el.value = ''
       if (text.trim() && text.length <= 65536) load(text)
-      else { el.setCustomValidity('請選擇非空白且不超過 65,536 字的文字檔。'); el.reportValidity(); el.setCustomValidity('') }
+      else { el.setCustomValidity(copy.invalidFile); el.reportValidity(); el.setCustomValidity('') }
     },
-  })]), h('details', [h('summary', 'Markdown 預覽'), markdown(value)])]
+  })]), h('details', [h('summary', copy.markdownPreview), markdown(value)])]
 }
 
 export type Session = {
@@ -75,7 +71,7 @@ type Render = () => VNodeChild
 export function projection(ctx: PageContext, load: (s: Session) => Promise<Render>, denied?: (e: unknown) => void) {
   const principalId = ctx.principal.userId, workspaceId = ctx.workspace.workspaceId
   const roles = ctx.workspace.roles.join()
-  const render = shallowRef<Render>(), busy = ref(false), message = ref('')
+  const render = shallowRef<Render>(), busy = ref(false), message = note()
   let active: AbortController | undefined
   function clear() {
     active?.abort()
@@ -86,7 +82,7 @@ export function projection(ctx: PageContext, load: (s: Session) => Promise<Rende
   onBeforeUnmount(clear)
   ctx.signal.addEventListener('abort', clear, { once: true })
   onBeforeUnmount(() => ctx.signal.removeEventListener('abort', clear))
-  function refresh(note = '') {
+  function refresh(saved: Text = '') {
     clear()
     if (ctx.signal.aborted) return
     active = new AbortController()
@@ -121,7 +117,7 @@ export function projection(ctx: PageContext, load: (s: Session) => Promise<Rende
       } catch (e) {
         if (signal.aborted) return
         clear()
-        message.value = failure(e)
+        message.value = () => failure(e)
         denied?.(e)
       } finally { checking = false }
     }
@@ -139,7 +135,7 @@ export function projection(ctx: PageContext, load: (s: Session) => Promise<Rende
       catch (e) {
         if (signal.aborted) return
         if (!(e instanceof ApiError && [400, 422].includes(e.status))) clear()
-        message.value = failure(e)
+        message.value = () => failure(e)
         if (e instanceof ApiError && [401, 403, 404, 412].includes(e.status)) denied?.(e)
       } finally { if (!signal.aborted) busy.value = false }
     }
@@ -148,19 +144,19 @@ export function projection(ctx: PageContext, load: (s: Session) => Promise<Rende
       const result = await post<Schema['VersionOutcome']>(ctx.request, path, match, body, 200, signal)
       guard()
       if (!result.receipt?.receiptId || result.receipt.state !== 'recorded') throw new ApiError(503)
-      refresh('已記錄版本 ' + result.versionId + ' · 收據 ' + result.receipt.receiptId)
+      refresh(() => copy.recorded(result.versionId, result.receipt.receiptId))
     }
     void run(async () => {
       const view = await load({ ctx, signal, read, run, write })
       guard()
       render.value = view
-      message.value = note
+      message.value = saved
     })
   }
   return { refresh, clear, view: () => [
-    busy.value && h('p', { role: 'status' }, '正在核對版本與授權…'),
+    busy.value && h('p', { role: 'status' }, copy.checking),
     message.value && h('p', { role: 'status' }, message.value),
     render.value && h('div', { inert: busy.value, class: 'stack' }, [render.value()]),
-    button('重讀最新資料', () => refresh(), false, busy.value),
+    button(copy.reload, () => refresh(), false, busy.value),
   ] }
 }

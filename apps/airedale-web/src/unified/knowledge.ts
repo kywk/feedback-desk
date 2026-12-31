@@ -4,6 +4,9 @@ import { ApiError, id, uuid, type Schema } from './api.ts'
 import { button, field } from './controls.ts'
 import type { PageContext } from './views.ts'
 import './knowledge.css'
+import { copy, states } from '../locales/knowledge.ts'
+import { common } from '../locales/common.ts'
+import { note } from '../locale.ts'
 
 type Results = operations['searchKnowledge']['responses'][200]['content']['application/json']
 type Entry = Results['items'][number]
@@ -14,7 +17,6 @@ const context = { type: Object as PropType<PageContext>, required: true } as con
 // The knowledge contract has no category field. Keep the marker visible to other clients.
 const documentPrefix = '【文件與規格】'
 const ticketUuid = /^[a-f0-9]{8}-[a-f0-9]{4}-7[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i
-const states = { candidate: '待人工審查', confirmed: '已確認', rejected: '已拒絕' }
 
 function valid(entry: Entry) {
   return uuid.test(entry.knowledgeId) && !!entry.revision && Object.hasOwn(states, entry.state) &&
@@ -26,7 +28,7 @@ function panel(ctx: PageContext, ticket: Ticket | undefined, denied: () => void,
   const human = ctx.principal.kind === 'human'
   const reviewer = human && ctx.workspace.roles.includes('reviewer') && !ticket
   const developer = human && ctx.workspace.roles.includes('developer')
-  const keyword = ref(''), lookup = ref(''), notice = ref(''), busy = ref(false)
+  const keyword = ref(''), lookup = ref(''), notice = note(), busy = ref(false)
   const rows = shallowRef<Entry[]>([]), next = ref('')
   const selected = shallowRef<{ entry: Entry; match: string }>()
   const draft = reactive({ title: '', body: '', refs: '' })
@@ -51,7 +53,7 @@ function panel(ctx: PageContext, ticket: Ticket | undefined, denied: () => void,
     clearResult()
     clearDraft()
     keyword.value = lookup.value = ''
-    notice.value = '請重新查詢以核對閱讀權限。'
+    notice.value = () => copy.checkAccess
   }
   function visibility() {
     if (!document.hidden) return
@@ -59,7 +61,7 @@ function panel(ctx: PageContext, ticket: Ticket | undefined, denied: () => void,
     cycle.abort()
     busy.value = false
     clearResult()
-    notice.value = '請重新查詢以核對閱讀權限。'
+    notice.value = () => copy.checkAccess
   }
   ctx.signal.addEventListener('abort', invalidate, { once: true })
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', visibility)
@@ -82,13 +84,13 @@ function panel(ctx: PageContext, ticket: Ticket | undefined, denied: () => void,
       const status = error instanceof ApiError ? error.status : 0
       if ([401, 403, 404].includes(status)) {
         invalidate()
-        notice.value = '無法讀取知識或來源工單，已隱藏引用。'
+        notice.value = () => copy.denied
       } else if ([409, 412, 428].includes(status)) {
         clearResult()
         pending = undefined
-        notice.value = '版本已失效，請重新讀取後再操作。'
+        notice.value = () => copy.expired
       } else {
-        notice.value = '操作未完成，請核對輸入後重試。'
+        notice.value = () => copy.failed
       }
     } finally {
       if (!signal.aborted) busy.value = false
@@ -127,7 +129,7 @@ function panel(ctx: PageContext, ticket: Ticket | undefined, denied: () => void,
       signal.throwIfAborted()
       rows.value = data.items.filter(item => valid(item) && item.state === 'confirmed' && belongs(item))
       next.value = data.nextCursor && data.nextCursor !== cursor ? data.nextCursor : ''
-      if (!rows.value.length) notice.value = next.value ? '本頁沒有符合的知識，請查看下一頁。' : '查無可讀的已確認版本。'
+      if (!rows.value.length) notice.value = next.value ? () => copy.nextPageHint : () => copy.noResult
     })
   }
   function read(knowledgeId: string, expected?: string) {
@@ -141,7 +143,7 @@ function panel(ctx: PageContext, ticket: Ticket | undefined, denied: () => void,
       if (expected && data.revision !== expected) throw new ApiError(412)
       const match = /^"[^"\s]+"$/.test(etag) ? etag : ''
       selected.value = { entry: data, match }
-      if (reviewer && !match) notice.value = '缺少版本憑證，請重新讀取。'
+      if (reviewer && !match) notice.value = () => copy.noVersion
     })
   }
   async function write(path: string, body: Proposal | Review, signal: AbortSignal, match?: string) {
@@ -155,7 +157,7 @@ function panel(ctx: PageContext, ticket: Ticket | undefined, denied: () => void,
     pending = undefined
     clearResult()
     lookup.value = data.knowledgeId
-    notice.value = states[data.state] + ' · 版本 ' + data.revision + ' · 知識 ID ' + data.knowledgeId
+    notice.value = () => copy.receipt(states[data.state], data.revision, data.knowledgeId)
   }
   function sources() {
     return ticket ? [ticket.ticketId] : [...new Set(draft.refs.trim().toLowerCase().split(/[\s,，]+/))]
@@ -185,50 +187,50 @@ function panel(ctx: PageContext, ticket: Ticket | undefined, denied: () => void,
   function detail({ entry, match }: { entry: Entry; match: string }) {
     return h('article', { class: 'ds-panel stack' }, [
       h('h3', entry.title),
-      h('p', states[entry.state] + ' · 版本 ' + entry.revision + ' · ' + entry.knowledgeId),
+      h('p', states[entry.state] + copy.entryVersion(entry.revision, entry.knowledgeId)),
       h('p', { class: 'knowledge-body' }, entry.body),
-      h('div', { class: 'row' }, ['來源工單', ...entry.sourceRefs.map(ref =>
+      h('div', { class: 'row' }, [copy.sourceTickets, ...entry.sourceRefs.map(ref =>
         button(ref, () => { invalidate(); ctx.go('tickets', undefined, ref) }))]),
-      button('重新讀取', () => read(entry.knowledgeId)),
+      button(common.reload, () => read(entry.knowledgeId)),
       reviewer && match && entry.state !== 'rejected' && h('div', { class: 'stack narrow' }, [
-        editing.value && field('修訂內容', revisionBody.value, v => revisionBody.value = v, true),
-        field('審查理由', reason.value, v => reason.value = v, true),
+        editing.value && field(copy.revision, revisionBody.value, v => revisionBody.value = v, true),
+        field(copy.reason, reason.value, v => reason.value = v, true),
         h('div', { class: 'row' }, [
-          editing.value ? button('送出修訂，重新待審', () => review('edit'), true,
+          editing.value ? button(copy.submitRevision, () => review('edit'), true,
             !reason.value.trim() || !revisionBody.value.trim() || revisionBody.value === entry.body)
-            : button('編修', () => { revisionBody.value = entry.body; editing.value = true }),
-          editing.value && button('取消編修', () => { revisionBody.value = ''; editing.value = false }),
-          !editing.value && entry.state === 'candidate' && button('確認入庫', () => review('confirm'), true, !reason.value.trim()),
-          !editing.value && entry.state === 'candidate' && button('拒絕', () => review('reject'), false, !reason.value.trim()),
+            : button(copy.edit, () => { revisionBody.value = entry.body; editing.value = true }),
+          editing.value && button(copy.cancelEdit, () => { revisionBody.value = ''; editing.value = false }),
+          !editing.value && entry.state === 'candidate' && button(copy.confirm, () => review('confirm'), true, !reason.value.trim()),
+          !editing.value && entry.state === 'candidate' && button(copy.reject, () => review('reject'), false, !reason.value.trim()),
         ]),
       ]),
     ])
   }
   return () => h('section', { class: 'knowledge stack', 'aria-busy': busy.value }, [
-    ticket && h('h2', '工單知識引用'),
-    (busy.value || notice.value) && h('p', { role: 'status' }, busy.value ? '核對權限與版本中…' : notice.value),
+    ticket && h('h2', copy.references),
+    (busy.value || notice.value) && h('p', { role: 'status' }, busy.value ? copy.checking : notice.value),
     h('div', { class: 'stack', inert: busy.value || ctx.signal.aborted || ctx.workspace.state !== 'active' }, [
       h('form', { class: 'row filters', onSubmit(e: Event) { e.preventDefault(); search() } }, [
-        field('搜尋最新已確認版本', keyword.value, v => { keyword.value = v; clearResult() }),
-        h('button', { class: 'primary', type: 'submit' }, ticket ? '查詢本單引用' : '搜尋'),
+        field(copy.searchLatest, keyword.value, v => { keyword.value = v; clearResult() }),
+        h('button', { class: 'primary', type: 'submit' }, ticket ? copy.searchTicket : common.search),
       ]),
       reviewer && h('div', { class: 'row filters' }, [
-        field('知識 ID（含待審版本）', lookup.value, v => { lookup.value = v.trim().toLowerCase(); clearResult() }),
-        button('讀取版本', () => read(lookup.value), false, !uuid.test(lookup.value)),
+        field(copy.id, lookup.value, v => { lookup.value = v.trim().toLowerCase(); clearResult() }),
+        button(copy.readVersion, () => read(lookup.value), false, !uuid.test(lookup.value)),
       ]),
-      ...rows.value.map(item => button(item.title + ' · 版本 ' + item.revision, () => read(item.knowledgeId, item.revision))),
-      next.value && button('下一頁', () => search(next.value)),
+      ...rows.value.map(item => button(copy.itemVersion(item.title, item.revision), () => read(item.knowledgeId, item.revision))),
+      next.value && button(common.nextPage, () => search(next.value)),
       selected.value && detail(selected.value),
       developer && h('details', { class: 'ds-panel narrow' }, [
-        h('summary', documents ? '提出文件與規格' : '提出問題知識'),
+        h('summary', documents ? copy.newDocument : copy.newProblem),
         h('div', { class: 'stack' }, [
-          h('p', '僅填入獲准分享的內容。逾期結案不代表已驗證，提案須人工確認後才入庫。'),
-          documents && h('p', '標題會自動加上「【文件與規格】」。'),
-          field('標題', draft.title, v => draft.title = v),
-          field('提案內容', draft.body, v => draft.body = v, true),
-          ticket ? h('p', '來源工單 ' + ticket.displayKey) :
-            field('來源工單 UUIDv7（多筆以逗號或換行分隔）', draft.refs, v => draft.refs = v, true),
-          button('送交人工審查', propose, true, !draft.title.trim() || !draft.body.trim() ||
+          h('p', copy.proposeHint),
+          documents && h('p', copy.prefixHint),
+          field(copy.title, draft.title, v => draft.title = v),
+          field(copy.body, draft.body, v => draft.body = v, true),
+          ticket ? h('p', copy.source(ticket.displayKey)) :
+            field(copy.sourceIds, draft.refs, v => draft.refs = v, true),
+          button(copy.submit, propose, true, !draft.title.trim() || !draft.body.trim() ||
             draft.title.trim().startsWith(documentPrefix) || !sources().every(v => ticketUuid.test(v))),
         ]),
       ]),

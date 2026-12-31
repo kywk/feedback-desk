@@ -8,7 +8,7 @@ export type Case = Schema['TicketDetail'] & {
   receipt: Schema['PublicTicketReceipt']
   files: string[]
   own: boolean
-  decision?: string
+  decision?: 'approved' | 'returned'
   priorityOverride?: Schema['Classification']['priority']
   executionVersion?: string
   evaluated?: string

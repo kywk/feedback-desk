@@ -7,9 +7,10 @@
     <meta name="color-scheme" content="light" />
     <title>Airedale｜互動預覽</title>
     <style>
-      /* The website tabs replace the scenario picker. Keep the role selector. */
-      .tools > :not(select[aria-label="切換角色"]) { display: none; }
-      .tools:has(select[aria-label="切換角色"])::before { content: "預覽角色"; }
+      /* The website tabs replace the scenario picker. Keep the role selector, which comes second. */
+      .tools > :not(select ~ select) { display: none; }
+      .tools:has(select ~ select)::before { content: "預覽角色"; }
+      .tools:has(select ~ select):lang(en)::before { content: "Preview role"; }
     </style>
   </head>
   <body>

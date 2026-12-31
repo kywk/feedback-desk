@@ -1,13 +1,15 @@
 import { defineComponent, h, nextTick, onMounted, onUnmounted, ref, watch, type PropType } from 'vue'
 import { image, maxBytes, mediaType, video } from './upload.ts'
 import './upload.css'
+import { copy } from '../locales/upload-picker.ts'
+import { note } from '../locale.ts'
 
 const Selection = defineComponent({
   props: { file: { type: File, required: true }, disabled: Boolean },
   emits: ['remove'],
   setup(p, { emit }) {
     const src = ref('')
-    const type = ref('')
+    const type = note()
     watch(() => p.file, async (file, _, cleanup) => {
       let active = true
       cleanup(() => {
@@ -19,11 +21,12 @@ const Selection = defineComponent({
       try {
         const head = await file.slice(0, 512).arrayBuffer()
         if (!active) return
-        type.value = mediaType(head)
-        if (image.test(type.value) || video.test(type.value))
-          src.value = URL.createObjectURL(file.slice(0, file.size, type.value))
+        const found = mediaType(head)
+        type.value = () => found
+        if (image.test(found) || video.test(found))
+          src.value = URL.createObjectURL(file.slice(0, file.size, found))
       } catch {
-        if (active) type.value = '無法讀取檔案'
+        if (active) type.value = () => copy.unreadable
       }
     }, { immediate: true })
     return () => h('li', [
@@ -32,10 +35,10 @@ const Selection = defineComponent({
         : h('video', { src: src.value, controls: true, playsinline: true, preload: 'metadata', 'aria-label': p.file.name })),
       h('div', [
         h('strong', { title: p.file.name }, p.file.name),
-        h('small', (type.value || '辨識中…') + ' · ' + Math.ceil(p.file.size / 1024) + ' KiB'),
+        h('small', (type.value || copy.detecting) + ' · ' + Math.ceil(p.file.size / 1024) + ' KiB'),
       ]),
-      h('button', { type: 'button', disabled: p.disabled, 'aria-label': '移除 ' + p.file.name,
-        onClick: () => emit('remove') }, '移除'),
+      h('button', { type: 'button', disabled: p.disabled, 'aria-label': copy.removeFile(p.file.name),
+        onClick: () => emit('remove') }, copy.remove),
     ])
   },
 })
@@ -45,12 +48,12 @@ export const UploadPicker = defineComponent({
   emits: { change: (_files: File[]) => true },
   setup(p, { emit }) {
     const input = ref<HTMLInputElement>()
-    const error = ref('')
+    const error = note()
     function add(files: FileList) {
       if (p.disabled || !files.length) return
       const incoming = Array.from(files)
       const invalid = incoming.find(f => !f.name.trim() || !f.size || f.size > maxBytes)
-      error.value = invalid ? '這批檔案尚未加入。請確認檔名、內容不為空且每件不超過 32 MiB。' : ''
+      error.value = invalid ? () => copy.invalid : ''
       if (!invalid) emit('change', [...p.files, ...incoming])
     }
     function paste(e: ClipboardEvent) {
@@ -79,7 +82,7 @@ export const UploadPicker = defineComponent({
       nextTick(() => input.value?.focus({ preventScroll: true }))
     }
     return () => h('div', { class: 'upload-picker' }, [
-      h('label', ['附件（選填）', h('input', {
+      h('label', [copy.label, h('input', {
         ref: input, type: 'file', multiple: true, disabled: p.disabled,
         onChange() {
           const el = input.value!
@@ -87,7 +90,7 @@ export const UploadPicker = defineComponent({
           el.value = ''
         },
       })]),
-      h('small', { role: 'status' }, '可貼上截圖或拖放檔案，每件最多 32 MiB。已選 ' + p.files.length + ' 件'),
+      h('small', { role: 'status' }, copy.hint(p.files.length)),
       error.value && h('p', { role: 'alert' }, error.value),
       !!p.files.length && h('ul', p.files.map((file, i) =>
         h(Selection, { file, disabled: p.disabled, onRemove: () => remove(i) }))),

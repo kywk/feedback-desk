@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { setImmediate as settle } from 'node:timers/promises'
 import { mount } from './test-renderer.mjs'
 import { scenario } from './context-fixture.mjs'
+import { locale } from './src/locale.ts'
 import { ApiError } from './src/unified/api.ts'
 import { ContextCenter } from './src/unified/context.ts'
 import { applicable, validBudget } from './src/unified/context-rules.ts'
@@ -30,6 +31,25 @@ function start(t, run = false, admin = true) {
   if (run) ui.click('查看輸入與交接')
   return { ...x, ctx, scope, calls, responses, ui, input, path, errors, writes: () => calls.filter(c => c.method === 'POST') }
 }
+
+test('D13 切換語言保留規範草稿，記憶審查沿用原文且不重讀', async t => {
+  t.after(() => { locale.value = 'zh-TW' })
+  const { ui, input, calls } = start(t)
+  await settle()
+  input('textarea', '合成草稿')
+  locale.value = 'en'
+  await settle()
+  assert.match(ui.text(), /Workspace rules/)
+  assert.doesNotMatch(ui.text(), /工作區|記憶審查/)
+  assert.equal(ui.node('textarea').props.value, '合成草稿')
+  ui.click('Memory review')
+  await settle()
+  assert.match(ui.text(), /Proposals and review history.*待審原文/)
+  locale.value = 'zh-TW'
+  await settle()
+  assert.match(ui.text(), /提案與審查紀錄.*待審原文/)
+  assert.deepEqual(calls.map(c => c.url), ['/rules', '/memory?view=review'])
+})
 
 test('D10 規範預覽綁草稿，變更失效，確認僅送預覽 ID 與強版本', async t => {
   const { ui, input, writes, preview, rules } = start(t)

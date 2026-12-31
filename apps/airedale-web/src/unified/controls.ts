@@ -2,11 +2,13 @@ import { defineComponent, h, reactive, ref, type PropType } from 'vue'
 import { icon, type Icon } from './icons.ts'
 import { facts } from './layout.ts'
 import type { components } from '@airedale/airedale-client/unified'
+import { copy, origins, waiting } from '../locales/controls.ts'
+import { common } from '../locales/common.ts'
+import { dates } from '../locale.ts'
 
-const minutes = new Intl.DateTimeFormat('zh-TW', { year: 'numeric', month: '2-digit', day: '2-digit',
-  hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+const minutes = dates({ year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
 // Intl throws on an invalid date. One bad timestamp must not blank the page.
-export const time = (at: string) => Number.isNaN(Date.parse(at)) ? '時間不明' : minutes.format(new Date(at))
+export const time = (at: string) => Number.isNaN(Date.parse(at)) ? copy.unknownTime : minutes(new Date(at))
 
 type Report = components['schemas']['DirectReport']
 export function button(label: string, onClick: () => void, primary = false, disabled = false) {
@@ -70,8 +72,8 @@ export const ReportForm = defineComponent({
           },
         },
         [
-          field('標題', form.summary, (v) => (form.summary = v)),
-          field('問題描述', form.description, (v) => (form.description = v), true),
+          field(copy.title, form.summary, (v) => (form.summary = v)),
+          field(copy.description, form.description, (v) => (form.description = v), true),
           slots.default?.(),
           props.attachmentHint && h('label', { class: 'drop' }, [
             props.attachmentHint,
@@ -86,12 +88,12 @@ export const ReportForm = defineComponent({
             }),
           ]),
           ...files.value.map((file, i) =>
-            h('div', { class: 'row' }, [file, button('移除 ' + file, () => files.value.splice(i, 1))]),
+            h('div', { class: 'row' }, [file, button(copy.remove(file), () => files.value.splice(i, 1))]),
           ),
           h('details', [
-            h('summary', '選填資訊'),
+            h('summary', copy.optional),
             h('label', [
-              '發生時間',
+              copy.occurredAt,
               h('input', {
                 type: 'datetime-local',
                 value: occurred.value,
@@ -101,61 +103,61 @@ export const ReportForm = defineComponent({
                 },
               }),
             ]),
-            field('重現步驟', form.steps ?? '', (v) => (form.steps = v.trim() ? v : undefined)),
+            field(copy.steps, form.steps ?? '', (v) => (form.steps = v.trim() ? v : undefined)),
             field(
-              '預期結果',
+              copy.expected,
               form.expectedResult ?? '',
               (v) => (form.expectedResult = v.trim() ? v : undefined),
             ),
-            field('影響範圍', form.impact ?? '', (v) => (form.impact = v.trim() ? v : undefined)),
+            field(copy.impact, form.impact ?? '', (v) => (form.impact = v.trim() ? v : undefined)),
           ]),
           h(
             'button',
             { class: 'primary', disabled: props.busy || !form.summary.trim() || !form.description.trim() },
-            '送出報案',
+            copy.submit,
           ),
         ],
       )
   },
 })
 
-export const origins = {
-  ai_generated: 'AI 產生', ai_confirmed: 'AI 草擬・人工確認', ai_assisted: 'AI 輔助編輯', human: '人工回覆',
-} satisfies Record<components['schemas']['ReportingMessage']['origin'], string>
+export { origins }
 
 export type State = { icon: Icon; text: string; tone?: 'info' | 'success' | 'warning' | 'danger' | 'accent' }
-export const mark = (icon: Icon, text: string, tone?: State['tone']): State => ({ icon, text, tone })
+// Give a function when the state outlives a render, so that it follows the language.
+export const mark = (icon: Icon, text: string | (() => string), tone?: State['tone']): State =>
+  ({ icon, get text() { return typeof text === 'string' ? text : text() }, tone })
 // Every status is an icon with its words. The colour only repeats them.
 export const badge = (s: State) => h('span', { class: 'ds-status', 'data-tone': s.tone }, [icon(s.icon), s.text])
 
 const taskStates = {
-  queued: mark('clock', 'AI 排隊中'),
-  running: mark('play', 'AI 分析中', 'info'),
-  stopping: mark('pause', 'AI 停止中', 'warning'),
-  reconciling: mark('question', '待對帳', 'warning'),
-  failed: mark('alert', 'AI 分析未完成', 'danger'),
-  completed: mark('check', 'AI 分析完成', 'success'),
-  stopped: mark('stop', '已停止'),
+  queued: mark('clock', () => copy.queued),
+  running: mark('play', () => copy.running, 'info'),
+  stopping: mark('pause', () => copy.stopping, 'warning'),
+  reconciling: mark('question', () => copy.reconciling, 'warning'),
+  failed: mark('alert', () => copy.failed, 'danger'),
+  completed: mark('check', () => copy.completed, 'success'),
+  stopped: mark('stop', () => copy.stopped),
 }
-const manual = mark('person', '人工處理中', 'info')
+const manual = mark('person', () => copy.manual, 'info')
 const phases = {
-  received: mark('clock', '已受理'),
-  analysis: mark('play', '分析中', 'info'),
-  waiting_input: mark('edit', '待補件', 'warning'),
-  waiting_review: mark('review', '待審查', 'accent'),
+  received: mark('clock', () => copy.received),
+  analysis: mark('play', () => copy.analysis, 'info'),
+  waiting_input: mark('edit', () => copy.needsInput, 'warning'),
+  waiting_review: mark('review', () => copy.inReview, 'accent'),
   manual,
-  repair: mark('tool', '修復中', 'info'),
-  verification: mark('review', '驗證中', 'info'),
-  waiting_confirmation: mark('question', '待驗收', 'warning'),
-  completed: mark('check', '已結案', 'success'),
+  repair: mark('tool', () => copy.repair, 'info'),
+  verification: mark('review', () => copy.verification, 'info'),
+  waiting_confirmation: mark('question', () => copy.needsConfirmation, 'warning'),
+  completed: mark('check', () => copy.closed, 'success'),
 }
 type Ticket = components['schemas']['TicketDetail']
 export function ticketState(t: Pick<Ticket, 'control' | 'progress'>): State {
   if (t.progress === 'completed') return phases.completed
-  if (t.control === 'blocked') return mark('lock', '已封鎖', 'danger')
-  if (t.control === 'awaiting_human') return mark('person', '等待人工接手', 'warning')
+  if (t.control === 'blocked') return mark('lock', copy.blocked, 'danger')
+  if (t.control === 'awaiting_human') return mark('person', copy.awaitingHandover, 'warning')
   if (t.control === 'manual_takeover') return manual
-  if (t.control === 'paused') return mark('pause', '等待人工接單', 'warning')
+  if (t.control === 'paused') return mark('pause', copy.awaitingClaim, 'warning')
   return phases[t.progress]
 }
 // Words only, for options and accessible names.
@@ -168,10 +170,10 @@ function running(task: VisibleTask) {
 export function taskState(task: VisibleTask): State {
   switch (task.state) {
     case 'queued':
-      if (!Number.isFinite(Date.parse(task.dispatchedAt))) return mark('question', '待確認派工', 'warning')
+      if (!Number.isFinite(Date.parse(task.dispatchedAt))) return mark('question', copy.dispatchUnknown, 'warning')
       break
     case 'running':
-      if (!running(task)) return mark('question', '待確認執行', 'warning')
+      if (!running(task)) return mark('question', copy.runUnknown, 'warning')
       break
     case 'stopped':
       if (!task.blocked || !task.stopReceiptId || !task.releaseReceiptId) return taskStates.reconciling
@@ -191,17 +193,16 @@ function states(t: Ticket) {
   const phase = progress === 'manual' ? current : ticketState({ progress, control: 'active' })
   return h('div', { class: 'row' }, [
     badge(current),
-    current.text !== phase.text && h('span', '階段 · ' + phase.text),
+    current.text !== phase.text && h('span', copy.phase(phase.text)),
     ...t.tasks.map(task => h('span', { key: task.taskId, class: 'task-state' }, [badge(taskState(task))])),
   ])
 }
-export const ticketProgress = (t: Ticket) => [states(t), h('small', '最後更新 ' + time(t.updatedAt))]
+export const ticketProgress = (t: Ticket) => [states(t), h('small', copy.updatedAt(time(t.updatedAt)))]
 
-const waiting = { reporter: '報案人', team: '處理團隊', reviewer: '審查人', worker: 'AI Worker', none: '無' }
 export function nextStep(t: Ticket, warning?: State) {
   return h('div', { class: 'next-step' }, [
-    h('strong', '等待對象 · ' + waiting[t.waitingFor]),
-    h('span', '下一步 · ' + t.nextStep),
+    h('strong', copy.waitingFor + ' · ' + waiting[t.waitingFor]),
+    h('span', copy.next + ' · ' + t.nextStep),
     warning && badge(warning),
   ])
 }
@@ -209,13 +210,13 @@ export function nextStep(t: Ticket, warning?: State) {
 export function publishedSummary(t: Ticket) {
   const summary = t.publishedSummary
   return summary && h('section', { class: 'ds-panel stack' }, [
-    h('h2', '已發布摘要'), h('small', origins[summary.origin]), h('p', summary.text),
+    h('h2', copy.published), h('small', origins[summary.origin]), h('p', summary.text),
   ])
 }
 
 export function timeline(t: Ticket) {
   return t.timeline.map(event => h('article', [
-    h('strong', event.progress === 'manual' ? '人工處理階段' : status({ progress: event.progress, control: 'active' })),
+    h('strong', event.progress === 'manual' ? copy.manualPhase : status({ progress: event.progress, control: 'active' })),
     h('small', ' · ' + time(event.at) + ' · ' + origins[event.origin]),
     h('p', event.text),
   ]))
@@ -225,8 +226,8 @@ export function progress(t: Ticket) {
   return [
     states(t),
     facts([
-      ['等待對象', waiting[t.waitingFor]], ['下一步', t.nextStep], ['負責人', t.assigneeId || '尚未指派'],
-      ['來源', t.sourceKind === 'builtin' ? '內建' : t.sourceKind], ['最後更新', time(t.updatedAt)],
+      [copy.waitingFor, waiting[t.waitingFor]], [copy.next, t.nextStep], [copy.assignee, t.assigneeId || copy.unassigned],
+      [common.source, t.sourceKind === 'builtin' ? common.builtin : t.sourceKind], [copy.updated, time(t.updatedAt)],
     ]),
   ]
 }

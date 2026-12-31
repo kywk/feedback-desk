@@ -1,0 +1,93 @@
+import { messages } from '../locale.ts'
+
+const zh = {
+  order: (n: number) => '部署順序 ' + n,
+  paths: (paths: string, rule: string | number) => '允許路徑 · ' + paths + '（規則第 ' + rule + ' 版）',
+  past: (n: number) => '歷史交付 ' + n,
+  passed: '通過',
+  plan: ' · 修復方案',
+  planVersion: (value?: string | number) => '方案版本 · ' + value,
+  authorizedUntil: (value?: string | number) => '預先授權期限 · ' + value,
+  scope: (value?: string | number) => '範圍 · ' + value,
+  strategy: (value?: string | number) => '策略 · ' + value,
+  verification: (value?: string | number) => '驗證方式 · ' + value,
+  acceptance: (value?: string | number) => '驗收條件 · ' + value,
+  noDelivery: '尚無交付紀錄',
+  repository: (value?: string | number) => '程式庫 · ' + value,
+  base: (value?: string | number) => '基準 · ' + value,
+  isolated: (value?: string | number) => '隔離執行 · ' + value,
+  reclaimed: ' · 已回收',
+  reclaiming: ' · 待確認回收',
+  changes: (value?: string | number) => '變更 · ' + value,
+  notProvided: '未提供',
+  checks: (value?: string | number) => '通過檢查 · ' + value,
+  diff: (value?: string | number) => '差異 · ' + value,
+  report: (value?: string | number) => '測試報告 · ' + value,
+  branch: (value?: string | number) => '分支 · ' + value,
+  delivered: (value?: string | number) => '交付版本 · ' + value,
+  mergeRequest: (value?: string | number) => '合併請求（MR） · ' + value,
+  noReceipt: '尚無收據',
+  planId: (value?: string | number) => '方案 · ' + value,
+  notPassed: '未通過',
+  noSummary: '未提供摘要',
+  rootCause: (value?: string | number) => '根因 · ' + value,
+  review: (value?: string | number) => '審查 · ' + value,
+  test: (value?: string | number) => '測試 · ' + value,
+  finding: (value?: string | number) => '發現 · ' + value,
+  coverage: (value?: string | number) => '涵蓋 · ' + value,
+  gap: (value?: string | number) => '缺口 · ' + value,
+  run: (value?: string | number) => '執行紀錄 · ' + value,
+  diffRef: (value?: string | number) => '差異引用 · ' + value,
+  evidence: (value?: string | number) => '證據 · ' + value,
+}
+
+const en: typeof zh = {
+  order: (n: number) => 'Deployment order ' + n,
+  paths: (paths: string, rule: string | number) => 'Allowed paths · ' + paths + ' (rule version ' + rule + ')',
+  past: (n: number) => 'Past delivery ' + n,
+  passed: 'Passed',
+  plan: ' · Repair plan',
+  planVersion: (value?: string | number) => 'Plan version · ' + value,
+  authorizedUntil: (value?: string | number) => 'Pre-approval expires · ' + value,
+  scope: (value?: string | number) => 'Scope · ' + value,
+  strategy: (value?: string | number) => 'Strategy · ' + value,
+  verification: (value?: string | number) => 'Verification · ' + value,
+  acceptance: (value?: string | number) => 'Acceptance criteria · ' + value,
+  noDelivery: 'No delivery record yet',
+  repository: (value?: string | number) => 'Repository · ' + value,
+  base: (value?: string | number) => 'Base · ' + value,
+  isolated: (value?: string | number) => 'Isolated run · ' + value,
+  reclaimed: ' · Reclaimed',
+  reclaiming: ' · Waiting for reclaim confirmation',
+  changes: (value?: string | number) => 'Changes · ' + value,
+  notProvided: 'Not provided',
+  checks: (value?: string | number) => 'Passed checks · ' + value,
+  diff: (value?: string | number) => 'Diff · ' + value,
+  report: (value?: string | number) => 'Test report · ' + value,
+  branch: (value?: string | number) => 'Branch · ' + value,
+  delivered: (value?: string | number) => 'Delivered version · ' + value,
+  mergeRequest: (value?: string | number) => 'Merge request (MR) · ' + value,
+  noReceipt: 'No receipt yet',
+  planId: (value?: string | number) => 'Plan · ' + value,
+  notPassed: 'Not passed',
+  noSummary: 'No summary provided',
+  rootCause: (value?: string | number) => 'Root cause · ' + value,
+  review: (value?: string | number) => 'Review · ' + value,
+  test: (value?: string | number) => 'Test · ' + value,
+  finding: (value?: string | number) => 'Finding · ' + value,
+  coverage: (value?: string | number) => 'Coverage · ' + value,
+  gap: (value?: string | number) => 'Gap · ' + value,
+  run: (value?: string | number) => 'Run · ' + value,
+  diffRef: (value?: string | number) => 'Diff reference · ' + value,
+  evidence: (value?: string | number) => 'Evidence · ' + value,
+}
+
+export const copy = messages(zh, en)
+
+export const stages = messages({ analysis: '技術分析', plan: '方案獨立審查', repair: '隔離實作與測試', diff: '實作差異審查', qa: '品質驗證' }, { analysis: 'Technical analysis', plan: 'Independent plan review', repair: 'Isolated implementation and test', diff: 'Implementation diff review', qa: 'Quality check' })
+
+export const verdicts = messages({ pass: '同意', changes_requested: '要求修改', blocked: '阻擋' }, { pass: 'Approved', changes_requested: 'Changes requested', blocked: 'Blocked' })
+
+export const outcomes = messages({ passed: '通過', failed: '失敗', inconclusive: '無法判定', plan: '僅有測試計畫' }, { passed: 'Passed', failed: 'Failed', inconclusive: 'Inconclusive', plan: 'Test plan only' })
+
+export const deliveryStates = messages({ pushing: '推送待對帳', pushed: '已推送', creating: 'MR 待對帳', open: '已建立 MR', stopped: '已停止交付' }, { pushing: 'Push needs reconciliation', pushed: 'Pushed', creating: 'MR needs reconciliation', open: 'MR created', stopped: 'Delivery stopped' })

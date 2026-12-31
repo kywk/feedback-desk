@@ -9,10 +9,13 @@ import {
   agentAuditItem, auditItem, eventItem, jobItem, meterItem, receiptItem, sourceItem, taskItem, type Item,
 } from './monitor-data.ts'
 import './monitor.css'
+import { copy, tabs } from '../locales/monitor.ts'
+import { common } from '../locales/common.ts'
+import { note } from '../locale.ts'
 
-const runs = ['來源健康', '執行監控中心', '工作區稽核', 'AI 稽核', 'AI 用量'] as const
-const tasks = ['執行監控中心', '全部任務', '排隊中', '失敗或停滯'] as const
-const history = ['執行事件', '工單佇列', '工單收據'] as const
+const runs = ['sources', 'center', 'audit', 'agentAudit', 'usage'] as const
+const tasks = ['center', 'all', 'queued', 'attention'] as const
+const history = ['events', 'jobs', 'receipts'] as const
 type Tab = (typeof runs | typeof tasks | typeof history)[number]
 type Selection = NonNullable<Item['task']>
 
@@ -31,15 +34,15 @@ async function read(ctx: AdminContext, signal: AbortSignal, tab: Tab, selected: 
   }
   if (selected) {
     const ticket = '/tickets/' + selected.ticketId
-    if (tab === '工單收據') return page(ticket + '/receipts', (r: Schema['OperationReceipt']) => receiptItem(r, selected.ticketId))
-    if (tab === '工單佇列') return page(ticket + '/jobs', jobItem)
+    if (tab === 'receipts') return page(ticket + '/receipts', (r: Schema['OperationReceipt']) => receiptItem(r, selected.ticketId))
+    if (tab === 'jobs') return page(ticket + '/jobs', jobItem)
     return page('/tasks/' + selected.taskId + '/events', eventItem)
   }
   switch (tab) {
-    case '來源健康': return page('/sources', sourceItem)
-    case '工作區稽核': return page('/audit', auditItem)
-    case 'AI 稽核': return page('/agent-audit', agentAuditItem)
-    case 'AI 用量': return page('/agent-usage', meterItem)
+    case 'sources': return page('/sources', sourceItem)
+    case 'audit': return page('/audit', auditItem)
+    case 'agentAudit': return page('/agent-audit', agentAuditItem)
+    case 'usage': return page('/agent-usage', meterItem)
     default:
       // The API has no state filter. Include later pages in the attention queue.
       return { rows: await list(ctx.request, '/tasks', signal, taskItem), next: '' }
@@ -50,11 +53,11 @@ export const Monitor = defineComponent({
   props: { ctx: { type: Object as PropType<AdminContext>, required: true } },
   setup(p) {
     const scope = ref(0)
-    const tab = ref<Tab>('全部任務'), rows = shallowRef<Item[]>([])
-    const selected = shallowRef<Selection>(), busy = ref(false), error = ref('')
+    const tab = ref<Tab>('all'), rows = shallowRef<Item[]>([])
+    const selected = shallowRef<Selection>(), busy = ref(false), error = note()
     const cursors = ref<string[]>([]), next = ref('')
     let active: AbortController | undefined
-    let previous: Tab = '全部任務'
+    let previous: Tab = 'all'
 
     function clear() {
       active?.abort()
@@ -74,7 +77,7 @@ export const Monitor = defineComponent({
       if (!authorized(ctx)) return reset()
       tab.value = target
       cursors.value = trail
-      if (target === '執行監控中心') return
+      if (target === 'center') return
       active = new AbortController()
       const signal = AbortSignal.any([ctx.signal, active.signal])
       busy.value = true
@@ -90,7 +93,7 @@ export const Monitor = defineComponent({
         cursors.value = []
         if (history.some(key => key === target)) tab.value = previous
         error.value = err instanceof ApiError && [401, 403, 404].includes(err.status)
-          ? '資料不存在或已無查看權限。' : '無法讀取紀錄，請重新整理。'
+          ? () => copy.denied : () => copy.failed
       } finally {
         if (!signal.aborted) busy.value = false
       }
@@ -103,56 +106,56 @@ export const Monitor = defineComponent({
       const { signal, page, filter } = p.ctx
       signal.addEventListener('abort', reset, { once: true })
       cleanup(() => { signal.removeEventListener('abort', reset); reset() })
-      void load(page === 'runs' ? '來源健康' : filter === 'attention' ? '失敗或停滯' : '執行監控中心')
+      void load(page === 'runs' ? 'sources' : filter === 'attention' ? 'attention' : 'center')
     }, { immediate: true })
 
     function row({ title, state, detail, task }: Item) {
       return h('li', [
-        h('div', { class: 'row' }, [state && badge(state), h('strong', title)]),
-        h('div', detail.map(text => h('div', text))),
+        h('div', { class: 'row' }, [state && badge(state), h('strong', title())]),
+        h('div', detail.map(text => h('div', text()))),
         task && h('div', { class: 'row' }, [
-          button('執行與收據', () => {
+          button(copy.runs, () => {
             previous = tab.value
             selected.value = task
-            void load('執行事件')
+            void load('events')
           }),
-          p.ctx.allowed.has('tickets') && button('查看工單', () => p.ctx.go('tickets', undefined, task.ticketId)),
+          p.ctx.allowed.has('tickets') && button(copy.openTicket, () => p.ctx.go('tickets', undefined, task.ticketId)),
         ]),
       ])
     }
     return () => {
-      if (!authorized(p.ctx)) return h('p', { role: 'alert' }, '無查看權限。')
+      if (!authorized(p.ctx)) return h('p', { role: 'alert' }, copy.noPermission)
       const selection = selected.value
       const options = selection ? history : p.ctx.page === 'runs' ? runs : tasks
       const current = tab.value
       const visible = rows.value.filter(({ task }) => {
-        if (current === '排隊中') return task?.state === 'queued'
-        if (current === '失敗或停滯') return task && ['failed', 'stopping', 'reconciling'].includes(task.state)
+        if (current === 'queued') return task?.state === 'queued'
+        if (current === 'attention') return task && ['failed', 'stopping', 'reconciling'].includes(task.state)
         return true
       })
       const trail = cursors.value
       return h('section', { class: 'ds-panel stack monitor' }, [
-        current !== '執行監控中心' && h('div', { class: 'row' }, [
-          selection && button('返回任務', () => { selected.value = undefined; void load(previous) }),
-          h('h2', current),
-          iconButton('refresh', '重新整理', () => load(current), busy.value),
+        current !== 'center' && h('div', { class: 'row' }, [
+          selection && button(copy.back, () => { selected.value = undefined; void load(previous) }),
+          h('h2', tabs[current]),
+          iconButton('refresh', copy.refresh, () => load(current), busy.value),
         ]),
-        selection && h('p', current === '執行事件' ? '任務 ' + selection.taskId : '工單 ' + selection.ticketId + ' · 包含同單其他任務'),
-        tabList<Tab>('monitor', '監控項目', options.map(key => ({ key, label: key })), current, key => {
-          if (!selection && p.ctx.page === 'tasks' && current !== '執行監控中心' && key !== '執行監控中心' && !error.value && !busy.value) tab.value = key
+        selection && h('p', current === 'events' ? copy.task(selection.taskId) : copy.ticket(selection.ticketId)),
+        tabList<Tab>('monitor', copy.label, options.map(key => ({ key, label: tabs[key] })), current, key => {
+          if (!selection && p.ctx.page === 'tasks' && current !== 'center' && key !== 'center' && !error.value && !busy.value) tab.value = key
           else void load(key)
         }),
-        tabPanel('monitor', current, current === '執行監控中心' ? [h(RunCenter, { key: scope.value, ctx: p.ctx })] : [
-          current === '失敗或停滯' && h('p', '列出失敗、停止中與待對帳任務。待對帳時請先核對原收據，禁止重試。'),
-          current === 'AI 用量' && p.ctx.allowed.has('metrics') && h('div', [
-            button('查看成本覆蓋率', () => p.ctx.go('metrics', 'usage')),
+        tabPanel('monitor', current, current === 'center' ? [h(RunCenter, { key: scope.value, ctx: p.ctx })] : [
+          current === 'attention' && h('p', copy.attentionHint),
+          current === 'usage' && p.ctx.allowed.has('metrics') && h('div', [
+            button(copy.costCoverage, () => p.ctx.go('metrics', 'usage')),
           ]),
           error.value ? h('p', { role: 'alert' }, error.value) : h('div', { role: 'status' },
-            busy.value ? '讀取中…' : visible.length ? `本頁 ${visible.length} 筆` : '目前沒有可見紀錄。'),
+            busy.value ? common.reading : visible.length ? copy.rows(visible.length) : copy.empty),
           visible.length > 0 && h('ul', { class: 'monitor-list' }, visible.map(row)),
           !busy.value && (trail.length > 1 || next.value) && h('div', { class: 'row' }, [
-            button('上一頁', () => load(current, trail.slice(0, -1)), false, trail.length <= 1),
-            button('下一頁', () => load(current, [...trail, next.value]), false, !next.value),
+            button(common.previousPage, () => load(current, trail.slice(0, -1)), false, trail.length <= 1),
+            button(common.nextPage, () => load(current, [...trail, next.value]), false, !next.value),
           ]),
         ]),
       ])

@@ -1,17 +1,18 @@
 # Airedale 正式 Web 入口
 
-正式建置從 `index.html` 載入 `src/index.ts`，同源呼叫 `/api/v1`。合成入口見 [PREVIEW.md](PREVIEW.md)。兩者共用 DESIGN 2.5.0 的側欄、工作台元件、表單、品牌與樣式。共用元件 `dogstack.css` 由 DogStack 同步，隨工作區頁面載入，不進登入頁關鍵路徑。沿用 Whippet 1.0.0、Husky 1.0.1 的側欄斷點與鍵盤行為，功能分組依 Airedale Q22。
+正式建置從 `index.html` 載入 `src/index.ts`，同源呼叫 `/api/v1`。合成入口見 [PREVIEW.md](PREVIEW.md)。兩者共用 DESIGN 2.6.0 的側欄、工作台元件、表單、品牌與樣式。共用元件 `dogstack.css` 由 DogStack 同步，隨工作區頁面載入，不進登入頁關鍵路徑。沿用 Whippet 1.0.0、Husky 1.0.1 的側欄斷點與鍵盤行為，功能分組依 Airedale Q22。
 
 ## 登入與切區
 
 - `#/login` 支援本機帳密及提供者 ID。OIDC 導回正式頁，讀取 query 的 code、state 後立即移除，透過同源 Cookie 完成回呼。提供者與安全 Cookie 須由伺服器配置。
 - `#/choose` 讓使用者選組織、工作區。先讀工作階段 ETag，切換後換發憑證，再核對登入者、組織、工作區與角色。平台管理、工作區管理、審查及報案分開授權。
-- 工作階段、單案憑證、送件重試與案件內容只留在記憶體。重新載入須登入並選區。瀏覽器僅保存主題選擇、該分頁的側欄偏好及依使用者、工作區區分的預設頁，進入時重驗頁面權限。
+- 工作階段、單案憑證、送件重試與案件內容只留在記憶體。重新載入須登入並選區。瀏覽器僅保存主題與語言選擇、該分頁的側欄偏好及依使用者、工作區區分的預設頁，進入時重驗頁面權限。
 - 直接開啟 `#/public/{workspaceId}/{productId}` 可指定工作區和產品，產品可省略。限單查詢用 `#/lookup/{workspaceId}`，另輸入案件 UUID 與限單憑證。公開頁無內部導覽。
 
 ## 載入與換頁
 
 - `index.html` 在樣式前載入 `public/theme.js`，畫面出現前就套用主題。主題選擇存 localStorage，由 `window.dogstackTheme` 讀寫，產品不另存。
+- 語言同樣由 `theme.js` 保存，`src/locale.ts` 轉成 Vue 狀態，文字表在 `src/locales/`。新增文字時兩種語言一起補，規則見 [DESIGN](../../DESIGN.md#語言)。送往 API 的值與頁面代碼不使用譯文。
 - 登入頁只載入 `index.ts`。[views.ts](src/unified/views.ts) 與各頁面在登入期間預先下載，公開入口另載 `intake.ts`。下載失敗會顯示重新整理按鈕。
 - 頁面在建立或繪製時發生例外，外殼的 `Guard` 會移除該頁並顯示提示，導覽仍可使用。事件處理的錯誤不清頁，以免遺失輸入。
 - 進入工作區、換頁及定期重驗都由 `verify()` 並行查詢工作階段、工作區與本人組織角色，全部通過才顯示內容。

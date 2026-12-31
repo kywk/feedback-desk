@@ -1,3 +1,5 @@
+import { numbers } from '../locale.ts'
+import { copy, layers, ruleStates as states, conflicts, ruleActions as actions } from '../locales/sdlc-ctx.ts'
 import { h, reactive, ref, shallowRef, watch } from 'vue'
 import { ApiError, id, type Schema } from './api.ts'
 import { checkResources, instanceName, nodeKey, type Resources } from './agent-data.ts'
@@ -7,14 +9,10 @@ import { facts } from './layout.ts'
 import { post, readCard } from './work-data.ts'
 import type { AdminContext } from './views.ts'
 
+const number = numbers()
 type Scope = Schema['RuleScope']
 type Version = Schema['RuleVersion']
 type Preview = Schema['RulePreview']
-const layers = { organization: '組織', workspace: '工作區', stage: '流程階段', role: '代理角色', work_item: '工作項目' }
-const states = { pending: '待審', active: '有效', rejected: '已拒絕', revoked: '已撤銷' }
-const conflicts = { mandatory_conflict: '強制規範衝突', repository_conflict: '程式庫衝突', revoked: '已撤銷',
-  missing_source: '來源不可用', required_overflow: '必要內容超量' }
-const actions = { inspect: '試算有效規範', create: '建立待審版本', import: '匯入待審版本', approve: '核准', reject: '拒絕', revoke: '撤銷', budget: '調整預算' }
 const target = (s: Scope) => s.layer === 'stage' ? s.nodeId : s.layer === 'role' ? s.role : s.layer === 'work_item' ? s.workItemId : ''
 export function applicable(p: Preview, action: string) {
   return action !== 'inspect' && p.applicable && !p.conflicts.length && Date.parse(p.expiresAt) > Date.now()
@@ -35,8 +33,8 @@ export async function rules({ ctx, signal, read, run, write }: Session) {
   const fresh = () => ({ layer: 'workspace' as Scope['layer'], key: '', markdown: '', imported: false, mandatory: false,
     node: '', instance: '', reason: '', sources: [] as Source[], budget: emptyBudget() })
   const draft = reactive(fresh())
-  const docs = [...data.versions.map(v => ({ name: layers[v.scope.layer] + ' · ' + v.versionId, text: v.markdown })),
-    ...data.repositoryRules.map(r => ({ name: source(r.source), text: r.markdown }))]
+  const docs = [...data.versions.map(v => ({ name: () => layers[v.scope.layer] + ' · ' + v.versionId, text: v.markdown })),
+    ...data.repositoryRules.map(r => ({ name: () => source(r.source), text: r.markdown }))]
   const editable = () => draft.layer === 'organization' ? orgAdmin :
     draft.layer === 'work_item' ? ctx.workspace.roles.includes('developer') : workspaceAdmin
   function open(layer: Scope['layer'], v?: Version) {
@@ -96,17 +94,17 @@ export async function rules({ ctx, signal, read, run, write }: Session) {
     preview.value = result
     timer = setTimeout(() => { expired.value = true }, Math.max(0, Date.parse(result.expiresAt) - Date.now()))
   }
-  const check = (a: keyof typeof actions) => button(actions[a] + (a === 'inspect' ? '' : '預覽'), () => run(() => inspect(a)))
+  const check = (a: keyof typeof actions) => button(a === 'inspect' ? actions[a] : copy.preview(actions[a]), () => run(() => inspect(a)))
   function result(p: Preview) {
     return h('section', { class: 'stack', 'aria-live': 'polite' }, [
-      h('h3', actions[action.value] + ' · ' + time(p.expiresAt) + ' 到期'),
-      facts([['有效規範版本', list(p.ruleVersionIds)], ['程式庫來源', list(p.repositoryRules.map(source))],
-        ['影響節點', list(p.affectedNodes)], ['影響項目', list(p.affectedWorkItemIds)], ['收據', p.receipt.receiptId]]),
+      h('h3', copy.expires(actions[action.value], time(p.expiresAt))),
+      facts([[copy.effective, list(p.ruleVersionIds)], [copy.repositorySources, list(p.repositoryRules.map(source))],
+        [copy.affectedNodes, list(p.affectedNodes)], [copy.affectedItems, list(p.affectedWorkItemIds)], [copy.receiptId, p.receipt.receiptId]]),
       p.effectiveMarkdown && markdown(p.effectiveMarkdown),
       ...p.conflicts.map(c => h('p', conflicts[c.code] + ' · ' + list(c.sources?.map(source)))),
-      (!p.applicable || p.conflicts.length > 0) && h('strong', { role: 'alert' }, '無法套用，請人工處理。'),
-      expired.value && h('p', { role: 'alert' }, '預覽已過期，請重新預覽。'),
-      !expired.value && applicable(p, action.value) && button('確認' + actions[action.value], () => run(async () => {
+      (!p.applicable || p.conflicts.length > 0) && h('strong', { role: 'alert' }, copy.cannotApply),
+      expired.value && h('p', { role: 'alert' }, copy.expired),
+      !expired.value && applicable(p, action.value) && button(copy.confirm(actions[action.value]), () => run(async () => {
         if (preview.value !== p || !applicable(p, action.value)) throw new ApiError(412)
         preview.value = undefined
         await write('/rules/apply', etag, { previewId: p.previewId, confirmed: true } satisfies Schema['ApplyRuleChange'])
@@ -124,55 +122,55 @@ export async function rules({ ctx, signal, read, run, write }: Session) {
           ...data.versions.filter(x => x.scope.layer === layer).map(x =>
             button([states[x.state], target(x.scope), x.versionId].filter(Boolean).join(' · '), () => open(layer, x))),
         ])),
-        h('h3', '程式庫與目錄 AGENTS.md'),
+        h('h3', copy.agentsFiles),
         ...data.repositoryRules.map(x => h('details', [h('summary', source(x.source)), h('pre', x.markdown),
-          button('帶入來源與原文', () => { draft.markdown = x.markdown; draft.imported = true; draft.sources = [{ ...x.source }] }, false, !editable())])),
+          button(copy.useSource, () => { draft.markdown = x.markdown; draft.imported = true; draft.sources = [{ ...x.source }] }, false, !editable())])),
       ]),
       h('div', { class: 'stack', key: v?.versionId ?? draft.layer }, [
-        h('div', { class: 'row' }, [h('h2', layers[draft.layer] + '規範'), button(full.value ? '離開全螢幕' : '全螢幕編輯', () => { full.value = !full.value })]),
-        v && facts([['版本', v.versionId], ['前版', v.previousVersionId || '無'], ['建立', time(v.createdAt)],
-          ['狀態', states[v.state] + (v.mandatory ? ' · 強制' : ' · 補充')], ['範圍', target(v.scope) || layers[v.scope.layer]],
-          ['來源', list(v.sources?.map(source))], ['審查者', v.reviewerId || '無'], ['理由', v.reason || '無']]),
+        h('div', { class: 'row' }, [h('h2', copy.layerRules(layers[draft.layer])), button(full.value ? copy.exitFull : copy.editFull, () => { full.value = !full.value })]),
+        v && facts([[copy.version, v.versionId], [copy.previous, v.previousVersionId || copy.none], [copy.created, time(v.createdAt)],
+          [copy.status, states[v.state] + (v.mandatory ? copy.mandatorySuffix : copy.additionalSuffix)], [copy.scope, target(v.scope) || layers[v.scope.layer]],
+          [copy.source, list(v.sources?.map(source))], [copy.reviewer, v.reviewerId || copy.none], [copy.reason, v.reason || copy.none]]),
         editable() ? [
           !v && !['workspace', 'organization'].includes(draft.layer) && field(layers[draft.layer] + ' ID', draft.key, x => { draft.key = x.trim() }),
-          h('label', [h('input', { type: 'checkbox', checked: draft.mandatory, onChange: () => { draft.mandatory = !draft.mandatory } }), '強制規範']),
+          h('label', [h('input', { type: 'checkbox', checked: draft.mandatory, onChange: () => { draft.mandatory = !draft.mandatory } }), copy.mandatory]),
           ...editor(draft.markdown, x => { draft.markdown = x }, signal, x => {
             draft.markdown = x
             draft.imported = true
             draft.sources = []
           }),
-          draft.imported && h('small', '匯入須附來源與版本，核准後才生效。'),
+          draft.imported && h('small', copy.importHint),
           v && draft.markdown !== v.markdown && compare(v.markdown, draft.markdown),
           sources(draft.sources),
           h('div', { class: 'row' }, [!draft.imported && check('create'), check('import')]),
-          v && draft.markdown !== v.markdown && h('p', '編輯後須先建立待審版本。審查只適用已儲存的原文。'),
+          v && draft.markdown !== v.markdown && h('p', copy.editHint),
           v && !draft.imported && draft.markdown === v.markdown && draft.mandatory === v.mandatory &&
-            JSON.stringify(draft.sources) === JSON.stringify(v.sources ?? []) && ['active', 'pending'].includes(v.state) && [field('審查理由', draft.reason, x => { draft.reason = x }),
+            JSON.stringify(draft.sources) === JSON.stringify(v.sources ?? []) && ['active', 'pending'].includes(v.state) && [field(copy.reviewReason, draft.reason, x => { draft.reason = x }),
             v.state === 'active' ? check('revoke') : h('div', { class: 'row' }, [check('approve'), check('reject')])],
-        ] : [h('p', '此層唯讀。'), h('pre', draft.markdown)],
-        select('比較版本', other.value, [{ value: '', label: '選擇比較版本或程式庫來源' },
-          ...docs.map((d, i) => ({ label: d.name, value: String(i) }))], x => { other.value = x }),
+        ] : [h('p', copy.readOnly), h('pre', draft.markdown)],
+        select(copy.compare, other.value, [{ value: '', label: copy.chooseComparison },
+          ...docs.map((d, i) => ({ label: d.name(), value: String(i) }))], x => { other.value = x }),
         other.value && compare(docs[+other.value].text, draft.markdown),
-        h('h3', '合成與衝突檢查'),
+        h('h3', copy.composition),
         h('div', { class: 'row' }, [
-          field('流程節點', draft.node, x => { draft.node = x.trim() }),
-          field('代理實例 ID', draft.instance, x => { draft.instance = x.trim() }),
-          !r && (workspaceAdmin || ctx.workspace.roles.includes('developer')) && button('載入節點與代理', () => run(async () => {
+          field(copy.workflowNode, draft.node, x => { draft.node = x.trim() }),
+          field(copy.instance, draft.instance, x => { draft.instance = x.trim() }),
+          !r && (workspaceAdmin || ctx.workspace.roles.includes('developer')) && button(copy.loadAgents, () => run(async () => {
             resources.value = checkResources((await read<Resources>('/agent-resources')).data)
           })),
-          r && select('選擇節點', draft.node, ['', ...r.stages.map(x => x.nodeId)], x => { draft.node = x }),
-          r && select('選擇代理', draft.instance, ['', ...r.instances.map(x => ({ value: x.instanceId, label: instanceName(r, x.instanceId) }))], x => { draft.instance = x }),
+          r && select(copy.chooseNode, draft.node, ['', ...r.stages.map(x => x.nodeId)], x => { draft.node = x }),
+          r && select(copy.chooseAgent, draft.instance, ['', ...r.instances.map(x => ({ value: x.instanceId, label: instanceName(r, x.instanceId) }))], x => { draft.instance = x }),
           check('inspect'),
         ]),
-        h('h3', '節點 Token 預算'),
-        ...data.budgets.map(x => h('details', [h('summary', x.nodeId + ' · ' + x.limit),
-          ...keys.map(k => h('p', categories[k] + ' · ' + x.allocation[k])),
-          workspaceAdmin && button('編輯預算', () => { draft.budget = structuredClone(x) })])),
+        h('h3', copy.nodeBudget),
+        ...data.budgets.map(x => h('details', [h('summary', x.nodeId + ' · ' + number(x.limit)),
+          ...keys.map(k => h('p', categories[k] + ' · ' + number(x.allocation[k]))),
+          workspaceAdmin && button(copy.editBudget, () => { draft.budget = structuredClone(x) })])),
         workspaceAdmin && [h('div', { class: 'row' }, [
-          field('預算節點', b.nodeId, x => { b.nodeId = x.trim() }), field('Token 上限', String(b.limit), x => { b.limit = Number(x) }),
+          field(copy.budgetNode, b.nodeId, x => { b.nodeId = x.trim() }), field(copy.tokenLimit, String(b.limit), x => { b.limit = Number(x) }),
           ...keys.map(k => field(categories[k], String(b.allocation[k]), x => { b.allocation[k] = Number(x) })),
-        ]), h('p', '配額合計 ' + keys.reduce((sum, k) => sum + b.allocation[k], 0) + ' / ' + b.limit),
-        validBudget(b) ? check('budget') : h('small', '請填妥節點，六類非負整數配額合計須等於正整數上限。')],
+        ]), h('p', copy.total(keys.reduce((sum, k) => sum + b.allocation[k], 0), b.limit)),
+        validBudget(b) ? check('budget') : h('small', copy.budgetHint)],
         preview.value && result(preview.value),
       ]),
     ])

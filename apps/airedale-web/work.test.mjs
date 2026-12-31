@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { registerHooks } from 'node:module'
 import test from 'node:test'
 import { setImmediate as settle } from 'node:timers/promises'
+import { locale } from './src/locale.ts'
 import { mount } from './test-renderer.mjs'
 import { ApiError, acceptanceSender } from './src/unified/api.ts'
 import { actions, readBoard, readCard, readOperation, writeCard } from './src/unified/work-data.ts'
@@ -182,7 +183,11 @@ test('D02 原單新增相依卡片，先核對流程、輪次與原單 ETag', as
     await click(ui, '確認新增')
     if (stale) {
       assert.equal(writes.length, 0)
-      assert.match(messages[0], /重新讀取/)
+      assert.match(messages[0](), /重新讀取/)
+      try {
+        locale.value = 'en'
+        assert.match(messages[0](), /Reload before confirming/)
+      } finally { locale.value = 'zh-TW' }
     } else {
       assert.equal(writes.length, 1)
       assert.equal(writes[0].path, '/tickets/' + ticketId + '/work-items')

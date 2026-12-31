@@ -2,14 +2,15 @@ import { h, type VNodeChild } from 'vue'
 import { badge, ticketState, time } from './controls.ts'
 import { column, type Row, type DeskRow } from './desk-data.ts'
 import { iconButton, viewSwitch } from './layout.ts'
+import { columns, copy, publicStages } from '../locales/ticket-view.ts'
+import { common } from '../locales/common.ts'
 
-export const sources = { builtin: '內建', jira: 'Jira', gitlab: 'GitLab' }
-export const columns = ['待處理', '處理中', '等待回覆', '已完成']
+export const sources = { get builtin() { return common.builtin }, jira: 'Jira', gitlab: 'GitLab' }
 const inks = [undefined, 'blue', 'amber', 'green']
-export const unread = () => h('span', { role: 'img', 'aria-label': '未讀', class: 'unread' })
+export const unread = () => h('span', { role: 'img', 'aria-label': copy.unread, class: 'unread' })
 
-export const layoutSwitch = (board: boolean, change: (board: boolean) => void) => viewSwitch('檢視方式', [
-  { key: 'list', label: '清單', icon: 'list' }, { key: 'board', label: '看板', icon: 'board' },
+export const layoutSwitch = (board: boolean, change: (board: boolean) => void) => viewSwitch(copy.view, [
+  { key: 'list', label: copy.list, icon: 'list' }, { key: 'board', label: copy.board, icon: 'board' },
 ], board ? 'board' : 'list', key => change(key === 'board'))
 
 type Options = {
@@ -42,7 +43,7 @@ export function ticketRow(t: Row, { open, disabled, note, extra }: Options) {
   ])
 }
 export const ticketList = (rows: VNodeChild[]) => h('div', { class: 'ds-panel list' }, [
-  h('div', { class: 'ticket headings' }, ['案件', '狀態', '來源', '最後更新'].map(text => h('strong', text))), ...rows,
+  h('div', { class: 'ticket headings' }, [copy.case, common.state, common.source, copy.updated].map(text => h('strong', text))), ...rows,
 ])
 
 export function ticketCard(t: Row, { open, disabled, note, extra, attrs, control }: CardOptions) {
@@ -50,7 +51,7 @@ export function ticketCard(t: Row, { open, disabled, note, extra, attrs, control
     h('div', { class: 'ds-card-top' }, [
       h('span', { class: 'ds-card-key' }, [t.unread && unread(), t.displayKey]),
       h('div', { class: 'ds-card-actions' }, [
-        iconButton('more', '開啟 ' + t.displayKey + ' 詳情', e => open(from(e)), disabled, 'ds-icon-button'),
+        iconButton('more', copy.open(t.displayKey), e => open(from(e)), disabled, 'ds-icon-button'),
       ]),
     ]),
     h('button', { type: 'button', class: 'ds-card-title', 'data-ticket': t.ticketId, disabled, onClick: (e: MouseEvent) => open(from(e)) }, t.summary),
@@ -62,19 +63,18 @@ export function ticketCard(t: Row, { open, disabled, note, extra, attrs, control
   ])
 }
 export function ticketBoard<T extends DeskRow>(rows: T[], card: (row: T) => VNodeChild, lane?: (index: number) => Record<string, unknown> | undefined) {
-  return h('div', { class: 'ds-board' }, columns.map((label, i) => {
+  return h('div', { class: 'ds-board' }, Object.values(columns).map((label, i) => {
     const items = rows.filter(row => column(row) === i)
     return h('section', { class: 'ds-lane', 'data-ink': inks[i], 'aria-label': label, ...lane?.(i) }, [
       h('header', { class: 'ds-lane-head' }, [h('div', { class: 'ds-lane-title' }, [
         h('h2', label), h('span', { class: 'ds-lane-count' }, String(items.length)),
       ])]),
-      items.length ? h('ul', { class: 'ds-cards' }, items.map(card)) : h('p', { class: 'ds-empty' }, '沒有案件'),
+      items.length ? h('ul', { class: 'ds-cards' }, items.map(card)) : h('p', { class: 'ds-empty' }, copy.empty),
     ])
   }))
 }
 
-export const publicStages = { received: '已受理', processing: '處理中', waiting_input: '待補件',
-  waiting_confirmation: '待驗收', accepted: '驗收通過', closed: '來源已結案' }
+export { publicStages }
 
 export function publicRow(t: Exclude<DeskRow, Row>, card: boolean, options: Options) {
   const stage = publicStages[t.publicProgress.stage]
@@ -82,6 +82,6 @@ export function publicRow(t: Exclude<DeskRow, Row>, card: boolean, options: Opti
   return h(card ? 'li' : 'article', { class: card ? 'ds-card' : 'ticket', key: t.ticketId }, [
     h('button', { type: 'button', class: card ? 'ds-card-title' : 'ticket-link', 'data-ticket': t.ticketId,
       disabled: options.disabled, onClick: (e: MouseEvent) => options.open(from(e)) }, t.displayKey + ' · ' + label),
-    h('span', stage), h('span', '公開進度'), h('time', { datetime: t.updatedAt }, time(t.updatedAt)),
+    h('span', stage), h('span', copy.publicProgress), h('time', { datetime: t.updatedAt }, time(t.updatedAt)),
   ])
 }

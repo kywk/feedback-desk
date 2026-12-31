@@ -1,0 +1,51 @@
+import { messages } from '../locale.ts'
+
+const zh = {
+  granted: (names: string) => '授權範圍 · ' + names,
+  title: '登記 AI 服務',
+  hint: '選用組織已授權的服務，或輸入管理員提供的 Gateway 授權 ID。請勿輸入金鑰。',
+  grant: '工作區授權',
+  enterId: '自行輸入 Gateway 授權 ID',
+  discover: '探索',
+  invoke: '呼叫',
+  subproject: '建立子專案',
+  grantId: '授權 ID（UUIDv7）',
+  kind: '服務來源',
+  managed: '代管模型',
+  externalA2a: '外部 A2A',
+  externalMcp: '外部 MCP',
+  externalBridge: '外部 Bridge',
+  protocol: '通訊協定',
+  register: '登記服務',
+  noRole: '沒有符合必要能力的角色。',
+  role: '角色',
+  revision: '指令版本',
+  abilities: '授予能力',
+  define: '登記 Agent',
+}
+
+const en: typeof zh = {
+  granted: (names: string) => 'Granted actions · ' + names,
+  title: 'Register AI service',
+  hint: 'Choose a service your organization has granted, or enter the Gateway grant ID from your administrator. Do not enter keys.',
+  grant: 'Workspace grant',
+  enterId: 'Enter a Gateway grant ID',
+  discover: 'Discover',
+  invoke: 'Invoke',
+  subproject: 'Create subproject',
+  grantId: 'Grant ID (UUIDv7)',
+  kind: 'Service source',
+  managed: 'Managed model',
+  externalA2a: 'External A2A',
+  externalMcp: 'External MCP',
+  externalBridge: 'External Bridge',
+  protocol: 'Protocol',
+  register: 'Register service',
+  noRole: 'No role has the required capabilities.',
+  role: 'Role',
+  revision: 'Instruction version',
+  abilities: 'Granted capabilities',
+  define: 'Register agent',
+}
+
+export const copy = messages(zh, en)

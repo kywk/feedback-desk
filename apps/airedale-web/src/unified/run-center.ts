@@ -1,3 +1,5 @@
+import { note, numbers } from '../locale.ts'
+import { runText as t } from '../locales/sdlc-ops.ts'
 import { defineComponent, h, nextTick, onBeforeUnmount, ref, shallowRef, type PropType } from 'vue'
 import { ApiError, type Schema } from './api.ts'
 import { button, field, select } from './controls.ts'
@@ -8,11 +10,13 @@ import { summary } from './run-view.ts'
 import type { PageContext } from './views.ts'
 import { failure } from './work-data.ts'
 
+const number = numbers()
+
 export const RunCenter = defineComponent({
   props: { ctx: { type: Object as PropType<PageContext>, required: true } },
   setup({ ctx }) {
     const scope = new AbortController(), signal = AbortSignal.any([ctx.signal, scope.signal])
-    const data = shallowRef<Schema['RunList']>(), loading = ref(false), error = ref('')
+    const data = shallowRef<Schema['RunList']>(), loading = ref(false), error = note()
     const filter = ref(''), query = ref(''), selected = ref(''), heading = ref<HTMLElement>()
     let scroll = 0
     const panel = decisionPanel(ctx, signal, fail, message => { void monitor.resume(message) }, true)
@@ -34,7 +38,7 @@ export const RunCenter = defineComponent({
     onBeforeUnmount(() => scope.abort())
     function fail(e: unknown) {
       clear()
-      error.value = failure(e)
+      error.value = () => failure(e)
       nextTick(() => heading.value?.focus?.())
     }
     function matches(r: Run) {
@@ -86,8 +90,8 @@ export const RunCenter = defineComponent({
             monitor.open(originOf(r))
           } }, current.visit.nodeId + ' · ' + runId),
         ...summary(r),
-        h('small', '耗時 ' + r.usage.elapsedSeconds + ' 秒 · 人工等待 ' + r.usage.humanWaitSeconds + ' 秒' +
-          (r.decision ? ' · 有對應決策' : '')),
+        h('small', t.duration(r.usage.elapsedSeconds, r.usage.humanWaitSeconds) +
+          (r.decision ? ' · ' + t.hasDecision : '')),
       ])
     }
     void refresh()
@@ -95,27 +99,27 @@ export const RunCenter = defineComponent({
       const list = data.value
       const visible = list?.runs.filter(r => matches(r) || r.reservation.runId === selected.value) ?? []
       return h('section', { class: 'stack run-center' }, [
-        h('h2', { ref: heading, tabindex: -1 }, '執行監控中心'),
+        h('h2', { ref: heading, tabindex: -1 }, t.center),
         h('div', { class: 'ds-toolbar' }, [
-          select('執行狀態', filter.value, [{ value: '', label: '全部執行' }, { value: 'check', label: '需查核' },
+          select(t.state, filter.value, [{ value: '', label: t.all }, { value: 'check', label: t.check },
             ...Object.entries(states).map(([value, label]) => ({ value, label }))], v => { filter.value = v; selected.value = '' }),
           h('div', { class: 'ds-toolbar-end' }, [
-            field('搜尋執行、階段、工單、項目或實例', query.value, v => { query.value = v; selected.value = '' }),
-            button('重新整理執行', () => refresh(), false, loading.value),
+            field(t.search, query.value, v => { query.value = v; selected.value = '' }),
+            button(t.refresh, () => refresh(), false, loading.value),
           ]),
         ]),
         error.value && h('p', { role: 'alert' }, error.value),
-        loading.value && h('p', { role: 'status' }, '重驗執行清單中…'),
+        loading.value && h('p', { role: 'status' }, t.refreshing),
         list && [
-          h('details', [h('summary', '實例健康與容量 · ' + list.instances.length),
-            ...list.instances.map(i => h('p', i.instanceId + ' · ' + health[i.health] + ' · 已預留 ' + i.reserved + ' / ' + i.capacity))]),
-          h('details', [h('summary', '排隊中，尚未預留 · ' + list.queued.length),
+          h('details', [h('summary', t.health + ' · ' + number(list.instances.length)),
+            ...list.instances.map(i => h('p', i.instanceId + ' · ' + health[i.health] + ' · ' + t.reserved + ' ' + number(i.reserved) + ' / ' + number(i.capacity)))]),
+          h('details', [h('summary', t.queue + ' · ' + number(list.queued.length)),
             ...list.queued.map(q => h('p', [q.current.visit.nodeId, q.current.workItemId, q.current.visit.visitId].join(' · ')))]),
-          h('small', '合成執行 · 服務健康、心跳與有效進展分開計算。'),
-          visible.some(r => !matches(r)) && h('p', '原列狀態已變更，暫時保留選取。'),
+          h('small', t.syntheticRuns),
+          visible.some(r => !matches(r)) && h('p', t.retained),
           !loading.value && (visible.length ? h('ul', { class: 'monitor-list run-list' }, visible.map(row)) :
-            h('p', { class: 'ds-empty' }, '目前沒有符合條件的執行。')),
-          monitor.render('返回執行清單'),
+            h('p', { class: 'ds-empty' }, t.noRuns)),
+          monitor.render(t.back),
         ],
       ])
     }

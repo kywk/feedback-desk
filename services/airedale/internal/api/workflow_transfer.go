@@ -219,7 +219,8 @@ func transferTicketWorkflow(q *request) {
 		}
 		visit := id()
 		detail := q.itemHistory(item)
-		invalidateResults(detail)
+		// Transfer covers every visit on every card, regardless of result dependencies.
+		returnSeeds(detail, "")
 		delete(detail, "joins")
 		q.exec(`UPDATE work_items SET workflow_version_id=$2,current_visit_id=$3,control_version=control_version+1,
  processor=$4,assignee_id=NULL,manual_detail=$5,

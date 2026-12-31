@@ -6,7 +6,7 @@
 
 W0 規格完成。W1 單區雙檢視已整合，WA01、WA02 通過獨立 QA。[W1 獨立 QA](devlog/w1.md)
 
-W2 本人責任的契約、後端與前端已整合至 `feature/workspace-hub`，WA03、WA04 待獨立 QA。接續為 W3 跨區總覽 → W4 節點健康 → W5 工作區角色 → W6 組織矩陣與群組。每批獨立 QA 通過才進下一批。
+W2 本人責任的契約、後端與前端已整合至 `feature/workspace-hub`。WA03、WA04 通過獨立 QA，完成卡退件於 `d1bd5f396914a08354aff83581a087ace2bc3b02` 通過複驗。接續為 W3 跨區總覽 → W4 節點健康 → W5 工作區角色 → W6 組織矩陣與群組。每批獨立 QA 通過才進下一批。[W2 獨立 QA](devlog/w2.md)
 
 ## AI SDLC
 

@@ -2,7 +2,7 @@
 
 [Issue #1](https://github.com/kywk/airedale/issues/1) · [規格](../../requirements/workspace-hub.md) · [畫面](../../requirements/workspace-hub-visual.md) · [架構](../../architecture/workspace-hub.md) · [流程](../../workflows/workspace-hub.md) · [RBAC](../../architecture/workspace-rbac.md) · [驗收](../acceptance-w.md)
 
-W0 規格完成。W1 實作與 QA 證據已整合至 `feature/workspace-hub`。W2 進入契約階段，W3～W6 各待前批 QA。接手時核對並記錄任務卡的實際基準 SHA。[目前交接](../handoff/current.md)
+W0 規格完成。W1 實作與 QA 證據已整合至 `feature/workspace-hub`。W2 獨立 QA 已通過，W3 可接續，W4～W6 各待前批 QA。接手時核對並記錄任務卡的實際基準 SHA。[目前交接](../handoff/current.md)
 
 ## 依賴與交付
 
@@ -34,9 +34,10 @@ W0 規格完成。W1 實作與 QA 證據已整合至 `feature/workspace-hub`。W
 
 ### W2　本人責任
 
-- **W2-C（開發中，`w2/c`）** 凍結 `requires_me`、責任類型、等待起點、目標、未知值及舊客戶端相容例。W2-B、W2-F 待契約凍結。
-- W2-B 整合 sdlc_board.go、sdlc_actions.go、queue.go、decision_policy.go，提供同一責任判定與批次投影。若無可靠時間依架構補事件，不可用 updatedAt 代替。
-- W2-F 看板、清單及決策入口共用責任資料，區分可接手與本人待辦。W2-QA 核對 WA03～04。
+- **W2-C（已整合）** 凍結 `requires_me`、責任類型、等待起點、目標、未知值及舊客戶端相容例。
+- **W2-B（已整合）** 共用責任判定與批次投影，同交易記錄責任生效時間，舊資料依證據顯示等待起點或未知。
+- **W2-F（已整合）** 看板、清單及決策入口共用責任資料，區分可接手與本人待辦。完成卡保留末業務欄與終點造訪。
+- **W2-QA（通過）** WA03、WA04 通過，涵蓋多決策重算、撤權、重新造訪及單區批次查詢。完成卡退件於 `d1bd5f396914a08354aff83581a087ace2bc3b02` 通過複驗。[W2 獨立 QA](../devlog/w2.md)
 
 ### W3　跨區工作台
 

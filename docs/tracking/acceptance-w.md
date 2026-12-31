@@ -4,13 +4,15 @@
 
 ## 目前結果
 
-WA01、WA02 通過獨立 QA，受測整合 SHA 為 `e78adc245b686f508e4eb73cb375dde287f464dc`。WA03～WA12 待各批驗證。[W1 獨立 QA](devlog/w1.md)
+WA01、WA02 通過獨立 QA，受測整合 SHA 為 `e78adc245b686f508e4eb73cb375dde287f464dc`。[W1 獨立 QA](devlog/w1.md)
 
 - **模擬** Chromium、WebKit 於 375、768、1280px 驗證清單分組、請求數、焦點、草稿、移轉及撤權回歸。
 - **本機** `make build OFFLINE=1`、`make verify OFFLINE=1` 與 PostgreSQL 的 `TestSDLCD01Postgres`、`TestSDLCD02Postgres` 均通過。
 - **實站與實機** 外部身分撤權、來源回寫及實機手機待驗。
 
-跨 1、10、50 工作區的查詢數、資料量與 p50/p95 待 W3 驗證。
+WA03、WA04 通過獨立 QA。初驗 `baf81fa0130cae2f96c2436b35a6791ceca7e3d4` 的契約、實庫與單區批次查詢通過。完成卡退件於 `d1bd5f396914a08354aff83581a087ace2bc3b02` 通過雙引擎三寬度複驗，涵蓋看板、清單、唯讀詳情及嚴格本人篩選。[W2 獨立 QA](devlog/w2.md)
+
+WA05～WA12 待各批驗證。跨 1、10、50 工作區的查詢數、資料量與 p50/p95 待 W3 驗證。
 
 ## 合成基準
 

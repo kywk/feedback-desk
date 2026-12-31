@@ -49,6 +49,7 @@ export function runView({ run: r, policy, latestEvidenceId, lastSequence, events
   const { reservation: a, context: { ticket, current }, usage: u, stop, clock: c } = r
   return [
     h('div', { class: 'row' }, summary(r)),
+    a.contextVersionId && facts([['當次輸入版本', a.contextVersionId], ['規範版本', a.ruleVersionIds?.join('、') || '無']]),
     (pending(r) || stop && incomplete(stop)) && h('strong', { role: 'alert' }, '尚未核實停止與回收，只能查核，不可重派。'),
     facts([['執行', a.runId], ['嘗試', a.attemptId], ['預留', a.reservationId], ['綁定版本', a.key.bindingVersion],
       ['技能版本', a.skillVersionIds.join('、') || '無'], ['工單', ticket.ticketId], ['工作項目', current.workItemId],

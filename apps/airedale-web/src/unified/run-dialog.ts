@@ -2,6 +2,7 @@ import { h, nextTick, ref, shallowRef, type VNodeChild } from 'vue'
 import { ApiError } from './api.ts'
 import { button } from './controls.ts'
 import { actions, control, labels, originOf, readRun, receipts, type Action, type Origin, type Run, type Snapshot } from './run-data.ts'
+import { RunContext } from './context-run.ts'
 import { runView } from './run-view.ts'
 import type { PageContext } from './views.ts'
 import { failure } from './work-data.ts'
@@ -150,7 +151,7 @@ export function useRunDialog(ctx: PageContext, signal: AbortSignal, failed: (e: 
             a && h('div', { class: 'row' }, [h('strong', a === 'reconcile' ? '只查核原嘗試，不會重派。' :
               a === 'reassign' ? '重新驗權並申請新的嘗試。' : '將封鎖舊寫入並請求停止，仍須確認回收。'),
               button('確認' + labels[a], () => send(a)), button('取消', () => { confirm.value = undefined })]),
-            ...runView(d), extra,
+            h(RunContext, { ctx, detail: d, fail, key: d.run.reservation.runId }), ...runView(d), extra,
           ],
         ],
       ]),

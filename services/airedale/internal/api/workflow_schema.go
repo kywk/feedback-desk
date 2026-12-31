@@ -140,10 +140,13 @@ func workflowStage(n object) {
 	}
 	p := workflowObject(n["processor"])
 	if workflowEnum(p, "type", "ai human") == "human" {
-		workflowFields(p, "type role approvalRequired", "")
+		workflowFields(p, "type role approvalRequired", "decisionPolicy")
 		sdlcString(p, "role")
-		_, ok := p["approvalRequired"].(bool)
+		required, ok := p["approvalRequired"].(bool)
 		require(ok, 400)
+		if raw, present := p["decisionPolicy"]; present {
+			workflowPolicyShape(workflowObject(raw), required)
+		}
 	} else {
 		workflowFields(p, "type roles skillVersionIds manualNodeId exceptionNodeId", "")
 		require(len(workflowStrings(p["roles"], false)) > 0, 400)

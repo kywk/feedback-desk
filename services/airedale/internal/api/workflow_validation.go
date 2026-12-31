@@ -250,6 +250,9 @@ func (q *request) workflowDiagnostics(d object) []object {
 			report(issue, ptr+"/ruleVersionIds", "無法驗證指定的規範版本")
 		}
 		if p["type"] != "ai" {
+			if policy, ok := p["decisionPolicy"].(object); ok {
+				q.workflowPolicyDiagnostics(policy, ptr+"/processor/decisionPolicy", report)
+			}
 			continue
 		}
 		manual, exception := p["manualNodeId"].(string), p["exceptionNodeId"].(string)

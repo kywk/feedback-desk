@@ -157,6 +157,7 @@ func TestSDLCWorkflowPostgres(t *testing.T) {
 	receipt := f.path + "/operations/" + got["receipt"].(object)["operationId"].(string)
 	f.call(200, f.dev, receipt, "", "", nil)
 	workflowNegativeCases(f)
+	workflowPolicyPublication(f)
 	workflowVersionGrants(f)
 	f.revokeDeveloper()
 	f.call(404, f.dev, receipt, "", "", nil)

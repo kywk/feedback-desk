@@ -20,6 +20,9 @@ async function visit(browser, config, scenario, role, destination, check) {
     '/auth/session': { kind: 'human', userId, workspaceId, organizationId },
     '/organizations': { items: [{ organizationId, state: 'active', name: 'QA' }] },
     ['/organizations/' + organizationId + '/workspaces']: { items: [workspace] },
+    ['/organizations/' + organizationId + '/me/overview']: { organizationId, asOf: new Date().toISOString(),
+      workspaces: [{ workspaceId, favorite: false, pendingCount: 0 }], total: 0, filteredTotal: 0, items: [] },
+    ['/organizations/' + organizationId + '/me/favorites']: { workspaceIds: [] },
     [root]: workspace,
     [root + '/workbench']: { workspaceId, capabilities: [], missing: ['ai'], aiConfigured: false },
   }

@@ -19,7 +19,7 @@ const states = {
   stopping: mark('clock', () => copy.stopping, 'warning'), reconciliation_required: mark('alert', () => copy.reconciling, 'warning'),
   needs_help: mark('alert', () => copy.question, 'warning'),
 }
-export const state = (item: Item) => badge(states[item.state])
+export const state = (item: Pick<Item, 'state'>) => badge(states[item.state])
 export const alerts = (item: Item) => item.warnings.map(w => badge(mark('alert', warnings[w], 'warning')))
 const decisions = () => ({ ...labels, ...events, approve: copy.approve, reject: copy.reject })
 const tabs = (): Tab<string>[] => [

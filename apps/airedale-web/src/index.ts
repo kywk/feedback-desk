@@ -7,8 +7,10 @@ import type { WorkspaceRequest } from './unified/intake.ts'
 import { loginView, title } from './unified/login.ts'
 import { Sidebar } from './unified/navigation.ts'
 import { DisplayButton } from './unified/preferences.ts'
-import { defaultKey, pages, permitted, preferredPage, publicRoute, resolve, taskMenu, type Page } from './unified/routes.ts'
+import { defaultKey, pages, permitted, landing, publicRoute, resolve, taskMenu, type Page } from './unified/routes.ts'
 import type { AdminContext, SetupContext } from './unified/views.ts'
+import type { createHub, HubMemory } from './unified/hub.ts'
+import { hub as labels } from './locales/hub.ts'
 import { copy } from './locales/shell.ts'
 import { common } from './locales/common.ts'
 import { locale, note, type Text } from './locale.ts'
@@ -64,6 +66,22 @@ const Shell = defineComponent({
     let expiry: number | undefined
     let pending = location.hash
     let checking = 0
+    const hub = shallowRef<ReturnType<typeof createHub>>()
+    let memory: HubMemory = {}
+    let dirty = false
+    type Choice = {
+      space: string
+      initial: boolean
+      item?: { ticketId: string; workItemId: string; visitId: string; decisionId?: string }
+    }
+    const switching = shallowRef<Choice>()
+    function canLeave() {
+      return !dirty || window.confirm(labels.discard)
+    }
+    function edited(event: Event) {
+      if (frame.value && !['overview', 'spaces'].includes(frame.value.page) &&
+          (event.target as Element).matches('input,textarea,select,[contenteditable]')) dirty = true
+    }
 
     function replace(hash: string) {
       history.replaceState(null, '', location.pathname + hash)
@@ -77,6 +95,9 @@ const Shell = defineComponent({
     watch(locale, () => nextTick(rename))
     function resetPage(hold?: 'frame' | 'login') {
       scope.abort()
+      switching.value = undefined
+      hub.value = undefined
+      dirty = false
       scope = new AbortController()
       context.value = undefined
       setup.value = undefined
@@ -94,6 +115,7 @@ const Shell = defineComponent({
       resetPage()
       clearTimeout(expiry)
       if (session) account = ''
+      memory = {}
       session = undefined
       orgs.value = []
       spaces.value = []
@@ -157,6 +179,7 @@ const Shell = defineComponent({
           session!.accessToken).then(rows => ({ rows, failure: undefined }), (failure: unknown) => ({ rows: [], failure })) : undefined,
       ])
       signal.throwIfAborted()
+      if (org.value !== organizationId) memory = {}
       org.value = organizationId
       spaces.value = listed?.rows.filter(row => row.organizationId === organizationId && uuid.test(row.workspaceId)) ?? []
       if (listed?.failure) {
@@ -225,19 +248,62 @@ const Shell = defineComponent({
         }
       }, hold)
     }
-    function enter(space: string) {
-      if (!spaces.value.some(row => row.workspaceId === space)) return clear()
+    // A sent exchange owns the credential until its response arrives. Later choices
+    // replace only the destination, never the in-flight request.
+    function enter(space: string, item?: Schema['OverviewItem']) {
+      if (!spaces.value.some(row => row.workspaceId === space) || !canLeave()) return
+      const choice: Choice = { space, initial: phase.value === 'choose', item: item && {
+        ticketId: item.ticketId, workItemId: item.workItemId, visitId: item.visitId,
+        decisionId: item.responsibility.target === 'decision' ? id(item.responsibility.decisionId) : undefined,
+      } }
+      if (switching.value) {
+        switching.value = choice
+        return
+      }
       workspaceTransition(async signal => {
-        const current = session!
-        const { match } = await identity(signal, current)
-        const { data } = await request<Schema['Session']>(signal, '/auth/session/workspace', {
-          method: 'POST', token: current.accessToken, match, body: { workspaceId: space },
-        })
-        signal.throwIfAborted()
-        install(data)
-        await open(signal, space, pending)
-        if (!signal.aborted) pending = ''
+        switching.value = choice
+        const link = pending
+        pending = ''
+        let exchanged: string | undefined
+        while (switching.value) {
+          const target: Choice = switching.value
+          const current = session!
+          const { match, principal } = await identity(signal, current)
+          signal.throwIfAborted()
+          if (exchanged && (principal.workspaceId !== exchanged || principal.organizationId !== org.value))
+            throw new ApiError(403)
+          if (target !== switching.value) continue
+          try {
+            const { data } = await request<Schema['Session']>(signal, '/auth/session/workspace', {
+              method: 'POST', token: current.accessToken, match, body: { workspaceId: target.space },
+            })
+            signal.throwIfAborted()
+            install(data)
+            exchanged = target.space
+          } catch (e) {
+            if (e instanceof ApiError && e.status === 412) {
+              await identity(signal, current)
+              throw new ApiError(403)
+            }
+            if (target !== switching.value && e instanceof ApiError && [403, 404].includes(e.status)) continue
+            throw e
+          }
+          if (target !== switching.value) continue
+          const hash = target.initial ? link : '#/' + target.space + '/board' +
+            (target.item ? '/' + id(target.item.workItemId) : '')
+          try {
+            await open(signal, target.space, hash, target)
+          } catch (e) {
+            if (target !== switching.value && e instanceof ApiError && [403, 404].includes(e.status)) continue
+            throw e
+          }
+          signal.throwIfAborted()
+          if (target === switching.value) switching.value = undefined
+        }
       })
+    }
+    function navigate(page: Page) {
+      if (canLeave()) go(page)
     }
     function go(page: Page, filter?: string, ticketId?: string) {
       const at = frame.value
@@ -247,10 +313,11 @@ const Shell = defineComponent({
       history.pushState(null, '', hash)
       route()
     }
-    async function open(signal: AbortSignal, space: string, hash: string) {
+    async function open(signal: AbortSignal, space: string, hash: string, target?: Choice) {
       const current = session!
       const { principal, workspace, orgAdmin } = await verify(signal, current, org.value, space)
       signal.throwIfAborted()
+      if (target && target !== switching.value) return
       const previous = frame.value
       if (previous && (previous.orgAdmin !== orgAdmin || previous.platformAdmin !== principal.platformAdmin ||
           previous.workspace.roles.join() !== workspace.roles.join()))
@@ -261,25 +328,55 @@ const Shell = defineComponent({
       let destination = resolve(hash, space, allowed, orgAdmin)
       if (!destination) {
         const preferred = localStorage.getItem(defaultKey(current.userId, space))
-        const page = preferredPage(allowed, preferred)
+        const page = target?.item ? 'overview' : target && !target.initial ? 'home' : landing(allowed, preferred)
         const fallback = '#/' + space + '/' + page
         destination = resolve(fallback, space, allowed, orgAdmin)!
         replace(fallback)
+      } else if (target?.item) {
+        // Browser Back re-enters the overview under the verified credential.
+        replace('#/' + space + '/overview')
+        history.pushState(null, '', hash)
       } else if (location.hash !== hash) {
         // A deep link survives login and workspace selection. Restore its history entry too.
         replace(hash)
       }
-      context.value = { ...destination, ...common, organization: common.organization, desk, workspace, allowed,
+      const item = target?.item
+      const origin = item && destination.page === 'board' ? {
+        ticketId: item.ticketId, visitId: item.visitId,
+        decisionId: item.decisionId,
+        back: () => {
+          if (signal.aborted) return
+          replace('#/' + space + '/overview')
+          route()
+        },
+      } : undefined
+      context.value = { ...destination, origin, ...common, organization: common.organization, desk, workspace, allowed,
         workspaceAdmin: workspace.roles.includes('workspace_admin'),
         reload: () => { if (!signal.aborted) route() },
         go: (...args) => { if (!signal.aborted) go(...args) },
-        request: scopedRequest(signal, current, '/workspaces/' + id(space), denied) }
+        request: scopedRequest(signal, current, '/workspaces/' + id(space), denied, () => void hub.value?.refresh()),
+        setDirty: value => { if (!signal.aborted) dirty = value },
+      }
       frame.value = { page: destination.page, workspace, allowed, orgAdmin, platformAdmin: principal.platformAdmin }
       phase.value = 'workspace'
+      const page = destination.page
+      const send = scopedRequest(signal, current, '/organizations/' + id(org.value), denied)
+      void loadPages().then(({ createHub }) => {
+        if (signal.aborted) return
+        hub.value = createHub(signal, send, workspace, memory, page,
+          scopedRequest(signal, current, '/workspaces', denied), enter,
+          rows => { if (!signal.aborted) spaces.value = rows })
+      }).catch(() => { if (!signal.aborted) error.value = () => copy.loadFailed })
+    }
+    function hashChanged(event: HashChangeEvent) {
+      if ((location.hash === '#/choose' || context.value?.origin && location.hash.endsWith('/overview')) &&
+          !canLeave()) return replace(new URL(event.oldURL).hash)
+      route()
     }
     function route() {
       const hash = location.hash
       const external = publicRoute(hash)
+      if (switching.value && !external && hash !== '#/login') return
       if (external) {
         clear('', false)
         replace(hash)
@@ -313,6 +410,7 @@ const Shell = defineComponent({
           throw new ApiError(403)
         if (active && workspace?.roles.join() !== active.workspace.roles.join())
           throw new ApiError(403)
+        if (!force) void hub.value?.refresh()
       } catch (e) {
         if (ctx.signal.aborted) return
         if (e instanceof ApiError && [403, 404].includes(e.status)) transition(loadDirectory)
@@ -328,7 +426,7 @@ const Shell = defineComponent({
     }
     const interval = window.setInterval(refresh, 60000)
     onMounted(() => {
-      window.addEventListener('hashchange', route)
+      window.addEventListener('hashchange', hashChanged)
       window.addEventListener('focus', onFocus)
       window.addEventListener('pagehide', leave)
       window.addEventListener('pageshow', restore)
@@ -347,7 +445,7 @@ const Shell = defineComponent({
       scope.abort()
       clearTimeout(expiry)
       clearInterval(interval)
-      window.removeEventListener('hashchange', route)
+      window.removeEventListener('hashchange', hashChanged)
       window.removeEventListener('focus', onFocus)
       window.removeEventListener('pagehide', leave)
       window.removeEventListener('pageshow', restore)
@@ -355,11 +453,15 @@ const Shell = defineComponent({
     })
 
     const organizations = () => orgs.value.map(o => ({ value: o.organizationId, label: o.name }))
-    const switchOrg = (value: string) => transition(signal => choose(signal, value))
+    const switchOrg = (value: string) => { if (canLeave()) transition(signal => choose(signal, value)) }
     return () => {
       if (phase.value === 'login') return loginView({ error: error.value, account, busy: signing.value }, login, oidc)
       if (phase.value === 'public') return h(Guard, { key: location.hash }, () => h(PublicEntry, entry.value))
-      if (phase.value === 'busy') return h('main', { role: 'status' }, copy.checking)
+      if (phase.value === 'busy') return h('main', { class: 'public stack' }, [
+        h('p', { role: 'status' }, copy.checking),
+        switching.value && select(common.workspace, switching.value.space,
+          spaces.value.map(s => ({ value: s.workspaceId, label: s.name })), v => enter(v)),
+      ])
       if (phase.value === 'choose') return h('main', { class: 'public stack' }, [
         h(DisplayButton),
         title(copy.choose),
@@ -375,14 +477,19 @@ const Shell = defineComponent({
       ])
       const at = frame.value!
       const ctx = context.value
+      const hubPage = at.page === 'overview' || at.page === 'spaces'
       return h(Sidebar, {
+        organizationName: orgs.value.find(o => o.organizationId === org.value)?.name,
+        summary: hub.value?.rail.value,
         page: at.page, pageTitle: pages[at.page], org: org.value, organizations: organizations(), groups: taskMenu(at.allowed),
         space: at.workspace.workspaceId, spaceName: at.workspace.name,
         spaces: spaces.value.map(s => ({ value: s.workspaceId, label: s.name })),
         canChoose: at.allowed.has('system'),
-        onOrg: switchOrg, onChoose: () => transition(loadDirectory), onSpace: enter, onLogout: logout, onGo: (page: Page) => go(page),
-      }, () => h('main', { class: 'stack', key: ctx ? 'page' : 'pending', 'aria-busy': !ctx }, [title(pages[at.page]),
-        ctx ? h(Guard, () => h(PageContent, { ctx })) : h('p', { role: 'status', class: 'pending' }, copy.loading)]))
+        onOrg: switchOrg, onChoose: () => { if (canLeave()) transition(loadDirectory) }, onSpace: enter, onLogout: logout, onGo: navigate,
+      }, () => h('main', { class: 'stack', onInputCapture: edited, key: ctx ? 'page' : 'pending', 'aria-busy': !ctx }, [title(pages[at.page]),
+        ctx && !hubPage ? h(Guard, () => h(PageContent, { ctx })) :
+          hub.value && hubPage ? h(Guard, () => hub.value?.render()) :
+          error.value ? failure(error.value) : h('p', { role: 'status', class: 'pending' }, copy.loading)]))
     }
   },
 })

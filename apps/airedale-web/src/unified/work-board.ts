@@ -1,4 +1,5 @@
 import { list, note, numbers, type Text } from '../locale.ts'
+import { hub } from '../locales/hub.ts'
 import { copy } from '../locales/sdlc-work.ts'
 import { type VNodeChild, computed, defineComponent, h, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, shallowRef, type PropType } from 'vue'
 import { ApiError } from './api.ts'
@@ -68,6 +69,10 @@ export const WorkBoard = defineComponent({
       clear()
     }
     function failed(e: unknown) {
+      if (ctx.origin && e instanceof ApiError && [403, 404, 412].includes(e.status)) {
+        revoke()
+        return ctx.origin.back()
+      }
       if (e instanceof ApiError && [401, 403, 404].includes(e.status)) revoke()
       else clear()
       error.value = () => failure(e)
@@ -87,6 +92,7 @@ export const WorkBoard = defineComponent({
     }
     function close() {
       if (detail.value && !canDiscard([detail.value])) return
+      if (ctx.origin) return ctx.origin.back()
       if (ctx.workItemId) return ctx.go('board', filter.value)
       detail.value?.controller.abort()
       detail.value = undefined
@@ -111,6 +117,8 @@ export const WorkBoard = defineComponent({
       try {
         const snapshot = await readCard(ctx, key, signal, card)
         signal.throwIfAborted()
+        if (ctx.origin && (snapshot.item.current.visit.visitId !== ctx.origin.visitId ||
+          snapshot.item.ticket.ticketId !== ctx.origin.ticketId)) throw new ApiError(412)
         const edit = editor(editorContext, snapshot, signal, () => load(() => copy.recorded), e => {
           failed(e)
           if (!(e instanceof ApiError) || e.status >= 500) receiptTicket.value = snapshot.item.ticket.ticketId
@@ -134,7 +142,8 @@ export const WorkBoard = defineComponent({
       error.value = ''
       loading.value = true
       try {
-        if (ctx.workItemId) await open(ctx.workItemId)
+        if (ctx.workItemId) await open(ctx.workItemId, false, undefined,
+          ctx.origin?.decisionId ? { decisionId: ctx.origin.decisionId } : undefined)
         else {
           const data = await readBoard(ctx, filter.value, applied.value, signal)
           signal.throwIfAborted()
@@ -332,7 +341,7 @@ export const WorkBoard = defineComponent({
         onKeydown(e: KeyboardEvent) { if (single && e.key === 'Escape') close() },
       }, [h('div', { class: 'stack', onInput: () => { entry.dirty = true } }, [
         h('div', { class: 'ds-toolbar' }, [
-          button(view.value === 'list' ? copy.backList : copy.back, close, false, entry.edit?.busy.value),
+          button(ctx.origin ? hub.back : view.value === 'list' ? copy.backList : copy.back, close, false, entry.edit?.busy.value),
           viewSwitch(copy.view, modes(), mode.value, v => { mode.value = v }),
         ]),
         item ? [
@@ -348,7 +357,7 @@ export const WorkBoard = defineComponent({
       error.value && h('div', { role: 'alert', ref: heading, tabindex: -1, class: 'notice' }, [
         error.value,
         receiptTicket.value && button(copy.checkTicket, () => ctx.go('tickets', undefined, receiptTicket.value)),
-        button(copy.reload, () => load()), ctx.workItemId && button(copy.back, close),
+        button(copy.reload, () => load()), ctx.workItemId && button(ctx.origin ? hub.back : copy.back, close),
       ]),
       notice.value && h('p', { role: 'status' }, notice.value),
       !ctx.workItemId && h('div', { class: 'stack', hidden: !!detail.value && mode.value === 'page' }, [

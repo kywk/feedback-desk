@@ -1,0 +1,60 @@
+.hub-table {
+  overflow: hidden;
+  padding: 0;
+}
+.hub-row {
+  display: grid;
+  grid-template-columns: 1.6fr 1fr 1fr 1.1fr 1.3fr 1fr;
+  align-items: center;
+  gap: 16px;
+  padding: 16px;
+  overflow-wrap: anywhere;
+}
+.directory .hub-row {
+  grid-template-columns: 1.2fr 1.5fr 1fr 1.2fr;
+}
+.hub-row + .hub-row {
+  border-top: 1px solid var(--ds-line);
+}
+.hub-head {
+  background: var(--color-bg);
+  font-size: 13px;
+  padding-block: 12px;
+}
+.hub-row small {
+  display: block;
+}
+.hub-row > div:not(:first-child) > small:first-child {
+  display: none;
+}
+button.hub-link {
+  color: var(--color-brand-primary);
+  text-align: left;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  white-space: normal;
+}
+button.hub-link:hover {
+  text-decoration: underline;
+}
+@media (max-width: 960px) {
+  .hub-head {
+    display: none;
+  }
+  .hub-row, .directory .hub-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: start;
+    gap: 12px;
+  }
+  .hub-row > div:first-child {
+    grid-column: 1 / -1;
+  }
+  .hub-row > div:nth-child(5) {
+    grid-column: span 2;
+  }
+  .hub-row > div:not(:first-child) > small:first-child {
+    display: block;
+    margin-bottom: 4px;
+  }
+}

@@ -91,7 +91,7 @@ navigation-pattern: sidebar
 | 800px 以下 | 登入改上下排列，面板內距 16 |
 | 752px 以下 | 看板單欄 |
 
-- 外殼為深色側欄、64px 白色頂列與內容區。內容最寬 1180px，表單 690px。頂列依序為側欄切換、工作區、目前頁名、登出。
+- 外殼為深色側欄、64px 白色頂列與內容區。內容最寬 1180px，表單 690px。頂列依序為側欄切換、組織與工作區、目前頁名、登出。
 - 登入頁左側插畫 55%、右側表單 45%。高度低於 600px 隱藏插畫。
 - 側欄偏好只存分頁的 sessionStorage，預設首頁依使用者與工作區存 localStorage。
 
@@ -110,7 +110,8 @@ navigation-pattern: sidebar
 
 | 分組 | 頁面（網址） | 可見身分 |
 | --- | --- | --- |
-| 無標題 | 首頁 `home` | 所有成員 |
+| 我的工作 | 工作總覽 `overview`、所有工作區 `spaces` | 已選區的組織成員本人 |
+| 目前工作區 | 首頁 `home` | 所有成員 |
 | 報案中心 | 我要報案 `new`、我的報案 `reports` | reporter、developer |
 | 日常工作 | 工作看板 `board`、全部工單 `tickets` | developer、reviewer、viewer |
 | 日常工作 | 我的待辦 `todo`、待人工介入 `handoffs` | developer |
@@ -126,6 +127,12 @@ navigation-pattern: sidebar
 | 設定 | 個人設定 `profile` | 所有成員 |
 
 依 [taskMenu](apps/airedale-web/src/unified/routes.ts) 順序過濾，隱藏空群組。多重角色取聯集，頁面可見仍須逐次驗權。基本網址為 `#/{workspaceId}/{page}`。工單與決策頁可附 `/{ticketId}`，工作看板可附 `/{workItemId}` 及 `?filter=all|requires_me|mine|exception`。登入、選區及公開入口為 `#/login`、`#/choose`、`#/public`、`#/lookup`。側欄、首頁捷徑、網址與預設首頁共用 [routes.ts](apps/airedale-web/src/unified/routes.ts) 的同一組規則，無權網址改回首頁。
+
+### 跨區工作台
+
+- 依[工作台 01、04、08](docs/requirements/workspace-hub-visual.md)呈現。「我的工作」顯示同組織待辦總數，工作區依收藏順序、其餘有待辦的名稱與 ID、目前工作區排列，重複只列一次。收合時以代號和名稱提示辨識，所有入口仍可用鍵盤操作。
+- 工作總覽按首要責任篩選。每列提供單號、優先度、標題、工作區、節點、狀態、責任、下一步和等待時間。點標題進單卡或指定決策，點區名進工作看板。窄版把欄名移到各值上方。
+- 所有工作區可依名稱或代號搜尋、只看收藏、收藏、取消與上移。無案件讀權不顯示數量，載入失敗提供重讀。組織管理入口仍在設定。
 
 ## 狀態用語
 

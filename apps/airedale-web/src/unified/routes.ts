@@ -18,7 +18,7 @@ export type Destination = {
 }
 
 const tasks = {
-  start: ['home'],
+  start: ['overview', 'spaces', 'home'],
   reporting: ['new', 'reports'],
   daily: ['board', 'todo', 'tickets', 'handoffs', 'reviews'],
   development: ['tasks', 'runs', 'cases', 'documents'],
@@ -40,7 +40,7 @@ export function publicRoute(hash: string) {
 }
 
 export function permitted(roles: Schema['Workspace']['roles'], platformAdmin: boolean, orgAdmin = false) {
-  const allowed = new Set<Page>(['home', 'profile'])
+  const allowed = new Set<Page>(['home', 'profile', 'overview', 'spaces'])
   const add = (...keys: Page[]) => keys.forEach(key => allowed.add(key))
   if (roles.includes('reporter') || roles.includes('developer')) add('new', 'reports')
   if (roles.includes('developer') || roles.includes('reviewer') || roles.includes('viewer'))
@@ -57,6 +57,10 @@ export type Partition = keyof typeof partitions
 export function sectionsFor(page: 'settings' | 'system', orgAdmin: boolean): Partition[] {
   if (page === 'settings') return ['agents', 'workspace', 'members', 'integration', 'providers', 'policy', 'identity', 'retention']
   return orgAdmin ? ['workspace', 'members', 'integration', 'vault', 'retention'] : ['workspace', 'vault']
+}
+
+export function landing(allowed: Set<Page>, value: string | null): Page {
+  return value === null && allowed.has('board') ? 'overview' : preferredPage(allowed, value)
 }
 
 export function preferredPage(allowed: Set<Page>, value: string | null): Page {
@@ -77,7 +81,7 @@ export function resolve(hash: string, space: string, allowed: Set<Page>, orgAdmi
   }
   const ticketId = resourceId
   if (ticketId !== undefined && (!uuid.test(ticketId) || !deskPages.includes(key))) return
-  if ((key === 'workflow' || key === 'context') && params.size) return
+  if ((key === 'workflow' || key === 'context' || key === 'overview' || key === 'spaces') && params.size) return
   if (key === 'settings' || key === 'system') {
     if (key === 'settings' && filter && /^agents:[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(filter))
       return { page: key, filter }

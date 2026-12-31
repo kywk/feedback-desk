@@ -3,7 +3,7 @@ import { sections } from './src/locales/navigation.ts'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { acceptanceSender, ApiError, directory, organizationAdmin, scopedRequest, publicDetail, readAll, reportSender, request, ticketRequest, verify } from './src/unified/api.ts'
-import { homeSections, permitted, preferredPage, publicRoute, resolve, taskMenu, pages } from './src/unified/routes.ts'
+import { homeSections, landing, permitted, preferredPage, publicRoute, resolve, taskMenu, pages } from './src/unified/routes.ts'
 
 const space = crypto.randomUUID()
 const org = crypto.randomUUID()
@@ -23,6 +23,10 @@ test('E01/E05 直接網址、上一頁及預設頁共用角色與選區限制', 
   assert.equal(resolve(url + '/extra', space, engineer), undefined)
   assert.equal(resolve('#/' + space + '/reports?filter=waiting_input', space, reporter).filter, 'waiting_input')
   assert.equal(resolve('#/' + space + '/reports?filter=urgent', space, reporter), undefined)
+  assert.equal(landing(engineer, null), 'overview')
+  assert.equal(landing(engineer, 'home'), 'home')
+  assert.equal(landing(engineer, 'tickets'), 'tickets')
+  assert.equal(landing(reporter, null), 'home')
   assert.ok(engineer.has('new') && !engineer.has('reviews'))
   assert.ok(reviewer.has('reviews') && !reviewer.has('settings'))
   assert.ok(admin.has('settings') && !admin.has('system') && !admin.has('reviews'))

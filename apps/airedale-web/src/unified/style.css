@@ -499,3 +499,12 @@ article:not(.ds-panel, .ticket) {
   min-height: var(--ds-control-touch);
   padding-block: 12px;
 }
+
+.rail-count {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
+.rail-links > button, .bar strong {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}

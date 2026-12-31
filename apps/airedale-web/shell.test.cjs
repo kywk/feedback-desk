@@ -110,7 +110,7 @@ suite('V25 管理員僅讀流程草稿，撤權後清空並拒收舊驗權結果
   await page.evaluate(id => { location.hash = '#/' + id + '/board' }, workspace.workspaceId)
   await page.getByRole('heading', { name: '選擇工作區' }).waitFor()
   await page.getByRole('button', { name: '測試 · qa' }).click()
-  await page.getByRole('heading', { name: '首頁' }).waitFor()
+  await page.getByRole('heading', { name: '工作總覽' }).waitFor()
   responses[root] = () => ({ status: 403, json: {} })
   await page.evaluate(() => window.dispatchEvent(new Event('focus')))
   await page.getByRole('heading', { name: '選擇工作區' }).waitFor()

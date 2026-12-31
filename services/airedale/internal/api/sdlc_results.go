@@ -61,7 +61,20 @@ func (q *request) itemFacts(t itemTicket, v, detail object) (flow.Facts, []objec
 	for _, raw := range asList(detail["_ancestors"]) {
 		deps = append(deps, raw.(string))
 	}
-	if len(deps) > 0 {
+	if q.board != nil {
+		slices.Sort(deps)
+		for _, id := range slices.Compact(deps) {
+			q.board.requireRepositories(q, id)
+			row := q.board.items[id]
+			require(row.tid == t.id, 404)
+			if row.blocked {
+				continue
+			}
+			history := row.history()
+			q.projectHistory(t, row.view, history)
+			read(history, false)
+		}
+	} else if len(deps) > 0 {
 		q.itemRepositories(collect[string](q, "SELECT DISTINCT repository_id FROM item_repositories WHERE work_item_id=ANY($1::uuid[]) ORDER BY repository_id", deps))
 		for _, other := range collect[object](q, `SELECT jsonb_build_object('current',jsonb_build_object('inputRevision',input_revision),'detail',manual_detail)
  FROM work_items WHERE ticket_id=$1 AND id=ANY($2::uuid[]) AND NOT write_blocked ORDER BY id`, t.id, deps) {

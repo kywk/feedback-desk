@@ -47,23 +47,28 @@ func (q *request) evidence(t itemTicket, ids []string) {
 func (q *request) decisionActions(t itemTicket, item string, v object, full bool) {
 	actions := v["allowedActions"].([]string)
 	extra := []string{}
-	d := q.activeDecision(item)
-	if d == nil {
+	ds := q.activeDecisions(item)
+	if len(ds) == 0 {
 		if slices.Contains(actions, "pause") && v["state"] != "waiting_approval" {
 			extra = append(extra, "help")
 		}
-	} else {
+	}
+	summaries := []object{}
+	for i, d := range ds {
 		view := q.decisionView(t, v, d)
 		summary := view["summary"].(object)
 		if summary["overdue"] == true && !slices.Contains(v["warnings"].([]string), "overdue") {
 			v["warnings"] = append(v["warnings"].([]string), "overdue")
 		}
 		if full && v["detail"] != nil {
-			v["detail"].(object)["pendingDecisions"] = []object{summary}
+			summaries = append(summaries, summary)
+			v["detail"].(object)["pendingDecisions"] = summaries
 		}
 		allowed := view["allowedActions"].([]string)
-		if d["taken"] != true || d["state"] == "checking" {
-			actions = []string{}
+		if len(ds) > 1 || d["taken"] != true || d["state"] == "checking" {
+			if i == 0 {
+				actions = []string{}
+			}
 			v["nextSteps"] = []object{}
 		} else {
 			steps := slices.DeleteFunc(v["nextSteps"].([]object), func(s object) bool {
@@ -73,7 +78,13 @@ func (q *request) decisionActions(t itemTicket, item string, v object, full bool
 			v["nextSteps"] = steps
 			actions = slices.DeleteFunc(actions, func(a string) bool { return a == "takeover" || a == "transition" && len(steps) == 0 })
 		}
+		if q.board != nil {
+			q.board.addDecision(q, v, d, view)
+		}
 		for _, a := range allowed {
+			if slices.Contains(actions, a) || slices.Contains(extra, a) || len(ds) > 1 && a == "return_ai" {
+				continue
+			}
 			switch a {
 			case "answer", "takeover", "reconcile":
 				actions = append(actions, a)
@@ -86,7 +97,9 @@ func (q *request) decisionActions(t itemTicket, item string, v object, full bool
 			}
 		}
 		if summary["state"] == "invalidated" && t.writable && q.editor() && q.kind == "session" && (v["assignee"] == nil || v["assignee"] == q.user) {
-			actions = []string{"takeover"}
+			if !slices.Contains(actions, "takeover") {
+				actions = append(actions, "takeover")
+			}
 		}
 	}
 	if slices.Contains(v["warnings"].([]string), "stop_unconfirmed") || slices.Contains(v["warnings"].([]string), "result_unknown") {
@@ -157,6 +170,11 @@ func (q *request) decisionAction(t itemTicket, item, action string, v, d, event 
 		q.saveDetail(item, detail)
 		x, _, ready := q.itemFacts(t, v, detail)
 		require(ready, 409)
+		if len(q.activeDecisions(item)) > 1 {
+			q.changeDecision(d, "resolved", action, reason, nil)
+			event["decision"] = decisionRef(d)
+			return true
+		}
 		q.exec("UPDATE work_items SET state='human_running',waiting_reason=NULL,control_version=control_version+1 WHERE id=$1", item)
 		n := t.flow.Node(source)
 		if edges := t.flow.Select(source, "resume", x); len(edges) == 1 && !*n.Processor.ApprovalRequired {
@@ -174,6 +192,7 @@ func (q *request) decisionAction(t itemTicket, item, action string, v, d, event 
 		}
 		if action == "supplement" && d["policy"].(object)["approval"] != nil {
 			state = "invalidated"
+			q.retireDecision(item)
 			q.exec("UPDATE work_items SET state='waiting_human',waiting_reason='請重新提交補件成果',control_version=control_version+1 WHERE id=$1", item)
 		}
 	case "return_ai":

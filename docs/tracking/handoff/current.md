@@ -1,13 +1,14 @@
 # Airedale 開發交接
 
-## W1 已整合，W2-C 開發中
+## W1 驗收通過，W2 待獨立 QA
 
 W1-F1、W1-F2 已整合至 `feature/workspace-hub`，WA01、WA02 通過獨立 QA。受測整合 SHA 為 `e78adc245b686f508e4eb73cb375dde287f464dc`，證據提交 `67bd50ea55662521a21fabef15bf9bc7f67a7c68` 已快轉至整合分支。[W1 獨立 QA](../devlog/w1.md)
 
 W1 的 Chromium、WebKit 模擬回歸、本機整合建置與驗證、兩項 PostgreSQL 案例均通過。實站外部身分撤權、來源回寫與實機手機待驗。[W 系列驗收](../acceptance-w.md)
 
-1. W2-C 正在 `w2/c` 開發。W2-B、W2-F 待契約凍結，W2-QA 驗 WA03、WA04。接手前先核對 `git status`、`git rev-parse HEAD` 與任務卡基準。[W 任務卡](../tasks/workspace-hub.md) · [工作台規格](../../requirements/workspace-hub.md)
-2. W3 起驗證跨區隔離。後續依工作台架構、流程和 RBAC 判定與交易實作。[架構](../../architecture/workspace-hub.md) · [流程圖](../../workflows/workspace-hub.md) · [RBAC](../../architecture/workspace-rbac.md)
+1. W2-F 含 W2-C，先合入 `474728201ce01b5913f54fcb10ce3cd4765d2b40`，再合入 W2-B `0aeb11e4360aa2f198c7fc874ceb4e2025d10d0f`。兩次 `git merge --no-commit` 皆無衝突，候選檔與暫存內容的機密掃描及 `git diff --cached --check` 通過。[W 任務卡](../tasks/workspace-hub.md) · [工作台規格](../../requirements/workspace-hub.md)
+2. W2-QA 先核對 `git status` 與 `git rev-parse HEAD`，以 W2-B 合入 `feature/workspace-hub` 的整合提交驗 WA03、WA04。動態測試待驗。W2 更新主庫 V1 與驗庫指紋，舊庫須保留現場，驗證採空庫新裝或同版復工。[W 系列驗收](../acceptance-w.md)
+3. W2-QA 通過後，W3 起驗證跨區隔離。後續依工作台架構、流程和 RBAC 判定與交易實作。[架構](../../architecture/workspace-hub.md) · [流程圖](../../workflows/workspace-hub.md) · [RBAC](../../architecture/workspace-rbac.md)
 
 ## 前一輪維護基準
 

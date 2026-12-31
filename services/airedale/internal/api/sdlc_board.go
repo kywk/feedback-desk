@@ -80,23 +80,33 @@ func (b *boardColumns) column(node manualStage, version string) object {
 	return c
 }
 
-func (q *request) addBoardTicket(b *boardColumns, tid string) {
-	t := q.loadItemTicket(tid)
+func (q *request) addBoardTicket(b *boardColumns, tid, filter, search string, include bool) {
+	t := q.board.tickets[tid]
 	version := t.version["workflowVersionId"].(string)
-	for _, card := range q.cardsFor(t) {
+	for _, item := range q.board.ids[tid] {
+		card := q.visibleCard(t, item)
+		if card == nil {
+			continue
+		}
 		current := card["current"].(object)
 		node := t.flow.Node(current["visit"].(object)["nodeId"].(string))
 		// End is a control node. Retain completed work in its last business column.
 		if node.Kind == "end" {
-			var previous string
-			check(q.row(`SELECT node_id FROM stage_visits WHERE work_item_id=$1 AND workflow_version_id=$2 AND id<>$3 ORDER BY entered_at DESC,id DESC LIMIT 1`, current["workItemId"], version, current["visit"].(object)["visitId"]).Scan(&previous))
+			previous := q.board.items[item].previous
 			node = t.flow.Node(previous)
 		}
 		if node.Kind != "stage" {
 			continue
 		}
 		c := b.column(node, version)
-		if !matchesCard(card, q.query.Get("filter"), strings.ToLower(strings.TrimSpace(q.query.Get("search"))), node.ProcessorName()) {
+		if !matchesCard(card, filter, search, node.ProcessorName()) {
+			continue
+		}
+		if duty := q.board.responsibility(q, node, card); duty != nil {
+			if include || filter == "requires_me" {
+				card["responsibility"] = duty
+			}
+		} else if filter == "requires_me" {
 			continue
 		}
 		cards := append(c["cards"].([]object), card)
@@ -108,7 +118,20 @@ func readBoard(q *request) {
 	q.authenticate()
 	q.enter()
 	q.actor = q.member
-	require(q.team(), 403)
+	b := q.workspaceBoard(q.query.Get("filter"), q.query.Get("search"), q.query.Get("include") == "responsibility")
+	q.output = object{"workspaceId": q.ws, "activeVersionId": b.active, "columns": b.columns}
+	q.tag(q.user, q.actor, q.roles, q.voterStamp([]string{q.user}), q.query, q.output)
+}
+
+// The caller must enter and authorize this workspace first. Keep source
+// bindings, membership-dependent decisions and board data local to this copy.
+// W3 can use workspaceBoard("requires_me", "", true) after establishing
+// the tenant scope, then merge the column cards with compareResponsibility.
+func (q request) workspaceBoard(filter, search string, include bool) boardColumns {
+	require(q.team() && q.kind == "session" && q.member != "" && q.actor == q.member, 403)
+	search = strings.ToLower(strings.TrimSpace(search))
+	q.external, q.binding = nil, ""
+	q.board = q.loadBoardBatch()
 	b := boardColumns{columns: []object{}, index: map[[2]string]object{}}
 	var flow manualFlow
 	check(q.row(`SELECT v.id,v.definition FROM workflows w JOIN workflow_versions v ON v.id=w.active_version_id FOR SHARE OF w`).Scan(&b.active, &flow))
@@ -117,19 +140,23 @@ func readBoard(q *request) {
 			b.column(n, b.active)
 		}
 	}
-	for _, tid := range collect[string](q, `SELECT t.id FROM tickets t JOIN source_refs s ON s.id=t.source_ref_id WHERE s.kind='native' ORDER BY t.id`) {
-		if _, ok := q.ticketAccess(tid); !ok {
-			continue
+	for _, tid := range q.board.order {
+		q.external, q.binding = q.board.external[tid], q.board.native
+		if q.external != nil {
+			q.binding = q.external.binding.ID
 		}
-		if q.binding == "" {
-			q.nativeBinding()
+		q.addBoardTicket(&b, tid, filter, search, include)
+	}
+	if filter == "requires_me" {
+		for _, column := range b.columns {
+			cards := column["cards"].([]object)
+			slices.SortFunc(cards, compareResponsibility)
+			if !include {
+				for _, card := range cards {
+					delete(card, "responsibility")
+				}
+			}
 		}
-		q.addBoardTicket(&b, tid)
 	}
-	for _, e := range q.lookupExternals(collect[object](q, externalRows+" ORDER BY t.id", q.actor)) {
-		q.external, q.binding = e, e.binding.ID
-		q.addBoardTicket(&b, e.tid)
-	}
-	q.output = object{"workspaceId": q.ws, "activeVersionId": b.active, "columns": b.columns}
-	q.tag(q.actor, q.output)
+	return b
 }

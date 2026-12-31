@@ -375,8 +375,16 @@ func (q *request) contextReceipt(action, target string) {
 }
 
 func (l *lineage) result(r object) bool {
-	if key := r["runId"]; key != nil && l.q.exists("SELECT FROM dispatch_runs WHERE id=$1", key) && !l.run(key) {
-		return false
+	if key, ok := r["runId"].(string); ok {
+		var dispatch bool
+		if l.q.board != nil {
+			dispatch = l.q.board.runs[key]
+		} else {
+			dispatch = l.q.exists("SELECT FROM dispatch_runs WHERE id=$1", key)
+		}
+		if dispatch && !l.run(key) {
+			return false
+		}
 	}
 	for _, v := range asList(r["upstreamResults"]) {
 		a := v.(object)
@@ -401,6 +409,7 @@ func (q *request) sharedRecords(kind string, only any) []object {
 		}
 		func() {
 			origin := *q
+			origin.board = nil
 			origin.ws, origin.member, origin.actor, origin.binding, origin.external = ws, "", "", "", nil
 			origin.scope(q.user)
 			defer q.scope(q.user)

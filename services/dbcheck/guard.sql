@@ -142,6 +142,11 @@ SELECT current_database()=$2::text AND current_user=session_user
      AND (SELECT count(*)=2 FROM pg_attribute WHERE attrelid=to_regclass('public.task_attempts')
           AND attname IN ('deadline_at','lease_seconds') AND attnotnull AND NOT attisdropped
           AND NOT has_column_privilege(attrelid,attnum,'UPDATE'))
+     AND (SELECT count(*)=2 FROM pg_trigger WHERE tgname='responsibility' AND tgenabled='O'
+          AND NOT tgisinternal AND tgrelid IN (to_regclass('public.work_items'),to_regclass('public.decisions')))
+     AND (SELECT count(*)=2 FROM business b JOIN pg_attribute a ON a.attrelid=b.oid
+          WHERE b.relname IN ('work_items','decisions') AND a.attname='responsibility_since'
+          AND NOT a.attisdropped AND NOT has_column_privilege(b.oid,a.attnum,'UPDATE'))
      AND EXISTS (SELECT FROM business b WHERE relname='decisions'
          AND ARRAY(SELECT attname::text FROM pg_attribute WHERE attrelid=b.oid AND attnum>0
                    AND NOT attisdropped AND has_column_privilege(b.oid,attnum,'UPDATE') ORDER BY attname)

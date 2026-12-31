@@ -100,8 +100,11 @@ func voteDecision(q *request) {
 		last["decision"] = decisionRef(d)
 		last["version"] = asList(d["binding"].(object)["results"])[0]
 		if state == "approved" {
-			q.exec("UPDATE work_items SET state='human_running',waiting_reason=NULL WHERE id=$1", item)
+			if len(q.activeDecisions(item)) == 0 {
+				q.exec("UPDATE work_items SET state='human_running',waiting_reason=NULL WHERE id=$1", item)
+			}
 		} else {
+			q.retireDecision(item)
 			node := d["binding"].(object)["scope"].(string)
 			q.invalidateReferences(t, item, returnSeeds(detail, node))
 			q.fenceDependants(item)
@@ -131,10 +134,19 @@ func (q *request) released(t itemTicket, r object) bool {
 		return false
 	}
 	item := current["workItemId"].(string)
-	for _, d := range collect[object](q, decisionSelect+`work_item_id=$1 AND visit_id=$2 AND state='approved' AND snapshot#>'{binding,results,0}'=$3::jsonb
- AND EXISTS (SELECT FROM work_items i WHERE i.id=decisions.work_item_id AND NOT i.write_blocked
- AND i.input_revision=snapshot#>>'{binding,current,inputRevision}'
- AND (i.current_visit_id<>decisions.visit_id OR i.state='completed' OR i.control_version::text=snapshot#>>'{binding,current,controlVersion}'))`, item, current["visit"].(object)["visitId"], r["version"]) {
+	var decisions []object
+	if q.board != nil {
+		for _, d := range q.board.approved[item] {
+			refs := asList(d["binding"].(object)["results"])
+			if d["visit"] == current["visit"].(object)["visitId"] && len(refs) > 0 && hash(refs[0]) == hash(r["version"]) {
+				decisions = append(decisions, d)
+			}
+		}
+	} else {
+		decisions = collect[object](q, decisionSelect+`work_item_id=$1 AND visit_id=$2 AND state='approved' AND snapshot#>'{binding,results,0}'=$3::jsonb
+`+liveApproval, item, current["visit"].(object)["visitId"], r["version"])
+	}
+	for _, d := range decisions {
 		b := d["binding"].(object)
 		stage := t.flow.Node(b["scope"].(string))
 		if hash(b["ticket"], d["policy"]) != hash(t.version, stage.Processor.DecisionPolicy) || !q.eligibleStage(stage) {
@@ -152,3 +164,7 @@ func (q *request) released(t itemTicket, r object) bool {
 	}
 	return false
 }
+
+const liveApproval = ` AND EXISTS (SELECT FROM work_items i WHERE i.id=decisions.work_item_id AND NOT i.write_blocked
+ AND i.input_revision=snapshot#>>'{binding,current,inputRevision}'
+ AND (i.current_visit_id<>decisions.visit_id OR i.state='completed' OR i.control_version::text=snapshot#>>'{binding,current,controlVersion}'))`

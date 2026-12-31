@@ -16,6 +16,38 @@ const blockedItems = `WITH RECURSIVE affected(id) AS (
  WHERE other.work_item_id=i.id AND p.state='completed' AND NOT p.write_blocked)))
  SELECT id FROM affected WHERE id<>$1 ORDER BY id`
 
+// A visible question must not disclose the IDs of downstream cards that
+// have lost a repository grant. Keep the full graph for write fencing.
+func (q *request) visibleBlocked(item string) []string {
+	ids := collect[string](q, blockedItems, item)
+	if len(ids) == 0 {
+		return ids
+	}
+	denied := map[string]bool{}
+	var id, repo string
+	byRepo := map[string][]string{}
+	var repos []string
+	q.boardRows(`SELECT work_item_id,repository_id FROM item_repositories WHERE work_item_id=ANY($1::uuid[])
+ UNION SELECT d.work_item_id,r.repository_id FROM item_dependencies d JOIN item_repositories r ON r.work_item_id=d.depends_on_id
+ WHERE d.work_item_id=ANY($1::uuid[]) ORDER BY 2`, []any{ids}, []any{&id, &repo}, func() {
+		if byRepo[repo] == nil {
+			repos = append(repos, repo)
+		}
+		byRepo[repo] = append(byRepo[repo], id)
+	})
+	for _, repo := range repos {
+		items := byRepo[repo]
+		visible := false
+		visibleRun(func() { q.itemRepositories([]string{repo}); visible = true })
+		if !visible {
+			for _, id := range items {
+				denied[id] = true
+			}
+		}
+	}
+	return slices.DeleteFunc(ids, func(id string) bool { return denied[id] })
+}
+
 func (q *request) stopChecks(item string) []object {
 	stops := collect[object](q, `SELECT jsonb_strip_nulls(jsonb_build_object('runId',k.id,'attemptId',a.id,
  'state',CASE a.phase WHEN 'released' THEN 'stopped' WHEN 'stopping' THEN 'stopping' ELSE 'unknown' END,
@@ -31,15 +63,26 @@ func decisionRef(d object) object {
 
 const decisionSelect = `SELECT CASE WHEN confirmed_current IS NULL THEN snapshot ELSE
  jsonb_set(jsonb_set(snapshot,'{binding,current}',confirmed_current),'{binding,scope}',confirmed_current#>'{visit,nodeId}') END || jsonb_build_object('state',state,'revision',revision,'assignee',assignee,
+ 'since',responsibility_since,'item',work_item_id,'visit',visit_id,'id',id,'boundVisit',coalesce(confirmed_current#>>'{visit,visitId}',visit_id::text),
+ 'escalatedAt',(SELECT e->'at' FROM jsonb_array_elements(schedule) e WHERE e?'level' AND (e->>'at')::timestamptz<=now() ORDER BY (e->>'level')::int DESC LIMIT 1),
  'openedAt',opened_at,'dueAt',due_at,'overdue',due_at<=now(),'history',history,
  'escalationLevel',coalesce((SELECT max((e->>'level')::int) FROM jsonb_array_elements(schedule) e WHERE (e->>'at')::timestamptz<=now()),0),
  'lastNotificationAt',(SELECT max((e->>'at')::timestamptz) FROM jsonb_array_elements(schedule) e WHERE (e->>'at')::timestamptz<=now()),
  'nextNotificationAt',(SELECT min((e->>'at')::timestamptz) FROM jsonb_array_elements(schedule) e WHERE (e->>'at')::timestamptz>now()))
  FROM decisions WHERE `
 
-func (q *request) activeDecision(item string) object {
-	for _, d := range collect[object](q, decisionSelect+"work_item_id=$1 AND state IN ('pending','checking')", item) {
-		return d
+func (q *request) activeDecisions(item string) []object {
+	if q.board != nil {
+		return q.board.active[item]
+	}
+	return collect[object](q, decisionSelect+"work_item_id=$1 AND state IN ('pending','checking') ORDER BY id", item)
+}
+
+func (q *request) findDecision(item, field string, value any) object {
+	for _, d := range q.activeDecisions(item) {
+		if d[field] == value {
+			return d
+		}
 	}
 	return nil
 }
@@ -77,7 +120,7 @@ func (q *request) openDecision(t itemTicket, item, source, kind string, help, re
 			versions = append(versions, ref.(object))
 		}
 		snap["proposer"], snap["runId"] = result["authorId"], result["runId"]
-		voters := q.electorate(item, rule)
+		voters := q.electorate(item, policy)
 		snap["voters"], snap["voterStamp"] = voters, q.voterStamp(voters)
 	}
 	if kind == "takeover" {
@@ -177,6 +220,9 @@ func (q *request) visibleEvidence(t itemTicket, raw any) []string {
 	if len(ids) == 0 {
 		return []string{}
 	}
+	if q.board != nil {
+		return slices.DeleteFunc(ids, func(id string) bool { return !q.board.evidence[t.id][id] })
+	}
 	return collect[string](q, "SELECT a.id "+itemEvidenceSQL+" AND a.report_id=$1 AND a.id=ANY($2::uuid[]) ORDER BY a.id FOR SHARE OF a,o", t.id, ids)
 }
 
@@ -185,16 +231,18 @@ func (q *request) decisionView(t itemTicket, v, d object) object {
 	ref := decisionRef(d)
 	b["decision"] = ref
 	current := b["current"].(object)
-	item := current["workItemId"].(string)
+	item := d["item"].(string)
+	require(item == current["workItemId"] && item == v["current"].(object)["workItemId"], 404)
 	policy := d["policy"].(object)
 	help := maps.Clone(d["help"].(object))
 	help["evidenceIds"] = q.visibleEvidence(t, help["evidenceIds"])
 	stage := t.flow.Node(b["scope"].(string))
 	bases, covered := q.bases(item)
-	valid := t.writable && hash(t.version, v["current"]) == hash(b["ticket"], current) && hash(bases) == hash(b["repositoryBases"]) && q.eligibleStage(stage)
+	valid := t.writable && d["boundVisit"] == current["visit"].(object)["visitId"] && d["round"] == t.version["round"] &&
+		b["policyVersionId"] == t.version["workflowVersionId"] && b["scope"] == current["visit"].(object)["nodeId"] && hash(t.version, v["current"]) == hash(b["ticket"], current) && hash(bases) == hash(b["repositoryBases"]) && q.eligibleStage(stage)
 	state := d["state"].(string)
 	stops := []object{}
-	if state == "checking" || state == "pending" {
+	if q.board == nil && (state == "checking" || state == "pending") {
 		stops = q.stopChecks(item)
 		if state == "checking" && !slices.ContainsFunc(stops, func(s object) bool { return s["state"] != "stopped" }) {
 			// A worker may have verified release before the human refreshes the card.
@@ -206,7 +254,11 @@ func (q *request) decisionView(t itemTicket, v, d object) object {
 			}
 		}
 	}
-	blocked := collect[string](q, blockedItems, item)
+	var blocked []string
+	if q.board == nil {
+		blocked = q.visibleBlocked(item)
+		help["waitingItemIds"] = slices.DeleteFunc(stringList(help["waitingItemIds"]), func(id string) bool { return !slices.Contains(blocked, id) })
+	}
 	owner := d["assignee"].(object)
 	members := q.decisionCandidates(item, owner, policy["approval"] != nil)
 	if len(members) == 0 {
@@ -227,7 +279,10 @@ func (q *request) decisionView(t itemTicket, v, d object) object {
 	next := "wait"
 	result, missing := q.decisionResult(t, item, d)
 	editor := q.kind == "session" && q.editor() && (v["assignee"] == nil || v["assignee"] == q.user)
-	responder := q.kind == "session" && q.editor() && slices.Contains(members, q.user)
+	responder := q.kind == "session" && q.editor() && (slices.Contains(members, q.user) || escalatedTo(d, q.user))
+	if policy["kind"] == "review" && !q.humanReviewer() {
+		responder = false
+	}
 	if rule, ok := policy["approval"].(object); ok {
 		a, live := q.approvalStatus(item, d)
 		view["approval"] = a
@@ -249,7 +304,7 @@ func (q *request) decisionView(t itemTicket, v, d object) object {
 			if editor {
 				actions = append(actions, "assign", "takeover", "supplement")
 			}
-			if q.kind == "session" && slices.Contains(a["eligibleIds"].([]string), q.user) && !slices.Contains(a["approvedBy"].([]string), q.user) &&
+			if q.kind == "session" && (policy["kind"] != "review" || q.humanReviewer()) && slices.Contains(a["eligibleIds"].([]string), q.user) && !slices.Contains(a["approvedBy"].([]string), q.user) &&
 				(a["nextVoterId"] == nil || a["nextVoterId"] == q.user) && (rule["prohibitSelfApproval"] != true || q.user != d["proposer"]) {
 				actions = append(actions, "return", "request_evidence")
 				if len(missing) == 0 {

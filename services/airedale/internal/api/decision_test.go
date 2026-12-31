@@ -69,13 +69,17 @@ func TestSDLCD04Postgres(t *testing.T) {
 }
 
 func (f *sdlcFixture) approvalCard(mode string) string {
+	return f.approvalWith(mode, true, "viewer", "reporter")
+}
+
+func (f *sdlcFixture) approvalWith(mode string, prohibitSelf bool, logins ...string) string {
 	var definition object
 	if err := json.Unmarshal([]byte(manualWorkflow), &definition); err != nil {
 		f.t.Fatal(err)
 	}
-	rule := object{"mode": mode, "prohibitSelfApproval": true, "independentReview": true, "requiredEvidence": []string{"tests"}}
+	rule := object{"mode": mode, "prohibitSelfApproval": prohibitSelf, "independentReview": true, "requiredEvidence": []string{"tests"}}
 	targets := []object{}
-	for _, login := range []string{"viewer", "reporter"} {
+	for _, login := range logins {
 		var uid string
 		if err := f.owner.QueryRow(f.t.Context(), "SELECT id FROM users WHERE login=$1", login).Scan(&uid); err != nil {
 			f.t.Fatal(err)

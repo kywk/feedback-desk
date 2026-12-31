@@ -12,13 +12,8 @@ import type { AdminContext, SetupContext } from './unified/views.ts'
 import { copy } from './locales/shell.ts'
 import { common } from './locales/common.ts'
 import { locale, note, type Text } from './locale.ts'
+import { states, failure } from './unified/loading.ts'
 
-const Loading = () => h('p', { role: 'status', class: 'pending' }, copy.loading)
-// A replaced release removes old chunks. Offer a reload instead of a blank page.
-const failure = (text: string) => h('div', { role: 'alert', class: 'notice row' }, [text,
-  button(copy.reload, () => location.reload())])
-const Failed = () => failure(copy.loadFailed)
-const states = { delay: 200, loadingComponent: Loading, errorComponent: Failed }
 // Shared components apply after the page styles and stay out of the login path.
 const styled = async <T>(page: Promise<T>) => {
   const [module] = await Promise.all([page, page.then(() => import('@airedale/ui/dogstack.css'))])

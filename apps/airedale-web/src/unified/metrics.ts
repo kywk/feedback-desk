@@ -1,10 +1,14 @@
 import { defineComponent, h, onBeforeUnmount, ref, shallowRef, type PropType } from 'vue'
 import type { operations } from '@airedale/airedale-client/unified'
 import type { AdminContext as PageContext } from './views.ts'
-import { ApiError } from './api.ts'
+import { Anomalies } from './anomalies.ts'
+import { report as t } from '../locales/operations.ts'
+import { facts, tabList, tabPanel, type Tab } from './layout.ts'
+import { watchAccess } from './operations.ts'
+import { ApiError, type Schema } from './api.ts'
 import './metrics.css'
 import { copy, operationsGroup, quality, repair, usage } from '../locales/metrics.ts'
-import { numbers, note } from '../locale.ts'
+import { locale, numbers, note } from '../locale.ts'
 
 type Report = operations['readReport']['responses'][200]['content']['application/json']
 type Metric = Report['metrics'][number]
@@ -18,7 +22,7 @@ function ratio(value: number) {
   if (value < 1 && value > 0.9999) return '>99.99%'
   return percent(value)
 }
-function result(m: Metric) {
+function result(m: Metric | Schema['SdlcMetric']) {
   if (m.value == null || m.denominator === 0) return copy.noData
   if (m.unit === 'ratio') return ratio(m.value)
   if (m.unit === 'seconds') return copy.seconds(average(m.value))
@@ -67,6 +71,43 @@ function tables(report: Report, usageFirst: boolean) {
   return sections
 }
 
+type Section = Schema['SdlcMetric']['section']
+const sections = ['delivery', 'human', 'agent', 'usage', 'quality', 'knowledge'] as const
+const icons = ['clock', 'person', 'spark', 'metrics', 'review', 'knowledge'] as const
+const amount = numbers({ maximumFractionDigits: 6 })
+
+function cost(c: Schema['SdlcCost']) {
+  const money = (v: number | null) => v === null ? t.unknown : amount(v / 1_000_000) + ' ' + c.currency
+  return h('article', { class: 'stack', key: c.currency }, [
+    h('h3', c.currency),
+    facts([[t.known, number(c.known)], [t.missing, number(c.unknown)], [t.billable, number(c.known + c.unknown)],
+      [t.coverage, c.coverage === null ? copy.noData : ratio(c.coverage)],
+      [t.subtotal, money(c.known ? c.knownMicros : null)],
+      [t.total, money(c.known && !c.unknown ? c.totalMicros : null)]]),
+  ])
+}
+
+function history(data: Schema['SdlcReport'], section: Section, change: (key: Section) => void) {
+  const tabs: Tab<Section>[] = sections.map((key, i) => ({ key, label: t.sections[key], icon: icons[i] }))
+  const rows = data.metrics.filter(m => m.section === section)
+  const costs = section === 'usage' ? data.costs : []
+  return [
+    tabList('history', t.history, tabs, section, change),
+    tabPanel('history', section, [
+      h('section', { class: 'ds-panel stack' }, [
+        h('h2', t.history), h('p', t.basis[section]),
+        !rows.length && !costs.length && h('p', { class: 'ds-empty' }, copy.empty),
+        ...rows.map(m => h('article', { class: 'stack' }, [
+          h('div', { class: 'row' }, [h('h3', t.names[m.name]), h('strong', m.numerator === null ? copy.noData : result(m))]),
+          facts([[copy.fraction, (m.numerator === null ? t.unknown : number(m.numerator)) + ' / ' + number(m.denominator)],
+            [t.definition, m.definition], ...(m.groupId ? [[t.group, m.groupId] as [string, string]] : [])]),
+        ])),
+        ...costs.map(cost),
+      ]),
+    ]),
+  ]
+}
+
 // The workspace zone is available only after the first read. Resolve wall time
 // against that zone, checking the round trip for skipped daylight-saving times.
 function wallTime(ms: number, zone: string) {
@@ -94,6 +135,7 @@ export const Metrics = defineComponent({
   props: { ctx: { type: Object as PropType<PageContext>, required: true } },
   setup({ ctx }) {
     const report = shallowRef<Report>()
+    const section = ref<Section>(ctx.filter === 'usage' ? 'usage' : 'delivery')
     const zone = ref('UTC'), busy = ref(false), error = note()
     let end = Math.floor(Date.now() / 60000) * 60000
     let start = end - 30 * 86400000
@@ -103,12 +145,18 @@ export const Metrics = defineComponent({
     signal.addEventListener('abort', () => { report.value = undefined }, { once: true })
     onBeforeUnmount(() => cycle.abort())
 
+    function authorized() {
+      const { principal, workspace, allowed } = ctx
+      return ctx.page === 'metrics' && allowed.has('metrics') && principal.kind === 'human' && workspace.state === 'active' &&
+        !!principal.userId && !!principal.workspaceId && !!principal.organizationId &&
+        workspace.roles.some(role => ['developer', 'reviewer', 'viewer'].includes(role)) &&
+        principal.workspaceId === workspace.workspaceId && principal.organizationId === workspace.organizationId
+    }
     async function load() {
       if (signal.aborted || busy.value) return
       report.value = undefined
       error.value = ''
-      if (ctx.principal.kind !== 'human' || ctx.workspace.state !== 'active' ||
-          !ctx.workspace.roles.some(role => ['developer', 'reviewer', 'viewer'].includes(role))) {
+      if (!authorized()) {
         error.value = () => copy.denied
         return
       }
@@ -119,9 +167,10 @@ export const Metrics = defineComponent({
       }
       busy.value = true
       try {
-        const query = new URLSearchParams({ from: new Date(a).toISOString(), until: new Date(b).toISOString() })
+        const query = new URLSearchParams({ from: new Date(a).toISOString(), until: new Date(b).toISOString(), includeSdlc: 'true' })
         const { data } = await ctx.request<Report>('/reports?' + query, { signal })
         if (signal.aborted) return
+        if (!authorized()) throw new ApiError(403)
         if (Date.parse(data.from) !== a || Date.parse(data.until) !== b || !data.timeZone || !Array.isArray(data.metrics))
           throw new Error()
         from.value = wallTime(a, data.timeZone)
@@ -138,6 +187,7 @@ export const Metrics = defineComponent({
       }
     }
     void load()
+    watchAccess(signal, () => { if (report.value) void load() })
 
     function field(label: string, value: typeof from) {
       return h('label', [label, h('input', {
@@ -152,6 +202,9 @@ export const Metrics = defineComponent({
     return () => {
       if (signal.aborted) return null
       const data = report.value
+      const periodTime = new Intl.DateTimeFormat(locale.value, {
+        dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23', timeZone: zone.value,
+      })
       return h('div', { class: 'stack' }, [
         h('section', { class: 'ds-panel stack' }, [
           h('h2', copy.period(zone.value)),
@@ -160,14 +213,20 @@ export const Metrics = defineComponent({
             h('button', { class: 'primary', disabled: busy.value }, copy.load),
           ]),
           h('p', { role: 'status' }, busy.value ? copy.loading : data
-            ? data.metrics.length ? copy.hint : copy.empty
+            ? data.sdlc || data.metrics.length ? copy.hint : copy.empty
             : copy.defaultHint),
           data && h('small', [copy.shared,
-            h('time', { datetime: data.from }, data.from.replace('T', ' ')), copy.to,
-            h('time', { datetime: data.until }, data.until.replace('T', ' '))]),
+            h('time', { datetime: data.from }, periodTime.format(Date.parse(data.from))), copy.to,
+            h('time', { datetime: data.until }, periodTime.format(Date.parse(data.until)))]),
           error.value && h('p', { role: 'alert', class: 'notice' }, error.value),
         ]),
-        data && tables(data, ctx.filter === 'usage'),
+        data?.sdlc && history(data.sdlc, section.value, key => section.value = key),
+        data?.sdlc && h(Anomalies, { ctx, report: data.sdlc, onDenied(e: unknown) {
+          report.value = undefined
+          error.value = e instanceof ApiError && [401, 403, 404].includes(e.status) ? () => copy.noAccess : () => copy.failed
+        } }),
+        data && (data.sdlc ? data.metrics.length > 0 && h('details', { class: 'stack' },
+          [h('summary', t.base), ...tables(data, ctx.filter === 'usage')]) : tables(data, ctx.filter === 'usage')),
       ])
     }
   },

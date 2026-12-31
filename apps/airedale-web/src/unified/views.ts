@@ -1,13 +1,10 @@
-import { defineComponent, h, ref, type PropType } from 'vue'
+import { defineAsyncComponent, defineComponent, h, ref, type PropType } from 'vue'
 import { button, field, select } from './controls.ts'
 import { defaultKey, homeSections, pages, partitions, preferredPage, sectionsFor, type Page, type Partition, type Destination } from './routes.ts'
 import type { Icon } from './icons.ts'
 import { tabLinks } from './layout.ts'
-import { ContextCenter } from './context.ts'
 import './context.css'
-import { Agents } from './agents.ts'
 import './agents.css'
-import { Workflow } from './workflow.ts'
 import './workflow.css'
 import { WorkBoard } from './work-board.ts'
 import { Desk, type DeskMemory } from './desk.ts'
@@ -16,7 +13,6 @@ import { Sources, SourceProfile } from './sources.ts'
 import { Cases } from './cases.ts'
 import { Knowledge } from './knowledge.ts'
 import { ApiError, externalSources, id, type Schema } from './api.ts'
-import { Metrics } from './metrics.ts'
 import { Monitor } from './monitor.ts'
 import { Workspace } from './workspace.ts'
 import { Members } from './members.ts'
@@ -28,6 +24,14 @@ import { Retention } from './retention.ts'
 import { Vault } from './vault.ts'
 import { copy } from '../locales/views.ts'
 import { note } from '../locale.ts'
+import { notices } from '../locales/operations.ts'
+import { states } from './loading.ts'
+
+const ContextCenter = defineAsyncComponent({ ...states, loader: () => import('./context.ts').then(m => m.ContextCenter) })
+const Workflow = defineAsyncComponent({ ...states, loader: () => import('./workflow.ts').then(m => m.Workflow) })
+const Agents = defineAsyncComponent({ ...states, loader: () => import('./agents.ts').then(m => m.Agents) })
+const Metrics = defineAsyncComponent({ ...states, loader: () => import('./metrics.ts').then(m => m.Metrics) })
+const Notifications = defineAsyncComponent({ ...states, loader: () => import('./notifications.ts').then(m => m.Notifications) })
 
 export type PageContext = Destination & {
   workspace: Schema['Workspace']
@@ -71,7 +75,7 @@ export function content(ctx: AdminContext) {
   if (page === 'board') return allowed.has('board') && allowed.has('tickets') ? h(WorkBoard, { ctx }) : null
   if (page === 'context') return allowed.has('context') ? h(ContextCenter, { ctx }) : null
   if (page === 'workflow') return allowed.has('workflow') && ctx.workspaceAdmin ? h(Workflow, { ctx }) : null
-  if (page === 'metrics') return h(Metrics, { ctx })
+  if (page === 'metrics') return allowed.has('metrics') ? h(Metrics, { ctx }) : null
   if (page === 'tasks' || page === 'runs') return h(Monitor, { ctx })
   if (page === 'settings' || page === 'system') {
     const options = sectionsFor(page, ctx.orgAdmin)
@@ -91,12 +95,15 @@ export function content(ctx: AdminContext) {
     track: (ticketId: string) => go('reports', undefined, ticketId) })]
   if (page === 'home' || page === 'profile') {
     const key = defaultKey(principal.userId, workspace.workspaceId)
+    const notifications = allowed.has('profile') && !!workspace.roles?.length
     const preferred = preferredPage(allowed, localStorage.getItem(key))
     return [
       h('div', { class: 'row' }, [
         h('strong', principal.displayName), h('span', workspace.name), h('div', { class: 'grow' }),
+        page === 'home' && notifications && button(notices.inbox, () => go('profile')),
         allowed.has('new') && button(pages.new, () => go('new'), true),
       ]),
+      page === 'profile' && notifications && h(Notifications, { ctx }),
       page === 'profile' && !!workspace.roles?.includes('developer') && h(Agents, { ctx }),
       page === 'profile' && h(SourceProfile, { ctx }),
       page === 'profile' && h(Identity, { ctx }),

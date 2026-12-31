@@ -32,13 +32,15 @@ async function mount(t, metrics, { filter, roles = ['viewer'], zone = 'Asia/Taip
     parentNode: el => el.parent,
     nextSibling(el) { const list = el.parent.children; return list[list.indexOf(el) + 1] },
   })
+  const ids = { workspaceId: crypto.randomUUID(), organizationId: crypto.randomUUID() }
   const ctx = {
-    workspace: { roles, state: 'active' }, principal: { kind: 'human' }, signal: controller.signal, filter,
+    page: 'metrics', allowed: new Set(['metrics']), workspace: { ...ids, roles, state: 'active' },
+    principal: { ...ids, userId: crypto.randomUUID(), kind: 'human' }, signal: controller.signal, filter,
     request(path, { signal }) {
       assert.match(path, /^\/reports\?/)
       const query = Object.fromEntries(new URLSearchParams(path.split('?')[1]))
       calls.push({ query, signal })
-      const result = { data: { ...query, timeZone: zone, metrics } }
+      const result = { data: { from: query.from, until: query.until, timeZone: zone, metrics } }
       return respond ? respond(result, calls.length) : result
     },
   }
@@ -89,6 +91,7 @@ test('usage preserves missing values, partial coverage, known zero and currency 
 
 test('workspace time range checks order and daylight saving gap before submission', async t => {
   const ui = await mount(t, [], { zone: 'America/New_York' })
+  assert.equal(ui.calls[0].query.includeSdlc, 'true')
   assert.match(ui.text(), /此期間無資料/)
   ui.input(0, '2026-03-08T02:30')
   ui.input(1, '2026-03-09T00:00')
@@ -99,7 +102,7 @@ test('workspace time range checks order and daylight saving gap before submissio
   assert.equal(ui.calls.length, 1)
   ui.input(0, '2026-03-08T00:00')
   await ui.submit()
-  assert.deepEqual(ui.calls[1].query, { from: '2026-03-08T05:00:00.000Z', until: '2026-03-09T04:00:00.000Z' })
+  assert.deepEqual(ui.calls[1].query, { from: '2026-03-08T05:00:00.000Z', until: '2026-03-09T04:00:00.000Z', includeSdlc: 'true' })
 })
 
 test('admin alone cannot read, denial clears earlier rows and never retries', async t => {
@@ -137,7 +140,8 @@ test('rejects a mismatched report period and clears a loaded report on abort', a
   assert.equal(ui.tags('table').length, 0)
   assert.match(ui.text(), /無法讀取/)
   await ui.submit()
-  assert.deepEqual(ui.tags('time').map(el => el.datetime), Object.values(ui.calls[1].query))
+  const { from, until } = ui.calls[1].query
+  assert.deepEqual(ui.tags('time').map(el => el.datetime), [from, until])
   assert.match(ui.text(), /修復成功率 +50%/)
   ui.controller.abort()
   await settle()

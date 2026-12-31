@@ -40,11 +40,11 @@ backup_dir="$PWD/.feedback-desk/v1/$run_id/private/backups/$backup_id"
 
 最後再核對停領、資料庫、物件摘要及檔案，完成後才發布 manifest。成功僅輸出備份 ID，來源維持停領，當次結束稽核在原 run 的 `evidence/ops.jsonl`。備份資料本身仍可能含私人案件、加密欄位與證據，整份目錄須受控傳輸及保存。
 
-### MinIO 執行身分與 QA 種子資料
+### Silo 執行身分與 QA 種子資料
 
-健康檢查以容器 root 使用 `/tmp/mc`。MinIO 服務程序與復原用的 `docker exec --user` 採本機 UID:GID。每次執行 `mc` 都以 `umask 077`、`mktemp -d` 另建私有設定目錄，成功後才匯出 `MC_CONFIG_DIR`，由 shell 在結束時清除。不得修改健康檢查目錄權限或停用 TLS 驗證。備份及還原用當次 run 的 S3 管理身分，分桶驗證則從 stdin 讀取各桶密碼覆寫 `MC_HOST_v1`。本機設定寫入失敗不能當作 S3 拒讀證據。
+健康檢查以容器 root 使用 `/tmp/mc`。Silo 服務程序與復原用的 `docker exec --user` 採本機 UID:GID。每次執行 `mc` 都以 `umask 077`、`mktemp -d` 另建私有設定目錄，成功後才匯出 `MC_CONFIG_DIR`，由 shell 在結束時清除。不得修改健康檢查目錄權限或停用 TLS 驗證。備份及還原用當次 run 的 S3 管理身分，分桶驗證則從 stdin 讀取各桶密碼覆寫 `MC_HOST_v1`。本機設定寫入失敗不能當作 S3 拒讀證據。
 
-QA 可沿用 [MC_SCRIPT](../../scripts/ops/recovery.py)，以 `sh -ec "$MC_SCRIPT" sh "$bucket" "$service" ...` 傳入參數，stdin 依序送密碼一行和原始內容。鎖版 `mc pipe` 忽略 `--attr Content-Type=...`，預設寫入 `application/octet-stream`。建立文字測資時，先以桶帳號執行 `pipe "$target"`，再以相同帳號執行 `cp --attr Content-Type=text/plain "$target" "$target"`。用桶帳號 `cat` 讀回內容，從備份的 `objects/index.json` 核對 `contentType`。Collie 桶帳號執行 `mc stat` 會因列桶被拒，禁止為此增授權限。只對新建、未啟用版本控制的隔離物件操作。還原同樣補寫非預設類型，再核對內容與中繼資料。
+QA 可沿用 [MC_SCRIPT](../../scripts/ops/recovery.py)，以 `sh -ec "$MC_SCRIPT" sh "$bucket" "$service" ...` 傳入參數，stdin 依序送密碼一行和原始內容。`mc pipe` 預設寫入 `application/octet-stream`。建立文字測資時，先以桶帳號執行 `pipe "$target"`，再以相同帳號執行 `cp --attr Content-Type=text/plain "$target" "$target"`。用桶帳號 `cat` 讀回內容，從備份的 `objects/index.json` 核對 `contentType`。只對新建、未啟用版本控制的隔離物件操作。還原同樣補寫非預設類型，再核對內容與中繼資料。
 
 ## 還原
 
@@ -112,6 +112,6 @@ scripts/ops/v1.sh backup "$run_id" --resume "$backup_dir" "$PROOF_FILE" < "$CUST
 
 ## 本卡驗證邊界
 
-`python3 -I scripts/ops/recovery_test.py -v` 使用新暫存私有資料驗加密封裝、歷史／外部秘密、錯誤摘要／身分拒絕、既有容器拒絕、停領檔及鎖與稽核、未結收據拒絕放行。鎖版 PostgreSQL 與 MinIO 的必要指令另以無網路、合成資料的臨時容器查核。
+`python3 -I scripts/ops/recovery_test.py -v` 使用新暫存私有資料驗加密封裝、歷史／外部秘密、錯誤摘要／身分拒絕、既有容器拒絕、停領檔及鎖與稽核、未結收據拒絕放行。鎖版 PostgreSQL 與 Silo 的必要指令另以無網路、合成資料的臨時容器查核。
 
 本卡基準的 local up 閘門由 R10 獨立卡接線。整合版才能進行全套 V21/V22 新隔離 run 備份、還原、實際角色及 Vault 授權、外部版本重掛、分桶、對帳及防重送驗收。保留原 run、失敗證據與新卷。完整驗收需由整合 QA 記錄實際版本及結果。

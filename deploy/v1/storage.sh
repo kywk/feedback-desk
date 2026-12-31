@@ -13,9 +13,9 @@ case "${1:-}" in
         gid=$3
         shift 3
         [ "$uid" -gt 0 ] && [ "$gid" -ge 0 ] || exit 2
-        [ "$1" = minio ] && [ "$2" = server ] || exit 2
+        [ "$1" = silo ] && [ "$2" = server ] || exit 2
         # The launcher has already verified the run-owned bind. Never
-        # chown populated storage or allow MinIO to reformat a partial run.
+        # chown populated storage or allow Silo to reformat a partial run.
         contents=$(ls -A /data)
         if [ -z "$contents" ]; then
             chown "$uid:$gid" /data

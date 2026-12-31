@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run T07 against an entirely fresh local PostgreSQL, MinIO and Airedale."""
+"""Run T07 against an entirely fresh local PostgreSQL, Silo and Airedale."""
 
 from collections import Counter
 from datetime import datetime, timezone
@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import platform
 import re
+import runpy
 import secrets
 import shutil
 import signal
@@ -31,7 +32,11 @@ from qa_s3 import run_s3
 
 POSTGRES = "postgres:16.16-alpine"
 FLYWAY = "flyway/flyway:13.15.0"
-MINIO = "quay.io/minio/minio:RELEASE.2024-08-29T01-40-52Z"
+ROOT = Path(__file__).resolve().parents[3]
+load_layout = runpy.run_path(str(ROOT / "scripts/release/layout.py"))["load_layout"]
+
+RELEASE = load_layout(ROOT)["release"]
+SILO = RELEASE["images"]["s3"]
 LABEL = "io.airedale.acceptance.project"
 REGION = "us-east-1"
 FIXTURES = Path(__file__).resolve().parent
@@ -177,9 +182,13 @@ class Lab:
         self.docker_args = ["docker", "--config", str(config), "--host", endpoint]
         self.metadata["dockerVersion"] = self.docker("Docker version", "version", "--format",
                                                      "{{.Client.Version}} / {{.Server.Version}}")
-        for image in (POSTGRES, FLYWAY, MINIO):
+        for image in (POSTGRES, FLYWAY, SILO["ref"]):
             ident = self.docker("cached image", "image", "inspect", "--format", "{{.Id}}", image)
             self.ok("cached pinned " + image, bool(re.fullmatch(r"sha256:[0-9a-f]{64}", ident)))
+            if image == SILO["ref"]:
+                target = self.docker("storage platform", "image", "inspect", "--format",
+                                     "{{.Os}}/{{.Architecture}}", ident)
+                self.ok("locked Silo image", ident == SILO["id"] and target == RELEASE["platform"])
             self.images[image] = ident
         self.metadata["images"] = self.images
         for kind, listing in (("volume", ["volume", "ls", "--format", "{{.Name}}"]),
@@ -362,23 +371,23 @@ class Lab:
         self.ok("app-role history, fingerprint, schema and permissions verified", True)
         return {"AIREDALE_OPS_USER": "airedale_qa_ops", "AIREDALE_OPS_PASSWORD": ops_password}
 
-    def minio(self):
+    def silo(self):
         volume = self.new_volume("objects")
         self.bucket = self.project + "-files"
         self.access = "app" + secrets.token_hex(7)
         self.secret = secrets.token_hex(20)
-        root = self.env_file("minio.env", {"MINIO_ROOT_USER": "root" + secrets.token_hex(6),
+        root = self.env_file("silo.env", {"MINIO_ROOT_USER": "root" + secrets.token_hex(6),
                              "MINIO_ROOT_PASSWORD": secrets.token_hex(20), "MINIO_UPDATE": "off",
                              "MINIO_BROWSER": "off", "MINIO_REGION_NAME": REGION})
-        self.mc_env = self.env_file("minio-app.env", {"QA_BUCKET": self.bucket,
+        self.mc_env = self.env_file("silo-app.env", {"QA_BUCKET": self.bucket,
                                     "QA_ACCESS": self.access, "QA_SECRET": self.secret})
-        self.minio_id = self.create("minio", MINIO, ["--env-file", root, "-p", "127.0.0.1::9000",
+        self.silo_id = self.create("silo", SILO["ref"], ["--env-file", root, "-p", "127.0.0.1::9000",
                                     "--mount", f"type=volume,source={volume},target=/data,volume-nocopy"],
-                                    ["server", "/data", "--address", ":9000", "--console-address", ":9001"],
+                                    ["silo", "server", "/data", "--address", ":9000", "--console-address", ":9001"],
                                     volume=volume)
-        self.docker("start MinIO", "start", self.minio_id)
-        self.s3_port = self.published_port(self.minio_id, 9000)
-        self.wait_for("MinIO ready", lambda: health(self.s3_port, "/minio/health/ready"))
+        self.docker("start Silo", "start", self.silo_id)
+        self.s3_port = self.published_port(self.silo_id, 9000)
+        self.wait_for("Silo ready", lambda: health(self.s3_port, "/minio/health/ready"))
         self.mc("create private bucket and object-only principal", MC_PROVISION)
         self.ok("new private bucket and dedicated app identity created", True)
         self.s3_env = {"AIREDALE_S3_ENDPOINT": f"http://127.0.0.1:{self.s3_port}",
@@ -387,7 +396,7 @@ class Lab:
 
     def mc(self, label, script):
         return self.docker(label, "exec", "-i", "--env-file", self.mc_env,
-                           self.minio_id, "/bin/sh", "-se", data=script.encode())
+                           self.silo_id, "/bin/sh", "-se", data=script.encode())
 
     def start_api(self, ops_env):
         accounts = [{"login": "qa-" + name, "displayName": "Synthetic " + name,
@@ -511,10 +520,10 @@ def main():
                and stat.S_IMODE(lab.private.stat().st_mode) == 0o700)
         lab.docker_setup()
         lab.build()
-        print("建立獨立網路、PG V1 及私有 MinIO 桶", flush=True)
+        print("建立獨立網路、PG V1 及私有 Silo 桶", flush=True)
         lab.new_network()
         ops_env = lab.postgres()
-        lab.minio()
+        lab.silo()
         port, initialized, accounts = lab.start_api(ops_env)
         completed_groups.add("setup")
         lab.phase = "api"

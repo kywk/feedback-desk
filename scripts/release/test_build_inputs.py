@@ -151,13 +151,24 @@ class InputsTest(unittest.TestCase):
         with self.assertRaises(build.BuildError):
             build.validate_source(layout, self.source)
 
-    def test_wrong_image(self):
+    def test_storage_image_lock(self):
         layout = self.fixture()
-        with patch.object(build.stat, "S_ISSOCK", return_value=True), patch.object(
-                build, "output", side_effect=[f"unix://{self.root}", "sha256:bad linux/amd64"]) as call:
-            with self.assertRaises(build.BuildError):
-                build.image_ids(layout, self.root, {})
-            self.assertIn("inspect", call.call_args.args[0])
+        release = layout["release"]
+        storage = release["images"]["s3"]
+        release["images"] = {"s3": storage}
+        for ident, platform in ((storage["id"], release["platform"]),
+                                ("sha256:" + "0" * 64, release["platform"]),
+                                (storage["id"], "linux/amd64")):
+            with self.subTest(ident=ident, platform=platform), tempfile.TemporaryDirectory(dir=self.root) as work, \
+                    patch.object(build.stat, "S_ISSOCK", return_value=True), \
+                    patch.object(build, "output", side_effect=[f"unix://{work}", f"{ident} {platform}"]) as call:
+                if (ident, platform) == (storage["id"], release["platform"]):
+                    self.assertEqual(build.image_ids(layout, Path(work), {}), {"s3": ident})
+                else:
+                    with self.assertRaisesRegex(build.BuildError, "s3"):
+                        build.image_ids(layout, Path(work), {})
+                self.assertEqual(call.call_args.args[0][-1], storage["ref"])
+                self.assertIn("inspect", call.call_args.args[0])
 
     def test_nonpublishing_modes(self):
         layout = self.fixture()

@@ -812,7 +812,9 @@ class Run:
         for key, value in BASE_ENV.items():
             args += ["--env", f"{key}={value}"]
         if root:
-            args += ["--env-file", str(private_file(self.env / f"{service}.env"))]
+            # Silo declares VOLUME /data even for client-only jobs.
+            args += ["--tmpfs", "/data:ro,nosuid,nodev,noexec",
+                     "--env-file", str(private_file(self.env / f"{service}.env"))]
         for path, target in mounts:
             args += ["--mount", f"type=bind,src={private_file(path)},dst={target},readonly"]
         try:

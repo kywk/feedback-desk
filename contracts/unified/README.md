@@ -2,6 +2,37 @@
 
 [OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
 
+## S7-01 規範、記憶與交接
+
+基準 `651ea0b`。依[產品 Q5、Q25～35、Q75](../../docs/requirements/ai-sdlc.md)、[視覺 V20～24](../../docs/requirements/ai-sdlc-visual.md)、[ADR 0027](../../docs/adr/0027-project-memory.md)、[交接與失效](../../docs/workflows/ai-sdlc.md)及[D09、D10](../../docs/tracking/tasks/ai-sdlc.md)。[新增 12 項](sdlc-new.tsv)均為 `planned`，供 Web 與 API 本機合成驗證。尚未掛載，不得呼叫正式服務、模型、Git 或外部工具。
+
+路徑相對於 `/api/v1/workspaces/{workspaceId}`，執行 id 為 S5 ClaimReservation.runId。每列 POST 均帶同列 GET 強 ETag 作 If-Match 及 Idempotency-Key。讀取與成功回應均禁止快取。
+
+| 讀取與版本來源 | 寫入 | 使用方式 |
+| --- | --- | --- |
+| GET /rules · readRules | POST /rules/preview · previewRuleChange，POST /rules/apply · applyRuleChange | 比較各版本與獨立庫內來源。以 inspect 選節點與實例試算，變更則分次預覽及確認。 |
+| GET /memory · readMemory | POST /memory/proposals · proposeMemory，POST /memory/reviews · reviewMemory | q 限縮查詢。預設 view=search，審查另取 view=review 的 ETag。 |
+| GET /markdown · listMarkdownSources | POST /markdown/export · exportMarkdown | 限授權真人選一個可見版本，回傳 JSON 內的 Markdown 文字與收據。 |
+| GET /runs/{id}/context · readRunContext | POST 同路徑 · supplementRunContext | 查歷次清單，以 baseVersionId 與補充引用另做評估，保留當次實際版本。 |
+| GET /runs/{id}/handoff · readRunHandoff | POST 同路徑 · recordRunHandoff | save 保存結構化交接，rebuild 由服務端重建，兩者都不變更執行權。 |
+
+### S7-02、S7-03 接入約定
+
+1. **五層規範與 S3 資格**。組織管理員維護 organization，工作區管理員維護 workspace、stage、role，獲授權項目負責人維護 work_item 並附 expected。下層只能補充或收緊。未選實例仍可人工維護。執行前另讀程式庫根與適用目錄的 AGENTS.md，保留版本，不覆寫。create、import 只建待審版本，approve、reject、revoke 各自預覽。inspect 只讀試算，不可套用。預覽綁操作者、工作區、內容、節點、實例、草稿及來源版本，衝突或必要內容放不下即停並轉人工。確認只送 previewId 與 confirmed=true，逾期或影響改變須重新預覽。
+2. 核准同交易以同組織、工作區及 versionId 建立 workflow_resource_versions 的 rule / active 資格。階段用 S3 草稿 ruleVersionIds 選版，重新驗證發布，既有快照不可改。撤銷改 revoked，立即阻擋舊使用，禁止以同名新版替換。S5 認領及送前重驗規範、角色、技能、預算與來源。ClaimView.contextBlockers 非空時禁止新預留，已在途者走 S6 阻寫及查核。新預留成對記錄 ruleVersionIds、contextVersionId，與實例、綁定、技能、嘗試和清單同交易。舊回應可省略兩欄。
+3. **提案與追溯**。工單背景、項目進度、單次 session 暫存及交接按各自範圍自動整理。長期記憶分專案決策、領域規則與工程經驗。新增、修改、取代、撤銷及標疑附同單 expected、runId、證據、理由、衝突和未決事項。標疑可暫停引用並待重新確認。退回後以 previousProposalVersionId 建新版。審查依 proposalVersionId 及 revision 核對原文、差異、目標與影響，限真人核准、修改後核准、合併、退回或拒絕。合併保留所有來源。核准才建立正式版本，記最後驗證時間、審查與取代關係。跨區預設隔離，提升組織共用另驗組織管理員及每個來源。
+4. [既有四項知識操作](sdlc.tsv)保留 U 型別，S7 版本化審查由 /memory 提供，沿用同一授權與知識歷程。不得從 U 入口繞過人工審查。規範 Markdown 走 import，記憶 Markdown 放入提案 change.markdown，均視為未受信文字。匯出只取有效規範、正式記憶或可讀交接。Git 同步留待另行預覽、授權及 PR／MR 審查。CLI、MCP、Bridge 無新增權限，未移除操作。
+5. **輸入與預算**。每節點以 budget 調整 Token 上限及六類配額。32,000 與規範、角色技能、任務、記憶知識、成果程式碼、預留各 15／15／25／20／20／5％僅為示例。服務驗合計與上層限制，計算分類用量及總數。必要規範、授權、技能、任務及必要前階段成果先載入，不能截斷，超量回 blocked 與 required_overflow 並求助。按需查已確認記憶及獲准歷史工單，預設排除其他 Agent 完整紀錄。補充後不得原地修改、直接續跑或重派。
+6. **D09 重建**。結束、暫停、轉派或切換工作階段前保存 HandoffContent。人讀與機讀共用同份資料。中斷先核對 readRun 的原嘗試、預留、runRevision、最近有效進度、檢查點、外部收據與 latestEvidenceId。無可信證據保持待查。重建只用仍可讀引用，不能由客端指定證據或補造停止結果。StopCheck 未齊停止、容量回收與副作用對帳三份收據只准查核。核銷後仍須核對最新輸入、造訪、控制版本、授權及 allowedActions，重新走 S5 唯一認領。
+7. **D10 撤權**。檢索、交付合成 Agent、顯示、重建、重播與再匯出各自沿來源逐段重驗。失權先阻讀寫、派工與外送，反查衍生成果、記憶、票決及交接。排除項只回原因，restricted 不回交接，原單不可見整筆回 404。禁止回傳機密、內部推理及未授權的版本識別。切區或失權清除內容與草稿，丟棄晚到回應。
+8. 寫入先驗權再查鍵，版本來源涵蓋授權、可見版本與當前執行。缺條件 428，過期 412，異內容同鍵 409。狀態、稽核、收據與 SdlcEvent 同交易。200 表示本機記錄，VersionOutcome.versionId 指該操作產生的紀錄，提案對應 proposalVersionId。結果不明先查原收據並重讀，禁止盲重送或重播已失權的原文。
+
+### 驗證範圍
+
+- 合成契約執行 `make generate test-contracts check-generated`，核對[正反例](examples.cjs)、路由、版本來源、收據、事件與產生碼。
+- 本機整合待驗。S7-QA 重跑 D06～08，D09 驗中斷、查證及重派競爭，D10 驗跨區、撤權、版本過期、強制衝突與必要超量。JSON Schema 無法驗證真實授權、跨資源版本一致性、Token 加總或交易時序。
+- 實站待驗。正式自主執行與外送維持關閉。
+
 ## S6-01 執行監控與可信回收
 
 `wave/s6` 基準 `04f3b6d`，接 S5-QA。依[產品 Q50～52、Q56～58](../../docs/requirements/ai-sdlc.md)、[監控 V13](../../docs/requirements/ai-sdlc-visual.md)、[流程](../../docs/workflows/ai-sdlc.md)及[D07～09](../../docs/tracking/tasks/ai-sdlc.md)。下列四項已在本機掛載，限合成資料。正式自主執行維持關閉。路徑相對於 `/api/v1/workspaces/{workspaceId}`，id 為 S5 ClaimReservation.runId。
@@ -183,7 +214,7 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 ## S6-02 本機掛載狀態
 
-196 項 HTTP 操作均標為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 184 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+208 項 HTTP 操作中，196 項為 `local`，S7 新增 12 項為 `planned`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 184 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |

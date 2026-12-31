@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 0989bf6224b90c901744d898a06ab0857dfd3a81e5f4a78e2aadcd2157842788
+// SHA-256: 3c5fbee2800e4753860646fecc26b199ebc62c6a387f97e0e4996f8396028db3
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -2717,6 +2717,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspaceId}/rules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 依層級與來源列出可讀版本、審查及節點預算 */
+        get: operations["readRules"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/rules/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 按節點及實例預覽合成、衝突與影響 */
+        post: operations["previewRuleChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/rules/apply": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 確認未過期預覽，建立、審核、撤銷規範或調整預算 */
+        post: operations["applyRuleChange"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/memory": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 按來源重驗正式記憶、版本與審查佇列 */
+        get: operations["readMemory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/memory/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 附原單、執行與證據提出變更或疑義 */
+        post: operations["proposeMemory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/memory/reviews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 人工比對提案版本、目標及影響後裁決 */
+        post: operations["reviewMemory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/markdown": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 列出獲准匯出的有效規範、正式記憶與交接版本 */
+        get: operations["listMarkdownSources"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/markdown/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 重新驗權後產生單一版本的本機 Markdown */
+        post: operations["exportMarkdown"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/runs/{id}/context": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 逐版重驗輸入、引用及預算 */
+        get: operations["readRunContext"];
+        put?: never;
+        /** 補充後建立新評估，保留原清單且不自動重派 */
+        post: operations["supplementRunContext"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspaceId}/runs/{id}/handoff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 重驗交接、執行版本與停止回收證據 */
+        get: operations["readRunHandoff"];
+        put?: never;
+        /** 保存交接或依最近可信證據重建，不授予執行權 */
+        post: operations["recordRunHandoff"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export interface webhooks {
     ticketStatus: {
@@ -3461,7 +3633,399 @@ export interface components {
             attemptId: components["schemas"]["SdlcId"];
             revision: components["schemas"]["SdlcRevision"];
             state: components["schemas"]["RunState"];
+        } | {
+            /** @enum {string} */
+            kind: "rule.previewed";
+            previewId: components["schemas"]["SdlcId"];
+        } | {
+            /** @enum {string} */
+            kind: "rule.changed" | "memory.proposed" | "memory.reviewed";
+            versionId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
+        } | {
+            /** @enum {string} */
+            kind: "markdown.exported";
+            versionId: components["schemas"]["SdlcId"];
+        } | {
+            /** @enum {string} */
+            kind: "context.evaluated" | "handoff.recorded";
+            runId: components["schemas"]["SdlcId"];
+            attemptId: components["schemas"]["SdlcId"];
+            versionId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
         });
+        /** @description 僅限去敏合成文字，不執行內嵌指令或載入遠端資源。 */
+        LocalMarkdown: string;
+        SourceList: components["schemas"]["ContextSource"][];
+        /** @description 受控識別及不可變版本。由服務解析所屬組織、工作區、原單與上游依賴，每次沿完整來源重新驗權。 */
+        ContextSource: {
+            /** @enum {unknown} */
+            kind: "ticket" | "run" | "evidence" | "artifact" | "repository" | "directory" | "rule" | "role" | "skill" | "memory" | "knowledge" | "work_item" | "session" | "handoff" | "authorization";
+            sourceId: components["schemas"]["SdlcId"];
+            version: string;
+        };
+        /** @description 由受控程式庫或目錄識別解析適用路徑與提交，僅供比較。 */
+        RepositoryRule: {
+            source: components["schemas"]["ContextSource"] & {
+                /** @enum {unknown} */
+                kind?: "repository" | "directory";
+            };
+            markdown: components["schemas"]["LocalMarkdown"];
+        };
+        /** @description 新紀錄識別與修訂。對帳後重讀對應清單，不回放舊內容。 */
+        VersionOutcome: {
+            versionId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        /** @description 組織管理員、工作區管理員或獲授權項目負責人分層維護。下層不得放寬強制規範。 */
+        RuleScope: {
+            /** @constant */
+            layer: "organization";
+        } | {
+            /** @constant */
+            layer: "workspace";
+        } | {
+            /** @constant */
+            layer: "stage";
+            nodeId: components["schemas"]["WorkflowNodeId"];
+        } | {
+            /** @constant */
+            layer: "role";
+            role: components["schemas"]["WorkflowNodeId"];
+        } | {
+            /** @constant */
+            layer: "work_item";
+            workItemId: components["schemas"]["SdlcId"];
+        };
+        /** @description 僅 active 可作 S3 rule 資格。庫內規範保留獨立來源。 */
+        RuleVersion: {
+            versionId: components["schemas"]["SdlcId"];
+            previousVersionId?: components["schemas"]["SdlcId"];
+            scope: components["schemas"]["RuleScope"];
+            mandatory: boolean;
+            markdown: components["schemas"]["LocalMarkdown"];
+            sources?: components["schemas"]["SourceList"];
+            /** @enum {unknown} */
+            state: "pending" | "active" | "rejected" | "revoked";
+            /** Format: date-time */
+            createdAt: string;
+            reviewerId?: components["schemas"]["SdlcId"];
+            reason?: string;
+        };
+        /** @description 依序為規範、角色與技能、任務、記憶與知識、成果與程式碼及預留的 Token 數。 */
+        TokenAllocation: {
+            rules: number;
+            roleSkills: number;
+            task: number;
+            memory: number;
+            artifacts: number;
+            reserve: number;
+        };
+        /** @description 分類合計須等於 limit。有效值另受組織、工作區、項目及執行端剩餘額度限制。 */
+        ContextBudget: {
+            nodeId: components["schemas"]["WorkflowNodeId"];
+            limit: components["schemas"]["SdlcRevision"];
+            allocation: components["schemas"]["TokenAllocation"];
+        };
+        /** @description 依權限列出歷程。程式庫及適用目錄的 AGENTS.md 獨立讀取，不覆寫。 */
+        RuleCatalog: {
+            revision: components["schemas"]["SdlcRevision"];
+            versions: components["schemas"]["RuleVersion"][];
+            repositoryRules: components["schemas"]["RepositoryRule"][];
+            budgets: components["schemas"]["ContextBudget"][];
+        };
+        /** @description 建立與匯入只產生待審版本。撤銷立即阻寫並使舊資格失效。 */
+        RuleChange: {
+            /** @constant */
+            action: "create";
+            scope: components["schemas"]["RuleScope"];
+            mandatory: boolean;
+            markdown: components["schemas"]["LocalMarkdown"];
+            previousVersionId?: components["schemas"]["SdlcId"];
+            sources?: components["schemas"]["SourceList"];
+        } | {
+            /** @constant */
+            action: "import";
+            scope: components["schemas"]["RuleScope"];
+            mandatory: boolean;
+            markdown: components["schemas"]["LocalMarkdown"];
+            sources: components["schemas"]["SourceList"];
+            previousVersionId?: components["schemas"]["SdlcId"];
+        } | {
+            /** @enum {unknown} */
+            action: "approve" | "reject" | "revoke";
+            versionId: components["schemas"]["SdlcId"];
+            reason: string;
+        } | {
+            /** @constant */
+            action: "budget";
+            budget: components["schemas"]["ContextBudget"];
+        } | {
+            /** @constant */
+            action: "inspect";
+        };
+        /** @description 合成指定節點、角色、實例與適用目錄。項目層須核對 expected。預覽不取得執行權。 */
+        PreviewRuleChange: {
+            nodeId?: components["schemas"]["WorkflowNodeId"];
+            instanceId?: components["schemas"]["SdlcId"];
+            change: components["schemas"]["RuleChange"];
+            expected?: components["schemas"]["DispatchContext"];
+        };
+        /** @description 來源不可見時只回分類。 */
+        RuleConflict: {
+            /** @enum {unknown} */
+            code: "mandatory_conflict" | "repository_conflict" | "revoked" | "missing_source" | "required_overflow";
+            sources?: components["schemas"]["SourceList"];
+        };
+        /** @description 衝突轉人工，禁止截斷或啟用。預覽綁定操作者、內容、權限與版本。 */
+        RulePreview: {
+            previewId: components["schemas"]["SdlcId"];
+            /** Format: date-time */
+            expiresAt: string;
+            applicable: boolean;
+            ruleVersionIds: components["schemas"]["SdlcIds"];
+            repositoryRules: components["schemas"]["ContextSource"][];
+            effectiveMarkdown?: components["schemas"]["LocalMarkdown"];
+            conflicts: components["schemas"]["RuleConflict"][];
+            affectedNodes: components["schemas"]["WorkflowNodeId"][];
+            affectedWorkItemIds: components["schemas"]["SdlcIds"];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        /** @description 僅適用且未過期的變更可確認。重驗影響、草稿版本及來源資格，不能改寫已發布流程。 */
+        ApplyRuleChange: {
+            previewId: components["schemas"]["SdlcId"];
+            /** @constant */
+            confirmed: true;
+        };
+        /** @description 疑義只標記待確認。修改、取代及撤銷均須核對當前有效目標。 */
+        MemoryDraft: {
+            /** @constant */
+            action: "add";
+            markdown: components["schemas"]["LocalMarkdown"];
+        } | {
+            /** @enum {unknown} */
+            action: "amend" | "replace";
+            targetVersionId: components["schemas"]["SdlcId"];
+            markdown: components["schemas"]["LocalMarkdown"];
+        } | {
+            /** @enum {unknown} */
+            action: "revoke" | "question";
+            targetVersionId: components["schemas"]["SdlcId"];
+        };
+        /** @description Markdown 匯入走相同待審流程。核對同一工單與執行證據，組織提升另須組織管理權。 */
+        ProposeMemory: {
+            change: components["schemas"]["MemoryDraft"];
+            /** @enum {unknown} */
+            category: "decision" | "domain_rule" | "engineering";
+            /** @enum {unknown} */
+            scope: "workspace" | "organization";
+            expected: components["schemas"]["DispatchContext"];
+            runId: components["schemas"]["SdlcId"];
+            evidence: components["schemas"]["SourceList"];
+            reason: string;
+            conflicts: components["schemas"]["SdlcIds"];
+            openQuestions: string[];
+            previousProposalVersionId?: components["schemas"]["SdlcId"];
+        };
+        MemoryDecision: {
+            /** @enum {unknown} */
+            action: "approve" | "return" | "reject";
+        } | {
+            /** @constant */
+            action: "edit_approve";
+            markdown: components["schemas"]["LocalMarkdown"];
+        } | {
+            /** @constant */
+            action: "merge";
+            targetVersionId: components["schemas"]["SdlcId"];
+            markdown: components["schemas"]["LocalMarkdown"];
+        };
+        /** @description 限真人管理員，重驗提案、目標及合併版本。不得藉編修擴大範圍或解除來源限制。 */
+        ReviewMemory: {
+            proposalVersionId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
+            decision: components["schemas"]["MemoryDecision"];
+            reason: string;
+        };
+        MemoryReview: {
+            reviewId: components["schemas"]["SdlcId"];
+            reviewerId: components["schemas"]["SdlcId"];
+            /** Format: date-time */
+            reviewedAt: string;
+            review: components["schemas"]["ReviewMemory"];
+            resultVersionId?: components["schemas"]["SdlcId"];
+        };
+        /** @description 僅審查檢視可見，不能作為正式檢索結果。 */
+        MemoryProposal: {
+            proposalVersionId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
+            proposal: components["schemas"]["ProposeMemory"];
+            /** @enum {unknown} */
+            state: "pending" | "returned" | "approved" | "rejected" | "merged";
+            impacts: components["schemas"]["SdlcIds"];
+            /** Format: date-time */
+            createdAt: string;
+            reviews: components["schemas"]["MemoryReview"][];
+        };
+        /** @description 每版保留核准、來源與取代關係。僅有效且已核准版本可跨單引用。 */
+        MemoryVersion: {
+            versionId: components["schemas"]["SdlcId"];
+            proposalVersionId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
+            /** @enum {unknown} */
+            category: "decision" | "domain_rule" | "engineering";
+            /** @enum {unknown} */
+            scope: "workspace" | "organization";
+            markdown: components["schemas"]["LocalMarkdown"];
+            /** @enum {unknown} */
+            state: "active" | "reconfirm" | "superseded" | "revoked";
+            sources: components["schemas"]["SourceList"];
+            /** Format: date-time */
+            lastVerifiedAt: string;
+            replaces?: components["schemas"]["SdlcIds"];
+            reviewId: components["schemas"]["SdlcId"];
+        };
+        /** @description 正式檢索只回 matches。提案與歷程限另有審查權的管理檢視，失權不回傳內容或來源。 */
+        MemoryCatalog: {
+            /** @enum {unknown} */
+            view: "search" | "review";
+            revision: components["schemas"]["SdlcRevision"];
+            matches: (components["schemas"]["MemoryVersion"] & {
+                /** @constant */
+                state?: "active";
+            })[];
+            proposals: components["schemas"]["MemoryProposal"][];
+            history: components["schemas"]["MemoryVersion"][];
+        };
+        MarkdownTarget: {
+            /** @enum {unknown} */
+            kind: "rule" | "memory" | "handoff";
+            versionId: components["schemas"]["SdlcId"];
+        };
+        /** @description 限當下可匯出的版本，強 ETag 綁定主體、版本及授權。 */
+        MarkdownSources: {
+            targets: components["schemas"]["MarkdownTarget"][];
+        };
+        /** @description 逐次重驗含衍生引用的全部來源。僅本機下載，禁止 Git 寫入及正式外送。 */
+        ExportMarkdown: {
+            target: components["schemas"]["MarkdownTarget"];
+            /** @constant */
+            format: "markdown";
+        };
+        /** @description 不得快取。重播須重驗來源並從同版資料重新產生。 */
+        MarkdownExport: {
+            target: components["schemas"]["MarkdownTarget"];
+            markdown: components["schemas"]["LocalMarkdown"];
+            receipt: components["schemas"]["SdlcReceipt"];
+        };
+        /** @description 僅已授權項目可展開。排除項不含原文、識別、摘要及可反查的版本。 */
+        ContextEntry: {
+            /** @enum {unknown} */
+            category: "rules" | "roleSkills" | "task" | "memory" | "artifacts";
+            /** @constant */
+            status: "loaded";
+            source: components["schemas"]["ContextSource"];
+            required: boolean;
+            tokens: number;
+            summary?: string;
+        } | {
+            /** @constant */
+            status: "excluded";
+            /** @enum {unknown} */
+            reason: "pending" | "revoked" | "unauthorized" | "cross_workspace" | "superseded" | "unconfirmed" | "other_agent_log" | "irrelevant" | "budget" | "unavailable";
+        };
+        /** @description 保留實際輸入版本及計量。重讀依當下權限重新裁切，撤權時封鎖舊輸入，預算不足不得截斷必要內容。 */
+        ContextSnapshot: {
+            versionId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
+            /** Format: date-time */
+            capturedAt: string;
+            expected: components["schemas"]["DispatchContext"];
+            attemptId: components["schemas"]["SdlcId"];
+            reservationId: components["schemas"]["SdlcId"];
+            budget: components["schemas"]["ContextBudget"];
+            used: components["schemas"]["TokenAllocation"];
+            totalTokens: number;
+            entries: components["schemas"]["ContextEntry"][];
+            /** @enum {unknown} */
+            state: "ready" | "blocked";
+            blockers: components["schemas"]["ContextBlocker"][];
+        };
+        /** @description 依修訂排序，原執行清單唯讀。補充只產生新的評估。 */
+        RunContextHistory: {
+            runId: components["schemas"]["SdlcId"];
+            versions: components["schemas"]["ContextSnapshot"][];
+        };
+        /** @description 逐一重驗補充來源及執行狀態。禁止修改歷史輸入，續做須另走派工。 */
+        SupplementRunContext: {
+            expected: components["schemas"]["DispatchContext"];
+            attemptId: components["schemas"]["SdlcId"];
+            baseVersionId: components["schemas"]["SdlcId"];
+            sources: components["schemas"]["SourceList"];
+            reason: string;
+        };
+        /** @description 同一份結構產生人讀 Markdown 與機器交接。決策只含業務理由。檔案、分支與提交依來源權限裁切。 */
+        HandoffContent: {
+            goal: string;
+            done: string[];
+            remaining: string[];
+            decisions: string[];
+            files: string[];
+            branches: string[];
+            commits: string[];
+            environment: string;
+            artifacts: components["schemas"]["ContextSource"][];
+            verification: string[];
+            blockers: string[];
+            openQuestions: string[];
+            nextSteps: string[];
+            sources: components["schemas"]["SourceList"];
+        };
+        /** @description 保存限有效執行權。重建限獲授權查核者，先對帳再取最近可信進度與證據，禁止自填停止、回收或查證結果。 */
+        RecordRunHandoff: {
+            /** @constant */
+            action: "save";
+            expected: components["schemas"]["DispatchContext"];
+            attemptId: components["schemas"]["SdlcId"];
+            contextVersionId: components["schemas"]["SdlcId"];
+            /** @enum {unknown} */
+            trigger: "finish" | "pause" | "reassign" | "session_switch";
+            content: components["schemas"]["HandoffContent"];
+        } | {
+            /** @constant */
+            action: "rebuild";
+            expected: components["schemas"]["DispatchContext"];
+            attemptId: components["schemas"]["SdlcId"];
+            contextVersionId: components["schemas"]["SdlcId"];
+            runRevision: components["schemas"]["SdlcRevision"];
+        };
+        /** @description 中斷重建須引用同次執行最新可信證據，無證據時保持待查。 */
+        HandoffVersion: {
+            versionId: components["schemas"]["SdlcId"];
+            revision: components["schemas"]["SdlcRevision"];
+            /** Format: date-time */
+            createdAt: string;
+            contextVersionId: components["schemas"]["SdlcId"];
+            runRevision: components["schemas"]["SdlcRevision"];
+            /** @enum {unknown} */
+            trigger: "finish" | "pause" | "reassign" | "session_switch" | "interruption";
+            checkpointId?: components["schemas"]["SdlcId"];
+            latestEvidenceId?: components["schemas"]["SdlcId"];
+            content: components["schemas"]["HandoffContent"];
+        };
+        /** @description 失權不回傳交接內容。停止查核沿用 S6，交接本身不授予續做或重派權。 */
+        RunHandoffView: {
+            runId: components["schemas"]["SdlcId"];
+            attemptId: components["schemas"]["SdlcId"];
+            expected: components["schemas"]["DispatchContext"];
+            /** @enum {unknown} */
+            status: "empty" | "available" | "restricted";
+            handoff?: components["schemas"]["HandoffVersion"];
+            stop?: components["schemas"]["StopCheck"];
+        };
+        /** @enum {unknown} */
+        ContextBlocker: "rule_conflict" | "revoked_rule" | "missing_skill" | "required_overflow" | "source_denied" | "stale_input" | "budget_exhausted" | "reconciliation";
         /** @description 工作區預設與節點覆寫受上層限制，採用時凍結有效值。短租期須長於連失查證窗，警告早於停損。受理起算硬期限，僅有效心跳可續至伺服器現在加短租期與硬期限較早者。 */
         RunPolicy: {
             /** @default 30 */
@@ -3971,6 +4535,8 @@ export interface components {
             instanceId: components["schemas"]["SdlcId"];
             key: components["schemas"]["AgentCatalogKey"];
             skillVersionIds: components["schemas"]["SdlcIds"];
+            ruleVersionIds?: components["schemas"]["SdlcIds"];
+            contextVersionId?: components["schemas"]["SdlcId"];
         };
         /** @description 僅明確未送可釋放預留。忙碌排隊，無合格者、業務判斷或超限轉人工。 */
         ClaimDecision: {
@@ -4032,13 +4598,14 @@ export interface components {
         };
         /** @description ETag 涵蓋造訪、政策、綁定與嘗試。未受理不可視為執行中。結果不明保留原預留，依查詢能力對帳或人工查核。 */
         ClaimView: {
+            contextBlockers?: components["schemas"]["ContextBlocker"][];
             /** @constant */
             synthetic: true;
             context: components["schemas"]["DispatchContext"];
             candidates: components["schemas"]["StageEligibility"][];
             decision?: components["schemas"]["ClaimDecision"];
             acceptance?: components["schemas"]["AdapterAcceptance"];
-        };
+        } & unknown;
         LocalLogin: {
             login: string;
             password: string;
@@ -14737,6 +15304,460 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RunOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readRules: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleCatalog"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    previewRuleChange: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreviewRuleChange"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RulePreview"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    applyRuleChange: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApplyRuleChange"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readMemory: {
+        parameters: {
+            query?: {
+                view?: "search" | "review";
+                q?: string;
+            };
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MemoryCatalog"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    proposeMemory: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProposeMemory"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    reviewMemory: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReviewMemory"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    listMarkdownSources: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkdownSources"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    exportMarkdown: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExportMarkdown"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MarkdownExport"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readRunContext: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["runId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunContextHistory"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    supplementRunContext: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["runId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SupplementRunContext"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOutcome"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            412: components["responses"]["Error412"];
+            413: components["responses"]["Error413"];
+            422: components["responses"]["Error422"];
+            428: components["responses"]["Error428"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    readRunHandoff: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["runId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 授權範圍內的投影 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    ETag: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunHandoffView"];
+                };
+            };
+            400: components["responses"]["Error400"];
+            401: components["responses"]["Error401"];
+            403: components["responses"]["Error403"];
+            404: components["responses"]["Error404"];
+            409: components["responses"]["Error409"];
+            422: components["responses"]["Error422"];
+            429: components["responses"]["Error429"];
+            503: components["responses"]["Error503"];
+        };
+    };
+    recordRunHandoff: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": components["parameters"]["Idempotency-Key"];
+                "If-Match": components["parameters"]["If-Match"];
+            };
+            path: {
+                workspaceId: components["parameters"]["workspaceId"];
+                id: components["parameters"]["runId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecordRunHandoff"];
+            };
+        };
+        responses: {
+            /** @description 已記錄結果及收據 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionOutcome"];
                 };
             };
             400: components["responses"]["Error400"];

@@ -780,6 +780,146 @@ module.exports = ({ doc, ops, compile, resolve }) => {
         reject(checkRun, { ...released, stop: { ...released.stop, [field]: undefined } })
         reject(eventInput, { ...next, signal: { ...cleanup, [field]: undefined } })
       }
+      // S7 D09、D10。共用同一次 S5 預留與 S6 查證，寫入一併驗收據及事件。
+      {
+        const versionId = id(150)
+        const version = { versionId, revision: 1 }
+        const markdown = '# 合成規範\n僅使用合成資料'
+        const repo = { kind: 'directory', sourceId: id(151), version: 'fixture-v1' }
+        const evidence = { kind: 'evidence', sourceId: id(152), version: '1' }
+        const nodeId = current.visit.nodeId
+        const allocation = { rules: 4800, roleSkills: 4800, task: 8000, memory: 6400, artifacts: 6400, reserve: 1600 }
+        const budget = { nodeId, limit: 32000, allocation }
+        const rule = { versionId, scope: { layer: 'stage', nodeId }, mandatory: true, markdown,
+          sources: [repo], state: 'active', reviewerId: id(153), reason: '人工確認', createdAt: at }
+        const rules = { revision: 1, versions: [rule], repositoryRules: [{ source: repo, markdown }], budgets: [budget] }
+        valid(response('readRules'), rules)
+        reject(response('readRules'), { ...rules, repositoryRules: [{ source: evidence, markdown }] })
+        reject(response('readRules'), { ...rules, versions: [{ ...rule, reviewerId: undefined }] })
+        for (const scope of [{ layer: 'organization' }, { layer: 'workspace' }, rule.scope,
+          { layer: 'role', role: 'RD' }, { layer: 'work_item', workItemId: current.workItemId }]) {
+          valid(schema('RuleScope'), scope)
+        }
+        for (const scope of [{ layer: 'stage' }, { layer: 'workspace', nodeId }, { layer: 'directory' }]) {
+          reject(schema('RuleScope'), scope)
+        }
+        const change = { action: 'import', scope: rule.scope, mandatory: true, markdown, sources: [repo] }
+        const preview = { nodeId, instanceId: attempt.instanceId, change }
+        valid(request('previewRuleChange'), preview)
+        reject(request('previewRuleChange'), { ...preview, nodeId: undefined })
+        const itemChange = { ...change, scope: { layer: 'work_item', workItemId: current.workItemId } }
+        reject(request('previewRuleChange'), { change: itemChange })
+        valid(request('previewRuleChange'), { change: itemChange, expected: context })
+        const previewId = id(154)
+        const impact = { previewId, expiresAt: catalog.validUntil, applicable: true, ruleVersionIds: [versionId],
+          repositoryRules: [repo], effectiveMarkdown: markdown, conflicts: [], affectedNodes: [nodeId],
+          affectedWorkItemIds: [current.workItemId] }
+        const conflict = { ...impact, conflicts: [{ code: 'repository_conflict', sources: [repo] }] }
+        const previewSchema = schema('RulePreview')
+        const receipt = { operationId: id(155), receiptId: id(156), eventId: id(157), state: 'recorded' }
+        reject(previewSchema, { ...conflict, receipt })
+        valid(previewSchema, { ...conflict, receipt, applicable: false })
+        reject(request('applyRuleChange'), { previewId, confirmed: false })
+        reject(schema('RuleChange'), { ...change, sources: [] })
+        valid(schema('RuleChange'), { action: 'budget', budget })
+        reject(schema('ContextBudget'), { ...budget, limit: 0 })
+        for (const action of ['approve', 'reject', 'revoke']) {
+          valid(schema('RuleChange'), { action, versionId, reason: '核對影響' })
+        }
+
+        const proposal = { change: { action: 'add', markdown }, category: 'engineering', scope: 'workspace',
+          expected: context, runId, evidence: [evidence], reason: '重複驗證', conflicts: [], openQuestions: [] }
+        const proposalVersionId = id(158)
+        const pending = { proposalVersionId, revision: 1, proposal, state: 'pending', createdAt: at, impacts: [], reviews: [] }
+        const review = { proposalVersionId, revision: 1, decision: { action: 'approve' }, reason: '驗證通過' }
+        const memory = { ...version, proposalVersionId, category: proposal.category, scope: proposal.scope,
+          markdown, state: 'active', sources: [evidence], lastVerifiedAt: at, reviewId: id(159) }
+        const search = { view: 'search', revision: 1, matches: [memory], proposals: [], history: [] }
+        const read = response('readMemory')
+        valid(read, search)
+        valid(read, { ...search, view: 'review', proposals: [pending] })
+        reject(read, { ...search, proposals: [pending] })
+        for (const state of ['pending', 'rejected', 'revoked', 'superseded', 'reconfirm']) {
+          reject(read, { ...search, matches: [{ ...memory, state }] })
+        }
+        for (const action of ['amend', 'replace', 'revoke', 'question']) {
+          const draft = { action, targetVersionId: versionId }
+          if (['amend', 'replace'].includes(action)) draft.markdown = markdown
+          valid(schema('MemoryDraft'), draft)
+          reject(schema('MemoryDraft'), { ...draft, targetVersionId: undefined })
+        }
+        for (const decision of [{ action: 'return' }, { action: 'reject' }, { action: 'edit_approve', markdown },
+          { action: 'merge', targetVersionId: versionId, markdown }]) {
+          valid(request('reviewMemory'), { ...review, decision })
+        }
+        reject(request('reviewMemory'), { ...review, decision: { action: 'merge', markdown } })
+        reject(request('proposeMemory'), { ...proposal, evidence: [] })
+        reject(request('proposeMemory'), { ...proposal, state: 'active' })
+        const target = { kind: 'memory', versionId }
+        valid(response('listMarkdownSources'), { targets: [target] })
+        reject(request('exportMarkdown'), { target, format: 'markdown', gitPush: true })
+        reject(request('exportMarkdown'), { target: { ...target, kind: 'proposal' }, format: 'markdown' })
+
+        const { attemptId, reservationId } = attempt
+        const contextVersionId = id(160)
+        const withContext = { ...reservation, contextVersionId, ruleVersionIds: [versionId] }
+        valid(schema('ClaimReservation'), withContext)
+        reject(schema('ClaimReservation'), { ...reservation, contextVersionId })
+        const loaded = { status: 'loaded', category: 'rules', source: repo, required: true, tokens: 20 }
+        const snapshot = { versionId: contextVersionId, revision: 1, capturedAt: at, expected: context,
+          attemptId, reservationId, budget, used: { rules: 20, roleSkills: 0, task: 0, memory: 0, artifacts: 0, reserve: 0 },
+          totalTokens: 20, entries: [loaded], state: 'ready', blockers: [] }
+        valid(response('readRunContext'), { runId, versions: [snapshot] })
+        reject(schema('ContextSnapshot'), { ...snapshot, entries: [] })
+        for (const reason of ['pending', 'revoked', 'unauthorized', 'cross_workspace', 'other_agent_log']) {
+          const excluded = { status: 'excluded', reason }
+          valid(schema('ContextEntry'), excluded)
+          for (const patch of [{ source: repo }, { summary: markdown }, { tokens: 10 }]) {
+            reject(schema('ContextEntry'), { ...excluded, ...patch })
+          }
+        }
+        for (const blocker of ['required_overflow', 'rule_conflict', 'source_denied', 'revoked_rule']) {
+          const blockers = [blocker]
+          reject(schema('ContextSnapshot'), { ...snapshot, blockers })
+          valid(schema('ContextSnapshot'), { ...snapshot, state: 'blocked', blockers, entries: [] })
+          reject(response('readAgentClaim'), { ...claimView, contextBlockers: blockers })
+          valid(response('readAgentClaim'), { ...claimView, decision: undefined, contextBlockers: blockers })
+        }
+        reject(schema('ContextSnapshot'), { ...snapshot, state: 'blocked' })
+        reject(schema('ContextEntry'), { ...loaded, reasoning: 'private' })
+        const supplement = { expected: context, attemptId, baseVersionId: contextVersionId,
+          sources: [evidence], reason: '補充驗證' }
+        const rebuild = { action: 'rebuild', expected: context, attemptId, contextVersionId, runRevision: checking.revision }
+        const content = { goal: '驗收', done: ['比對版本'], remaining: ['重驗'], decisions: ['因失聯暫停'],
+          files: [], branches: [], commits: [], environment: 'synthetic', artifacts: [], verification: ['通過'],
+          blockers: ['待查'], openQuestions: [], nextSteps: ['核對收據'], sources: [evidence] }
+        const handoff = { ...version, createdAt: at, contextVersionId, runRevision: checking.revision,
+          trigger: 'interruption', latestEvidenceId: evidence.sourceId, content }
+        const view = { runId, attemptId, expected: context, status: 'available', handoff, stop }
+        const readHandoff = response('readRunHandoff')
+        valid(readHandoff, view)
+        valid(readHandoff, { ...view, stop: released.stop })
+        reject(readHandoff, { ...view, stop: { ...stop, state: 'stopped' } })
+        reject(readHandoff, { ...view, handoff: { ...handoff, latestEvidenceId: undefined } })
+        reject(readHandoff, { ...view, status: 'restricted' })
+        valid(readHandoff, { ...view, status: 'restricted', handoff: undefined })
+        for (const trigger of ['pause', 'finish', 'reassign', 'session_switch']) {
+          valid(request('recordRunHandoff'), { action: 'save', expected: context, attemptId, contextVersionId, trigger, content })
+        }
+        for (const patch of [{ content }, { stop: released.stop }, { reassign: true }]) {
+          reject(request('recordRunHandoff'), { ...rebuild, ...patch })
+        }
+        const runVersion = { runId, attemptId, ...version }
+        writes.push(
+          ['previewRuleChange', { change }, impact, { previewId }],
+          ['applyRuleChange', { previewId, confirmed: true }, version, version],
+          ['proposeMemory', proposal, { ...version, versionId: proposalVersionId }, { ...version, versionId: proposalVersionId }],
+          ['reviewMemory', review, version, version],
+          ['exportMarkdown', { target, format: 'markdown' }, { target, markdown }, { versionId }],
+          ['supplementRunContext', supplement, version, runVersion],
+          ['recordRunHandoff', rebuild, version, runVersion],
+        )
+      }
       const runEvent = { runId, attemptId: attempt.attemptId, revision: run.revision, state: run.state }
       writes.push(
         ['reportRunEvent', report, { run }, runEvent],
@@ -823,6 +963,10 @@ module.exports = ({ doc, ops, compile, resolve }) => {
     error('controlRun', 428, 'precondition_required')
     error('controlRun', 409, 'conflict')
     error('readRun', 404, 'hidden')
+    error('reviewMemory', 412, 'stale')
+    error('exportMarkdown', 403, 'denied')
+    error('readRunContext', 404, 'hidden')
+    error('recordRunHandoff', 409, 'conflict')
     error('claimWorkItem', 409, 'conflict')
     error('confirmAgentAcceptance', 412, 'stale')
     error('applyAgentChange', 428, 'precondition_required')

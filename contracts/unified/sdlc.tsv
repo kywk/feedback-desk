@@ -144,10 +144,10 @@ api	GET	/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}	readSubs
 api	DELETE	/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}	revokeSubscription	修改	revokeSubscription	web,api	S9	E04,D12	區分工作區預設及個人偏好，撤權即停送
 api	GET	/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}/notifications	listNotifications	修改	listNotifications	web,api	S9	E04,D12	合併通知可追溯事件，重播重驗授權
 api	POST	/api/v1/workspaces/{workspaceId}/subscriptions/{subscriptionId}/notifications/{eventId}/replay	replayNotification	修改	replayNotification	web,api	S9	E04,D12	合併通知可追溯事件，重播重驗授權
-api	GET	/api/v1/workspaces/{workspaceId}/knowledge	searchKnowledge	修改	searchKnowledge	web,api	S7	E09,D10	僅檢索已核准且仍獲授權的記憶
-api	POST	/api/v1/workspaces/{workspaceId}/knowledge	proposeKnowledge	修改	proposeKnowledge	web,api	S7	E09,D10	提案附來源、執行證據及衝突
-api	GET	/api/v1/workspaces/{workspaceId}/knowledge/{knowledgeId}	readKnowledge	修改	readKnowledge	web,api	S7	E09,D10	按版本及最新來源權限裁切
-api	POST	/api/v1/workspaces/{workspaceId}/knowledge/{knowledgeId}/reviews	reviewKnowledge	修改	reviewKnowledge	web,api	S7	E09,D10	人工審查記憶的合併、取代及撤銷
+api	GET	/api/v1/workspaces/{workspaceId}/knowledge	searchKnowledge	修改	searchKnowledge	web,api	S7	E09,D10	保留知識查詢，與 readMemory 共用已確認、有效及逐來源驗權限制
+api	POST	/api/v1/workspaces/{workspaceId}/knowledge	proposeKnowledge	修改	proposeKnowledge	web,api	S7	E09,D10	保留知識提案，專案記憶由 proposeMemory 附原單、執行證據及衝突
+api	GET	/api/v1/workspaces/{workspaceId}/knowledge/{knowledgeId}	readKnowledge	修改	readKnowledge	web,api	S7	E09,D10	保留知識詳情，與 readMemory 依最新來源權限裁切歷史及衍生引用
+api	POST	/api/v1/workspaces/{workspaceId}/knowledge/{knowledgeId}/reviews	reviewKnowledge	修改	reviewKnowledge	web,api	S7	E09,D10	保留知識審查，專案記憶由 reviewMemory 核對提案版本後人工裁決
 api	GET	/api/v1/workspaces/{workspaceId}/cases	listCases	沿用	listCases	web,api	S7	E09,D10	案例與核准記憶分離，逐單驗權
 api	POST	/api/v1/workspaces/{workspaceId}/cases	createCase	沿用	createCase	web,api	S7	E09,D10	案例與核准記憶分離，逐單驗權
 api	GET	/api/v1/workspaces/{workspaceId}/decisions	listDecisions	修改	listDecisions	web,cli,api	S4	E05,D04,D05	依造訪、受阻範圍與票決版本列待辦，支援期限、排序及單筆重驗

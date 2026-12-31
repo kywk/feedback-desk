@@ -25,3 +25,15 @@ listRuns	GET	執行監控中心	S6	D07,D08,D09	依授權列出合成執行、健
 readRun	GET	執行監控中心	S6	D07,D08,D09	重驗同一造訪，讀取期限、時間軸、停止證據與決策定位
 reportRunEvent	POST	合成轉接器	S6	D07,D08,D09	核對原預留及租約，依序記錄合成執行事件或查證證據
 controlRun	POST	執行監控中心	S6	D08,D09	逐次驗權，待查只准對帳，可信回收後才可申請重派
+readRules	GET	工作區規範與記憶	S7	D10	依層級與來源列出可讀版本、審查及節點預算
+previewRuleChange	POST	工作區規範與記憶	S7	D10	按節點及實例預覽合成、衝突與影響
+applyRuleChange	POST	工作區規範與記憶	S7	D10	確認未過期預覽，建立、審核、撤銷規範或調整預算
+readMemory	GET	工作區規範與記憶	S7	D10	按來源重驗正式記憶、版本與審查佇列
+proposeMemory	POST	工作區規範與記憶	S7	D10	附原單、執行與證據提出變更或疑義
+reviewMemory	POST	工作區規範與記憶	S7	D10	人工比對提案版本、目標及影響後裁決
+listMarkdownSources	GET	工作區規範與記憶	S7	D09,D10	列出獲准匯出的有效規範、正式記憶與交接版本
+exportMarkdown	POST	工作區規範與記憶	S7	D09,D10	重新驗權後產生單一版本的本機 Markdown
+readRunContext	GET	執行監控中心	S7	D09,D10	逐版重驗輸入、引用及預算
+supplementRunContext	POST	執行監控中心	S7	D09,D10	補充後建立新評估，保留原清單且不自動重派
+readRunHandoff	GET	執行監控中心	S7	D09,D10	重驗交接、執行版本與停止回收證據
+recordRunHandoff	POST	執行監控中心	S7	D09,D10	保存交接或依最近可信證據重建，不授予執行權

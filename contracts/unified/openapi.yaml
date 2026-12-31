@@ -12363,6 +12363,473 @@ paths:
         "428": { $ref: '#/components/responses/Error428' }
         "429": { $ref: '#/components/responses/Error429' }
         "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/rules:
+    get:
+      operationId: readRules
+      summary: 依層級與來源列出可讀版本、審查及節點預算
+      x-status: planned
+      x-wave: S7
+      x-acceptance: [D10]
+      x-access: authorized-rule-reader
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuleCatalog' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/rules/preview:
+    post:
+      operationId: previewRuleChange
+      summary: 按節點及實例預覽合成、衝突與影響
+      x-status: planned
+      x-wave: S7
+      x-acceptance: [D10]
+      x-access: authorized-rule-editor
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readRules
+      x-event: rule.previewed
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/PreviewRuleChange' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RulePreview' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/rules/apply:
+    post:
+      operationId: applyRuleChange
+      summary: 確認未過期預覽，建立、審核、撤銷規範或調整預算
+      x-status: planned
+      x-wave: S7
+      x-acceptance: [D10]
+      x-access: authorized-human-rule-editor
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readRules
+      x-event: rule.changed
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ApplyRuleChange' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/memory:
+    get:
+      operationId: readMemory
+      summary: 按來源重驗正式記憶、版本與審查佇列
+      x-status: planned
+      x-wave: S7
+      x-acceptance: [D10]
+      x-access: authorized-memory-reader
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - in: query
+          name: view
+          schema: { type: string, enum: [search, review], default: search }
+        - in: query
+          name: q
+          schema: { type: string, pattern: '\S', maxLength: 256 }
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MemoryCatalog' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/memory/proposals:
+    post:
+      operationId: proposeMemory
+      summary: 附原單、執行與證據提出變更或疑義
+      x-status: planned
+      x-wave: S7
+      x-acceptance: [D10]
+      x-access: authorized-memory-participant
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readMemory
+      x-event: memory.proposed
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ProposeMemory' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/memory/reviews:
+    post:
+      operationId: reviewMemory
+      summary: 人工比對提案版本、目標及影響後裁決
+      x-status: planned
+      x-wave: S7
+      x-acceptance: [D10]
+      x-access: human-workspace-admin
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readMemory
+      x-event: memory.reviewed
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ReviewMemory' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/markdown:
+    get:
+      operationId: listMarkdownSources
+      summary: 列出獲准匯出的有效規範、正式記憶與交接版本
+      x-status: planned
+      x-wave: S7
+      x-acceptance: [D09, D10]
+      x-access: authorized-human-exporter
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MarkdownSources' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/markdown/export:
+    post:
+      operationId: exportMarkdown
+      summary: 重新驗權後產生單一版本的本機 Markdown
+      x-status: planned
+      x-wave: S7
+      x-acceptance: [D09, D10]
+      x-access: authorized-human-exporter
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: listMarkdownSources
+      x-event: markdown.exported
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ExportMarkdown' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MarkdownExport' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/runs/{id}/context:
+    get:
+      operationId: readRunContext
+      summary: 逐版重驗輸入、引用及預算
+      x-status: planned
+      x-wave: S7
+      x-acceptance: [D09, D10]
+      x-access: authorized-run-participant
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/runId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunContextHistory' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+    post:
+      operationId: supplementRunContext
+      summary: 補充後建立新評估，保留原清單且不自動重派
+      x-status: planned
+      x-wave: S7
+      x-acceptance: [D09, D10]
+      x-access: authorized-human-run-controller
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readRunContext
+      x-event: context.evaluated
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/runId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SupplementRunContext' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+  /api/v1/workspaces/{workspaceId}/runs/{id}/handoff:
+    get:
+      operationId: readRunHandoff
+      summary: 重驗交接、執行版本與停止回收證據
+      x-status: planned
+      x-wave: S7
+      x-acceptance: [D09, D10]
+      x-access: authorized-run-participant
+      x-callers: [web, api]
+      x-idempotency: read
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/runId"
+      responses:
+        "200":
+          description: 授權範圍內的投影
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+            ETag:
+              required: true
+              schema: { type: string, pattern: '^"[^"\s]+"$' }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RunHandoffView' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
+    post:
+      operationId: recordRunHandoff
+      summary: 保存交接或依最近可信證據重建，不授予執行權
+      x-status: planned
+      x-wave: S7
+      x-acceptance: [D09, D10]
+      x-access: authorized-run-participant
+      x-callers: [web, api]
+      x-idempotency: operation-key
+      x-if-match-source: readRunHandoff
+      x-event: handoff.recorded
+      parameters:
+        - $ref: "#/components/parameters/workspaceId"
+        - $ref: "#/components/parameters/runId"
+        - $ref: "#/components/parameters/Idempotency-Key"
+        - $ref: "#/components/parameters/If-Match"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RecordRunHandoff' }
+      responses:
+        "200":
+          description: 已記錄結果及收據
+          headers:
+            Cache-Control:
+              required: true
+              schema: { const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VersionOutcome' }
+        "400": { $ref: '#/components/responses/Error400' }
+        "401": { $ref: '#/components/responses/Error401' }
+        "403": { $ref: '#/components/responses/Error403' }
+        "404": { $ref: '#/components/responses/Error404' }
+        "409": { $ref: '#/components/responses/Error409' }
+        "412": { $ref: '#/components/responses/Error412' }
+        "413": { $ref: '#/components/responses/Error413' }
+        "422": { $ref: '#/components/responses/Error422' }
+        "428": { $ref: '#/components/responses/Error428' }
+        "429": { $ref: '#/components/responses/Error429' }
+        "503": { $ref: '#/components/responses/Error503' }
 components:
   securitySchemes:
     receiverMaintenance:
@@ -14018,6 +14485,541 @@ components:
             attemptId: { $ref: '#/components/schemas/SdlcId' }
             revision: { $ref: '#/components/schemas/SdlcRevision' }
             state: { $ref: '#/components/schemas/RunState' }
+        - type: object
+          required: [kind, previewId]
+          properties:
+            kind: { type: string, enum: [rule.previewed] }
+            previewId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          required: [kind, versionId, revision]
+          properties:
+            kind: { type: string, enum: [rule.changed, memory.proposed, memory.reviewed] }
+            versionId: { $ref: '#/components/schemas/SdlcId' }
+            revision: { $ref: '#/components/schemas/SdlcRevision' }
+        - type: object
+          required: [kind, versionId]
+          properties:
+            kind: { type: string, enum: [markdown.exported] }
+            versionId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          required: [kind, runId, attemptId, versionId, revision]
+          properties:
+            kind: { type: string, enum: [context.evaluated, handoff.recorded] }
+            runId: { $ref: '#/components/schemas/SdlcId' }
+            attemptId: { $ref: '#/components/schemas/SdlcId' }
+            versionId: { $ref: '#/components/schemas/SdlcId' }
+            revision: { $ref: '#/components/schemas/SdlcRevision' }
+    LocalMarkdown:
+      description: 僅限去敏合成文字，不執行內嵌指令或載入遠端資源。
+      type: string
+      pattern: '\S'
+      maxLength: 65536
+    SourceList:
+      type: array
+      minItems: 1
+      uniqueItems: true
+      items: { $ref: '#/components/schemas/ContextSource' }
+    ContextSource:
+      description: 受控識別及不可變版本。由服務解析所屬組織、工作區、原單與上游依賴，每次沿完整來源重新驗權。
+      type: object
+      additionalProperties: false
+      required: [kind, sourceId, version]
+      properties:
+        kind: { enum: [ticket, run, evidence, artifact, repository, directory, rule, role, skill, memory, knowledge, work_item, session, handoff, authorization] }
+        sourceId: { $ref: '#/components/schemas/SdlcId' }
+        version: { type: string, pattern: '\S', maxLength: 2048 }
+    RepositoryRule:
+      description: 由受控程式庫或目錄識別解析適用路徑與提交，僅供比較。
+      type: object
+      additionalProperties: false
+      required: [source, markdown]
+      properties:
+        source:
+          allOf:
+            - $ref: '#/components/schemas/ContextSource'
+            - properties: { kind: { enum: [repository, directory] } }
+        markdown: { $ref: '#/components/schemas/LocalMarkdown' }
+    VersionOutcome:
+      description: 新紀錄識別與修訂。對帳後重讀對應清單，不回放舊內容。
+      type: object
+      additionalProperties: false
+      required: [versionId, revision, receipt]
+      properties:
+        versionId: { $ref: '#/components/schemas/SdlcId' }
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    RuleScope:
+      description: 組織管理員、工作區管理員或獲授權項目負責人分層維護。下層不得放寬強制規範。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [layer]
+          properties:
+            layer: { const: organization }
+        - type: object
+          additionalProperties: false
+          required: [layer]
+          properties:
+            layer: { const: workspace }
+        - type: object
+          additionalProperties: false
+          required: [layer, nodeId]
+          properties:
+            layer: { const: stage }
+            nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+        - type: object
+          additionalProperties: false
+          required: [layer, role]
+          properties:
+            layer: { const: role }
+            role: { $ref: '#/components/schemas/WorkflowNodeId' }
+        - type: object
+          additionalProperties: false
+          required: [layer, workItemId]
+          properties:
+            layer: { const: work_item }
+            workItemId: { $ref: '#/components/schemas/SdlcId' }
+    RuleVersion:
+      description: 僅 active 可作 S3 rule 資格。庫內規範保留獨立來源。
+      type: object
+      additionalProperties: false
+      required: [versionId, scope, mandatory, markdown, state, createdAt]
+      properties:
+        versionId: { $ref: '#/components/schemas/SdlcId' }
+        previousVersionId: { $ref: '#/components/schemas/SdlcId' }
+        scope: { $ref: '#/components/schemas/RuleScope' }
+        mandatory: { type: boolean }
+        markdown: { $ref: '#/components/schemas/LocalMarkdown' }
+        sources: { $ref: '#/components/schemas/SourceList' }
+        state: { enum: [pending, active, rejected, revoked] }
+        createdAt: { type: string, format: date-time }
+        reviewerId: { $ref: '#/components/schemas/SdlcId' }
+        reason: { type: string, pattern: '\S', maxLength: 2048 }
+      if: { properties: { state: { enum: [active, rejected, revoked] } } }
+      then: { required: [reviewerId, reason] }
+    TokenAllocation:
+      description: 依序為規範、角色與技能、任務、記憶與知識、成果與程式碼及預留的 Token 數。
+      type: object
+      additionalProperties: false
+      required: [rules, roleSkills, task, memory, artifacts, reserve]
+      properties:
+        rules: { type: integer, minimum: 0 }
+        roleSkills: { type: integer, minimum: 0 }
+        task: { type: integer, minimum: 0 }
+        memory: { type: integer, minimum: 0 }
+        artifacts: { type: integer, minimum: 0 }
+        reserve: { type: integer, minimum: 0 }
+    ContextBudget:
+      description: 分類合計須等於 limit。有效值另受組織、工作區、項目及執行端剩餘額度限制。
+      type: object
+      additionalProperties: false
+      required: [nodeId, limit, allocation]
+      properties:
+        nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+        limit: { $ref: '#/components/schemas/SdlcRevision' }
+        allocation: { $ref: '#/components/schemas/TokenAllocation' }
+    RuleCatalog:
+      description: 依權限列出歷程。程式庫及適用目錄的 AGENTS.md 獨立讀取，不覆寫。
+      type: object
+      additionalProperties: false
+      required: [revision, versions, repositoryRules, budgets]
+      properties:
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+        versions: { type: array, items: { $ref: '#/components/schemas/RuleVersion' } }
+        repositoryRules: { type: array, items: { $ref: '#/components/schemas/RepositoryRule' } }
+        budgets: { type: array, items: { $ref: '#/components/schemas/ContextBudget' } }
+    RuleChange:
+      description: 建立與匯入只產生待審版本。撤銷立即阻寫並使舊資格失效。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action, scope, mandatory, markdown]
+          properties:
+            action: { const: create }
+            scope: { $ref: '#/components/schemas/RuleScope' }
+            mandatory: { type: boolean }
+            markdown: { $ref: '#/components/schemas/LocalMarkdown' }
+            previousVersionId: { $ref: '#/components/schemas/SdlcId' }
+            sources: { $ref: '#/components/schemas/SourceList' }
+        - type: object
+          additionalProperties: false
+          required: [action, scope, mandatory, markdown, sources]
+          properties:
+            action: { const: import }
+            scope: { $ref: '#/components/schemas/RuleScope' }
+            mandatory: { type: boolean }
+            markdown: { $ref: '#/components/schemas/LocalMarkdown' }
+            sources: { $ref: '#/components/schemas/SourceList' }
+            previousVersionId: { $ref: '#/components/schemas/SdlcId' }
+        - type: object
+          additionalProperties: false
+          required: [action, versionId, reason]
+          properties:
+            action: { enum: [approve, reject, revoke] }
+            versionId: { $ref: '#/components/schemas/SdlcId' }
+            reason: { type: string, pattern: '\S', maxLength: 2048 }
+        - type: object
+          additionalProperties: false
+          required: [action, budget]
+          properties:
+            action: { const: budget }
+            budget: { $ref: '#/components/schemas/ContextBudget' }
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { const: inspect }
+    PreviewRuleChange:
+      description: 合成指定節點、角色、實例與適用目錄。項目層須核對 expected。預覽不取得執行權。
+      type: object
+      additionalProperties: false
+      required: [change]
+      properties:
+        nodeId: { $ref: '#/components/schemas/WorkflowNodeId' }
+        instanceId: { $ref: '#/components/schemas/SdlcId' }
+        change: { $ref: '#/components/schemas/RuleChange' }
+        expected: { $ref: '#/components/schemas/DispatchContext' }
+      dependentRequired:
+        instanceId: [nodeId]
+      if:
+        properties:
+          change:
+            required: [scope]
+            properties: { scope: { properties: { layer: { const: work_item } } } }
+      then: { required: [expected] }
+    RuleConflict:
+      description: 來源不可見時只回分類。
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { enum: [mandatory_conflict, repository_conflict, revoked, missing_source, required_overflow] }
+        sources: { $ref: '#/components/schemas/SourceList' }
+    RulePreview:
+      description: 衝突轉人工，禁止截斷或啟用。預覽綁定操作者、內容、權限與版本。
+      type: object
+      additionalProperties: false
+      required: [previewId, expiresAt, applicable, ruleVersionIds, repositoryRules, conflicts, affectedNodes, affectedWorkItemIds, receipt]
+      properties:
+        previewId: { $ref: '#/components/schemas/SdlcId' }
+        expiresAt: { type: string, format: date-time }
+        applicable: { type: boolean }
+        ruleVersionIds: { $ref: '#/components/schemas/SdlcIds' }
+        repositoryRules: { type: array, items: { $ref: '#/components/schemas/ContextSource' } }
+        effectiveMarkdown: { $ref: '#/components/schemas/LocalMarkdown' }
+        conflicts: { type: array, items: { $ref: '#/components/schemas/RuleConflict' } }
+        affectedNodes: { type: array, items: { $ref: '#/components/schemas/WorkflowNodeId' } }
+        affectedWorkItemIds: { $ref: '#/components/schemas/SdlcIds' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+      if: { properties: { applicable: { const: true } } }
+      then: { properties: { conflicts: { maxItems: 0 } } }
+    ApplyRuleChange:
+      description: 僅適用且未過期的變更可確認。重驗影響、草稿版本及來源資格，不能改寫已發布流程。
+      type: object
+      additionalProperties: false
+      required: [previewId, confirmed]
+      properties:
+        previewId: { $ref: '#/components/schemas/SdlcId' }
+        confirmed: { const: true }
+    MemoryDraft:
+      description: 疑義只標記待確認。修改、取代及撤銷均須核對當前有效目標。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action, markdown]
+          properties:
+            action: { const: add }
+            markdown: { $ref: '#/components/schemas/LocalMarkdown' }
+        - type: object
+          additionalProperties: false
+          required: [action, targetVersionId, markdown]
+          properties:
+            action: { enum: [amend, replace] }
+            targetVersionId: { $ref: '#/components/schemas/SdlcId' }
+            markdown: { $ref: '#/components/schemas/LocalMarkdown' }
+        - type: object
+          additionalProperties: false
+          required: [action, targetVersionId]
+          properties:
+            action: { enum: [revoke, question] }
+            targetVersionId: { $ref: '#/components/schemas/SdlcId' }
+    ProposeMemory:
+      description: Markdown 匯入走相同待審流程。核對同一工單與執行證據，組織提升另須組織管理權。
+      type: object
+      additionalProperties: false
+      required: [change, category, scope, expected, runId, evidence, reason, conflicts, openQuestions]
+      properties:
+        change: { $ref: '#/components/schemas/MemoryDraft' }
+        category: { enum: [decision, domain_rule, engineering] }
+        scope: { enum: [workspace, organization] }
+        expected: { $ref: '#/components/schemas/DispatchContext' }
+        runId: { $ref: '#/components/schemas/SdlcId' }
+        evidence: { $ref: '#/components/schemas/SourceList' }
+        reason: { type: string, pattern: '\S', maxLength: 2048 }
+        conflicts: { $ref: '#/components/schemas/SdlcIds' }
+        openQuestions: { type: array, items: { type: string, pattern: '\S', maxLength: 2048 } }
+        previousProposalVersionId: { $ref: '#/components/schemas/SdlcId' }
+    MemoryDecision:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action]
+          properties:
+            action: { enum: [approve, return, reject] }
+        - type: object
+          additionalProperties: false
+          required: [action, markdown]
+          properties:
+            action: { const: edit_approve }
+            markdown: { $ref: '#/components/schemas/LocalMarkdown' }
+        - type: object
+          additionalProperties: false
+          required: [action, targetVersionId, markdown]
+          properties:
+            action: { const: merge }
+            targetVersionId: { $ref: '#/components/schemas/SdlcId' }
+            markdown: { $ref: '#/components/schemas/LocalMarkdown' }
+    ReviewMemory:
+      description: 限真人管理員，重驗提案、目標及合併版本。不得藉編修擴大範圍或解除來源限制。
+      type: object
+      additionalProperties: false
+      required: [proposalVersionId, revision, decision, reason]
+      properties:
+        proposalVersionId: { $ref: '#/components/schemas/SdlcId' }
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+        decision: { $ref: '#/components/schemas/MemoryDecision' }
+        reason: { type: string, pattern: '\S', maxLength: 2048 }
+    MemoryReview:
+      type: object
+      additionalProperties: false
+      required: [reviewId, reviewerId, reviewedAt, review]
+      properties:
+        reviewId: { $ref: '#/components/schemas/SdlcId' }
+        reviewerId: { $ref: '#/components/schemas/SdlcId' }
+        reviewedAt: { type: string, format: date-time }
+        review: { $ref: '#/components/schemas/ReviewMemory' }
+        resultVersionId: { $ref: '#/components/schemas/SdlcId' }
+    MemoryProposal:
+      description: 僅審查檢視可見，不能作為正式檢索結果。
+      type: object
+      additionalProperties: false
+      required: [proposalVersionId, revision, proposal, state, impacts, createdAt, reviews]
+      properties:
+        proposalVersionId: { $ref: '#/components/schemas/SdlcId' }
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+        proposal: { $ref: '#/components/schemas/ProposeMemory' }
+        state: { enum: [pending, returned, approved, rejected, merged] }
+        impacts: { $ref: '#/components/schemas/SdlcIds' }
+        createdAt: { type: string, format: date-time }
+        reviews: { type: array, items: { $ref: '#/components/schemas/MemoryReview' } }
+      if: { properties: { state: { const: pending } } }
+      then: { properties: { reviews: { maxItems: 0 } } }
+      else: { properties: { reviews: { minItems: 1 } } }
+    MemoryVersion:
+      description: 每版保留核准、來源與取代關係。僅有效且已核准版本可跨單引用。
+      type: object
+      additionalProperties: false
+      required: [versionId, proposalVersionId, revision, category, scope, markdown, state, sources, lastVerifiedAt, reviewId]
+      properties:
+        versionId: { $ref: '#/components/schemas/SdlcId' }
+        proposalVersionId: { $ref: '#/components/schemas/SdlcId' }
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+        category: { enum: [decision, domain_rule, engineering] }
+        scope: { enum: [workspace, organization] }
+        markdown: { $ref: '#/components/schemas/LocalMarkdown' }
+        state: { enum: [active, reconfirm, superseded, revoked] }
+        sources: { $ref: '#/components/schemas/SourceList' }
+        lastVerifiedAt: { type: string, format: date-time }
+        replaces: { $ref: '#/components/schemas/SdlcIds' }
+        reviewId: { $ref: '#/components/schemas/SdlcId' }
+    MemoryCatalog:
+      description: 正式檢索只回 matches。提案與歷程限另有審查權的管理檢視，失權不回傳內容或來源。
+      type: object
+      additionalProperties: false
+      required: [view, revision, matches, proposals, history]
+      properties:
+        view: { enum: [search, review] }
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+        matches:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/MemoryVersion'
+              - properties: { state: { const: active } }
+        proposals: { type: array, items: { $ref: '#/components/schemas/MemoryProposal' } }
+        history: { type: array, items: { $ref: '#/components/schemas/MemoryVersion' } }
+      if: { properties: { view: { const: search } } }
+      then: { properties: { proposals: { maxItems: 0 }, history: { maxItems: 0 } } }
+    MarkdownTarget:
+      type: object
+      additionalProperties: false
+      required: [kind, versionId]
+      properties:
+        kind: { enum: [rule, memory, handoff] }
+        versionId: { $ref: '#/components/schemas/SdlcId' }
+    MarkdownSources:
+      description: 限當下可匯出的版本，強 ETag 綁定主體、版本及授權。
+      type: object
+      additionalProperties: false
+      required: [targets]
+      properties:
+        targets: { type: array, items: { $ref: '#/components/schemas/MarkdownTarget' } }
+    ExportMarkdown:
+      description: 逐次重驗含衍生引用的全部來源。僅本機下載，禁止 Git 寫入及正式外送。
+      type: object
+      additionalProperties: false
+      required: [target, format]
+      properties:
+        target: { $ref: '#/components/schemas/MarkdownTarget' }
+        format: { const: markdown }
+    MarkdownExport:
+      description: 不得快取。重播須重驗來源並從同版資料重新產生。
+      type: object
+      additionalProperties: false
+      required: [target, markdown, receipt]
+      properties:
+        target: { $ref: '#/components/schemas/MarkdownTarget' }
+        markdown: { $ref: '#/components/schemas/LocalMarkdown' }
+        receipt: { $ref: '#/components/schemas/SdlcReceipt' }
+    ContextEntry:
+      description: 僅已授權項目可展開。排除項不含原文、識別、摘要及可反查的版本。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [status, source, required, tokens, category]
+          properties:
+            category: { enum: [rules, roleSkills, task, memory, artifacts] }
+            status: { const: loaded }
+            source: { $ref: '#/components/schemas/ContextSource' }
+            required: { type: boolean }
+            tokens: { type: integer, minimum: 0 }
+            summary: { type: string, pattern: '\S', maxLength: 2048 }
+        - type: object
+          additionalProperties: false
+          required: [status, reason]
+          properties:
+            status: { const: excluded }
+            reason: { enum: [pending, revoked, unauthorized, cross_workspace, superseded, unconfirmed, other_agent_log, irrelevant, budget, unavailable] }
+    ContextSnapshot:
+      description: 保留實際輸入版本及計量。重讀依當下權限重新裁切，撤權時封鎖舊輸入，預算不足不得截斷必要內容。
+      type: object
+      additionalProperties: false
+      required: [versionId, revision, capturedAt, expected, attemptId, reservationId, budget, used, totalTokens, entries, state, blockers]
+      properties:
+        versionId: { $ref: '#/components/schemas/SdlcId' }
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+        capturedAt: { type: string, format: date-time }
+        expected: { $ref: '#/components/schemas/DispatchContext' }
+        attemptId: { $ref: '#/components/schemas/SdlcId' }
+        reservationId: { $ref: '#/components/schemas/SdlcId' }
+        budget: { $ref: '#/components/schemas/ContextBudget' }
+        used: { $ref: '#/components/schemas/TokenAllocation' }
+        totalTokens: { type: integer, minimum: 0 }
+        entries: { type: array, items: { $ref: '#/components/schemas/ContextEntry' } }
+        state: { enum: [ready, blocked] }
+        blockers: { type: array, items: { $ref: '#/components/schemas/ContextBlocker' } }
+      if: { properties: { state: { const: ready } } }
+      then:
+        properties:
+          blockers: { maxItems: 0 }
+          entries:
+            contains: { required: [required], properties: { status: { const: loaded }, required: { const: true } } }
+      else: { properties: { blockers: { minItems: 1 } } }
+    RunContextHistory:
+      description: 依修訂排序，原執行清單唯讀。補充只產生新的評估。
+      type: object
+      additionalProperties: false
+      required: [runId, versions]
+      properties:
+        runId: { $ref: '#/components/schemas/SdlcId' }
+        versions: { type: array, items: { $ref: '#/components/schemas/ContextSnapshot' } }
+    SupplementRunContext:
+      description: 逐一重驗補充來源及執行狀態。禁止修改歷史輸入，續做須另走派工。
+      type: object
+      additionalProperties: false
+      required: [expected, attemptId, baseVersionId, sources, reason]
+      properties:
+        expected: { $ref: '#/components/schemas/DispatchContext' }
+        attemptId: { $ref: '#/components/schemas/SdlcId' }
+        baseVersionId: { $ref: '#/components/schemas/SdlcId' }
+        sources: { $ref: '#/components/schemas/SourceList' }
+        reason: { type: string, pattern: '\S', maxLength: 2048 }
+    HandoffContent:
+      description: 同一份結構產生人讀 Markdown 與機器交接。決策只含業務理由。檔案、分支與提交依來源權限裁切。
+      type: object
+      additionalProperties: false
+      required: [goal, done, remaining, decisions, files, branches, commits, environment, artifacts, verification, blockers, openQuestions, nextSteps, sources]
+      properties:
+        goal: { type: string, pattern: '\S', maxLength: 2048 }
+        done: { type: array, items: { type: string, pattern: '\S', maxLength: 2048 } }
+        remaining: { type: array, items: { type: string, pattern: '\S', maxLength: 2048 } }
+        decisions: { type: array, items: { type: string, pattern: '\S', maxLength: 2048 } }
+        files: { type: array, items: { type: string, pattern: '\S', maxLength: 2048 } }
+        branches: { type: array, items: { type: string, pattern: '\S', maxLength: 2048 } }
+        commits: { type: array, items: { type: string, pattern: '\S', maxLength: 2048 } }
+        environment: { type: string, pattern: '\S', maxLength: 2048 }
+        artifacts: { type: array, items: { $ref: '#/components/schemas/ContextSource' } }
+        verification: { type: array, items: { type: string, pattern: '\S', maxLength: 2048 } }
+        blockers: { type: array, items: { type: string, pattern: '\S', maxLength: 2048 } }
+        openQuestions: { type: array, items: { type: string, pattern: '\S', maxLength: 2048 } }
+        nextSteps: { type: array, items: { type: string, pattern: '\S', maxLength: 2048 } }
+        sources: { $ref: '#/components/schemas/SourceList' }
+    RecordRunHandoff:
+      description: 保存限有效執行權。重建限獲授權查核者，先對帳再取最近可信進度與證據，禁止自填停止、回收或查證結果。
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [action, expected, attemptId, contextVersionId, trigger, content]
+          properties:
+            action: { const: save }
+            expected: { $ref: '#/components/schemas/DispatchContext' }
+            attemptId: { $ref: '#/components/schemas/SdlcId' }
+            contextVersionId: { $ref: '#/components/schemas/SdlcId' }
+            trigger: { enum: [finish, pause, reassign, session_switch] }
+            content: { $ref: '#/components/schemas/HandoffContent' }
+        - type: object
+          additionalProperties: false
+          required: [action, expected, attemptId, contextVersionId, runRevision]
+          properties:
+            action: { const: rebuild }
+            expected: { $ref: '#/components/schemas/DispatchContext' }
+            attemptId: { $ref: '#/components/schemas/SdlcId' }
+            contextVersionId: { $ref: '#/components/schemas/SdlcId' }
+            runRevision: { $ref: '#/components/schemas/SdlcRevision' }
+    HandoffVersion:
+      description: 中斷重建須引用同次執行最新可信證據，無證據時保持待查。
+      type: object
+      additionalProperties: false
+      required: [versionId, revision, createdAt, contextVersionId, runRevision, trigger, content]
+      properties:
+        versionId: { $ref: '#/components/schemas/SdlcId' }
+        revision: { $ref: '#/components/schemas/SdlcRevision' }
+        createdAt: { type: string, format: date-time }
+        contextVersionId: { $ref: '#/components/schemas/SdlcId' }
+        runRevision: { $ref: '#/components/schemas/SdlcRevision' }
+        trigger: { enum: [finish, pause, reassign, session_switch, interruption] }
+        checkpointId: { $ref: '#/components/schemas/SdlcId' }
+        latestEvidenceId: { $ref: '#/components/schemas/SdlcId' }
+        content: { $ref: '#/components/schemas/HandoffContent' }
+      if: { properties: { trigger: { const: interruption } } }
+      then: { required: [latestEvidenceId] }
+    RunHandoffView:
+      description: 失權不回傳交接內容。停止查核沿用 S6，交接本身不授予續做或重派權。
+      type: object
+      additionalProperties: false
+      required: [runId, attemptId, expected, status]
+      properties:
+        runId: { $ref: '#/components/schemas/SdlcId' }
+        attemptId: { $ref: '#/components/schemas/SdlcId' }
+        expected: { $ref: '#/components/schemas/DispatchContext' }
+        status: { enum: [empty, available, restricted] }
+        handoff: { $ref: '#/components/schemas/HandoffVersion' }
+        stop: { $ref: '#/components/schemas/StopCheck' }
+      if: { properties: { status: { const: available } } }
+      then: { required: [handoff] }
+      else: { properties: { handoff: false } }
+    ContextBlocker:
+      enum: [rule_conflict, revoked_rule, missing_skill, required_overflow, source_denied, stale_input, budget_exhausted, reconciliation]
     RunPolicy:
       description: 工作區預設與節點覆寫受上層限制，採用時凍結有效值。短租期須長於連失查證窗，警告早於停損。受理起算硬期限，僅有效心跳可續至伺服器現在加短租期與硬期限較早者。
       type: object
@@ -14638,6 +15640,11 @@ components:
         instanceId: { $ref: '#/components/schemas/SdlcId' }
         key: { $ref: '#/components/schemas/AgentCatalogKey' }
         skillVersionIds: { $ref: '#/components/schemas/SdlcIds' }
+        ruleVersionIds: { $ref: '#/components/schemas/SdlcIds' }
+        contextVersionId: { $ref: '#/components/schemas/SdlcId' }
+      dependentRequired:
+        contextVersionId: [ruleVersionIds]
+        ruleVersionIds: [contextVersionId]
     ClaimDecision:
       description: 僅明確未送可釋放預留。忙碌排隊，無合格者、業務判斷或超限轉人工。
       type: object
@@ -14709,6 +15716,7 @@ components:
       additionalProperties: false
       required: [synthetic, context, candidates]
       properties:
+        contextBlockers: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/ContextBlocker' } }
         synthetic: { const: true }
         context: { $ref: '#/components/schemas/DispatchContext' }
         candidates: { type: array, uniqueItems: true, items: { $ref: '#/components/schemas/StageEligibility' } }
@@ -14718,6 +15726,14 @@ components:
       then:
         required: [decision]
         properties: { decision: { properties: { state: { const: reserved } } } }
+      allOf:
+        - if:
+            required: [contextBlockers]
+            properties: { contextBlockers: { minItems: 1 } }
+          then:
+            properties:
+              decision: { properties: { state: { const: manual } } }
+              acceptance: false
     LocalLogin:
       type: object
       additionalProperties: false

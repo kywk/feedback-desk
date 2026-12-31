@@ -4,6 +4,8 @@
 
 ## 目前結果
 
+[LabMasa 實站驗收](devlog/sitw-n2n.md)涵蓋切換、工作區隔離、本人待辦及 Corgi 五角色收據。其餘項目沿用下列分批證據。
+
 WA01、WA02 通過獨立 QA，受測整合 SHA 為 `e78adc245b686f508e4eb73cb375dde287f464dc`。[W1 獨立 QA](devlog/w1.md)
 
 - **模擬** Chromium、WebKit 於 375、768、1280px 驗證清單分組、請求數、焦點、草稿、移轉及撤權回歸。

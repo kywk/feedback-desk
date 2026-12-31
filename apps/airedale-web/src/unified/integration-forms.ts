@@ -1,3 +1,4 @@
+import { engineeringForm, validPolicy } from './delivery-forms.ts'
 import { h, reactive, ref } from 'vue'
 import { button, field, select } from './controls.ts'
 import { uuid, type Schema } from './api.ts'
@@ -96,6 +97,7 @@ export function repositoryForm(grants: Grant[], repos: Schema['AnalysisRepositor
   const available = grants.filter(g => !g.revokedAt && g.actions.includes('read') && g.mode !== 'webhook')
   return {
     body() {
+      if (d.engineering && !validPolicy(d.engineering)) return
       if (![d.name, d.purpose, d.locator, d.baseBranch].every(v => v.trim()) || !d.rules.length ||
           d.rules.some(r => !r.pathPattern.trim() || r.sources.some(s => !uuid.test(s)))) return
       if (d.mode === 'remote') {
@@ -135,6 +137,7 @@ export function repositoryForm(grants: Grant[], repos: Schema['AnalysisRepositor
           yes => d.dependencies = yes ? [...d.dependencies, rid] : d.dependencies.filter(x => x !== rid)))]),
       ...d.rules.map((r, i) => rule(r, i, d.rules)),
       button(copy.addRule, () => d.rules.push(defaultRule())),
+      engineeringForm(d),
     ],
   }
 }

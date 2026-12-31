@@ -1,3 +1,6 @@
+import { Engineering } from './delivery.ts'
+import { readDelivery } from './delivery-data.ts'
+import { text as engineering } from '../locales/delivery.ts'
 import { note } from '../locale.ts'
 import { copy, milestones } from '../locales/sdlc-work.ts'
 import { defineComponent, h, onBeforeUnmount, reactive, ref, shallowRef, type PropType } from 'vue'
@@ -28,6 +31,7 @@ export const Delivery = defineComponent({
     const can = (action: 'create_work_item' | 'request_confirmation') => ctx.workspace.roles.includes('developer')
       && t.allowedActions.includes(action) && ['open', 'reopened'].includes(t.sourceState)
       && !['blocked', 'awaiting_human'].includes(t.control)
+    const expanded = ref(false)
     const busy = ref(false), creating = ref(false), confirmed = ref(false)
     const create = reactive({ title: '', mode: 'all', dependencies: [] as string[], owner: '', repos: '' })
     const form = reactive({ body: '', target: '', verification: '', summaries: {} as Record<string, string> })
@@ -95,6 +99,10 @@ export const Delivery = defineComponent({
       emit('reload', () => copy.added)
     }
     async function inspect() {
+      if ((await readDelivery(ctx, t, signal)).data.planId) {
+        expanded.value = true
+        return
+      }
       const snapshots: Snapshot[] = []
       for (const card of cards) snapshots.push(await readCard(ctx, card.current.workItemId, signal, card))
       await verify('request_confirmation')
@@ -117,6 +125,7 @@ export const Delivery = defineComponent({
         if (!previous || fresh.etag !== previous) throw new ApiError(412)
       }
       await verify('request_confirmation')
+      if ((await readDelivery(ctx, t, signal)).data.planId) throw new ApiError(412)
       const receipt = await post<Schema['ActionReceipt']>(ctx.request, '/tickets/' + t.ticketId + '/actions', etag, body, 202, signal)
       if (receipt.ticketId !== t.ticketId) throw new ApiError(403)
       if (receipt.state === 'reconciling' || receipt.state === 'stopping') {
@@ -170,18 +179,22 @@ export const Delivery = defineComponent({
     }
     return () => h('section', { class: 'ds-panel stack work-evidence' }, [
       h('h2', copy.progress),
-      facts([[copy.development, milestones[delivery.development]], [copy.specified, milestones[delivery.delivery]],
+      !expanded.value && facts([[copy.development, milestones[delivery.development]], [copy.specified, milestones[delivery.delivery]],
         [copy.verification, milestones[delivery.verification]], [copy.acceptance, milestones[delivery.acceptance]],
         [copy.source, t.sourceState === 'closed' ? copy.closed : copy.open]]),
-      ...cards.map(c => h('div', { class: 'row', key: c.current.workItemId }, [
+      !expanded.value && cards.map(c => h('div', { class: 'row', key: c.current.workItemId }, [
         button(c.displayKey + ' · ' + c.title, () => ctx.go('board', undefined, c.current.workItemId), false, busy.value),
         state(c), ...alerts(c), c.nextStep,
       ])),
       !cards.length && h('p', copy.noItems),
       busy.value && h('p', { role: 'status' }, copy.checking),
       error.value && h('p', { role: 'alert' }, error.value),
+      expanded.value ? h(Engineering, { ctx, ticket: t, etag, signal, onDenied: () => emit('denied'),
+        onClose: () => { expanded.value = false; cancel() }, onReload: (msg: () => string) => emit('reload', msg) }) :
       h('fieldset', { class: 'stack', disabled: busy.value }, [
         move.versions.value ? move.render() : receipts.value ? receiptFields(receipts.value) : creating.value ? createFields() : checked.value ? deliveryFields(checked.value) : h('div', { class: 'row' }, [
+          ctx.workspace.roles.some(role => role === 'developer' || role === 'reviewer') &&
+            button(engineering.title, () => { expanded.value = true; emit('editing', true) }),
           ctx.workspace.roles.includes('developer') && button(copy.receipts, () => run(recent)),
           canTransfer(ctx, t) && button(copy.migrate, () => run(move.open)),
           can('create_work_item') && button(copy.add, () => { creating.value = true; emit('editing', true) }),

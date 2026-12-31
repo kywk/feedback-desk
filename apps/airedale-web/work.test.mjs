@@ -113,6 +113,8 @@ test('D02 同階段雙卡交付僅帶有效版本，另填公開文字，確認�
       return { data: { ticketId, state: 'accepted' } }
     }
     if (path === '/tickets/' + ticketId) return { data: original, etag: '"ticket"' }
+    if (path.endsWith('/deliveries')) return { etag: '"empty"', data: { ticket, revision: 1, development: 'unplanned',
+      rows: [], requests: [], decisions: [], gaps: [], canInvite: false, delivery: 'pending', acceptance: 'pending', source: 'open' } }
     const i = path.endsWith(key) ? 0 : 1
     const item = original.workItems[i]
     const record = { ticket, current: item.current, version: versions[i], valid: true, result: { summary: '內部限定' } }

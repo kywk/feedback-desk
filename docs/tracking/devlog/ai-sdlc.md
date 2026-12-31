@@ -46,3 +46,10 @@
 
 - S2-01 自 `7bf0d49` 接續，`80daabee951fdf4f2d0742a1b5446fed73a81559` 完成 [人工看板契約](../../../contracts/unified/README.md)。新增 actOnWorkItem，公開和內部投影分開，Web 及 API 依產生碼更新。合成正反例與本機 `make generate test-contracts check-generated` 通過。181 項 HTTP 中 173 項 local、8 項 planned。
 - 同一契約分派 S2-02 的 `sdlc/s2-items`（主庫、工作項目和看板）、`sdlc/s2-ticket`（原單、交付及來源驗收）與 S2-03 `sdlc/s2-web`（Web）。主代理整合路由清單及產生碼。實庫與瀏覽器待驗，實站未執行。
+
+### S2-02、S2-03 與 S2-QA 本機通過
+
+- `f323607` 主庫新增人工成果、交付快照及指紋。只接受空庫新裝或同版復工。readBoard、actOnWorkItem 及產生碼同步於 `4baa718`。`3ea9093` 串接原單、人工成果及公開驗收，歷史資料不自動開卡。`d2bbcea` 串接 Web，公開投影不可帶內部卡片。共用渲染測試工具，沿用既有權限回歸。
+- 獨立驗收 `950742c8e5d6992bf923c9dad3af60eaf9ce729a`。本機 `make test-contracts check-generated check-boundaries test-airedale build-airedale-cli` 與 CLI 5 項通過。Web 型別、建置與 213 項單元通過。共用 CSS 未改。隔離主庫以 `sh internal/api/test.sh` 驗 TestSDLCManualPostgres、TestSDLCHelpPostgres、TestSourceSyncStorage。無 AI 同單多卡人工交付、局部退回、來源驗收、求助封鎖與外部重送通過。
+- TestConversationPostgres 歷程筆數不足，補重開後補件使舊結案失效及歷程順序斷言。`969fdac` 重驗該案、TestSDLCD01Postgres、TestSDLCD02Postgres、TestUnifiedPostgres 均通過。模擬瀏覽器 shell.test.cjs 18 組通過。work-board.test.cjs 原單測資缺 deliveries 與 checks，`d8f3afd` 補全後 Chromium、WebKit 三寬度 6 組通過。整合 `40ed2f8`，兩次退修只改測試。
+- 本次容器、工作樹、臨時分支與子終端均已回收。去敏摘要見 ~/workspace/tests/airedale/ 下 s2-qa-*、s2-web-fix 及 s2-02-items 的 KEEP.md。未驗實站或外送。

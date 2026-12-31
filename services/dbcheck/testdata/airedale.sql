@@ -61,6 +61,11 @@ BEGIN
             control_version,binding_version,holder_ref,lease_until)
             VALUES (org,ws,item,item,1,'s1',1,1,'worker',now()+interval '1 minute');
     END LOOP;
+    IF EXISTS (SELECT FROM tickets WHERE manual_delivery IS NOT NULL)
+       OR EXISTS (SELECT FROM work_items WHERE manual_detail IS DISTINCT FROM '{"results":[],"runs":[],"decisions":[]}'::jsonb)
+    THEN RAISE EXCEPTION 'invalid manual defaults'; END IF;
+    UPDATE tickets SET manual_delivery='{}' WHERE id=ticket;
+    UPDATE work_items SET manual_detail=jsonb_set(manual_detail,'{runs}','[]') WHERE id=first_item;
     SET CONSTRAINTS ALL IMMEDIATE;
     SET CONSTRAINTS ALL DEFERRED;
     BEGIN

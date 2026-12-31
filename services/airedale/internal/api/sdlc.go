@@ -8,16 +8,18 @@ import (
 )
 
 func registerSDLC(add routes) {
+	add("GET /api/v1/workspaces/{workspaceId}/board", "readBoard", readBoard)
+	add("POST /api/v1/workspaces/{workspaceId}/work-items/{id}/actions", "actOnWorkItem", actOnWorkItem)
 	add("GET /api/v1/workspaces/{workspaceId}/work-items/{id}", "readWorkItem", readWorkItem)
 	add("POST /api/v1/workspaces/{workspaceId}/tickets/{ticketId}/work-items", "createWorkItem", createWorkItem)
 	add("POST /api/v1/workspaces/{workspaceId}/work-items/{id}/transitions", "transitionWorkItem", transitionWorkItem)
 }
 
 type itemTicket struct {
-	id, key, priority string
-	version           object
-	flow              manualFlow
-	writable          bool
+	id, key, priority       string
+	version                 object
+	flow                    manualFlow
+	writable, overdue, help bool
 }
 
 func (q *request) itemTicket(item string) itemTicket {
@@ -48,6 +50,12 @@ func (q *request) scopedItemTicket(item string) itemTicket {
 	if item == "" {
 		q.readTicket(t.id)
 	}
+	return q.loadItemTicket(t.id)
+}
+
+// Caller holds live source authorization. This path must never read the parent projection.
+func (q *request) loadItemTicket(tid string) itemTicket {
+	t := itemTicket{id: tid}
 	lock := " FOR UPDATE OF t"
 	if q.r.Method == "GET" {
 		lock = " FOR SHARE OF t"
@@ -55,13 +63,14 @@ func (q *request) scopedItemTicket(item string) itemTicket {
 	check(q.row(`SELECT jsonb_build_object('ticketId',t.id,'workflowVersionId',v.id,
  'sourceRevision',t.source_revision,'inputRevision',t.input_revision,'controlVersion',t.control_version,'round',t.round),
  v.definition,t.display_key,coalesce(nullif(r.priority,''),'normal'),
- NOT t.write_blocked AND t.control='active' AND
- CASE WHEN s.kind='native' THEN r.completed_at IS NULL AND r.status IN ('open','in_progress','reopened','waiting') AND r.revision::text=t.source_revision
+ coalesce(t.due_at<now(),false),t.control='awaiting_human',
+ NOT t.write_blocked AND t.control='active' AND t.progress<>'waiting_confirmation' AND
+ CASE WHEN s.kind='native' THEN r.completed_at IS NULL AND r.confirmation_started_at IS NULL AND r.status IN ('open','in_progress','reopened','waiting') AND r.revision::text=t.source_revision
  ELSE NOT s.external_closed END
  FROM tickets t JOIN workflow_versions v ON v.id=t.workflow_version_id
- JOIN source_refs s ON s.id=t.source_ref_id LEFT JOIN reports r ON r.id=s.report_id
- WHERE t.id=$1 AND s.binding_id=$2 AND ((s.kind='native' AND r.id=t.id AND r.deleted_at IS NULL)
- OR (s.kind<>'native' AND NOT s.external_deleted))`+lock, t.id, q.binding).Scan(&t.version, &t.flow, &t.key, &t.priority, &t.writable))
+ JOIN source_refs s ON s.id=t.source_ref_id JOIN source_bindings b ON b.id=s.binding_id AND b.enabled LEFT JOIN reports r ON r.id=s.report_id
+ WHERE t.id=$1 AND s.binding_id=$2 AND (s.kind='native')=$3 AND ((s.kind='native' AND r.id=t.id AND r.deleted_at IS NULL)
+ OR (s.kind<>'native' AND NOT s.external_deleted))`+lock, t.id, q.binding, q.external == nil).Scan(&t.version, &t.flow, &t.key, &t.priority, &t.overdue, &t.help, &t.writable))
 	if q.external != nil {
 		t.writable = t.writable && !q.external.issue.Closed && q.external.issue.Revision == t.version["sourceRevision"]
 	}
@@ -94,12 +103,18 @@ func (q *request) dependenciesReady(tid, mode string, ids []string) bool {
 }
 
 func (q *request) itemView(t itemTicket, item string) object {
+	view := q.projectItem(t, item, true)
+	q.tag(q.actor, view)
+	return view
+}
+
+func (q *request) projectItem(t itemTicket, item string, full bool) object {
 	lock := " FOR UPDATE OF i"
 	if q.r.Method == "GET" {
 		lock = " FOR SHARE OF i"
 	}
 	var view object
-	var blocked bool
+	var blocked, submitted bool
 	var mode, assignee string
 	var deps []string
 	check(q.row(`SELECT jsonb_strip_nulls(jsonb_build_object('workspaceId',i.workspace_id,
@@ -107,10 +122,15 @@ func (q *request) itemView(t itemTicket, item string) object {
  'visit',jsonb_build_object('visitId',v.id,'nodeId',v.node_id,'sequence',v.sequence,'enteredAt',v.entered_at)),
  'displayKey',i.display_key,'title',i.title,'priority',i.priority,'processor',i.processor,'state',i.state,
  'waitingReason',i.waiting_reason,'updatedAt',i.updated_at)),
- i.write_blocked,i.dependency_mode,coalesce((SELECT o.user_id::text FROM workspace_members w JOIN organization_members o ON o.id=w.member_id WHERE w.id=i.assignee_id),''),
+ i.write_blocked, EXISTS(SELECT FROM jsonb_array_elements(i.manual_detail->'results') result
+ WHERE result->'valid'='true'::jsonb AND result->'ticket'=$4::jsonb
+ AND result#>>'{current,visit,visitId}'=v.id::text AND result#>>'{current,inputRevision}'=i.input_revision
+ AND NOT EXISTS(SELECT FROM jsonb_array_elements_text(result#>'{result,evidenceIds}') e(id)
+ WHERE NOT EXISTS(SELECT 1 `+itemEvidenceSQL+` AND a.report_id=i.ticket_id AND a.id=e.id::uuid))),
+ i.dependency_mode,coalesce((SELECT o.user_id::text FROM workspace_members w JOIN organization_members o ON o.id=w.member_id WHERE w.id=i.assignee_id),''),
  ARRAY(SELECT depends_on_id::text FROM item_dependencies WHERE work_item_id=i.id ORDER BY depends_on_id)
  FROM work_items i JOIN stage_visits v ON v.id=i.current_visit_id AND v.work_item_id=i.id AND v.workflow_version_id=i.workflow_version_id
- WHERE i.ticket_id=$1 AND i.id=$2 AND i.workflow_version_id=$3`+lock, t.id, item, t.version["workflowVersionId"]).Scan(&view, &blocked, &mode, &assignee, &deps))
+ WHERE i.ticket_id=$1 AND i.id=$2 AND i.workflow_version_id=$3`+lock, t.id, item, t.version["workflowVersionId"], t.version).Scan(&view, &blocked, &submitted, &mode, &assignee, &deps))
 	q.itemRepositories(collect[string](q, "SELECT repository_id FROM item_repositories WHERE work_item_id=$1 ORDER BY repository_id", item))
 	ready := q.dependenciesReady(t.id, mode, deps)
 	view["ticket"] = t.version
@@ -119,26 +139,20 @@ func (q *request) itemView(t itemTicket, item string) object {
 		view["assignee"] = assignee
 	}
 	if view["state"] == "waiting_dependency" && ready {
-		view["state"], view["waitingReason"] = "waiting_human", "等待人工處理"
-	}
-	steps := []object{}
-	actions := []string{}
-	if q.editor() && (assignee == "" || assignee == q.user) && t.writable && !blocked && ready && view["processor"] == "human" && (view["state"] == "waiting_human" || view["state"] == "human_running") {
-		var idle bool
-		check(q.row(`SELECT NOT EXISTS(SELECT FROM tasks k LEFT JOIN task_attempts a ON a.task_id=k.id
- WHERE k.work_item_id=$1 AND ((a.id IS NULL AND NOT k.write_blocked) OR a.phase NOT IN ('completed','not_sent','released')))`, item).Scan(&idle))
-		if idle {
-			visits := map[string]int{}
-			check(q.row(`SELECT jsonb_object_agg(node_id,n) FROM (SELECT node_id,max(sequence) n FROM stage_visits WHERE work_item_id=$1 GROUP BY node_id) counts`, item).Scan(&visits))
-			from := view["current"].(object)["visit"].(object)["nodeId"].(string)
-			steps = t.flow.steps(from, visits)
-			if len(steps) > 0 {
-				actions = append(actions, "transition")
-			}
+		if view["processor"] == "ai" {
+			view["state"], view["waitingReason"] = "waiting_agent", "等待代理處理"
+		} else {
+			view["state"], view["waitingReason"] = "waiting_human", "等待人工處理"
 		}
 	}
-	view["nextSteps"], view["allowedActions"] = steps, actions
-	q.tag(q.actor, view, blocked)
+	q.itemActions(t, item, view, blocked, ready, submitted, assignee)
+	if full && (q.editor() || q.humanReviewer()) {
+		detail := q.itemHistory(item)
+		q.projectHistory(t, view, detail)
+		detail["requirements"] = view["title"]
+		detail["acceptanceCriteria"] = "核對本輪成果與驗證紀錄，交由原單驗收"
+		view["detail"] = detail
+	}
 	return view
 }
 
@@ -154,7 +168,7 @@ func (q *request) itemReceipt(action, target string) {
 	require(q.kind == "session" && q.editor() && uuid7.MatchString(item), 404)
 	t := q.scopedItemTicket(item)
 	view := q.itemView(t, item)
-	if action == "transitionWorkItem" {
+	if action != "createWorkItem" {
 		require(target == item && (view["assignee"] == nil || view["assignee"] == q.user), 404)
 	} else {
 		require(target == t.id, 404)
@@ -206,7 +220,9 @@ func createWorkItem(q *request) {
 	for _, rid := range repos {
 		q.exec("INSERT INTO item_repositories(organization_id,workspace_id,work_item_id,repository_id) VALUES($1,$2,$3,$4)", q.org, q.ws, item, rid)
 	}
-	q.finishItem(t, item, "work_item.created")
+	// Invalidate any earlier delivery snapshot, including after a partial return.
+	q.exec("UPDATE tickets SET manual_delivery=NULL WHERE id=$1", t.id)
+	q.finishItem(t, item, "work_item.created", nil)
 }
 
 func transitionWorkItem(q *request) {
@@ -223,6 +239,12 @@ func transitionWorkItem(q *request) {
 	require(hash(q.input["ticket"], q.input["expected"]) == hash(t.version, view["current"]), 412)
 	step := q.input["transition"].(object)
 	require(slices.ContainsFunc(view["nextSteps"].([]object), func(s object) bool { return s["event"] == step["event"] && s["targetNodeId"] == step["targetNodeId"] }), 409)
+	if step["event"] == "return" {
+		detail := q.itemHistory(item)
+		recordDecision(detail, view["current"].(object), "return", q.input["reason"].(string))
+		invalidateResults(detail)
+		q.saveDetail(item, detail)
+	}
 	node := step["targetNodeId"].(string)
 	state, reason := "waiting_human", "等待人工處理"
 	if t.flow.node(node).Kind == "end" {
@@ -231,7 +253,7 @@ func transitionWorkItem(q *request) {
 	visit := id()
 	q.exec(`UPDATE work_items SET current_visit_id=$2,control_version=control_version+1,state=$3,waiting_reason=nullif($4,'') WHERE id=$1`, item, visit, state, reason)
 	q.enterItem(t, item, visit, node)
-	q.finishItem(t, item, "work_item.transitioned")
+	q.finishItem(t, item, "work_item.transitioned", nil)
 }
 
 // A receipt is immutable. Its embedded projection may no longer be visible.
@@ -248,14 +270,19 @@ func (q *request) replayItem(t itemTicket, target string) bool {
 	return true
 }
 
-func (q *request) finishItem(t itemTicket, item, kind string) {
+func (q *request) finishItem(t itemTicket, item, kind string, extra object) {
 	view := q.itemView(t, item)
 	event := id()
 	receipt := object{"operationId": q.receipt, "receiptId": q.receipt, "eventId": event, "state": "recorded"}
 	q.output = object{"item": view, "receipt": receipt}
 	payload := object{"schemaVersion": "1.0", "eventId": event, "organizationId": q.org, "workspaceId": q.ws,
 		"occurredAt": time.Now().UTC(), "operationId": q.receipt, "receiptId": q.receipt, "kind": kind, "ticket": t.version, "current": view["current"]}
-	q.exec("UPDATE operation_receipts SET state='recorded',result=$1 WHERE id=$2", q.output, q.receipt)
+	for k, v := range extra {
+		payload[k] = v
+	}
+	// Rebuild the live projection on replay. Do not duplicate private evidence in receipts.
+	saved := object{"item": object{"current": view["current"]}, "receipt": receipt}
+	q.exec("UPDATE operation_receipts SET state='recorded',result=$1 WHERE id=$2", saved, q.receipt)
 	q.exec(`INSERT INTO outbox_events(id,organization_id,workspace_id,receipt_id,event_key,topic,payload,available_at,attempts,lease_token)
  VALUES($1,$2,$3,$4,$5,$6,$7,now(),0,0)`, event, q.org, q.ws, q.receipt, event, kind, payload)
 	q.etag = ""

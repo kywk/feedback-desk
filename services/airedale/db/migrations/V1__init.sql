@@ -1512,6 +1512,7 @@ CREATE TABLE tickets (
     control text NOT NULL DEFAULT 'active' CHECK (control IN ('active','paused','awaiting_human','manual_takeover')),
     control_version bigint NOT NULL DEFAULT 1 CHECK (control_version > 0),
     write_blocked boolean NOT NULL DEFAULT false,
+    manual_delivery jsonb,
     progress text NOT NULL DEFAULT 'pending',
     summary text,
     classification text,
@@ -1731,6 +1732,7 @@ CREATE TABLE work_items (
     state text NOT NULL CHECK (state IN ('waiting_agent','agent_running','waiting_human','human_running',
         'waiting_approval','waiting_dependency','paused','failed','completed','stopping','reconciliation_required','needs_help')),
     waiting_reason text CHECK (waiting_reason ~ '\S'),
+    manual_detail jsonb NOT NULL DEFAULT '{"results":[],"runs":[],"decisions":[]}',
     dependency_mode text NOT NULL DEFAULT 'all' CHECK (dependency_mode IN ('all','any')),
     created_at timestamptz NOT NULL DEFAULT now(),
     updated_at timestamptz NOT NULL DEFAULT now(),
@@ -2915,9 +2917,9 @@ GRANT UPDATE (enabled,config,deleted_at) ON source_bindings TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (active_version_id, draft_revision, definition) ON workflows TO airedale_app;
 GRANT SELECT, INSERT ON workflow_versions, stage_visits, item_dependencies, item_repositories TO airedale_app;
 GRANT SELECT, INSERT, UPDATE (workflow_version_id, current_visit_id, input_revision, control_version,
-    write_blocked, title, priority, processor, assignee_id, state, waiting_reason) ON work_items TO airedale_app;
+    write_blocked, title, priority, processor, assignee_id, state, waiting_reason, manual_detail) ON work_items TO airedale_app;
 GRANT UPDATE (workflow_version_id, source_revision, input_revision, round, control, control_version, write_blocked,
-              progress, summary, classification, severity, due_at) ON tickets TO airedale_app;
+              progress, summary, classification, severity, due_at, manual_delivery) ON tickets TO airedale_app;
 GRANT UPDATE (lease_until, execution_ref, started_at, phase, receipt_id, reconciliation_id,
               stop_receipt_id, release_receipt_id) ON task_attempts TO airedale_app;
 GRANT UPDATE (state, external_ref, result, checked_at) ON operation_receipts TO airedale_app;

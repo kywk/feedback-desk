@@ -89,6 +89,11 @@ SELECT current_database()=$2::text AND current_user=session_user
          'task_attempts','operation_receipts','outbox_events','vault_secrets','vault_versions',
          'vault_master','connections','connection_grants','repositories',
          'workflows','workflow_versions','work_items','stage_visits','item_dependencies','item_repositories'))
+     AND (SELECT count(*)=2 FROM business b JOIN pg_attribute a ON a.attrelid=b.oid
+          WHERE (b.relname,a.attname) IN (('work_items','manual_detail'),('tickets','manual_delivery'))
+            AND NOT a.attisdropped AND a.atttypid='jsonb'::regtype
+            AND a.attnotnull=(b.relname='work_items')
+            AND has_column_privilege(b.oid,a.attnum,'UPDATE'))
      AND NOT EXISTS (SELECT FROM business WHERE relname IN
          ('workflows','workflow_versions','work_items','stage_visits','item_dependencies','item_repositories')
          AND (NOT has_table_privilege(oid,'SELECT') OR NOT has_table_privilege(oid,'INSERT')

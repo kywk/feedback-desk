@@ -321,6 +321,11 @@ func (q *request) parse(w http.ResponseWriter) {
 			require(q.op == "listTicketJobs", 400)
 		case "operationId":
 			require(q.op == "listTicketReceipts" && uuid7.MatchString(v[0]), 400)
+		case "filter":
+			require(q.op == "readBoard", 400)
+			choices(v, "all mine exception")
+		case "search":
+			require(q.op == "readBoard" && utf8.RuneCountInString(v[0]) <= 200 && utf8.ValidString(v[0]) && !strings.ContainsRune(v[0], 0), 400)
 		case "keyword":
 			require(q.op == "listTickets" || q.op == "searchKnowledge", 400)
 		case "reportedByMe", "overdue", "criticalOrOverdue", "awaitingHuman", "sourceKind", "connectionId", "projectRef", "sourceState", "control", "progress", "issueType", "label", "priority", "component", "status", "assigneeId", "unread", "replyNeeded":
@@ -374,6 +379,7 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		integer := depth == 0 && slices.Contains([]string{"days", "intervalSeconds", "size", "instructionRevision", "concurrency", "leaseToken", "exitCode",
 			"version", "policyVersion", "maxTokens", "maxCost", "maxRounds", "questionsPerRound", "autoScore", "maxRisk", "maxAttempts", "minutes", "maxParallel", "tokenBudget", "costLimit", "tokenLimit", "priority"}, k) ||
 			depth == 2 && k == "sequence" ||
+			(depth == 2 || depth == 3) && k == "revision" ||
 			depth == 1 && (k == "controlVersion" || k == "round" || k == "riskFloor" || k == "priority" || k == "tokenLimit" || k == "costLimit")
 		rpcInteger := rpc && (depth == 0 && k == "id" ||
 			depth == 2 && (k == "leaseToken" || k == "limit") ||
@@ -415,7 +421,7 @@ func readObject(d *json.Decoder, depth int, rpc bool) object {
 		case '{':
 			m[k] = readObject(json.NewDecoder(bytes.NewReader(raw)), depth+1, rpc)
 		case '[':
-			if depth == 0 && (k == "rules" || k == "routes" || k == "candidates" || k == "bases") || depth == 1 && k == "routes" {
+			if depth == 0 && (k == "rules" || k == "routes" || k == "candidates" || k == "bases") || depth == 1 && (k == "routes" || k == "results" || k == "publicResults") {
 				arr := json.NewDecoder(bytes.NewReader(raw))
 				_, err := arr.Token()
 				check(err)
@@ -458,13 +464,13 @@ func fields(m object, required, optional string) {
 		case "bases", "rules":
 			a, ok := v.([]object)
 			require(ok && len(a) > 0, 400)
-		case "coverage", "actions", "stack", "dependencies", "sources", "modules", "keywords", "roles", "scopes", "labels", "attachmentIds", "ticketIds", "sourceRefs":
+		case "coverage", "actions", "stack", "dependencies", "sources", "modules", "keywords", "roles", "scopes", "labels", "publicResultIds", "attachmentIds", "ticketIds", "sourceRefs":
 			_, ok := v.([]string)
 			require(ok, 400)
 		case "days", "intervalSeconds", "size", "limit", "riskFloor":
 			_, ok := v.(int64)
 			require(ok, 400)
-		case "defaults", "manual", "environment", "params", "arguments", "report", "acceptance", "clientInfo", "capabilities":
+		case "defaults", "manual", "environment", "params", "arguments", "report", "acceptance", "delivery", "clientInfo", "capabilities":
 			_, ok := v.(object)
 			require(ok, 400)
 		case "confirmationPolicy":

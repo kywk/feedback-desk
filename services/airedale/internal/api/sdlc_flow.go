@@ -18,9 +18,10 @@ type manualFlow struct {
 	}
 }
 type manualStage struct {
-	NodeID, Kind string
-	Processor    struct {
+	NodeID, Kind, Name string
+	Processor          struct {
 		Type, Role       string
+		Roles            []string
 		ApprovalRequired *bool
 	}
 	Completion              any
@@ -39,8 +40,8 @@ func (n manualStage) human() bool {
 	return n.Kind == "stage" && n.Processor.Type == "human" && n.Processor.Role == "developer" && n.Processor.ApprovalRequired != nil
 }
 
-// S1 has no evidence, approval, skip grant or condition evaluator. Only
-// expose unambiguous manual edges whose prerequisites we can prove.
+// Approval, skip grants and arbitrary conditions require a workflow evaluator.
+// Only expose unambiguous manual edges whose prerequisites we can prove.
 func (f manualFlow) steps(from string, visits map[string]int) []object {
 	steps := []object{}
 	n := f.node(from)
@@ -108,7 +109,7 @@ func sdlcPositive(m object, key string) {
 	v, ok := m[key].(int64)
 	require(ok && v > 0, 400)
 }
-func validateItemInput(m object, create bool) {
+func validateTicketVersion(m object) {
 	t, _ := m["ticket"].(object)
 	require(len(t) == 6, 400)
 	sdlcID(t, "ticketId")
@@ -117,6 +118,9 @@ func validateItemInput(m object, create bool) {
 	require(sdlcRevision.MatchString(sdlcString(t, "inputRevision")), 400)
 	sdlcPositive(t, "controlVersion")
 	sdlcPositive(t, "round")
+}
+func validateItemInput(m object, create bool) {
+	validateTicketVersion(m)
 	if create {
 		size := 3
 		if m["assigneeId"] != nil {
@@ -135,6 +139,11 @@ func validateItemInput(m object, create bool) {
 		return
 	}
 	require(len(m) == 4 && utf8.RuneCountInString(sdlcString(m, "reason")) <= 2000, 400)
+	validateExpected(m)
+	step, _ := m["transition"].(object)
+	require(len(step) == 2 && sdlcNode.MatchString(sdlcString(step, "targetNodeId")) && slices.Contains([]string{"complete", "return", "skip", "resume", "help"}, sdlcString(step, "event")), 400)
+}
+func validateExpected(m object) {
 	x, _ := m["expected"].(object)
 	require(len(x) == 4, 400)
 	sdlcID(x, "workItemId")
@@ -146,6 +155,4 @@ func validateItemInput(m object, create bool) {
 	sdlcPositive(v, "sequence")
 	_, err := time.Parse(time.RFC3339Nano, sdlcString(v, "enteredAt"))
 	require(err == nil && sdlcNode.MatchString(sdlcString(v, "nodeId")), 400)
-	step, _ := m["transition"].(object)
-	require(len(step) == 2 && sdlcNode.MatchString(sdlcString(step, "targetNodeId")) && slices.Contains([]string{"complete", "return", "skip", "resume", "help"}, sdlcString(step, "event")), 400)
 }

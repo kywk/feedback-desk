@@ -150,12 +150,12 @@ const operationStatus = `CASE WHEN ` + stoppingOperation + ` THEN
 func readAuthorizedOperation(q *request) {
 	var action, target string
 	check(q.row(`SELECT action,target_ref,jsonb_build_object('operationId',operation_id,'receiptId',id,
- 'resourceId',CASE WHEN action IN ('createWorkItem','transitionWorkItem') THEN result#>>'{item,current,workItemId}'
+ 'resourceId',CASE WHEN action IN ('createWorkItem','transitionWorkItem','actOnWorkItem') THEN result#>>'{item,current,workItemId}'
  ELSE result->>'resourceId' END,'actorRef',actor_ref,'action',action,'updatedAt',updated_at) || `+operationStatus+`
  FROM operation_receipts o WHERE operation_id=$1 AND actor_ref=$2
- AND (result?'resourceId' OR action IN ('createWorkItem','transitionWorkItem'))`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
+ AND (result?'resourceId' OR action IN ('createWorkItem','transitionWorkItem','actOnWorkItem'))`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &q.output))
 	switch action {
-	case "createWorkItem", "transitionWorkItem":
+	case "createWorkItem", "transitionWorkItem", "actOnWorkItem":
 		q.itemReceipt(action, target)
 		return
 	case "setRetention", "setOrganizationRetention", "holdResource", "executeCleanup":

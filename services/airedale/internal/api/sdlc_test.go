@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -52,7 +53,7 @@ func TestSDLCManualFlow(t *testing.T) {
 type sdlcFixture struct {
 	t                                                                 *testing.T
 	h                                                                 http.Handler
-	owner                                                             *pgxpool.Pool
+	owner, app                                                        *pgxpool.Pool
 	dev, viewer, reporter, other, user, ws, ws2, tid, tid2, path, tag string
 	ticket                                                            object
 }
@@ -112,7 +113,7 @@ func newSDLCFixture(t *testing.T) *sdlcFixture {
 		return p
 	}
 	p := open("airedale_app")
-	f := &sdlcFixture{t: t, h: handler(p), owner: open("postgres")}
+	f := &sdlcFixture{t: t, h: handler(p), app: p, owner: open("postgres")}
 	dev := Account{Login: "dev", DisplayName: "Developer", Password: token()}
 	viewer := Account{Login: "viewer", DisplayName: "Viewer", Password: token()}
 	reporter := Account{Login: "reporter", DisplayName: "Reporter", Password: token()}
@@ -240,6 +241,7 @@ func TestSDLCD01Postgres(t *testing.T) {
 	}
 	created := f.call(201, f.dev, path, "create", tag, body)
 	card := f.card(created)
+	f.checkTicketCards(2)
 	if hash(created) != hash(f.call(201, f.dev, path, "create", tag, body)) {
 		t.Fatal("create replay")
 	}
@@ -254,9 +256,11 @@ func TestSDLCD01Postgres(t *testing.T) {
 		t.Fatal("viewer projection")
 	}
 	view := f.call(200, f.dev, card, "", "", nil)
-	if view["assignee"] != f.user || len(view["allowedActions"].([]any)) != 1 {
+	if view["assignee"] != f.user || !slices.Contains(view["allowedActions"].([]any), any("submit")) || len(view["nextSteps"].([]any)) != 0 {
 		t.Fatal("developer projection")
 	}
+	f.call(409, f.dev, card+"/transitions", "", f.tag, completeItem(view))
+	view = f.submit(card)
 	assignedTag := f.tag
 	// A second developer can see the card but cannot act for its assignee.
 	f.sql("UPDATE member_roles SET role='developer' WHERE workspace_id=$1 AND role='viewer'", f.ws)
@@ -280,6 +284,8 @@ func TestSDLCD01Postgres(t *testing.T) {
 		t.Fatal("replay returned stale projection")
 	}
 	f.sql("UPDATE repositories SET config=jsonb_set(config,'{rules,0,effect}',to_jsonb('deny'::text)) WHERE id=$1", repo)
+	f.board(f.dev, "?search=internal", 0)
+	f.checkTicketCards(1)
 	f.call(404, f.dev, createOp, "", "", nil)
 	f.call(404, f.dev, transitionOp, "", "", nil)
 	f.call(404, f.dev, card, "", "", nil)
@@ -301,7 +307,10 @@ func TestSDLCD02Postgres(t *testing.T) {
 	f := newSDLCFixture(t)
 	path, tag := f.path+"/tickets/"+f.tid+"/work-items", f.tag
 	a := f.card(f.call(201, f.dev, path, "a", tag, f.create("A")))
-	b := f.card(f.call(201, f.dev, path, "b", tag, f.create("B")))
+	f.call(412, f.dev, path, "b", tag, f.create("B"))
+	b := f.add("B")
+	f.submit(a)
+	f.submit(b)
 	av := f.call(200, f.dev, a, "", "", nil)
 	at := f.tag
 	bv := f.call(200, f.dev, b, "", "", nil)
@@ -336,27 +345,39 @@ func TestSDLCD02Postgres(t *testing.T) {
 	}
 	f.call(200, f.dev, b+"/transitions", "finish", bt, completeItem(bv))
 	var ok bool
-	if err := f.owner.QueryRow(t.Context(), `SELECT count(*)=4 AND (SELECT count(*) FROM stage_visits WHERE work_item_id::text IN ($1,$2))=4 AND
+	if err := f.owner.QueryRow(t.Context(), `SELECT count(*)=6 AND (SELECT count(*) FROM stage_visits WHERE work_item_id::text IN ($1,$2))=4 AND
  bool_and(e.id::text=e.payload->>'eventId' AND e.topic=e.payload->>'kind' AND NOT e.payload?'title' AND e.payload->'current'=r.result#>'{item,current}')
  FROM outbox_events e JOIN operation_receipts r ON r.id=e.receipt_id JOIN audit_logs a ON a.id=r.id WHERE e.topic LIKE 'work_item.%' AND e.payload#>>'{current,workItemId}' IN ($1,$2)`, av["current"].(object)["workItemId"], bv["current"].(object)["workItemId"]).Scan(&ok); err != nil || !ok {
 		t.Fatal("receipt/audit/event mismatch", err)
 	}
-	c := f.card(f.call(201, f.dev, path, "c", tag, f.create("C")))
+	f.manualActions()
+	f.itemStop()
+	c := f.add("C")
+	f.submit(c)
 	cv := f.call(200, f.dev, c, "", "", nil)
 	ct := f.tag
 	dep := f.create("dependent")
 	dep["dependencies"] = object{"mode": "any", "itemIds": []string{cv["current"].(object)["workItemId"].(string)}}
-	d := f.card(f.call(201, f.dev, path, "d", tag, dep))
+	f.parent(f.dev, f.path+"/tickets/"+f.tid)
+	d := f.card(f.call(201, f.dev, path, "d", f.tag, dep))
 	dv := f.call(200, f.dev, d, "", "", nil)
 	if dv["state"] != "waiting_dependency" {
 		t.Fatal("dependency bypass")
 	}
 	f.call(409, f.dev, d+"/transitions", "", f.tag, completeItem(dv))
-	f.call(200, f.dev, c+"/transitions", "", ct, completeItem(cv))
+	beforeDep := dv["current"]
+	f.call(200, f.dev, c+"/actions", "", ct, object{"ticket": cv["ticket"], "expected": cv["current"], "action": "takeover", "reason": "接手"})
 	dv = f.call(200, f.dev, d, "", "", nil)
-	if dv["state"] != "waiting_human" || len(dv["nextSteps"].([]any)) != 1 {
+	if hash(beforeDep) == hash(dv["current"]) || len(dv["allowedActions"].([]any)) != 0 {
+		t.Fatal("dependency not fenced")
+	}
+	cv = f.submit(c)
+	f.call(200, f.dev, c+"/transitions", "", f.tag, completeItem(cv))
+	dv = f.call(200, f.dev, d, "", "", nil)
+	if dv["state"] != "waiting_human" || !slices.Contains(dv["allowedActions"].([]any), any("submit")) {
 		t.Fatal("dependency still blocked")
 	}
+	dv = f.submit(d)
 	dt := f.tag
 	f.sql("UPDATE tickets SET control_version=control_version+1,control='awaiting_human',write_blocked=true WHERE id=$1", f.tid)
 	f.call(412, f.dev, d+"/transitions", "", dt, completeItem(dv))

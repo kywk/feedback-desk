@@ -1,11 +1,13 @@
+import { useRunDialog } from './run-dialog.ts'
+import { pending, type Run } from './run-data.ts'
 import { h, nextTick, reactive, ref, shallowRef } from 'vue'
 import { ApiError, uuid, type Schema } from './api.ts'
 import { button, field, select, time } from './controls.ts'
 import { available, checking, draft, inspect, kinds, labels, modes, submit, targets,
-  type Action, type Review, type Summary, type Target } from './decision-data.ts'
+  type Action, type DecisionOrigin, type Review, type Summary, type Target } from './decision-data.ts'
 import { targetField } from './decision-fields.ts'
 import { facts } from './layout.ts'
-import { failure, incomplete } from './work-data.ts'
+import { failure, incomplete, sameTicket, sameVersion } from './work-data.ts'
 import type { PageContext } from './views.ts'
 
 const steps = { check_stop: '查核停止與回收', wait: '等待處理', supply_evidence: '等待補件', correct: '建立修正工作',
@@ -39,21 +41,31 @@ function mergedStops({ detail, card }: Review) {
 }
 
 export function decisionPanel(ctx: PageContext, signal: AbortSignal, failed: (e: unknown) => void,
-  done: (message: string) => void) {
+  done: (message: string) => void, embedded = false) {
   const current = shallowRef<Review>(), selected = ref(''), saving = ref(false), error = ref('')
-  const policyOpen = ref(false), expanded = ref(false), heading = ref<HTMLElement>(), dialog = ref<HTMLDialogElement>(), runId = ref('')
+  const policyOpen = ref(false), expanded = ref(false), heading = ref<HTMLElement>(), runId = ref('')
   const drafts = new Map<string, { version: string; form: ReturnType<typeof draft> }>()
   let controller: AbortController | undefined
   let origin = '', scroll = 0
-  function clear() {
+  const monitor = useRunDialog(ctx, signal, e => { clear(); failed(e) }, () => {
+    const d = current.value?.detail
+    runId.value = ''
+    if (d) open(d.binding.ticket.ticketId, d.summary, false, 'back')
+  })
+  function leave() {
+    monitor.clear()
     controller?.abort()
     current.value = undefined
-    selected.value = runId.value = error.value = ''
+    selected.value = runId.value = ''
+  }
+  function clear() {
+    leave()
+    origin = error.value = ''
     expanded.value = false
     drafts.clear()
   }
   signal.addEventListener('abort', clear, { once: true })
-  async function open(ticketId: string, summary: Summary, focus = true, navigation?: 'enter' | 'back') {
+  async function open(ticketId: string, summary: DecisionOrigin, focus = true, navigation?: 'enter' | 'back', source?: Run) {
     if (saving.value || signal.aborted) return
     controller?.abort()
     controller = new AbortController()
@@ -67,6 +79,13 @@ export function decisionPanel(ctx: PageContext, signal: AbortSignal, failed: (e:
     try {
       const review = await inspect(ctx, ticketId, summary, active)
       active.throwIfAborted()
+      if (source) {
+        review.runPending = pending(source) || !!source.stop && incomplete(source.stop)
+        const b = review.detail.binding
+        if (!sameTicket(b.ticket, source.context.ticket) || !sameVersion(b.current, source.context.current) ||
+          summary.ref.round !== b.decision.round || summary.ref.revision !== b.decision.revision ||
+          review.detail.summary.runId && review.detail.summary.runId !== source.reservation.runId) throw new ApiError(412)
+      }
       const version = JSON.stringify([ctx.principal.userId, ctx.workspace.workspaceId, review.detail.binding, review.etag, review.card?.etag, checking(review)])
       if (drafts.get(key)?.version !== version || !['pending', 'checking'].includes(review.detail.summary.state)) {
         drafts.set(key, { version, form: reactive(draft()) })
@@ -78,8 +97,9 @@ export function decisionPanel(ctx: PageContext, signal: AbortSignal, failed: (e:
       if (navigation === 'enter' && (review.detail.summary.runId === origin ||
         mergedStops(review).some(x => x.runId === origin))) {
         runId.value = origin
-        await nextTick()
-        if (!active.aborted) dialog.value?.showModal()
+        const { ticket, current } = review.detail.binding
+        monitor.open({ runId: origin, context: { ticket, current },
+          attemptId: mergedStops(review).find(s => s.runId === origin)?.attemptId })
       } else if (navigation) {
         const target = heading.value?.parentElement?.querySelector<HTMLElement>('[data-run="' + origin + '"]') ?? heading.value
         target?.focus({ preventScroll: true })
@@ -107,25 +127,12 @@ export function decisionPanel(ctx: PageContext, signal: AbortSignal, failed: (e:
     } finally { saving.value = false }
   }
   function run(review: Review) {
-    const { detail: d, card } = review
+    const { card } = review
     const record = card?.item.detail?.runs.find(r => r.runId === runId.value)
-    const back = () => {
-      runId.value = ''
-      open(d.binding.ticket.ticketId, d.summary, false, 'back')
-    }
-    return h('dialog', { class: 'decision-run', ref: dialog, 'aria-label': '對應執行',
-      onKeydown: (e: KeyboardEvent) => { if (e.key === 'Escape') e.stopPropagation() },
-      onCancel: (e: Event) => { e.preventDefault(); back() } }, [
-      h('div', { class: 'stack' }, [
-        h('h2', '對應執行'), h('strong', runId.value),
-        record ? facts([['造訪', record.visitId], ['處理者', record.actor || record.processor],
-          ['開始', time(record.startedAt)], ['結束', record.endedAt ? time(record.endedAt) : '尚無結束時間'],
-          ['執行證據', record.evidenceIds?.join('、') || '尚無可見證據'], ['Context', record.contextSummary || '未提供']])
-          : h('p', '沒有可見的執行明細。'),
-        ...stopEvidence(mergedStops(review).filter(s => s.runId === runId.value)),
-        button('返回決策', back),
-      ]),
-    ])
+    return monitor.render('返回決策', record && facts([
+      ['處理者', record.actor || record.processor], ['開始', time(record.startedAt)],
+      ['結束', record.endedAt ? time(record.endedAt) : '尚無結束時間'], ['執行證據', record.evidenceIds?.join('、') || '尚無可見證據'],
+      ['Context', record.contextSummary || '未提供']]))
   }
   function render() {
     if (!selected.value) return
@@ -163,7 +170,7 @@ export function decisionPanel(ctx: PageContext, signal: AbortSignal, failed: (e:
           ['獨立審查', a.independentReviewPending ? '等待獨立審查' : policy.approval.independentReview ? '已確認' : '未要求']]),
       ],
       ...stopEvidence(stops),
-      ...runs.map(key => h('button', { type: 'button', 'data-run': key, disabled: saving.value,
+      !embedded && runs.map(key => h('button', { type: 'button', 'data-run': key, disabled: saving.value,
         onClick: () => {
           origin = key
           scroll = window.scrollY
@@ -200,5 +207,5 @@ export function decisionPanel(ctx: PageContext, signal: AbortSignal, failed: (e:
       ],
     ])
   }
-  return { open, clear, render, selected, saving, canOpenTicket: () => !!current.value && !checking(current.value) }
+  return { open, leave, clear, render, selected, saving, canOpenTicket: () => !!current.value && !checking(current.value) }
 }

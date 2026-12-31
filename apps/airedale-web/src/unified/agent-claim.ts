@@ -1,4 +1,5 @@
-import { h, ref, shallowRef } from 'vue'
+import { useRunDialog } from './run-dialog.ts'
+import { h, nextTick, ref, shallowRef } from 'vue'
 import { ApiError, id, type Schema } from './api.ts'
 import { button } from './controls.ts'
 import { binding, blockers, checkResources, eligibility, instanceName, list, recorded, type Resources } from './agent-data.ts'
@@ -37,7 +38,14 @@ export function useClaim(ctx: PageContext, snapshot: Snapshot, signal: AbortSign
   const busy = ref(false), active = ref(false), selected = ref(''), receipt = ref('')
   const state = shallowRef<{ view: View; match: string; resources?: Resources }>()
   const path = () => '/work-items/' + id(item.current.workItemId) + '/claim'
+  const trigger = ref<HTMLButtonElement>()
+  const monitor = useRunDialog(ctx, signal, e => { clear(); failed(e) }, async () => {
+    await run(read)
+    await nextTick()
+    trigger.value?.focus()
+  })
   function clear() {
+    monitor.clear()
     state.value = undefined
     selected.value = receipt.value = ''
     active.value = false
@@ -87,9 +95,13 @@ export function useClaim(ctx: PageContext, snapshot: Snapshot, signal: AbortSign
     if (!visible() || signal.aborted) return
     if (!active.value) return button('查核合成領件', () => run(read))
     const { view, resources } = state.value ?? {}
+    const reservation = view?.decision?.reservation
     return h('fieldset', { class: 'agent-claim stack', disabled: busy.value }, [
       h('legend', '合成領件'), busy.value && h('p', { role: 'status' }, '查核中…'),
       view?.decision && h('div', { role: 'status' }, [status(view.decision, view.acceptance)]),
+      view && reservation && h('button', { type: 'button', ref: trigger, onClick: () =>
+        monitor.open({ runId: reservation.runId, context: view.context, reservation }) }, '查核執行與停損政策'),
+      monitor.render('返回合成領件'),
       receipt.value && h('small', '收據 ' + receipt.value),
       view && !view.candidates.length && h('p', '沒有可見候選。'),
       view?.candidates.map(c => {

@@ -14,7 +14,7 @@ export type Detail = Schema['DecisionDetail']
 export type Summary = Detail['summary']
 export type Action = Detail['allowedActions'][number]
 export type Target = Schema['DecisionTarget']
-export type Review = { detail: Detail; etag: string; card?: Snapshot }
+export type Review = { detail: Detail; etag: string; card?: Snapshot; runPending?: boolean }
 export const draft = () => ({ reason: '', option: '', evidence: '', assignee: { type: 'item_owner' } as Target })
 
 function verify(ctx: PageContext) {
@@ -23,7 +23,8 @@ function verify(ctx: PageContext) {
     ctx.principal.organizationId !== ctx.workspace.organizationId || ctx.workspace.state !== 'active' || !ctx.allowed.has(ctx.page) ||
     !ctx.workspace.roles.some(r => r === 'developer' || r === 'reviewer')) throw new ApiError(403)
 }
-export async function inspect(ctx: PageContext, ticketId: string, summary: Summary, signal: AbortSignal): Promise<Review> {
+export type DecisionOrigin = Pick<Summary, 'workspaceId' | 'current' | 'ref'>
+export async function inspect(ctx: PageContext, ticketId: string, summary: DecisionOrigin, signal: AbortSignal): Promise<Review> {
   verify(ctx)
   signal.throwIfAborted()
   if (summary.workspaceId !== ctx.workspace.workspaceId) throw new ApiError(403)
@@ -42,8 +43,8 @@ export async function inspect(ctx: PageContext, ticketId: string, summary: Summa
   if (card && (!sameTicket(b.ticket, card.item.ticket) || !sameVersion(b.current, card.item.current))) throw new ApiError(412)
   return { detail, etag, card }
 }
-export function checking({ detail: d, card }: Review) {
-  return d.summary.state === 'checking' || d.nextStep === 'check_stop' || d.stops.some(incomplete) || !!card && uncertain(card.item)
+export function checking({ detail: d, card, runPending }: Review) {
+  return !!runPending || d.summary.state === 'checking' || d.nextStep === 'check_stop' || d.stops.some(incomplete) || !!card && uncertain(card.item)
 }
 function voteAction(d: Detail, a: Action) {
   if (a === 'approve' || a === 'reject' || a === 'return' || a === 'request_evidence' && d.approval) return a

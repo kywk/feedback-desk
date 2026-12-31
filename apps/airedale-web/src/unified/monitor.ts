@@ -1,3 +1,4 @@
+import { RunCenter } from './run-center.ts'
 import { defineComponent, h, ref, shallowRef, watch, type PropType } from 'vue'
 import { ApiError, type Schema } from './api.ts'
 import { badge, button } from './controls.ts'
@@ -10,7 +11,7 @@ import {
 import './monitor.css'
 
 const runs = ['來源健康', '工作區稽核', 'AI 稽核', 'AI 用量'] as const
-const tasks = ['全部任務', '排隊中', '失敗或停滯'] as const
+const tasks = ['執行監控中心', '全部任務', '排隊中', '失敗或停滯'] as const
 const history = ['執行事件', '工單佇列', '工單收據'] as const
 type Tab = (typeof runs | typeof tasks | typeof history)[number]
 type Selection = NonNullable<Item['task']>
@@ -48,6 +49,7 @@ async function read(ctx: AdminContext, signal: AbortSignal, tab: Tab, selected: 
 export const Monitor = defineComponent({
   props: { ctx: { type: Object as PropType<AdminContext>, required: true } },
   setup(p) {
+    const scope = ref(0)
     const tab = ref<Tab>('全部任務'), rows = shallowRef<Item[]>([])
     const selected = shallowRef<Selection>(), busy = ref(false), error = ref('')
     const cursors = ref<string[]>([]), next = ref('')
@@ -70,10 +72,11 @@ export const Monitor = defineComponent({
       const ctx = p.ctx
       clear()
       if (!authorized(ctx)) return reset()
-      active = new AbortController()
-      const signal = AbortSignal.any([ctx.signal, active.signal])
       tab.value = target
       cursors.value = trail
+      if (target === '執行監控中心') return
+      active = new AbortController()
+      const signal = AbortSignal.any([ctx.signal, active.signal])
       busy.value = true
       try {
         const result = await read(ctx, signal, target, selected.value, trail.at(-1)!)
@@ -96,10 +99,11 @@ export const Monitor = defineComponent({
     watch([() => p.ctx.signal, () => p.ctx.page, () => p.ctx.filter, () => p.ctx.workspace.workspaceId,
       () => p.ctx.principal.userId, () => authorized(p.ctx)], (_, __, cleanup) => {
       reset()
+      scope.value++
       const { signal, page, filter } = p.ctx
       signal.addEventListener('abort', reset, { once: true })
       cleanup(() => { signal.removeEventListener('abort', reset); reset() })
-      void load(page === 'runs' ? '來源健康' : filter === 'attention' ? '失敗或停滯' : '全部任務')
+      void load(page === 'runs' ? '來源健康' : filter === 'attention' ? '失敗或停滯' : '執行監控中心')
     }, { immediate: true })
 
     function row({ title, state, detail, task }: Item) {
@@ -128,17 +132,17 @@ export const Monitor = defineComponent({
       })
       const trail = cursors.value
       return h('section', { class: 'ds-panel stack monitor' }, [
-        h('div', { class: 'row' }, [
+        current !== '執行監控中心' && h('div', { class: 'row' }, [
           selection && button('返回任務', () => { selected.value = undefined; void load(previous) }),
           h('h2', current),
           iconButton('refresh', '重新整理', () => load(current), busy.value),
         ]),
         selection && h('p', current === '執行事件' ? '任務 ' + selection.taskId : '工單 ' + selection.ticketId + ' · 包含同單其他任務'),
         tabList<Tab>('monitor', '監控項目', options.map(key => ({ key, label: key })), current, key => {
-          if (!selection && p.ctx.page === 'tasks' && !error.value && !busy.value) tab.value = key
+          if (!selection && p.ctx.page === 'tasks' && current !== '執行監控中心' && key !== '執行監控中心' && !error.value && !busy.value) tab.value = key
           else void load(key)
         }),
-        tabPanel('monitor', current, [
+        tabPanel('monitor', current, current === '執行監控中心' ? [h(RunCenter, { key: scope.value, ctx: p.ctx })] : [
           current === '失敗或停滯' && h('p', '列出失敗、停止中與待對帳任務。待對帳時請先核對原收據，禁止重試。'),
           current === 'AI 用量' && p.ctx.allowed.has('metrics') && h('div', [
             button('查看成本覆蓋率', () => p.ctx.go('metrics', 'usage')),

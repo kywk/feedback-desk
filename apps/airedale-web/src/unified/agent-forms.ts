@@ -1,3 +1,4 @@
+import { policyError, policyFields } from './run-policy.ts'
 import { h, reactive, ref } from 'vue'
 import type { Schema } from './api.ts'
 import { button, field, time } from './controls.ts'
@@ -26,7 +27,7 @@ export function useStage(r: Resources, initial: string, skills: Skill[], preview
     if (!s) return h('p', '目前草稿沒有這個 AI 階段，請回工作流程確認。')
     const missing = s.skillVersionIds.filter(k => !active.some(a => a.skillVersionId === k))
     const removed = s.roles.filter(key => !r.roles.some(role => role.key === key))
-    const invalid = !s.roles.length || !!removed.length || !!missing.length ||
+    const invalid = !!policyError(s.runPolicy) || !s.roles.length || !!removed.length || !!missing.length ||
       (!!s.definitionId && !approved.some(d => d.definitionId === s.definitionId)) ||
       !validNumber(s.timeoutSeconds, 1) || !validNumber(s.maxRetries) || !validNumber(s.maxDepth)
     return h('div', { class: 'stack' }, [
@@ -47,6 +48,7 @@ export function useStage(r: Resources, initial: string, skills: Skill[], preview
       numberField('重試上限', s.maxRetries, v => { s.maxRetries = v }),
       choice('拆分權限', s.delegation, levels, v => { s.delegation = v; if (v === 'L0') s.maxDepth = 0 }),
       s.delegation !== 'L0' && numberField('最大拆分深度', s.maxDepth, v => { s.maxDepth = v }),
+      policyFields(s, r.policy, true),
       invalid && h('p', '請確認已選有效角色、代理與技能版本，並檢查數值。'),
       button('預覽階段變更', () => preview({ action: 'bind_stage', stage: copy(s), draftRevision: r.draftRevision }), true, invalid),
     ])
@@ -56,7 +58,7 @@ export function useStage(r: Resources, initial: string, skills: Skill[], preview
 
 export function usePolicy(r: Resources, preview: Preview) {
   const { organizationConcurrency, organizationCostMicros, ...initial } = r.policy
-  const p = reactive(initial)
+  const p = reactive(copy(initial))
   const fields = { workspaceConcurrency: '工作區並行上限', workspaceTokens: '工作區 Token 上限',
     workspaceCostMicros: '工作區費用上限（微單位）', itemSeconds: '單卡累計秒數', itemCostMicros: '單卡費用上限（微單位）' }
   const keys = Object.keys(fields) as (keyof typeof fields)[]
@@ -65,7 +67,8 @@ export function usePolicy(r: Resources, preview: Preview) {
     facts([['組織並行上限', organizationConcurrency], ['組織費用上限（微單位）', organizationCostMicros]]),
     choice('排序策略', p.strategy, strategies, v => { p.strategy = v }),
     ...keys.map(k => numberField(fields[k], p[k], v => { p[k] = v }, min(k))),
-    button('預覽政策變更', () => preview({ action: 'set_policy', policy: { ...p } }), true, keys.some(k => !validNumber(p[k], min(k)))),
+    policyFields(p, p),
+    button('預覽政策變更', () => preview({ action: 'set_policy', policy: copy(p) }), true, !!policyError(p.runPolicy) || keys.some(k => !validNumber(p[k], min(k)))),
   ]
 }
 

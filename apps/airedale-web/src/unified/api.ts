@@ -28,6 +28,7 @@ export type Options = {
   download?: boolean
   expected?: number
   checkWorkspaceBlocker?: boolean
+  desktopAuth?: boolean
 }
 
 function isWrite(method: Options['method'], path: string) {
@@ -51,10 +52,16 @@ export async function request<T>(signal: AbortSignal, path: string, options: Opt
   if (options.uploadToken) headers.set('Upload-Token', options.uploadToken)
   if (body !== undefined) headers.set('Content-Type', body instanceof Blob ? 'application/octet-stream' : 'application/json')
   const base = import.meta.env?.BASE_URL ?? '/'
-  const response = await fetch(base + 'api/v1' + path, {
+  const desktop = options.desktopAuth
+  if (desktop && !/^\/auth\/(?:local|oidc\/(?:start|callback)|desktop\/grants(?:\/[0-9a-f-]{36})?)$/.test(path))
+    throw new ApiError(400)
+  if (desktop) headers.set('Accept', 'application/json')
+  const response = await fetch(base + (desktop ? 'api/v2' : 'api/v1') + path, {
     method, headers, body: body instanceof Blob ? body : JSON.stringify(body),
     mode: 'same-origin', cache: 'no-store', redirect: 'error',
-    credentials: path.startsWith('/auth/oidc/') ? 'same-origin' : 'omit',
+    // Preserve Origin for the same-origin CSRF check even under the page's no-referrer policy.
+    referrerPolicy: desktop ? 'origin' : undefined,
+    credentials: desktop || path.startsWith('/auth/oidc/') ? 'same-origin' : 'omit',
     signal,
   })
   signal.throwIfAborted()

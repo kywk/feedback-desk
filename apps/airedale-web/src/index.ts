@@ -4,10 +4,10 @@ import './unified/style.css'
 import { ApiError, directory, id, identity, organizationAdmin, request, scopedRequest, uuid, verify, type Schema } from './unified/api.ts'
 import { button, select } from './unified/controls.ts'
 import type { WorkspaceRequest } from './unified/intake.ts'
-import { loginView, title } from './unified/login.ts'
+import { loginView, oidcChallenge, title } from './unified/login.ts'
 import { Sidebar } from './unified/navigation.ts'
 import { DisplayButton } from './unified/preferences.ts'
-import { defaultKey, pages, permitted, landing, publicRoute, resolve, taskMenu, type Page } from './unified/routes.ts'
+import { defaultKey, desktopRoute, pages, permitted, landing, publicRoute, resolve, taskMenu, type Page } from './unified/routes.ts'
 import type { AdminContext, SetupContext } from './unified/views.ts'
 import type { NodeTarget } from './unified/node-health.ts'
 import type { createHub, HubMemory } from './unified/hub.ts'
@@ -234,11 +234,7 @@ const Shell = defineComponent({
     }
     function oidc(providerId: string) {
       return transition(async signal => {
-        const { data } = await request<Schema['OidcChallenge']>(signal, '/auth/oidc/start',
-          { method: 'POST', body: { providerId: id(providerId) } })
-        const url = new URL(data.authorizationUrl)
-        if (url.protocol !== 'https:' || !data.state || url.searchParams.get('state') !== data.state)
-          throw new ApiError(403)
+        const { url } = await oidcChallenge(signal, providerId)
         signal.throwIfAborted()
         location.assign(url)
       }, 'login')
@@ -536,4 +532,16 @@ const Shell = defineComponent({
   },
 })
 
-createApp(Shell).mount('#app')
+async function mount() {
+  const params = new URLSearchParams(location.search)
+  if (desktopRoute(location.pathname) || params.has('state')) {
+    const { Desktop, resumeDesktop } = await styled(import('./unified/desktop.ts'))
+    const resume = await resumeDesktop(params)
+    if (resume || desktopRoute(location.pathname)) {
+      createApp(Desktop, { resume }).mount('#app')
+      return
+    }
+  }
+  createApp(Shell).mount('#app')
+}
+void mount().catch(() => createApp(() => failure(copy.loadFailed)).mount('#app'))

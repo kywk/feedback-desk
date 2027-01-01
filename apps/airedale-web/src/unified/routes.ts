@@ -115,3 +115,10 @@ export function homeSections(allowed: Set<Page>) {
 export function defaultKey(user: string, space: string) {
   return 'airedale.home.' + user + '.' + space
 }
+
+export const desktopRoute = (pathname: string) => pathname === (import.meta.env?.BASE_URL ?? '/') + 'desktop/authorize'
+
+export function desktopTransaction(search: string) {
+  if (!search.startsWith('?transactionId=')) return
+  return /^\?transactionId=([a-f\d]{8}-[a-f\d]{4}-7[a-f\d]{3}-[89ab][a-f\d]{3}-[a-f\d]{12})$/i.exec(search)?.[1].toLowerCase()
+}

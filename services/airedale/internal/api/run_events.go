@@ -42,16 +42,26 @@ func writeRun(q *request) {
 	validateTicketVersion(e)
 	validateExpected(object{"expected": e["current"]})
 	x := q.loadRun(q.r.PathValue("id"), q.dispatchCatalogView())
-	report := q.op == "reportRunEvent"
+	v2 := q.op == "reportRunEventV2"
+	report := q.op == "reportRunEvent" || v2
 	var kind string
 	if report {
-		workflowFields(m, "synthetic expected reservation leaseId sequence signal", "")
+		fields := "synthetic expected reservation leaseId sequence signal"
+		if v2 {
+			fields += " dispatchInput"
+		}
+		workflowFields(m, fields, "")
+		require(v2 == (x.Dispatch != nil), 409)
+		if v2 {
+			require(x.Dispatch.Session == q.session && dispatchMap(x.source, "permissions")["acceptSession"] == q.session, 403)
+			require(x.Clock != nil && x.acceptance["state"] == "accepted" && hash(dispatchInputShape(m["dispatchInput"])) == hash(x.Dispatch.Input), 409)
+		}
 		require(x.adapter(q), 403)
 		sdlcPositive(m, "sequence")
 		require(hash(m["reservation"]) == hash(x.reservation) || hash(m["reservation"]) == hash(x.visibleReservation(q)), 409)
 		q.leaseLost = sdlcID(m, "leaseId") != x.Lease
 		require(!q.leaseLost, 409)
-		kind = runSignal(workflowObject(m["signal"]))
+		kind = x.validateSignal(workflowObject(m["signal"]))
 		if kind == "probe" || kind == "cleanup" {
 			require(dispatchMap(x.source, "permissions")["verifySession"] == q.session, 403)
 		}
@@ -63,7 +73,12 @@ func writeRun(q *request) {
 	}
 	require(q.match != "", 428)
 	before := x.Revision
-	x.advance(q, false)
+	// A pending verification may arrive after expiry. Record that exact
+	// observation before fencing, without restoring authority or adopting output.
+	expiredProbe := v2 && kind == "probe" && x.State == "probing" && !x.now.Before(x.Clock.Lease)
+	if !expiredProbe {
+		x.advance(q, false)
+	}
 	checking := kind == "probe" || kind == "cleanup"
 	// A successful control or completion may have changed its own context.
 	// Only replay when the receipt still belongs to this live control epoch.
@@ -115,6 +130,9 @@ func (x *runRecord) report(q *request, kind string, s object, seq int64) {
 	var facts object
 	if kind != "heartbeat" && kind != "cleanup" {
 		facts = x.proof(q, s)
+		if x.Dispatch != nil && kind == "result" {
+			require(facts != nil, 409)
+		}
 		require(facts != nil || kind == "result" && s["result"] == "COMPLETED", 409)
 		for _, event := range x.Events {
 			if dispatchMap(event, "signal")["evidenceId"] == s["evidenceId"] {
@@ -143,6 +161,11 @@ func (x *runRecord) report(q *request, kind string, s object, seq int64) {
 	case "probe":
 		require(x.State == "probing", 409)
 		x.Query, x.Purpose = "", ""
+		if x.Dispatch != nil && !x.now.Before(x.Clock.Lease) {
+			x.incident(x.now, "CONNECTION_LOST", "lease_expired")
+			x.fence(q, "help")
+			return
+		}
 		if s["status"] == "running" && x.valid {
 			x.State = "running"
 			if x.Warned {
@@ -153,7 +176,10 @@ func (x *runRecord) report(q *request, kind string, s object, seq int64) {
 			x.Notification = ""
 		} else if s["status"] == "completed" && x.valid && facts["result"] != nil {
 			result := dispatchMap(facts, "result")
-			require(result["kind"] == "result" && result["result"] == "COMPLETED" && runSignal(result) == "result", 409)
+			require(result["kind"] == "result" && result["result"] == "COMPLETED" && x.validateSignal(result) == "result", 409)
+			if x.Dispatch != nil {
+				require(x.proof(q, result) != nil, 409)
+			}
 			x.Result = result
 			x.State = "verifying"
 			x.verifyResult(q)
@@ -166,6 +192,8 @@ func (x *runRecord) report(q *request, kind string, s object, seq int64) {
 		x.Stop["state"] = "unknown"
 		if x.proof(q, s) != nil {
 			x.reconcileCleanup(q)
+		} else {
+			require(x.Dispatch == nil, 409)
 		}
 	case "result":
 		x.Result = s

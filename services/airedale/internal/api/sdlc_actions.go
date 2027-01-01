@@ -285,7 +285,7 @@ func actOnWorkItem(q *request) {
 	item := q.r.PathValue("id")
 	t := q.itemTicket(item)
 	v := q.itemView(t, item)
-	action := validateItemAction(q.input)
+	action := validateItemAction(actionInput(q))
 	require(q.match != "", 428)
 	if v["assignee"] != nil && v["assignee"] != q.user {
 		require(q.input["decision"] != nil && (action == "answer" || action == "choose" || action == "supplement" || action == "request_evidence") && (slices.Contains(v["allowedActions"].([]string), action) || slices.Contains(v["decisionActions"].([]string), action)), 403)
@@ -331,6 +331,7 @@ func actOnWorkItem(q *request) {
 		}
 		require(slices.Contains(allowed, action) && !(action == "request_evidence" && d["policy"].(object)["approval"] != nil), 409)
 	}
+	freezeActionFeedback(q, item)
 	event := object{"action": action}
 	if q.decisionAction(t, item, action, v, d, event) {
 		q.finishItem(t, item, "work_item.acted", event)

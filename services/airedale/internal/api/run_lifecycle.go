@@ -290,7 +290,11 @@ func (x *runRecord) complete(q *request) {
 	detail := q.itemHistory(x.item)
 	current := dispatchMap(x.original, "current")
 	detail["runs"] = append(asList(detail["runs"]), object{"runId": x.id, "processor": "ai", "actor": x.reservation["instanceId"], "visitId": dispatchMap(current, "visit")["visitId"], "startedAt": x.Clock.Start, "endedAt": x.End})
-	detail["results"] = append(asList(detail["results"]), object{"version": object{"resultId": id(), "revision": 1}, "ticket": t.version, "current": current, "runId": x.id, "authorId": x.reservation["instanceId"], "submittedAt": x.now, "result": result, "valid": true, "upstreamResults": refs})
+	version := object{"resultId": id(), "revision": 1}
+	if x.Dispatch != nil {
+		version = dispatchMap(x.Result, "resultVersion")
+	}
+	detail["results"] = append(asList(detail["results"]), object{"version": version, "ticket": t.version, "current": current, "runId": x.id, "authorId": x.reservation["instanceId"], "submittedAt": x.now, "result": result, "valid": true, "upstreamResults": refs})
 	q.saveDetail(x.item, detail)
 	q.exec("UPDATE work_items SET control_version=control_version+1,write_blocked=false WHERE id=$1", x.item)
 	q.advance(t, x.item, next, facts)

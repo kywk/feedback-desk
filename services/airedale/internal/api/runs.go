@@ -9,6 +9,9 @@ import (
 )
 
 func runOperation(op string) bool {
+	if dispatchRunV2(op) || dispatchClaimV2(op) {
+		return true
+	}
 	switch op {
 	case "readRunContext", "supplementRunContext", "readRunHandoff", "recordRunHandoff", "proposeMemory", "reviewMemory", "listRuns", "readRun", "reportRunEvent", "controlRun", "scanRuns":
 		return true
@@ -64,6 +67,11 @@ func (q *request) loadRun(key string, c *dispatchCatalog) *runRecord {
 	}
 	x.ticket = q.scopedItemTicket(x.item)
 	x.refresh(q)
+	if dispatchRunV2(q.op) {
+		require(x.Dispatch != nil, 409)
+		require(x.source["bound"] == true && hash(x.source["key"]) == hash(x.reservation["key"]) && dispatchMap(x.source, "permissions")["egress"] == true, 403)
+		require(x.controller || x.adapter(q), 403)
+	}
 	x.valid = x.eligible(q, c)
 	x.now = q.runTime()
 	return x
@@ -80,7 +88,11 @@ func (x *runRecord) refresh(q *request) {
 }
 func (x *runRecord) adapter(q *request) bool {
 	g := dispatchMap(x.source, "permissions")
-	return x.Adapter != "" && x.Adapter == q.session && g["acceptSession"] == q.session && hash(x.source["key"]) == hash(x.reservation["key"]) && g["data"] == true
+	session := x.Adapter
+	if x.Dispatch != nil && x.Clock == nil && dispatchRunV2(q.op) {
+		session = x.Dispatch.Session
+	}
+	return session != "" && session == q.session && g["acceptSession"] == q.session && hash(x.source["key"]) == hash(x.reservation["key"]) && g["data"] == true
 }
 func (x *runRecord) sameInput() bool {
 	if x.Stop == nil {
@@ -91,6 +103,14 @@ func (x *runRecord) sameInput() bool {
 	return hash(x.original["ticket"], expected) == hash(x.context["ticket"], x.context["current"])
 }
 func (x *runRecord) eligible(q *request, c *dispatchCatalog) bool {
+	if x.Dispatch != nil {
+		if x.Stop == nil && (!x.Dispatch.current(q, x.item) || dispatchMap(x.source, "permissions")["acceptSession"] != x.Dispatch.Session) {
+			return false
+		}
+		if x.Clock != nil && !acceptanceProof(q, x.reservation, x.acceptance, x.Lease) {
+			return false
+		}
+	}
 	if x.Clock != nil && x.State != "released" {
 		if dispatchMap(x.source, "permissions")["acceptSession"] != x.Adapter {
 			return false
@@ -192,6 +212,9 @@ func (x *runRecord) summary(q *request) object {
 		}
 	}
 	v := object{"synthetic": true, "context": x.context, "reservation": x.visibleReservation(q), "revision": x.Revision, "state": x.State, "health": dispatchMap(x.source, "instance")["status"], "usage": u, "allowedActions": x.actions()}
+	if dispatchRunV2(q.op) {
+		v["dispatchInput"] = x.Dispatch.Input
+	}
 	if x.Clock != nil {
 		v["clock"] = x.Clock
 	}
@@ -217,11 +240,18 @@ func (x *runRecord) detail(q *request) {
 	timeline := make([]object, 0, len(x.Events))
 	for _, event := range x.Events {
 		if evidence := dispatchMap(event, "signal")["evidenceId"]; evidence == nil || allowed[evidence] {
+			if x.Dispatch != nil && !dispatchRunV2(q.op) && dispatchMap(event, "signal")["kind"] == "result" {
+				event = maps.Clone(event)
+				signal := maps.Clone(dispatchMap(event, "signal"))
+				delete(signal, "acceptanceReceiptId")
+				delete(signal, "resultVersion")
+				event["signal"] = signal
+			}
 			timeline = append(timeline, event)
 		}
 	}
 	q.output = object{"run": v, "policy": x.Policy, "lastSequence": x.Sequence, "events": timeline}
-	if x.adapter(q) && (x.Stop == nil || dispatchMap(x.source, "permissions")["verifySession"] == q.session) {
+	if (x.Dispatch == nil || dispatchRunV2(q.op)) && x.adapter(q) && (x.Stop == nil || dispatchMap(x.source, "permissions")["verifySession"] == q.session) {
 		q.output["leaseId"] = x.Lease
 	}
 	if allowed[x.Latest] {
@@ -230,6 +260,9 @@ func (x *runRecord) detail(q *request) {
 	// Wall-clock elapsed time changes without an operation. Version the frozen
 	// state, permissions and control context, never the ticking presentation.
 	q.tag(q.actor, q.roles, x.context, x.Revision, x.source, x.decision, x.actions(), x.adapter(q), timeline, q.output["latestEvidenceId"])
+	if dispatchRunV2(q.op) {
+		q.tag(q.etag, x.Dispatch.Input, x.acceptance, x.Lease)
+	}
 }
 func readRun(q *request) {
 	q.runAccess()

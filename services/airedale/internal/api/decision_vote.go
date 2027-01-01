@@ -61,7 +61,10 @@ func voteDecision(q *request) {
 	q.authorize("tickets:read")
 	key := q.r.PathValue("id")
 	t, v, d, view := q.loadDecision(key)
-	vote := validateVote(q.input)
+	if q.op == "voteDecisionV2" {
+		requireRecentVote(q)
+	}
+	vote := validateVote(actionInput(q))
 	require(q.match != "", 428)
 	a, ok := view["approval"].(object)
 	require(ok, 409)
@@ -76,6 +79,7 @@ func voteDecision(q *request) {
 	require(hash(q.input["expected"]) == hash(view["binding"]) && view["summary"].(object)["state"] != "invalidated", 412)
 	require(slices.Contains(view["allowedActions"].([]string), vote), 409)
 	item := v["current"].(object)["workItemId"].(string)
+	freezeActionFeedback(q, item)
 	q.exec(`INSERT INTO decision_votes(organization_id,workspace_id,decision_id,revision,voter_id,vote,reason,receipt_id)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, q.org, q.ws, key, d["revision"], q.member, vote, q.input["reason"], q.receipt)
 	state := "pending"

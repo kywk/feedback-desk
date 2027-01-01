@@ -16,6 +16,17 @@ pnpm --filter @airedale/airedale-cli test
 `local` 表示本機已掛載路由，實際權限由服務逐次重驗。`planned` 尚未掛載，CLI 會在 stderr 提醒，
 仍向指定站點送出契約請求，供隔離測試使用。兩者均不代表實站驗收通過。
 
+## 登入前查詢站點能力
+
+契約標為 `local` 並重建後，可用空物件查詢。即使已設定權杖，也不會送出認證。
+
+```sh
+echo '{}' | AIREDALE_URL=https://airedale.example airedale readClientCapabilities
+```
+
+命令只送一次 `GET /api/client-capabilities`。從 `data` 查看協定主版、登入方式、可用功能與最低用戶端版本。
+若回 404，視為舊站，勿推測能力或送出密碼。既有 v1 命令保留，查詢不會自動降版或開放尚未掛載的 Duke 操作。
+
 ## 外部來源與案例
 
 工作區成員用 `listVisibleSources` 查詢可見來源。管理員用 `listSources`、`createSource`、`readSource`、`updateSource`、`deleteSource` 及 `importSource` 管理綁定。更新、撤銷及歷史匯入使用 `readSource` 的 ETag。歷史匯入只登記區間，不觸發初判。以回傳的 operationId 呼叫 `readOperation` 查收據。

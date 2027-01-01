@@ -37,6 +37,16 @@ test('單一入口與操作清單涵蓋移轉表，產物不含舊品牌', () =>
   }
 })
 
+test('Duke 僅公開已掛載的能力查詢', () => {
+  const usage = help().split('\n').map(line => line.split('  ')[0])
+  for (const row of read('../../contracts/unified/duke.tsv').trim().split('\n').slice(1)) {
+    const [name, , , , status] = row.split('\t')
+    const visible = name === 'readClientCapabilities' && status === 'local'
+    assert.equal(Object.hasOwn(routes, name), visible, name)
+    assert.equal(usage.includes(name), visible, name)
+  }
+})
+
 test('U6 連線與程式庫已掛載，密鑰管理限 Web 與 API', () => {
   for (const name of [
     'listConnections', 'createConnection', 'readConnection', 'updateConnection', 'probeConnection',

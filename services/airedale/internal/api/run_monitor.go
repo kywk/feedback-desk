@@ -82,6 +82,7 @@ type runClock struct {
 // Only monitor is mutable. The enclosing row pins the reservation, original
 // context and acceptance. Query and Purpose identify one outstanding check.
 type runMonitor struct {
+	Dispatch                             *dispatchBinding `json:"Dispatch,omitempty"`
 	State, Lease, Query, Purpose, Intent string
 	Latest, Adapter, AdapterUser, Owner  string
 	Revision, Sequence                   int64

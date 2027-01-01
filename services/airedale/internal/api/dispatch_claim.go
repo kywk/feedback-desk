@@ -20,6 +20,10 @@ func (q *request) claimView() *dispatchClaim {
 	t := q.itemTicket(item)
 	require(q.editor() && t.writable, 403)
 	v := q.projectItem(t, item, false)
+	if dispatchClaimV2(q.op) {
+		deps := dispatchMap(v, "dependencies")
+		require(q.kind == "session" && q.dependenciesReady(t.id, deps["mode"].(string), deps["itemIds"].([]string)), 409)
+	}
 	require(v["assignee"] == nil || v["assignee"] == q.user, 403)
 	require(v["processor"] == "ai" && slices.Contains([]any{"waiting_agent", "agent_running", "reconciliation_required", "needs_help"}, v["state"]), 409)
 	current := dispatchMap(v, "current")
@@ -52,7 +56,7 @@ func (q *request) claimView() *dispatchClaim {
 	u["depthBlocked"] = depth < 0 || depth > amount(stage, "maxDepth") || depth > 0 && stage["delegation"] == "L0"
 	u["proposal"] = depth > 0 && stage["delegation"] == "L1" && u["approved"] != true
 	run := q.one(`SELECT coalesce((SELECT jsonb_strip_nulls(jsonb_build_object('reservation',reservation,'acceptance',acceptance,'context',context,
- 'seconds',seconds,'cost',cost,'tokens',tokens)) FROM dispatch_runs WHERE work_item_id=$1 AND released_at IS NULL FOR SHARE),'{}'::jsonb)`, item)
+ 'seconds',seconds,'cost',cost,'tokens',tokens,'dispatch',monitor->'Dispatch')) FROM dispatch_runs WHERE work_item_id=$1 AND released_at IS NULL FOR SHARE),'{}'::jsonb)`, item)
 	c := q.dispatchCatalogView()
 	c.discover(q, stage)
 	q.output = object{"synthetic": true, "context": ctx}
@@ -68,7 +72,7 @@ func (q *request) claimView() *dispatchClaim {
 		u["reconcile"] = true
 	} else {
 		prior := q.one(`SELECT coalesce((SELECT o.result->'decision' FROM operation_receipts o JOIN outbox_events e ON e.receipt_id=o.id
- WHERE o.action='claimWorkItem' AND o.target_ref=$1 AND e.payload->'context'=$2::jsonb AND o.result#>>'{decision,state}' IN ('manual','queued')
+ WHERE o.action IN ('claimWorkItem','claimWorkItemV2') AND o.target_ref=$1 AND e.payload->'context'=$2::jsonb AND o.result#>>'{decision,state}' IN ('manual','queued')
  ORDER BY o.created_at DESC LIMIT 1),'{}'::jsonb)`, item, ctx)
 		if prior["state"] != nil {
 			q.output["decision"] = prior
@@ -114,7 +118,12 @@ func (q *request) claimView() *dispatchClaim {
 		q.output["decision"] = object{"state": "manual", "reason": reason}
 		delete(q.output, "acceptance")
 	}
+	require(run["reservation"] == nil || (run["dispatch"] != nil) == dispatchClaimV2(q.op), 409)
 	q.tag(q.actor, q.roles, q.output, c.sources, c.settings, c.usage, c.skills, stage, u, stamps)
+	if dispatchClaimV2(q.op) {
+		q.projectDispatchClaim(item, run, c)
+		q.tag(q.etag, q.output)
+	}
 	if q.r.Method != "GET" {
 		require(q.eligibleStage(n), 409)
 	}
@@ -183,6 +192,9 @@ func claimWorkItem(q *request) {
 	blocked := q.output["contextBlockers"] != nil
 	require(!blocked || x.run["reservation"] == nil, 409)
 	if q.replay(x.item) {
+		if dispatchClaimV2(q.op) {
+			x.replayClaimV2(q)
+		}
 		require(!blocked || dispatchMap(q.output, "decision")["state"] == "manual", 409)
 		return
 	}
@@ -239,6 +251,9 @@ func claimWorkItem(q *request) {
  WHERE organization_id=$2 AND reserved<concurrency AND budget-spent>=$1 RETURNING 1) SELECT EXISTS(SELECT FROM charge)`, amount(g, "cost"), q.org).Scan(&ok))
 		require(ok, 409)
 		monitor := newMonitor(x.catalog.runPolicy(x.stage, x.usage), x.usage, q.user)
+		if dispatchClaimV2(q.op) {
+			x.bindDispatch(q, monitor, r, g)
+		}
 		q.exec(`INSERT INTO dispatch_runs(organization_id,workspace_id,id,work_item_id,instance_id,context,reservation,seconds,tokens,cost,monitor)
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`, q.org, q.ws, r["runId"], x.item, v["instanceId"], x.context, r, amount(monitor.Policy, "timeoutSeconds"), amount(g, "tokens"), amount(g, "cost"), monitor)
 		plan.save(q, r, x.context, 1, r["contextVersionId"])
@@ -254,12 +269,25 @@ func claimWorkItem(q *request) {
 		decision = object{"state": state, "reason": reason}
 	}
 	q.output = object{"decision": decision}
+	if dispatchClaimV2(q.op) && decision["state"] == "reserved" {
+		q.projectDispatchClaim(x.item, x.run, x.catalog)
+	}
+	// Receipts are actor-scoped. Only the live bound session may see the lease.
+	lease := q.output["leaseId"]
+	delete(q.output, "leaseId")
 	q.recordWorkflow("agent.claim_decided", object{"context": x.context, "decision": decision}, "")
+	if lease != nil {
+		q.output["leaseId"] = lease
+	}
 }
 
 func confirmAgentAcceptance(q *request) {
 	x := q.claimView()
-	claimShape(q.input, true)
+	if dispatchClaimV2(q.op) {
+		acceptanceShapeV2(q.input)
+	} else {
+		claimShape(q.input, true)
+	}
 	a := dispatchMap(q.input, "acceptance")
 	s := x.source(q, a, "accept")
 	r := dispatchMap(x.run, "reservation")
@@ -268,6 +296,13 @@ func confirmAgentAcceptance(q *request) {
 	}
 	require(!slices.Contains(stringList(dispatchMap(s, "permissions")["notSentReservationIds"]), r["reservationId"].(string)), 409)
 	require(q.output["contextBlockers"] == nil, 409)
+	if dispatchClaimV2(q.op) {
+		x.checkAcceptanceV2(q, a, r)
+	}
+	if dispatchClaimV2(q.op) && x.run["acceptance"] != nil && (dispatchMap(x.run, "acceptance")["state"] == "accepted" || a["state"] == "sent_unknown") {
+		require(hash(a) == hash(x.run["acceptance"]) && q.replay(x.item), 409)
+		return
+	}
 	if q.dispatchReplay(x.item) {
 		return
 	}
@@ -310,7 +345,13 @@ func confirmAgentAcceptance(q *request) {
 		code, _ := m.limit()
 		require(code == "", 409)
 		m.AdapterUser = q.user
-		m.accept(q.runTime(), q.session)
+		now := q.runTime()
+		lease := m.Lease
+		m.accept(now, q.session)
+		if m.Dispatch != nil {
+			require(now.Before(m.Dispatch.Until), 409)
+			m.Lease = lease
+		}
 		m.Notification = ""
 	} else {
 		m.State = "sent_unknown"

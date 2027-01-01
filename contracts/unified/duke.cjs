@@ -33,11 +33,11 @@ function collect(doc) {
       const wave = op['x-wave']
       assert.match(wave, /^A[1-5]$/, id)
       waves.add(wave)
+      assert(['planned', 'local'].includes(status), id)
       if (path === discovery) {
         assert.equal(method, 'get', id)
         assert.equal(id, 'readClientCapabilities')
-        assert(['planned', 'local'].includes(status), id)
-      } else assert.equal(status, 'planned', id)
+      }
       const security = op.security === undefined ? doc.security : op.security
       assert(Array.isArray(security), id)
       for (const key of ['x-callers', 'x-acceptance']) {
@@ -80,3 +80,16 @@ if (require.main === module) {
 }
 
 module.exports = partition
+module.exports.checkMounted = function checkMounted(paths, duke, mounted) {
+  const byTarget = new Map()
+  for (const [path, methods] of Object.entries(paths)) {
+    for (const [method, op] of Object.entries(methods)) {
+      const id = op.operationId
+      if (!duke.has(id)) assert(mounted.has(id), id + ' v1 must stay local')
+      assert.equal(op['x-status'], mounted.has(id) ? 'local' : 'planned', id + ' x-status')
+      byTarget.set(id, { path, method: method.toUpperCase() })
+    }
+  }
+  for (const [id, route] of mounted) assert.deepEqual(byTarget.get(id), route, 'Mounted route: ' + id)
+  return byTarget
+}

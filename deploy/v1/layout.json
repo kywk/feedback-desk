@@ -101,7 +101,7 @@
     "cleanupEnabled": false
   },
   "routes": {
-    "airedale": {"listener": "airedale", "webRoot": "web/airedale/", "paths": ["/api/v1/", "/api/client-capabilities", "/mcp", "/readyz"], "upstream": "https://airedale-api:8080"},
+    "airedale": {"listener": "airedale", "webRoot": "web/airedale/", "paths": ["/api/v1/", "/api/v2/", "/api/client-capabilities", "/oauth/authorize", "/oauth/token", "/mcp", "/readyz"], "upstream": "https://airedale-api:8080"},
     "directWebhook": {"listener": "airedale", "nativeIngress": "direct", "paths": ["/webhooks/jira/", "/webhooks/gitlab/"], "upstream": "https://airedale-api:8080"},
     "receiverWebhook": {"service": "receiver", "paths": ["/webhooks/jira/", "/webhooks/gitlab/"]},
     "receiverPull": {

@@ -144,23 +144,41 @@ class ScopeTest(unittest.TestCase):
             config = render.gateway_config(direct)
             self.assertEqual(config.count("listen "), 1)
             self.assertEqual([line.strip() for line in config.splitlines()
-                              if "location " in line and ("/api/" in line or "/oauth/" in line)], [
+                              if "location " in line and ("/api/" in line or "/oauth" in line)], [
                 "location ^~ /api/v1/ {",
+                "location ^~ /api/v2/ {",
                 "location = /api/client-capabilities {",
+                "location = /oauth/authorize {",
+                "location = /oauth/token {",
+                "location = /api/v2 { return 404; }",
                 "location /api/ { return 404; }",
+                "location = /oauth { return 404; }",
                 "location /oauth/ { return 404; }",
             ])
-            discovery = config.split("location = /api/client-capabilities {")[1].split("\n        }")[0]
-            self.assertIn("if ($request_method != GET) { return 405; }", discovery)
-            self.assertIn("set $backend https://airedale-api:8080;", discovery)
-            self.assertIn("proxy_pass $backend;", discovery)
-            self.assertEqual(config.count("$request_method"), 1)
+            for rule in ("access_log off;", "proxy_buffering off;", "proxy_request_buffering off;",
+                         "~^/api/v2/organizations/[^/]+/me/events$ $args;"):
+                self.assertIn(rule, config)
+            for route, method in (("= /api/client-capabilities", "GET"), ("= /oauth/authorize", "GET"),
+                                  ("= /oauth/token", "POST"), ("^~ /api/v2/", None)):
+                block = config.split(f"location {route} {{")[1].split("\n        }")[0]
+                for rule in ("set $backend https://airedale-api:8080;", "proxy_pass $backend;",
+                             "add_header Cache-Control no-store always;", "add_header Referrer-Policy no-referrer always;",
+                             "proxy_next_upstream off;"):
+                    self.assertIn(rule, block)
+                if method:
+                    self.assertIn(f"if ($request_method != {method}) {{ return 405; }}", block)
+                else:
+                    self.assertIn("proxy_pass_header X-Accel-Buffering;", block)
+                    self.assertIn('if ($event_query != "") { return 400; }', block)
+                if method == "POST":
+                    self.assertIn('if ($args != "") { return 400; }', block)
+            self.assertEqual(config.count("$request_method"), 3)
             for path in ("/readyz", "/mcp"):
                 self.assertIn("location = " + path + " {", config)
             for path in ("jira", "gitlab"):
                 self.assertEqual("location ^~ /webhooks/" + path + "/" in config, direct)
-            self.assertEqual(config.count("proxy_ssl_name airedale-api;"), 6 if direct else 4)
-            self.assertEqual(config.count("proxy_ssl_verify on;"), 6 if direct else 4)
+            self.assertEqual(config.count("proxy_ssl_name airedale-api;"), 9 if direct else 7)
+            self.assertEqual(config.count("proxy_ssl_verify on;"), 9 if direct else 7)
             self.assertNotIn("http://", config)
             # API replies keep strong ETags, so only static files are compressed.
             self.assertEqual(config.count("gzip on;"), 1)

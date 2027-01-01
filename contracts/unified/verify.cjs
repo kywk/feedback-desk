@@ -42,7 +42,6 @@ function media(item) {
 }
 const ops = new Map()
 const routes = new Set()
-const byTarget = new Map()
 // Follow only registrars wired into the unified handler. Historical handlers
 // still compile, so scanning every add() in the package would overstate coverage.
 function mountedOperations() {
@@ -395,27 +394,29 @@ function checkDuke(method, op, params, header) {
   }
 }
 
-const { legacy, duke } = require('./duke.cjs')(doc)
+const partition = require('./duke.cjs')
+const { legacy, duke } = partition(doc)
 const added = require('./sdlc-map.cjs')({ ...doc, paths: legacy })
 const mounted = mountedOperations()
+const byTarget = partition.checkMounted(doc.paths, duke, mounted)
 for (const id of directory.keys()) assert(mounted.has(id), id)
 const localTable = read('README.md').split('| 範圍 | 已掛載的 operationId |')[1]?.split('\n\n')[0]
 assert(localTable, 'Missing local operation inventory')
 const documented = Array.from(localTable.matchAll(/`(\w+)`/g), match => match[1])
-assert.deepEqual(documented.sort(), [...mounted.keys()].sort(), 'Local operation inventory')
+// duke.tsv tracks individual A1–A5 rollouts. README remains exhaustive for v1.
+for (const id of documented) assert(mounted.has(id), 'Unmounted README operation: ' + id)
+const isLegacy = id => !duke.has(id)
+assert.deepEqual(documented.filter(isLegacy).sort(), [...mounted.keys()].filter(isLegacy).sort(), 'Local operation inventory')
 const unauthenticated = ['loginLocal', 'startOidc', 'finishOidc', 'startPublicReport', 'exchangeAgentPairing']
 for (const [path, methods] of Object.entries(doc.paths)) {
   for (const [method, op] of Object.entries(methods)) {
     const id = op.operationId
     assert(id && !ops.has(id), id)
     ops.set(id, op)
-    byTarget.set(id, { path, method: method.toUpperCase() })
     const route = method + ' ' + path.replace(/\{\w+\}/g, '{}')
     assert(!routes.has(route), route)
     routes.add(route)
-    assert.equal(op['x-status'], mounted.has(id) ? 'local' : 'planned', id + ' x-status')
     const isDuke = duke.has(id)
-    if (!isDuke) assert(mounted.has(id), id + ' v1 must stay local')
     if (path.includes('/retention')) {
       const receiver = path.startsWith('/ops/')
       assert.equal(op['x-wave'], 'U9', id)
@@ -472,7 +473,6 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     if (method === 'get') assert(resolve(op.responses[200]).headers.ETag.required, id)
   }
 }
-for (const [id, route] of mounted) assert.deepEqual(byTarget.get(id), route, 'Mounted route: ' + id)
 assert.equal(ops.size - duke.size, 229, 'v1 operations')
 assert.equal(ops.size - duke.size, 170 + added.size, 'U9, SDLC and workspace routes')
 assert.equal(duke.size, 59, 'ADR 0030 A1–A5 operations')

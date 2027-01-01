@@ -1,8 +1,10 @@
 package platform
 
 import (
+	"dbcheck"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"airedale/internal/testfixture"
@@ -23,9 +25,16 @@ func TestWorkflow(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close(ctx)
-	if err := CheckSchema(ctx, db); err != nil {
+	// Fixtures exercise both the source and destination of a migration.
+	if err := dbcheck.VerifyMigration(ctx, db, serviceName, manifestPath()); err != nil {
 		t.Fatal(err)
 	}
+	// A matching legacy manifest is valid for migration checks only.
+	legacy := filepath.Base(manifestPath()) == "manifest-v1.json"
+	if err := CheckSchema(ctx, db); (err != nil) != legacy {
+		t.Fatalf("runtime schema check (legacy=%t): %v", legacy, err)
+	}
+
 	a := Scope{NewID(), NewID(), NewID()}
 	o, w := a.OrganizationID, a.WorkspaceID
 	binding, ref, report, ticket, receipt, task, lease := NewID(), NewID(), NewID(), NewID(), NewID(), NewID(), NewID()

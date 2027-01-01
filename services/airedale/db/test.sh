@@ -43,15 +43,15 @@ case "$endpoint" in
 esac
 unset DOCKER_CONTEXT DOCKER_HOST
 local_docker() { docker --host "$endpoint" "$@"; }
-root=$HOME/workspace/tests/airedale/duke-v2/db
-for dir in "$workspace/tests" "$workspace/tests/airedale" "$workspace/tests/airedale/duke-v2" "$root" "$root/docker"; do
+root=$HOME/workspace/tests/airedale/schema
+for dir in "$workspace/tests" "$workspace/tests/airedale" "$root" "$root/docker"; do
     test ! -L "$dir"
     mkdir -p "$dir"
     test "$(cd "$dir" && pwd -P)" = "$dir"
 done
 run=$(mktemp -d "$root/docker/postgres.XXXXXXXX")
 echo "Isolated test directory: $run" >&2
-echo 'Airedale migration synthetic run. Retain until verification and container cleanup.' > "$run/KEEP.md"
+echo 'Airedale migration synthetic run. Retain until verification and container cleanup.' > "$run/Keep.md"
 mkdir "$run/bin" "$run/tmp"
 exec 3>&1 1>&2
 export GOWORK=off GOTELEMETRY=off TMPDIR="$run/tmp" GOCACHE="$run/build" GOPATH="$run/go" GOMODCACHE="$run/mod"

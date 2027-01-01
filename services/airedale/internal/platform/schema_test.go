@@ -26,7 +26,7 @@ func TestReadinessWithoutManifest(t *testing.T) {
 	}
 }
 
-// Run against a synthetic V1 installation called support_qa, as airedale_app.
+// Run against a synthetic migrated installation called support_qa, as airedale_app.
 func TestConfiguredReadiness(t *testing.T) {
 	dsn := os.Getenv("AIREDALE_TEST_DATABASE_URL")
 	if dsn == "" {

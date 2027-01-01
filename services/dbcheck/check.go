@@ -36,6 +36,16 @@ var catalog string
 
 // Verify must succeed before enabling reads, writes or workers.
 func Verify(ctx context.Context, db DB, name, path string) error {
+	return verify(ctx, db, name, path, false)
+}
+
+// VerifyMigration also permits a verified pre-upgrade main database. API
+// servers and workers must never use this to start against the V1 schema.
+func VerifyMigration(ctx context.Context, db DB, name, path string) error {
+	return verify(ctx, db, name, path, true)
+}
+
+func verify(ctx context.Context, db DB, name, path string, migration bool) error {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return errors.New("cannot read database manifest")
@@ -48,6 +58,9 @@ func Verify(ctx context.Context, db DB, name, path string) error {
 	live, err := inspect(ctx, db, name)
 	if err != nil {
 		return err
+	}
+	if !migration && name == "airedale" && live.V2 == nil {
+		return errors.New("Airedale requires the Duke V2 migration")
 	}
 	expected, err := json.Marshal(live)
 	if err != nil || !bytes.Equal(compact.Bytes(), expected) {

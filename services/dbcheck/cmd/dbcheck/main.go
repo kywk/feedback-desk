@@ -35,5 +35,5 @@ func run(args []string, dsn string) error {
 	if args[0] == "snapshot" {
 		return dbcheck.Snapshot(ctx, conn, args[1], args[2])
 	}
-	return dbcheck.Verify(ctx, conn, args[1], args[2])
+	return dbcheck.VerifyMigration(ctx, conn, args[1], args[2])
 }

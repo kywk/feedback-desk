@@ -29,6 +29,10 @@ import (
 type object = map[string]any
 type request struct {
 	board                            *boardBatch
+	v2                               bool
+	importIndex                      int
+	location, oauthError, mediaType  string
+	stream                           []byte
 	operations                       map[string]bool
 	external                         *externalTicket
 	afterCommit                      func()
@@ -89,7 +93,7 @@ func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Tim
 		}
 		operations[op] = true
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
-			q := &request{now: now, operations: operations, vault: vault, ctx: r.Context(), r: r, trace: id(), receipt: id(), op: op, status: 200, limit: 50}
+			q := &request{now: now, operations: operations, vault: vault, ctx: r.Context(), r: r, trace: id(), receipt: id(), op: businessOperation(op), v2: strings.HasPrefix(pattern, "POST /oauth/") || strings.HasPrefix(pattern, "GET /oauth/") || strings.Contains(pattern, " /api/v2/"), status: 200, limit: 50}
 			err := transaction(q, p, func() { fn(q) }, w)
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "application/json")
@@ -123,6 +127,9 @@ func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Tim
 			if err == nil && q.cookie != nil {
 				http.SetCookie(w, q.cookie)
 			}
+			if q.v2 && q.writeDuke(w, err) {
+				return
+			}
 			if err == nil && q.op == "downloadAttachment" {
 				w.Header().Set("Content-Type", "application/octet-stream")
 				w.Header().Set("Content-Disposition", "attachment")
@@ -132,6 +139,9 @@ func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Tim
 				return
 			}
 			w.WriteHeader(q.status)
+			if q.status == http.StatusNotModified {
+				return
+			}
 			if err == nil && q.array != nil {
 				json.NewEncoder(w).Encode(q.array)
 			} else if q.output != nil {
@@ -140,6 +150,12 @@ func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Tim
 		})
 	}
 	registerCapabilities(route)
+	registerDuke(route)
+	registerDesktop(route)
+	registerActionsV2(route)
+	registerThread(route)
+	registerReview(route)
+	registerDispatchV2(route)
 	registerAuth(route)
 	registerVault(route)
 	registerConnections(route)
@@ -178,7 +194,7 @@ func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Tim
 	return mux
 }
 
-var errorCodes = map[int]string{400: "bad_request", 401: "unauthenticated", 403: "denied", 404: "hidden", 405: "method_not_allowed", 409: "conflict", 412: "stale", 413: "too_large", 422: "invalid", 428: "precondition_required", 429: "rate_limited", 503: "unavailable"}
+var errorCodes = map[int]string{400: "bad_request", 401: "unauthenticated", 403: "denied", 404: "hidden", 405: "method_not_allowed", 409: "conflict", 410: "cursor_expired", 412: "stale", 413: "too_large", 422: "invalid", 428: "precondition_required", 429: "rate_limited", 503: "unavailable"}
 
 const workspace = "/api/v1/workspaces/{workspaceId}"
 const ticket = workspace + "/tickets/{ticketId}"
@@ -311,6 +327,9 @@ func (q *request) parse(w http.ResponseWriter) {
 		}
 	}
 	q.ws = r.PathValue("workspaceId")
+	if q.v2 {
+		q.validateDukeHeaders()
+	}
 	for _, k := range []string{"Authorization", "Upload-Token", "Idempotency-Key", "If-Match"} {
 		require(len(r.Header.Values(k)) <= 1, 400)
 	}
@@ -318,11 +337,11 @@ func (q *request) parse(w http.ResponseWriter) {
 	q.match = r.Header.Get("If-Match")
 	require(q.match == "" || strongTag.MatchString(q.match), 400)
 	rpc := q.op == "reportMcp" || q.op == "claimMcp"
-	if rpc || q.op == "lookupOrganizationGroupReceipt" || q.op == "lookupFavoritesReceipt" || membershipLookup(q.op) {
+	if rpc || q.op == "lookupOperationReceipt" || q.op == "lookupOrganizationGroupReceipt" || q.op == "lookupFavoritesReceipt" || membershipLookup(q.op) {
 		// MCP carries keys in arguments. Lookup only accepts the original key in its body.
 		require(len(r.Header.Values("Idempotency-Key")) == 0 && len(r.Header.Values("If-Match")) == 0, 400)
 	} else if r.Method != "GET" {
-		if deliveryOperation(q.op) || q.op == "replaceFavorites" || q.op == "setNotificationPreferences" {
+		if q.v2 || deliveryOperation(q.op) || q.op == "replaceFavorites" || q.op == "setNotificationPreferences" {
 			require(q.key != "", 428)
 		}
 		require(operationKey.MatchString(q.key), 400)
@@ -333,6 +352,9 @@ func (q *request) parse(w http.ResponseWriter) {
 	q.query = query
 	for k, v := range query {
 		require(len(v) == 1 && strings.TrimSpace(v[0]) != "", 400)
+		if q.v2 && q.dukeQuery(k, v[0]) {
+			continue
+		}
 		switch k {
 		case "view":
 			require(q.op == "readMemory", 400)
@@ -410,6 +432,10 @@ func (q *request) parse(w http.ResponseWriter) {
 	b, e := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
 	require(e == nil, 413)
 	require(utf8.Valid(b), 400)
+	if q.op == "exchangeDesktopCode" {
+		q.parseExchange(b)
+		return
+	}
 	if q.op == "probeConnection" {
 		require(len(b) == 0, 400)
 		return
@@ -424,7 +450,8 @@ func (q *request) parse(w http.ResponseWriter) {
 		case "setNotificationPreferences":
 			dec.UseNumber()
 			q.input = workflowObject(decodeValue(dec, 0, true))
-		case "planDelivery", "actOnDelivery", "decideDelivery", "reportDeliveryEvidence", "previewRuleChange", "applyRuleChange", "proposeMemory", "reviewMemory", "exportMarkdown", "supplementRunContext", "recordRunHandoff", "controlRun", "reportRunEvent", "previewAgentChange", "applyAgentChange", "trialAgentBinding", "createSkillVersion", "claimWorkItem", "confirmAgentAcceptance",
+		case "decideDesktopGrant", "actOnWorkItemV2", "voteDecisionV2", "lookupOperationReceipt", "postThreadMessage", "createAnnotation", "importAnnotations", "updateAnnotation", "actOnAnnotation", "replaceReviewProgress", "claimWorkItemV2", "confirmAgentAcceptanceV2", "reportRunEventV2",
+			"planDelivery", "actOnDelivery", "decideDelivery", "reportDeliveryEvidence", "previewRuleChange", "applyRuleChange", "proposeMemory", "reviewMemory", "exportMarkdown", "supplementRunContext", "recordRunHandoff", "controlRun", "reportRunEvent", "previewAgentChange", "applyAgentChange", "trialAgentBinding", "createSkillVersion", "claimWorkItem", "confirmAgentAcceptance",
 			"saveWorkflowDraft", "validateWorkflowDraft", "publishWorkflowVersion", "previewWorkflowTransfer", "transferTicketWorkflow":
 			dec.UseNumber()
 			q.input = workflowObject(workflowValue(dec, 0))

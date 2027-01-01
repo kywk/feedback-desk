@@ -34,11 +34,15 @@ var desktopVerifier = regexp.MustCompile(`^[A-Za-z0-9._~-]{43,128}$`)
 var desktopChallenge = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 
 // The gateway preserves Host. Never derive an issuer or redirect from proxy headers.
-func desktopIssuer(q *request) string {
+func configuredDesktopIssuer() (string, bool) {
 	issuer := os.Getenv("AIREDALE_DESKTOP_ISSUER")
 	u, err := url.Parse(issuer)
-	require(err == nil && u.Scheme == "https" && u.Hostname() != "" && issuer == "https://"+u.Host, 503)
-	require(strings.EqualFold(q.r.Host, u.Host), 400)
+	return issuer, err == nil && u.Scheme == "https" && u.Hostname() != "" && issuer == "https://"+u.Host
+}
+func desktopIssuer(q *request) string {
+	issuer, ok := configuredDesktopIssuer()
+	require(ok, 503)
+	require(strings.EqualFold(q.r.Host, strings.TrimPrefix(issuer, "https://")), 400)
 	return issuer
 }
 

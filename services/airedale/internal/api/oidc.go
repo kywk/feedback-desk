@@ -76,6 +76,13 @@ func (p provider) discover(ctx context.Context) discovery {
 	return d
 }
 
+func (q *request) oidcCookieName(state string) string {
+	if q.v2 {
+		return "oidc_transaction"
+	}
+	return cookiePrefix + state
+}
+
 const cookiePrefix = "__Host-airedale-oidc-"
 
 func (p provider) state(seed string) string { return hash(seed, p.id, p.issuer, p.client, p.redirect) }
@@ -95,7 +102,7 @@ func startOIDC(q *request) {
 	check(q.row("SELECT EXISTS(SELECT FROM system_audit WHERE action='startOidc' AND actor_ref=$1)", key).Scan(&used))
 	require(!used, 409)
 	q.systemAudit(key, digest(state))
-	q.cookie = &http.Cookie{Name: cookiePrefix + state, Value: seed, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Path: "/", MaxAge: 300}
+	q.cookie = &http.Cookie{Name: q.oidcCookieName(state), Value: seed, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode, Path: "/", MaxAge: 300}
 	u, _ := url.Parse(d.Auth)
 	v := u.Query()
 	challenge := sha256.Sum256([]byte(digest("pkce:" + seed)))
@@ -110,7 +117,7 @@ func finishOIDC(q *request) {
 	fields(q.input, "code state", "")
 	p := oidcConfig()
 	state := q.input["state"].(string)
-	c, e := q.r.Cookie(cookiePrefix + state)
+	c, e := q.r.Cookie(q.oidcCookieName(state))
 	require(e == nil && p.state(c.Value) == state, 401)
 	key := digest(state)
 	q.exec("SELECT pg_advisory_xact_lock(hashtextextended($1,0))", key)

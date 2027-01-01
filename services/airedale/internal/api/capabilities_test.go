@@ -15,12 +15,14 @@ func TestClientCapabilities(t *testing.T) {
 	t.Setenv("AIREDALE_OIDC_CLIENT_SECRET", "")
 	t.Setenv("AIREDALE_OIDC_REDIRECT_URL", "")
 
+	t.Setenv("AIREDALE_DESKTOP_ISSUER", "")
+	features := []any{"receiptLookup.v1", "thread.v1", "followUp.v1", "events.v1", "artifacts.v1", "feedback.v1", "review.v1"}
 	checkResponse := func(methods ...any) {
 		t.Helper()
 		want := object{
-			"protocolMajor":        float64(1),
+			"protocolMajor":        float64(2),
 			"loginMethods":         methods,
-			"features":             []any{},
+			"features":             features,
 			"minimumClientVersion": "1.0.0",
 		}
 		for _, credentials := range []bool{false, true} {
@@ -50,6 +52,9 @@ func TestClientCapabilities(t *testing.T) {
 	t.Setenv("AIREDALE_OIDC_REDIRECT_URL", "http://site.invalid/callback")
 	checkResponse("local")
 	t.Setenv("AIREDALE_OIDC_REDIRECT_URL", "https://site.invalid/callback")
+	checkResponse("local", "oidc")
+	t.Setenv("AIREDALE_DESKTOP_ISSUER", "https://site.invalid")
+	features = append(features, "desktopGrant.v1")
 	checkResponse("local", "oidc")
 }
 

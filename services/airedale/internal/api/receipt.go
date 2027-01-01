@@ -163,6 +163,20 @@ const operationStatus = `CASE WHEN ` + stoppingOperation + ` THEN
  ELSE jsonb_build_object('state',o.state) END`
 
 func readAuthorizedOperation(q *request) {
+	if q.v2 && q.kind == "session" && q.op == "readOperation" {
+		var action, target string
+		var receipt object
+		check(q.row(`SELECT action,target_ref,jsonb_build_object('operationId',operation_id,'receiptId',id,
+ 'actorRef',actor_ref,'action',action,'state',state,'updatedAt',updated_at)
+ FROM operation_receipts WHERE operation_id=$1 AND actor_ref=$2`, q.r.PathValue("operationId"), q.actor).Scan(&action, &target, &receipt))
+		if resource, ok := authorizeDukeReceipt(q, action, target); ok {
+			receipt["resourceId"] = resource
+			q.output = receipt
+			q.etag = ""
+			return
+		}
+	}
+
 	var action, target string
 	check(q.row(`SELECT action,target_ref,jsonb_build_object('operationId',operation_id,'receiptId',id,
  'resourceId',CASE WHEN action IN ('createWorkItem','transitionWorkItem','actOnWorkItem') THEN result#>>'{item,current,workItemId}'

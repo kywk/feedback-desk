@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 7cd35ae5c353f3b59df7996e23f4fcceb70853f4bbda2e6089ce0cddc9684607
+// SHA-256: f39d80526640517675de6dba20419a08e091389693b8bc9c0494133b06fdf801
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -19817,6 +19817,20 @@ export interface operations {
             };
         };
         responses: {
+            /** @description 同源授權頁指定 Accept 為 application/json 時回傳一次性回呼，避免 fetch 自動跟隨跨源導向。限已驗證的原 loopback URI，頁面核對後立即導向。 */
+            200: {
+                headers: {
+                    "Cache-Control": "no-store";
+                    "Referrer-Policy": "no-referrer";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        redirectUri: string;
+                    };
+                };
+            };
             /** @description 成功 */
             303: {
                 headers: {

@@ -78,6 +78,22 @@ func TestReviewPostgres(t *testing.T) {
 	meta := items[0].(object)
 	artifact := root + "/artifacts/" + meta["artifactId"].(string) + "/versions/1"
 	get(artifact + "/content")
+	for _, tc := range []struct {
+		span     string
+		status   int
+		expected string
+	}{
+		{"bytes=3-", 206, "bytes 3-5/6"}, {"bytes=6-", 416, "bytes */6"},
+	} {
+		r := httptest.NewRequest("GET", artifact+"/content", nil)
+		r.Header.Set("Authorization", "Bearer "+f.dev)
+		r.Header.Set("Range", tc.span)
+		w := httptest.NewRecorder()
+		f.h.ServeHTTP(w, r)
+		if w.Code != tc.status || w.Header().Get("Content-Range") != tc.expected || (tc.status == 206 && w.Body.String() != "成") {
+			t.Fatal("incorrect byte range", tc.span, w.Code)
+		}
+	}
 	get(artifact)
 	initial := tag
 	body := object{"visitId": visit, "anchor": object{"kind": "text", "start": 0, "end": 1, "excerptDigest": digest("完")}, "body": "check"}

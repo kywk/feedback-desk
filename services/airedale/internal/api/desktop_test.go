@@ -21,6 +21,7 @@ func TestDesktopPostgres(t *testing.T) {
 	var cookie *http.Cookie
 	origin := issuer
 	var header http.Header
+	jsonRedirect := false
 	call := func(want int, method, path, auth, key, match string, body any) object {
 		t.Helper()
 		var raw, media string
@@ -49,6 +50,9 @@ func TestDesktopPostgres(t *testing.T) {
 		}
 		if strings.HasPrefix(path, "/api/") {
 			r.Header.Set("Origin", origin)
+		}
+		if jsonRedirect && path == grants {
+			r.Header.Set("Accept", "application/json")
 		}
 		if cookie != nil && strings.HasPrefix(path, grants) {
 			r.AddCookie(cookie)
@@ -143,8 +147,16 @@ func TestDesktopPostgres(t *testing.T) {
 	decision = object{"transactionId": tx, "choice": "approve"}
 	key := id()
 	call(428, "POST", grants, f.dev, key, "", decision)
-	call(303, "POST", grants, f.dev, key, tag, decision)
-	u := location()
+	jsonRedirect = true
+	body := call(200, "POST", grants, f.dev, key, tag, decision)
+	jsonRedirect = false
+	if len(body) != 1 || header.Get("Location") != "" || header.Get("Referrer-Policy") != "no-referrer" {
+		t.Fatal("unsafe grant navigation")
+	}
+	u, err := url.Parse(body["redirectUri"].(string))
+	if err != nil {
+		t.Fatal("invalid grant navigation")
+	}
 	args := u.Query()
 	if strings.Split(u.String(), "?")[0] != callback || args.Get("iss") != issuer || args.Get("state") != params.Get("state") || args.Get("code") == "" {
 		t.Fatal("approval callback")

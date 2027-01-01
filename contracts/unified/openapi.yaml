@@ -13743,7 +13743,7 @@ paths:
       summary: 啟動外部瀏覽器授權
       description: desktopGrant.v1。核對已登記客戶端與完整回呼，非法目的地留站報錯。建立最長五分鐘的單次瀏覽器交易，僅導向同源互動頁，拒絕自動同意。OIDC 另用獨立 state、nonce、回呼及 PKCE。
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-access: public-client
       x-callers:
         - web
@@ -13851,7 +13851,7 @@ paths:
       summary: 以單次授權碼換證
       description: 公開客戶端無共用密鑰。建立會話免 If-Match，鍵綁交易。原子核銷代碼，核對期限、client_id、完全相同的 redirect_uri 和 S256 verifier。無效、過期、重播一律 400 invalid_grant。同鍵異體拒絕，結果不明重新登入，禁止重發或記錄憑證。
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-access: authorization-code-pkce
       x-callers:
         - web
@@ -13956,7 +13956,7 @@ paths:
       summary: 讀取本人授權交易
       description: 同源真人登入與啟始瀏覽器 cookie 必須相符，交易 ID 不授權。過期或已使用拒絕。
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-access: human-browser-transaction
       x-callers:
         - web
@@ -14010,7 +14010,7 @@ paths:
       summary: 明示允許或拒絕桌面連線
       description: 重驗同源、防 CSRF、啟始瀏覽器、真人與交易。單次決定，拒絕時不得發碼。已消耗交易重送回 409，不重發導向或權杖。
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-access: human-browser-transaction
       x-callers:
         - web
@@ -14034,6 +14034,27 @@ paths:
             schema:
               $ref: "#/components/schemas/DesktopConsent"
       responses:
+        "200":
+          description: 同源授權頁指定 Accept 為 application/json 時回傳一次性回呼，避免 fetch 自動跟隨跨源導向。限已驗證的原 loopback URI，頁面核對後立即導向。
+          headers:
+            Cache-Control:
+              required: true
+              schema:
+                const: no-store
+            Referrer-Policy:
+              required: true
+              schema:
+                const: no-referrer
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [redirectUri]
+                properties:
+                  redirectUri:
+                    type: string
+                    format: uri
         "303":
           description: 成功
           headers:
@@ -14079,7 +14100,7 @@ paths:
       summary: 列出本人裝置會話
       description: 分頁限有效真人本人，不回任何登入材料。撤銷取單筆 etag，不使用整頁版本。
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-access: human-self
       x-callers:
         - web
@@ -14125,7 +14146,7 @@ paths:
       summary: 撤銷單一裝置會話鏈
       description: 核對本人及政策要求的近期認證，隱藏其他人的裝置。以該筆 etag 撤銷整條換證鏈，關閉串流並記錄收據，不影響其他裝置。
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-access: human-self
       x-callers:
         - web
@@ -14221,7 +14242,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: login-transaction
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D1
       x-idempotency: operation-key
@@ -14279,7 +14300,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: login-transaction
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D1
       x-idempotency: operation-key
@@ -14337,7 +14358,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: login-transaction
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D1
       x-idempotency: operation-key
@@ -14386,7 +14407,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: human-self
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D1
       x-idempotency: read
@@ -14436,7 +14457,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: human-self
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D1
       x-idempotency: operation-key
@@ -14495,7 +14516,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: human-self
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D1
       x-idempotency: operation-key
@@ -14545,7 +14566,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: human-self
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D1
       x-idempotency: read
@@ -14595,7 +14616,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: human-self
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D1
       x-idempotency: read
@@ -14644,7 +14665,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: human-self
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D1
       x-idempotency: read
@@ -14657,7 +14678,7 @@ paths:
       summary: 依原意圖查本人收據
       description: receiptLookup.v1。唯讀 POST，拒絕寫入標頭，原鍵只入本文。重驗原真人、區、操作及目標後才查，僅回可見識別與狀態，不建立收據。404 或未查明維持待查，不換鍵重送。
       x-wave: A2
-      x-status: planned
+      x-status: local
       x-access: human-actor-and-target
       x-callers:
         - web
@@ -14777,7 +14798,7 @@ paths:
         - web
         - api
       x-wave: A2
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D2
       x-idempotency: read
@@ -14795,7 +14816,7 @@ paths:
         保留流程欄序及空欄，同節點同處理者類型可共欄，舊欄保留至清空，控制節點不占欄。
         requires_me 欄內及平鋪依 P0/critical、P1/high、P2/normal（含其他）、P3/low，
         再按 waitingSince 由早到晚（未知最後）、workspaceId、workItemId 升冪。其餘篩選維持原序。 本人責任使用 filter=requires_me 及 include=responsibility，不可退回 mine。
-      x-status: planned
+      x-status: local
       x-wave: A2
       x-acceptance:
         - D2
@@ -14873,7 +14894,7 @@ paths:
     get:
       operationId: listInboxV2
       summary: 依目前授權查詢本人站內通知與合併來源
-      x-status: planned
+      x-status: local
       x-wave: A2
       x-acceptance:
         - D2
@@ -15040,7 +15061,7 @@ paths:
           $ref: "#/components/responses/Error429V2"
         "503":
           $ref: "#/components/responses/Error503V2"
-      x-status: planned
+      x-status: local
       x-idempotency: read
       x-callers:
         - web
@@ -15050,7 +15071,7 @@ paths:
       operationId: readDecisionV2
       summary: 重驗可見性並讀取單筆決策與停止證據
       description: 強 ETag 涵蓋決策、票況、相依版本及停止查核。只回傳獲授權內容。
-      x-status: planned
+      x-status: local
       x-wave: A2
       x-acceptance:
         - D2
@@ -15100,7 +15121,7 @@ paths:
       operationId: readWorkItemV2
       summary: 讀取工作項目與造訪
       description: 重驗原單與相依資源後裁切內容及動作。ETag 綁本卡及工單控制與輸入，不因無關卡異動失效。
-      x-status: planned
+      x-status: local
       x-wave: A2
       x-acceptance:
         - D2
@@ -15152,7 +15173,7 @@ paths:
       description: 預設只控制本卡並阻擋受影響的相依項目。重驗原單、造訪、雙層版本與 allowedActions 或 decisionActions。停止未確認只准 reconcile。提交成果不代表移轉、公開或驗收。處理待辦須帶 decision，單純回答原卡可省。resume 只重啟主動暫停，接手須明確
         return_ai。  有決策時每次只處理一個有效決策。includeThread 依 thread.v1 回同版串尾及游標。feedbackRefs 僅限 feedback.v1 明選，禁止靜默剔除。原子重驗同區、同卡、造訪、成果、修訂、定位、用途和可見性，拒絕重複、撤回、待定位或 context，任一不符整筆失敗。成功附凍結
         feedbackSet，重播只回原收據及當下有權的投影。 If-Match 取 readWorkItemV2 的強 ETag。
-      x-status: planned
+      x-status: local
       x-wave: A2
       x-acceptance:
         - D2
@@ -15220,7 +15241,7 @@ paths:
       description: 逐票驗真人、角色、授權、版本、順序、獨立性及證據。不同鍵重複投票或順序不符回 409，禁止自批回 403，失效版本回 412。逾時不得自動計票。  每次只處理一個有效決策。includeThread 依 thread.v1 回同版串尾及游標。feedbackRefs 僅限
         feedback.v1 明選，禁止靜默剔除。原子重驗同區、同卡、造訪、成果、修訂、定位、用途和可見性，拒絕重複、撤回、待定位或 context，任一不符整筆失敗。成功附凍結 feedbackSet，重播只回原收據及當下有權的投影。 重驗近期認證，僅伺服器依提交順序計票。 If-Match 取
         readDecisionV2 的強 ETag。
-      x-status: planned
+      x-status: local
       x-wave: A2
       x-acceptance:
         - D2
@@ -15321,7 +15342,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: actor-and-target
       x-wave: A2
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D2
       x-idempotency: read
@@ -15399,7 +15420,7 @@ paths:
           $ref: "#/components/responses/Error429V2"
         "503":
           $ref: "#/components/responses/Error503V2"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - web
@@ -15410,7 +15431,7 @@ paths:
     get:
       operationId: readDeliveriesV2
       summary: 核對全單各庫、環境門檻與缺證
-      x-status: planned
+      x-status: local
       x-wave: A2
       x-acceptance:
         - D2
@@ -15459,7 +15480,7 @@ paths:
     post:
       operationId: decideDeliveryV2
       summary: 真人核對版本與證據後裁決指定關卡
-      x-status: planned
+      x-status: local
       x-wave: A2
       x-acceptance:
         - D2
@@ -15571,7 +15592,7 @@ paths:
       description: 限本人單或有來源與工作區授權的成員，只回授權投影。原文與已發布分析分離。僅提單權限或限單憑證使用 PublicTicket。內部詳情依權限彙整工作項目與交付進度。ETag 綁定當前投影、驗收輪次及交付版本，不能用於單卡寫入。
       x-access: authorized-member-or-owner
       x-wave: A2
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D2
       x-idempotency: read
@@ -15633,7 +15654,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: authorized-member-or-owner
       x-wave: A2
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D2
       x-idempotency: read
@@ -15719,7 +15740,7 @@ paths:
       description: 依來源授權回覆，公開留言禁止私人附件。內部留言無私密通道只留工作台。有效補件使用 supplementTicket。 If-Match 取 readTicketV2 的強 ETag。 不得將內部協作串、標註或凍結集合轉為公開內容。
       x-access: authorized-member-or-owner
       x-wave: A2
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D2
       x-idempotency: operation-key
@@ -15779,7 +15800,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: authorized-member-or-owner
       x-wave: A2
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D2
       x-idempotency: operation-key
@@ -15833,7 +15854,7 @@ paths:
           $ref: "#/components/responses/Error503V2"
       x-access: authorized-member-or-owner
       x-wave: A2
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D2
       x-idempotency: operation-key
@@ -15917,7 +15938,7 @@ paths:
           $ref: "#/components/responses/Error429V2"
         "503":
           $ref: "#/components/responses/Error503V2"
-      x-status: planned
+      x-status: local
       x-idempotency: operation-key
       x-callers:
         - web
@@ -15987,7 +16008,7 @@ paths:
         的強 ETag。
       x-access: ticket-reporter-or-authorized-acceptor
       x-wave: A2
-      x-status: planned
+      x-status: local
       x-acceptance:
         - D2
       x-idempotency: operation-key
@@ -16005,7 +16026,7 @@ paths:
       summary: 讀取單卡內部討論
       description: thread.v1。先驗團隊與來源可見性。歷史游標綁本人、授權、卡片、造訪及快照。寫入只用最新首頁串版本。
       x-wave: A3
-      x-status: planned
+      x-status: local
       x-access: authorized-human-team
       x-callers:
         - web
@@ -16057,7 +16078,7 @@ paths:
       summary: 新增團隊留言
       description: 固定 team。核對當前造訪、同串父項和有權的同版標註。禁止派工、投票、公開或變更案件。includeThread 回同版串尾及游標，重播只回原收據與目前授權投影。
       x-wave: A3
-      x-status: planned
+      x-status: local
       x-access: authorized-human-team
       x-callers:
         - web
@@ -16118,7 +16139,7 @@ paths:
       summary: 查本人操作去向
       description: followUp.v1。重驗原操作者和目標；收據、排隊、心跳及 202 都不能代替可信受理。
       x-wave: A3
-      x-status: planned
+      x-status: local
       x-access: human-actor-and-target
       x-callers:
         - web
@@ -16165,7 +16186,7 @@ paths:
       description: events.v1。Authorization 標頭串流，禁止 URL 權杖與代理緩衝。每次依提交順序重驗可見性，id 為綁本人、裝置會話、組織、授權世代及範圍的不透明游標。Last-Event-ID 同範圍續讀 24 小時。世代不符 409 或串內 reset，過期
         410，均全量重讀。切區、失權、撤銷關閉串流並清舊投影。漏訊或解析失敗重建，無串流改前景輪詢。
       x-wave: A3
-      x-status: planned
+      x-status: local
       x-access: active-organization-human-self
       x-callers:
         - web
@@ -16223,7 +16244,7 @@ paths:
       summary: 列出指定造訪可見成果
       description: artifacts.v1。逐筆重驗原單、造訪、結果與程式庫後分頁。
       x-wave: A4
-      x-status: planned
+      x-status: local
       x-access: authorized-human-team
       x-callers:
         - web
@@ -16276,7 +16297,7 @@ paths:
       summary: 讀取指定成果版本與標註
       description: ETag 涵蓋版本、標註集合、造訪及可見性。歷史成果只供追溯。
       x-wave: A4
-      x-status: planned
+      x-status: local
       x-access: authorized-human-team
       x-callers:
         - web
@@ -16332,7 +16353,7 @@ paths:
       summary: 串流指定版本內容
       description: 重驗下載或預覽權、媒體白名單、大小限制與摘要。只接受單一合法位元組範圍，拒絕跨域導向及外部 URL。無法安全預覽只准授權下載。
       x-wave: A4
-      x-status: planned
+      x-status: local
       x-access: authorized-human-team
       x-callers:
         - web
@@ -16447,7 +16468,7 @@ paths:
       summary: 讀取標註集合快照
       description: review.v1。since 是同人同造訪快照版本。僅授權、集合版本與 If-None-Match 全部一致才回 304。缺本機快照、版本倒退或漏訊均完整重讀。
       x-wave: A4
-      x-status: planned
+      x-status: local
       x-access: authorized-human-team
       x-callers:
         - web
@@ -16526,7 +16547,7 @@ paths:
       summary: 建立內部標註
       description: 重驗當前造訪、成果、錨點、同串父項與測項。固定內部意見，不自動送 Agent。
       x-wave: A4
-      x-status: planned
+      x-status: local
       x-access: authorized-human-team
       x-callers:
         - web
@@ -16597,7 +16618,7 @@ paths:
       summary: 原子匯入單筆或整批標註
       description: review.v1。重驗匯入權。最多 100 筆與 256 KiB，超限 413。結構、引用或錨點錯誤 400，回首筆錯誤索引，整批零寫入。外來文字和建議碼不授權執行。
       x-wave: A4
-      x-status: planned
+      x-status: local
       x-access: authorized-human-team
       x-callers:
         - web
@@ -16696,7 +16717,7 @@ paths:
       summary: 讀取單筆意見及修訂
       description: 逐筆重驗來源、造訪與成果。ETag 只適用本筆。
       x-wave: A4
-      x-status: planned
+      x-status: local
       x-access: authorized-human-team
       x-callers:
         - web
@@ -16746,7 +16767,7 @@ paths:
       summary: 修訂意見或建議碼
       description: 限授權編輯者。拒絕額外欄位及變更引用關係。新修訂不取代已凍結內容。
       x-wave: A4
-      x-status: planned
+      x-status: local
       x-access: authorized-human-team
       x-callers:
         - web
@@ -16811,7 +16832,7 @@ paths:
       summary: 撤回指定未凍結意見
       description: 只撤回本人有權的單筆，凍結回 409。保留稽核，禁止依來源或整批清除。
       x-wave: A4
-      x-status: planned
+      x-status: local
       x-access: authorized-human-team
       x-callers:
         - web
@@ -16871,7 +16892,7 @@ paths:
       summary: 解決或重開內部意見
       description: 重驗允許的狀態轉換及理由，保留歷史，不影響工單開結案。
       x-wave: A4
-      x-status: planned
+      x-status: local
       x-access: authorized-human-team
       x-callers:
         - web
@@ -16937,7 +16958,7 @@ paths:
       summary: 讀取本人已閱進度
       description: review.v1。未建立時仍回目前 snapshotId、空 viewedFiles 與強 ETag。
       x-wave: A4
-      x-status: planned
+      x-status: local
       x-access: human-reviewer-self
       x-callers:
         - web
@@ -16992,7 +17013,7 @@ paths:
       summary: 替換本人已閱進度
       description: review.v1。逐檔驗證可見路徑與指紋。快照或目標不符 409，並行修改 412。清空傳空陣列。已閱不代表核准，草稿只留記憶體。
       x-wave: A4
-      x-status: planned
+      x-status: local
       x-access: human-reviewer-self
       x-callers:
         - web
@@ -17061,7 +17082,7 @@ paths:
     get:
       operationId: readRunV2
       summary: 重驗同一造訪，讀取期限、時間軸、停止證據與決策定位
-      x-status: planned
+      x-status: local
       x-wave: A5
       x-acceptance:
         - D5
@@ -17111,7 +17132,7 @@ paths:
     get:
       operationId: readRunContextV2
       summary: 逐版重驗輸入、引用及預算
-      x-status: planned
+      x-status: local
       x-wave: A5
       x-acceptance:
         - D5
@@ -17160,7 +17181,7 @@ paths:
     get:
       operationId: readRunHandoffV2
       summary: 重驗交接、執行版本與停止回收證據
-      x-status: planned
+      x-status: local
       x-wave: A5
       x-acceptance:
         - D5
@@ -17209,7 +17230,7 @@ paths:
     get:
       operationId: readAgentClaimV2
       summary: 重驗原單、造訪與可見實例後讀取領件狀態
-      x-status: planned
+      x-status: local
       x-wave: A5
       x-acceptance:
         - D5
@@ -17257,7 +17278,7 @@ paths:
     post:
       operationId: claimWorkItemV2
       summary: 待辦唯一認領，原子建立嘗試與容量預留，競爭失敗回 409
-      x-status: planned
+      x-status: local
       x-wave: A5
       x-acceptance:
         - D5
@@ -17317,7 +17338,7 @@ paths:
     post:
       operationId: confirmAgentAcceptanceV2
       summary: 只接受原嘗試的可信受理回報，結果不明保留預留並封鎖重派
-      x-status: planned
+      x-status: local
       x-wave: A5
       x-acceptance:
         - D5
@@ -17378,7 +17399,7 @@ paths:
     post:
       operationId: reportRunEventV2
       summary: 核對原預留及租約，依序記錄執行事件或查證證據
-      x-status: planned
+      x-status: local
       x-wave: A5
       x-acceptance:
         - D5

@@ -144,7 +144,7 @@ func dispatchOperationID(q *request, workItemID string) string {
 // Workspace rotation does not renew the original authentication time.
 func requireRecentVote(q *request) {
 	var recent bool
-	check(q.row(`SELECT root.created_at>clock_timestamp()-interval '15 minutes'
+	check(q.row(`SELECT coalesce(root.desktop_authenticated_at,root.created_at)>clock_timestamp()-interval '15 minutes'
  FROM credentials c JOIN credentials root ON root.id=coalesce(c.device_session_id,c.id)
  WHERE c.id=$1 AND c.user_id=$2 AND c.kind='session' AND root.user_id=c.user_id
  AND root.kind='session' AND root.device_session_id IS NULL AND root.expires_at=c.expires_at`, q.session, q.user).Scan(&recent))
@@ -191,27 +191,39 @@ func lookupOperationReceipt(q *request) {
 	match := rows[0]
 	path := match["target"].(string)
 	delete(match, "target")
-	switch action {
-	case "actOnWorkItemV2":
-		q.output = object{"resourceId": path}
-		q.itemReceipt(action, path)
-	case "voteDecisionV2":
-		_, _, _, view := q.loadDecision(path)
-		a, ok := view["approval"].(object)
-		require(ok && slices.Contains(a["eligibleIds"].([]string), q.user), 404)
-	case "postThreadMessage":
-		require(q.team() && (q.editor() || q.humanReviewer()), 404)
-		loadThread(q, path)
-	case "createAnnotation", "importAnnotations", "replaceReviewProgress", "updateAnnotation", "withdrawAnnotation", "actOnAnnotation":
-		require(reviewReceipt(q, action, path) != "", 404)
-	default:
-		// Shared operations have the same receipt identity and live source
-		// authorization as readOperationV2. Never return the stored result.
+	q.r.SetPathValue("operationId", match["operationId"].(string))
+	if _, ok := authorizeDukeReceipt(q, action, path); !ok {
 		q.op = "readOperation"
-		q.r.SetPathValue("operationId", match["operationId"].(string))
 		readAuthorizedOperation(q)
 		match["state"] = q.output["state"]
 	}
 	q.output = match
 	q.etag = ""
+}
+
+// Both lookup by intent and read by operation ID must fence access against
+// current roles and source visibility, without replaying any stored payload.
+func authorizeDukeReceipt(q *request, action, path string) (string, bool) {
+	switch action {
+	case "actOnWorkItemV2", "claimWorkItemV2", "confirmAgentAcceptanceV2":
+		q.output = object{"resourceId": path}
+		q.itemReceipt(action, path)
+	case "voteDecisionV2":
+		_, _, _, view := q.loadDecision(path)
+		a, _ := view["approval"].(object)
+		eligible, _ := a["eligibleIds"].([]string)
+		require(slices.Contains(eligible, q.user), 404)
+	case "postThreadMessage":
+		require(q.team() && (q.editor() || q.humanReviewer()), 404)
+		loadThread(q, path)
+	case "createAnnotation", "importAnnotations", "replaceReviewProgress", "updateAnnotation", "withdrawAnnotation", "actOnAnnotation":
+		path = reviewReceipt(q, action, path)
+	case "reportRunEventV2":
+		require(q.editor(), 404)
+		x := q.loadRun(path, q.dispatchCatalogView())
+		require(x.adapter(q), 404)
+	default:
+		return "", false
+	}
+	return path, true
 }

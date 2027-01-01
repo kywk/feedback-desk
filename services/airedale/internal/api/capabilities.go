@@ -30,10 +30,14 @@ func readClientCapabilities(q *request) {
 	if _, ok := configuredOIDC(); ok {
 		methods = append(methods, "oidc")
 	}
+	features := []string{"receiptLookup.v1", "thread.v1", "followUp.v1", "events.v1", "artifacts.v1", "feedback.v1", "review.v1"}
+	if _, ok := configuredDesktopIssuer(); ok {
+		features = append(features, "desktopGrant.v1")
+	}
 	q.output = object{
-		"protocolMajor":        1,
+		"protocolMajor":        2,
 		"loginMethods":         methods,
-		"features":             []string{},
+		"features":             features,
 		"minimumClientVersion": "1.0.0",
 	}
 }

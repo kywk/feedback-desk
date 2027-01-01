@@ -52,6 +52,10 @@ func TestActionsV2Postgres(t *testing.T) {
 		if len(got) != 3 || got["operationId"] != receipt["operationId"] || got["receiptId"] != receipt["receiptId"] || got["state"] != "recorded" {
 			t.Fatal("wrong receipt projection")
 		}
+		read := call(200, auth, f.path+"/operations/"+got["operationId"].(string), "", "", nil)
+		if read["receiptId"] != got["receiptId"] || read["resourceId"] == nil || f.tag == "" {
+			t.Fatal("operation read lost receipt identity")
+		}
 		call(400, auth, lookup, key, "", intent)
 		call(400, auth, lookup, "", `"stale"`, intent)
 		call(403, f.other, lookup, "", "", intent)

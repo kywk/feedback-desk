@@ -108,7 +108,10 @@ def smoke(sha, work):
         else:
             write(destination, target.read_bytes())
     for database in layout["databases"].values():
-        for leaf in ("migrations/V1__init.sql", "manifest.json"):
+        leaves = ["migrations/V1__init.sql", "manifest.json"]
+        if "flywayV2Checksum" in json.loads(blob(f"{database['sourceDir']}/manifest.json")):
+            leaves.extend(["migrations/V2__duke.sql", "manifest-v1.json"])
+        for leaf in leaves:
             write(release / database["releaseDir"] / leaf, blob(f"{database['sourceDir']}/{leaf}"))
     contract = "contracts/unified/openapi.yaml"
     write(release / contract, blob(contract))

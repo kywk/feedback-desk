@@ -203,7 +203,7 @@
   "ops": {
     "actions": ["init", "bootstrap", "recover-account", "backup", "restore"],
     "dbJobs": {
-      "flyway": {"service": "{db}-flyway", "image": "flyway", "role": "migrator", "migration": "migrations/V1__init.sql", "mount": "/flyway/sql/V1__init.sql", "target": "1"},
+      "flyway": {"service": "{db}-flyway", "image": "flyway", "role": "migrator", "migrations": {"airedale": ["V1__init.sql", "V2__duke.sql"], "receiver": ["V1__init.sql"]}, "mount": "/flyway/sql", "target": "manifest"},
       "verify": {"service": "{db}-verify", "artifact": "dbcheck", "role": "app", "manifest": "manifest.json", "command": "verify"}
     },
     "bootstrap": {"airedale": {"artifact": "airedale-admin", "args": ["bootstrap", "{login}"], "input": "stdin-password"}},

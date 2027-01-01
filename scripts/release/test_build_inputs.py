@@ -7,6 +7,7 @@ from pathlib import Path
 import sqlite3
 import tempfile
 import unittest
+import zlib
 from unittest.mock import patch
 
 import build
@@ -71,7 +72,12 @@ class InputsTest(unittest.TestCase):
             if module.startswith("services/"):
                 (folder / "go.sum").write_bytes((ROOT / module / "go.sum").read_bytes())
         for db in layout["databases"].values():
-            for name in ("manifest.json", "migrations/V1__init.sql"):
+            names = ["manifest.json", "migrations/V1__init.sql"]
+            if db["releaseDir"] == "db/airedale":
+                names.append("manifest-v1.json")
+                if (ROOT / db["sourceDir"] / "migrations/V2__duke.sql").exists():
+                    names.append("migrations/V2__duke.sql")
+            for name in names:
                 path = Path(db["sourceDir"]) / name
                 build.copy_file(ROOT / path, self.source / path)
         return layout
@@ -105,8 +111,48 @@ class InputsTest(unittest.TestCase):
                     with self.assertRaisesRegex(build.BuildError, "OpenAPI 版本不符"):
                         build.contract_versions(self.source, self.source, {})
 
-    def test_package(self):
+    def duke(self):
+        db = self.source / "services/airedale/db"
+        script = db / "migrations/V2__duke.sql"
+        script.write_bytes(b"\xef\xbb\xbfSELECT 2;\r\n")
+        crc = zlib.crc32(b"SELECT 2;")
+        manifest = json.loads((db / "manifest-v1.json").read_bytes())
+        del manifest["sha256"]
+        manifest.update(flywayV2Checksum=crc if crc < 2**31 else crc - 2**32, sha256="a" * 64)
+        (db / "manifest.json").write_text(json.dumps(manifest))
+        return db
+
+    def test_invalid_duke(self):
         layout = self.fixture()
+        db = self.duke()
+        for path in (db / "migrations/V2__duke.sql", db / "migrations/V3__future.sql",
+                     db / "manifest-v1.json", self.source / "services/webhook-receiver/db/migrations/V2__duke.sql"):
+            original = path.read_bytes() if path.exists() else None
+            path.write_bytes(b"wrong")
+            with self.assertRaises(build.BuildError):
+                list(build.database_inputs(self.source, layout["databases"]))
+            if original is None:
+                path.unlink()
+            else:
+                path.write_bytes(original)
+        (db / "migrations/V2__duke.sql").unlink()
+        with self.assertRaises(build.BuildError):
+            list(build.database_inputs(self.source, layout["databases"]))
+
+    def test_package_v1(self):
+        self.check_package(False)
+
+    def test_package_duke(self):
+        self.check_package(True)
+
+    def check_package(self, duke):
+        layout = self.fixture()
+        if duke:
+            self.duke()
+        else:
+            db = self.source / "services/airedale/db"
+            (db / "migrations/V2__duke.sql").unlink(missing_ok=True)
+            (db / "manifest.json").write_bytes((db / "manifest-v1.json").read_bytes())
         release = layout["release"]
         inputs, settings = build.validate_source(layout, self.source)
         self.assertEqual(set(inputs["workers"]), {"airedale-api", "airedale-worker"})
@@ -141,7 +187,7 @@ class InputsTest(unittest.TestCase):
         self.assertEqual(manifest["contractVersions"], {build.CONTRACT: "2.0.0"})
         self.assertEqual(manifest["images"], images)
         self.assertEqual(json.loads((stage / release["buildInputs"]).read_text()), dict(sha=sha, **inputs))
-        self.assertEqual(len(manifest["files"]), 17)
+        self.assertEqual(len(manifest["files"]), 19 if duke else 17)
         for path, digest in manifest["files"].items():
             self.assertEqual(digest, build.sha256(stage / path))
         self.assertTrue((stage / "bin/airedale-worker").stat().st_mode & 0o111)

@@ -122,7 +122,7 @@ class MaintenanceTest(unittest.TestCase):
         run.db = "airedale"
         run.binding = {"volume": {"name": "synthetic", "device": 3, "inode": 1}}
         run.passwords = Mock(side_effect=lambda roles: {role: "synthetic-" + role for role in roles})
-        run.database_files = Mock(return_value=("migration", "manifest", "dbcheck"))
+        run.database_files = Mock(return_value=(["migration"], "manifest", "dbcheck"))
         run.verify_database = Mock()
         run.psql = Mock(return_value="42|empty")
         run.flyway = Mock()
@@ -137,11 +137,60 @@ class MaintenanceTest(unittest.TestCase):
         run.state["initializedDatabases"].append(run.db)
         run.psql.return_value = "42|history"
         run.init()
-        run.flyway.assert_called_once_with("migrate", "migration", "synthetic-migrator")
+        run.flyway.assert_called_once_with("migrate", ["migration"], "synthetic-migrator")
         self.assertEqual(run.verify_database.call_count, 2)
         run.binding["volume"]["inode"] += 1
         with self.assertRaisesRegex(v1.Refused, "init-identity-mismatch"):
             run.init()
+
+    def test_fresh_duke_checks_v1_before_v2(self):
+        run = self.run_ops
+        run.db_release = "db/airedale"
+        run.file = Mock(return_value="prefix")
+        run.database_files.return_value = (["one", "two"], "target", "check")
+        order = []
+        run.flyway.side_effect = lambda action, files, password: order.append((action, files))
+        run.verify_database.side_effect = lambda files, manifest, *args: order.append((manifest, files))
+        run.init()
+        self.assertEqual(order, [("migrate", ["one"]), ("prefix", ["one"]),
+                                 ("migrate", ["one", "two"]), ("target", ["one", "two"])])
+
+    def test_upgrade_only_from_verified_prefix(self):
+        run = self.run_ops
+        run.init()
+        run.flyway.reset_mock()
+        run.verify_database.reset_mock()
+        run.state.update(phase="db-init", initializedDatabases=["airedale"])
+        run.db_release = "db/airedale"
+        run.file = Mock(return_value="prefix")
+        run.database_files.return_value = (["one", "two"], "target", "check")
+        for count in ("0", "3", "bad"):
+            run.psql.side_effect = ["42|history", count]
+            with self.assertRaisesRegex(v1.Refused, "existing-history-mismatch"):
+                run.init()
+        run.psql.side_effect = ["42|history", "1"]
+        run.verify_database.side_effect = v1.Refused("dbcheck-failed")
+        with self.assertRaisesRegex(v1.Refused, "dbcheck-failed"):
+            run.init()
+        run.flyway.assert_not_called()
+        run.verify_database.side_effect = None
+        run.psql.side_effect = ["42|history", "1", "42|history", "2"]
+        run.init()
+        run.init()
+        run.flyway.assert_called_once_with("migrate", ["one", "two"], "synthetic-migrator")
+        self.assertEqual([call.args[:2] for call in run.verify_database.call_args_list],
+                         [(["one"], "prefix")] * 2 + [(["one", "two"], "target")] * 2)
+
+    def test_flyway_mounts_only_selected_files(self):
+        run = self.run_ops
+        run.service = "synthetic"
+        run.job.return_value.returncode = 0
+        for count in (1, 2):
+            files = [Path("V1__init.sql"), Path("V2__duke.sql")][:count]
+            v1.Run.flyway(run, "validate", files, "synthetic")
+            self.assertEqual(run.job.call_args.args[2]["FLYWAY_TARGET"], str(count))
+            self.assertEqual(run.job.call_args.kwargs["mounts"],
+                             [v1.bind_mount(f, f"/flyway/sql/{f.name}") for f in files])
 
     def test_receiver_uses_only_migration_and_app_credentials_for_creation(self):
         run = self.run_ops

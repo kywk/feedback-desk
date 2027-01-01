@@ -334,18 +334,21 @@ class Run:
             "FLYWAY_USER": DATABASES[self.db]["roles"]["migrator"], "FLYWAY_PASSWORD": password,
             "FLYWAY_DEFAULT_SCHEMA": "public", "FLYWAY_SCHEMAS": "public",
             "FLYWAY_LOCATIONS": "filesystem:/flyway/sql", "FLYWAY_TABLE": "flyway_schema_history",
-            "FLYWAY_TARGET": "1", "FLYWAY_CREATE_SCHEMAS": "false",
+            "FLYWAY_TARGET": str(len(migration)), "FLYWAY_CREATE_SCHEMAS": "false",
             "FLYWAY_BASELINE_ON_MIGRATE": "false", "FLYWAY_CLEAN_DISABLED": "true",
             "FLYWAY_VALIDATE_ON_MIGRATE": "true", "FLYWAY_VALIDATE_MIGRATION_NAMING": "true",
             "FLYWAY_IGNORE_MIGRATION_PATTERNS": "",
-        }, mounts=[bind_mount(migration, "/flyway/sql/V1__init.sql")])
+        }, mounts=[bind_mount(file, f"/flyway/sql/{file.name}") for file in migration])
         if result.returncode:
             raise Refused(f"flyway-{action}-failed", "failed")
 
     def database_files(self):
-        migration = self.file(f"{self.db_release}/migrations/V1__init.sql")
-        require(list(migration.parent.iterdir()) == [migration], "migration-set-mismatch")
         db_manifest = self.file(f"{self.db_release}/manifest.json")
+        scripts = LAYOUT["ops"]["dbJobs"]["flyway"]["migrations"][self.db]
+        target = 2 if "flywayV2Checksum" in json.loads(db_manifest.read_bytes()) else 1
+        migration = [self.file(f"{self.db_release}/migrations/{name}") for name in scripts[:target]]
+        require(len(migration) == target and set(migration[0].parent.iterdir()) == set(migration),
+                "migration-set-mismatch")
         dbcheck = self.artifact("dbcheck")
         for image in ("flyway", "go-service"):
             self.image(image)
@@ -383,15 +386,31 @@ class Run:
         require(live_id.isdecimal(), "preflight-result-invalid")
         require(classification not in ("wrong-postgres", "wrong-database", "wrong-data-directory", "unmanaged"),
                 f"catalog-{classification}")
+        target = len(migration)
         if system_id is None:
             require(self.db not in self.state["initializedDatabases"] and classification == "empty",
                     "first-init-requires-empty")
             marker = dict(self.binding, systemIdentifier=live_id)
             write_new_json(self.started, marker)
             self.create_roles(passwords)
-            self.flyway("migrate", migration, passwords["migrator"])
+            self.flyway("migrate", migration[:1], passwords["migrator"])
+            installed = 1
         else:
             require(live_id == system_id and classification == "history", "existing-history-mismatch")
+            installed = 1
+            if target == 2:
+                # This only selects the verifier. Never authorize migration by row count.
+                count = self.psql(b"BEGIN READ ONLY; SELECT count(*) FROM public.flyway_schema_history; COMMIT;",
+                                  DATABASES[self.db]["roles"]["app"], passwords["app"], reason="history-check-failed")
+                require(count in ("1", "2"), "existing-history-mismatch")
+                installed = int(count)
+                if installed < target:
+                    require(self.state["phase"] == "db-init" and self.db in self.state["initializedDatabases"],
+                            "upgrade-not-in-db-init")
+        if installed < target:
+            prefix = self.file(f"{self.db_release}/manifest-v1.json")
+            self.verify_database(migration[:1], prefix, dbcheck, passwords)
+            self.flyway("migrate", migration, passwords["migrator"])
         self.verify_database(migration, db_manifest, dbcheck, passwords)
         if system_id is None:
             write_new_json(self.verified, marker)

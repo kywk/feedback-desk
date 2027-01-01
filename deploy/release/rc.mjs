@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
+import { crc32 } from 'node:zlib';
 import path from 'node:path';
 
 const requirePackage = createRequire(import.meta.url);
@@ -400,8 +401,33 @@ function candidate(sha, directory) {
       binaries.set(name, artifact);
     }
   }
-  for (const database of Object.values(layout.databases)) {
-    for (const leaf of ['migrations/V1__init.sql', 'manifest.json']) {
+  for (const [service, database] of Object.entries(layout.databases)) {
+    const root = database.sourceDir;
+    const snapshot = json(source.read(root + '/manifest.json'));
+    const scripts = ['migrations/V1__init.sql'];
+    const leaves = ['manifest.json'];
+    if (service === 'airedale' && Object.hasOwn(snapshot, 'flywayV2Checksum')) {
+      scripts.push('migrations/V2__duke.sql');
+      leaves.push('manifest-v1.json');
+      check(sha256(source.read(root + '/manifest-v1.json')) ===
+        '787c7923b8c4e0d8fd01b0346e9336d720f9ca62e40316f218107075bce4d481', 'invalid-prefix-manifest');
+    }
+    const sqlFiles = source.names.filter(name => name.startsWith(root + '/migrations/'));
+    check(equal(sqlFiles, scripts.map(script => root + '/' + script)), 'invalid-migration-set');
+    const expected = { database: service };
+    for (const [i, script] of scripts.entries()) {
+      const bytes = source.read(root + '/' + script);
+      if (!i) check(sha256(bytes) === (service === 'airedale'
+        ? 'e10e75149beb564c75da0abb0e4315f90e257c5c5617675496c94925286dfb7d'
+        : 'bd97d4e2689139d717e7b64e028fd6a4f79cba85cab11dafed695bcafd6cd980'), 'changed-baseline');
+      const sql = decoder.decode(bytes).replace(/[\r\n]/g, '');
+      check(sql.trim().length > 0, 'empty-migration');
+      expected['flywayV' + (i + 1) + 'Checksum'] = crc32(sql) | 0;
+    }
+    check(typeof snapshot.sha256 === 'string' && /^[a-f0-9]{64}$/.test(snapshot.sha256)
+      && JSON.stringify(snapshot) === JSON.stringify({ ...expected, sha256: snapshot.sha256 }),
+    'invalid-database-manifest');
+    for (const leaf of [...scripts, ...leaves]) {
       const name = `${database.releaseDir}/${leaf}`;
       required.set(name, { mode: 0o644, source: source.read(`${database.sourceDir}/${leaf}`) });
     }

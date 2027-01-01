@@ -10,7 +10,7 @@ import zlib
 
 # 固定可信任的版面，避免以待建置版本自行宣告的映像、目標與路徑作為白名單。
 # 變更版面須一併審查下列 _check_layout 計算的排序 JSON 摘要。
-_LAYOUT_SHA256 = "ac4d7db6c731df341ca08991e343f9162e54c17a880341e6502ba001eedd39c4"
+_LAYOUT_SHA256 = "4e0adaf36b3f7255639fbe87a6b172beed7f83a5714aaddabfa0a18969b564fc"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _MODULES = ("services/airedale", "services/dbcheck", "services/webhook-receiver",
             "runtimes/agent-bridge", "runtimes/agent-runtime", "runtimes/repair-runner")
@@ -86,12 +86,13 @@ def _check_files(root, layout, files):
         elif path.startswith("cli/"):
             path += "index.js"
         required.add(path)
-    for db in layout["databases"].values():
-        required.update(db["releaseDir"] + "/" + name for name in
-                        ("manifest.json", layout["ops"]["dbJobs"]["flyway"]["migration"]))
+    inventory = list(_inventory(root))
+    for name, db in layout["databases"].items():
+        directory = db["releaseDir"]
+        required.update(directory + "/" + leaf for leaf in database_files(root / directory, name))
     _require(isinstance(files, dict) and required <= files.keys(), "發行包缺少必要檔案")
     actual = set()
-    for path in _inventory(root):
+    for path in inventory:
         name = path.relative_to(root).as_posix()
         if name == release["manifest"]:
             continue
@@ -120,16 +121,48 @@ def _check_inputs(root, release, sha):
              "建置依賴摘要清單不符")
 
 
-def _check_database(path, name):
+_V1 = {
+    "airedale": ("e10e75149beb564c75da0abb0e4315f90e257c5c5617675496c94925286dfb7d",
+                 "810396a264b8d639e5d726095127f1ab94ded343d7b42d5d3a4b04d9547028c2"),
+    "receiver": ("bd97d4e2689139d717e7b64e028fd6a4f79cba85cab11dafed695bcafd6cd980",
+                 "7443c21d576a1f5f4d0468dbc71aae8d1315cffdcecb98971569021463966cd8"),
+}
+
+
+def database_files(path, name):
+    """建置與離線驗包共用。只接受已定版 V1 或完整的主庫 Duke 版本。"""
+    migrations = path / "migrations"
+    _require(not path.is_symlink() and not migrations.is_symlink() and migrations.is_dir(), "遷移目錄不符")
     snapshot = _read(path / "manifest.json")
-    # Flyway V1 以不含換行的 UTF-8 行計算 signed CRC32。目錄指紋由 dbcheck 連庫核對。
-    sql = (path / "migrations/V1__init.sql").read_bytes()
-    crc = zlib.crc32(b"".join(sql.splitlines()))
-    checksum = crc if crc < 2**31 else crc - 2**32
-    _require(sql and list(snapshot) == ["database", "flywayV1Checksum", "sha256"]
-             and snapshot["database"] == name and type(snapshot["flywayV1Checksum"]) is int
-             and snapshot["flywayV1Checksum"] == checksum and isinstance(snapshot["sha256"], str)
-             and _SHA256.fullmatch(snapshot["sha256"]), f"{name} V1 清單或校驗碼不符")
+    scripts = ["V1__init.sql"]
+    if name == "airedale" and "flywayV2Checksum" in snapshot:
+        scripts.append("V2__duke.sql")
+    _require(sorted(p.name for p in migrations.iterdir()) == scripts, f"{name} 遷移集合不符")
+    expected = {"database": name}
+    for version, script in enumerate(scripts, 1):
+        file = migrations / script
+        _require(file.is_file() and not file.is_symlink(), "遷移必須是一般檔案")
+        raw = file.read_bytes()
+        if version == 1:
+            _require(hashlib.sha256(raw).hexdigest() == _V1[name][0], f"{name} V1 已定版")
+        sql = raw.decode("utf-8-sig").replace("\r", "").replace("\n", "")
+        key = f"flywayV{version}Checksum"
+        _require(sql.strip() and type(snapshot.get(key)) is int, f"{name} {key} 不符")
+        crc = zlib.crc32(sql.encode())
+        expected[key] = crc if crc < 2**31 else crc - 2**32
+    fingerprint = snapshot.get("sha256")
+    _require(isinstance(fingerprint, str) and _SHA256.fullmatch(fingerprint), "指紋格式不符")
+    expected["sha256"] = fingerprint if len(scripts) == 2 else _V1[name][1]
+    _require(list(snapshot.items()) == list(expected.items()), f"{name} 清單或校驗碼不符")
+    files = ["manifest.json", *("migrations/" + script for script in scripts)]
+    if len(scripts) == 2:
+        prefix = path / "manifest-v1.json"
+        _require(not prefix.is_symlink() and prefix.is_file() and
+                 hashlib.sha256(prefix.read_bytes()).hexdigest() ==
+                 "787c7923b8c4e0d8fd01b0346e9336d720f9ca62e40316f218107075bce4d481",
+                 "主庫 V1 升版指紋不符")
+        files.append("manifest-v1.json")
+    return files
 
 
 def verify_release(directory, layout):
@@ -152,8 +185,6 @@ def verify_release(directory, layout):
                  "發行契約版本不符")
         _check_files(root, layout, manifest["files"])
         _check_inputs(root, release, manifest["sha"])
-        for name, db in layout["databases"].items():
-            _check_database(root / db["releaseDir"], name)
         return manifest
     except (OSError, RecursionError) as error:
         raise ValueError("無法核對發行目錄") from error

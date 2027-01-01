@@ -1,7 +1,7 @@
 package platform
 
 import (
-	"bufio"
+	"bytes"
 	"encoding/hex"
 	"encoding/json"
 	"hash/crc32"
@@ -71,21 +71,21 @@ func TestConfiguredReadiness(t *testing.T) {
 func TestInitMigration(t *testing.T) {
 	const dir = "../../db/migrations"
 	entries, err := os.ReadDir(dir)
-	if err != nil || len(entries) != 1 || entries[0].Name() != "V1__init.sql" || !entries[0].Type().IsRegular() {
-		t.Fatalf("expected a single regular V1__init.sql: %v, %v", entries, err)
+	if err != nil || len(entries) < 1 || len(entries) > 2 {
+		t.Fatalf("invalid migration set: %v, %v", entries, err)
 	}
-	file, err := os.Open(filepath.Join(dir, entries[0].Name()))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer file.Close()
-	crc := crc32.NewIEEE()
-	lines := bufio.NewScanner(file)
-	for lines.Scan() {
-		crc.Write(lines.Bytes())
-	}
-	if err := lines.Err(); err != nil {
-		t.Fatal(err)
+	var checksums [2]*int32
+	for i, entry := range entries {
+		if !entry.Type().IsRegular() || entry.Name() != []string{"V1__init.sql", "V2__duke.sql"}[i] {
+			t.Fatalf("unexpected migration %s", entry.Name())
+		}
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf})
+		crc := int32(crc32.ChecksumIEEE(bytes.ReplaceAll(bytes.ReplaceAll(data, []byte("\r"), nil), []byte("\n"), nil)))
+		checksums[i] = &crc
 	}
 	path := "../../db/manifest.json"
 	if os.Getenv("AIREDALE_SYNTHETIC") == "1" {
@@ -98,13 +98,17 @@ func TestInitMigration(t *testing.T) {
 	var manifest struct {
 		Database    string
 		Checksum    *int32 `json:"flywayV1Checksum"`
+		V2          *int32 `json:"flywayV2Checksum"`
 		Fingerprint string `json:"sha256"`
 	}
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		t.Fatal(err)
 	}
 	digest, err := hex.DecodeString(manifest.Fingerprint)
-	if err != nil || len(digest) != 32 || manifest.Database != serviceName || manifest.Checksum == nil || *manifest.Checksum != int32(crc.Sum32()) {
-		t.Fatalf("expected trusted Airedale catalog manifest for V1 checksum %d", int32(crc.Sum32()))
+	if err != nil || len(digest) != 32 || manifest.Database != serviceName ||
+		manifest.Checksum == nil || *manifest.Checksum != *checksums[0] ||
+		(manifest.V2 == nil) != (checksums[1] == nil) ||
+		manifest.V2 != nil && *manifest.V2 != *checksums[1] {
+		t.Fatalf("expected trusted Airedale catalog manifest for %v", entries)
 	}
 }

@@ -3,6 +3,7 @@ const fs = require('node:fs')
 const yaml = require('yaml')
 const read = file => fs.readFileSync(__dirname + '/' + file, 'utf8')
 const doc = yaml.parse(read('openapi.yaml'))
+require('./duke.cjs')(doc)
 const rows = read('migration.tsv').trim().split('\n').slice(1).map(row => row.split('\t'))
 const output = (...row) => console.log(row.join('\t'))
 output('source', 'method', 'path', 'operation', 'target', 'caller', 'newMethod', 'newPath',
@@ -10,7 +11,7 @@ output('source', 'method', 'path', 'operation', 'target', 'caller', 'newMethod',
 function list(path, method, op) {
   const previous = rows.filter(row => row[4] === op.operationId)
   if (!previous.length) previous.push(['-', '-', '-', '-', op.operationId, '-'])
-  const params = op.parameters.map(p => p.$ref ? doc.components.parameters[p.$ref.split('/').pop()] : p)
+  const params = (op.parameters ?? []).map(p => p.$ref ? doc.components.parameters[p.$ref.split('/').pop()] : p)
   const version = params.some(p => p.name === 'If-Match') ? 'strong If-Match'
     : ({ reportMcp: 'tool ifMatch', claimMcp: 'attempt + lease', ackDelivery: 'lease',
         reportCleanup: 'attempt + lease', notifyTicketStatus: 'visibleRevision' })[op.operationId] || '-'

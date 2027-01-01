@@ -10,7 +10,7 @@ import zlib
 
 # 固定可信任的版面，避免以待建置版本自行宣告的映像、目標與路徑作為白名單。
 # 變更版面須一併審查下列 _check_layout 計算的排序 JSON 摘要。
-_LAYOUT_SHA256 = "4f257f438162ce2912160f6c715078b6d5829ebe23162650a5c0944e67370535"
+_LAYOUT_SHA256 = "ac4d7db6c731df341ca08991e343f9162e54c17a880341e6502ba001eedd39c4"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _MODULES = ("services/airedale", "services/dbcheck", "services/webhook-receiver",
             "runtimes/agent-bridge", "runtimes/agent-runtime", "runtimes/repair-runner")
@@ -148,7 +148,7 @@ def verify_release(directory, layout):
                  and re.fullmatch(r"[0-9a-f]{40}", manifest["sha"]), "發行清單格式或平台不符")
         images = {key: spec["id"] for key, spec in release["images"].items()}
         _require(manifest["images"] == images, "發行映像不符")
-        _require(manifest["contractVersions"] == {"contracts/unified/openapi.yaml": "1.0.0"},
+        _require(manifest["contractVersions"] == {"contracts/unified/openapi.yaml": "2.0.0"},
                  "發行契約版本不符")
         _check_files(root, layout, manifest["files"])
         _check_inputs(root, release, manifest["sha"])

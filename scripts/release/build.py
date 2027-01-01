@@ -142,10 +142,10 @@ def image_ids(layout, work, env):
 def contract_versions(stage, source, env):
     version = output(["node", "-e", """
 const spec = require('yaml').parse(require('node:fs').readFileSync(process.argv[1], 'utf8'));
-console.log(spec.info.version);
+console.log(JSON.stringify(spec.info?.version));
 """, str(stage / CONTRACT)], source, env)
-    require(version == "1.0.0", "OpenAPI 版本不符")
-    return {CONTRACT: version}
+    require(version == json.dumps(CONTRACT_VERSION), "OpenAPI 版本不符")
+    return {CONTRACT: CONTRACT_VERSION}
 
 
 def required(path):
@@ -228,6 +228,7 @@ COMMANDS = {
 MODULES = {"services/airedale", "services/dbcheck", "services/webhook-receiver",
            "runtimes/agent-bridge", "runtimes/agent-runtime", "runtimes/repair-runner"}
 CONTRACT = "contracts/unified/openapi.yaml"
+CONTRACT_VERSION = "2.0.0"
 
 
 def build_inputs(release, source):
@@ -283,7 +284,8 @@ def validate_source(layout, source, *, clean=True):
     require(package["engines"]["node"] == "26.15.x" and package["packageManager"] == "pnpm@12.31.0"
             and release["toolchain"] == {"node": "26.15.x", "pnpm": "12.31.0", "go": "1.27.5"},
             "建置工具鏈不符")
-    require(re.search(r"^info:\n(?:  .*\n)*?  version: 1\.0\.0$", required(source / CONTRACT).read_text(), re.M),
+    require(re.search(rf"^info:\n(?:  .*\n)*?  version: {re.escape(CONTRACT_VERSION)}$",
+                      required(source / CONTRACT).read_text(), re.M),
             "OpenAPI 版本不符")
     files = [*layout["entrypoints"].values(), "deploy/v1/layout.json", "deploy/v1/render.py",
              "Makefile", "scripts/build/check-sdk.mjs", "pnpm-workspace.yaml", "package.json", CONTRACT]

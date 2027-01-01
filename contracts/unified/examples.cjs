@@ -10,6 +10,60 @@ module.exports = ({ doc, ops, compile, resolve }) => {
   const id = n => '01900000-0000-7000-8000-' + String(n).padStart(12, '0')
   const at = '2026-12-27T01:00:00Z'
   {
+    const capabilities = response('readClientCapabilities')
+    const current = { protocolMajor: 1, loginMethods: ['local'], features: [], minimumClientVersion: '1.0.0' }
+    valid(capabilities, current)
+    reject(capabilities, { ...current, features: ['desktopGrant.v1'] })
+    reject(capabilities, { ...current, workspaceId: id(1) })
+
+    const authorize = doc.paths['/oauth/authorize'].get
+    const query = authorize.parameters.map(resolve)
+    const required = name => {
+      const param = query.find(p => p.in === 'query' && p.name === name)
+      assert.equal(param?.required, true, name)
+      return compile(param.schema)
+    }
+    const method = required('code_challenge_method')
+    valid(method, 'S256')
+    for (const value of ['plain', 's256', '']) reject(method, value)
+    const challenge = required('code_challenge')
+    valid(challenge, 'A'.repeat(43))
+    for (const value of ['', 'A'.repeat(42), 'A'.repeat(42) + '+']) reject(challenge, value)
+    const token = ops.get('exchangeDesktopCode').requestBody.content['application/x-www-form-urlencoded']
+    const exchange = compile(token.schema)
+    const grant = { grant_type: 'authorization_code', client_id: 'duke-desktop', code: 'sample',
+      redirect_uri: 'http://127.0.0.1:49152/duke/callback', code_verifier: 'a'.repeat(43) }
+    valid(exchange, grant)
+    reject(exchange, { ...grant, code_verifier: 'a'.repeat(42) })
+    reject(exchange, { ...grant, redirect_uri: 'http://example.invalid:49152/duke/callback' })
+    reject(exchange, { ...grant, client_secret: 'forbidden' })
+    const etag = compile(doc.components.parameters['If-Match'].schema)
+    valid(etag, '"revision-2"')
+    for (const value of ['*', 'revision-2', 'W/"revision-2"']) reject(etag, value)
+  }
+  {
+    const post = request('postThreadMessage')
+    const ref = { annotationId: id(1), revision: 2, artifactId: id(2), artifactRevision: 3 }
+    const message = { visitId: id(3), body: '請補測試', annotationRefs: [ref] }
+    valid(post, message)
+    for (const extra of [{ verdict: 'approve' }, { vote: 'approve' }, { visibility: 'public' },
+      { visitId: undefined }, { annotationRefs: [{ ...ref, artifactRevision: undefined }] }]) {
+      reject(post, { ...message, ...extra })
+    }
+
+    const claim = request('claimWorkItemV2')
+    const ticket = { ticketId: id(4), workflowVersionId: id(5), sourceRevision: 'r1',
+      inputRevision: 'i1', controlVersion: 1, round: 1 }
+    const current = { workItemId: id(6), inputRevision: 'i1', controlVersion: 1,
+      visit: { visitId: id(3), nodeId: 'build', sequence: 1, enteredAt: at } }
+    const input = { synthetic: true, expected: { ticket, current }, mode: 'pull', instanceId: id(7),
+      key: { connectionId: id(8), bindingVersion: 1 } }
+    valid(claim, input)
+    reject(claim, { ...input, expected: { ticket, current: { ...current, visit: undefined } } })
+    reject(claim, { ...input, expected: { ticket: { ...ticket, sourceRevision: undefined }, current } })
+    reject(claim, { ...input, accepted: true })
+  }
+  {
     const params = ops.get('readAccessMatrix').parameters.map(resolve)
     const window = params.find(p => p.name === 'workspaceIds')
     assert.equal(window.style, 'form')

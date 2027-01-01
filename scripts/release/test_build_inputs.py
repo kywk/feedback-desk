@@ -61,7 +61,7 @@ class InputsTest(unittest.TestCase):
         (self.source / "package.json").write_bytes((ROOT / "package.json").read_bytes())
         contract = self.source / build.CONTRACT
         contract.parent.mkdir(parents=True)
-        contract.write_text("info:\n  version: 1.0.0\n")
+        contract.write_text("info:\n  version: 2.0.0\n")
         (self.source / "go.work").write_text("go 1.27.5\ntoolchain go1.27.5\nuse (\n" +
                                             "".join(f"  ./{m}\n" for m in sorted(build.MODULES)) + ")\n")
         for module in build.MODULES:
@@ -94,6 +94,17 @@ class InputsTest(unittest.TestCase):
                 self.assertTrue((dest / "v11/files").is_dir())
                 self.assertEqual({f.name for f in (meta / "v12").iterdir()}, {"metadata", "metadata-full"})
 
+    def test_reject_other_contract_versions(self):
+        layout = self.fixture()
+        for version in ("1.0.0", "2.0.1", "2.0.0-rc.1"):
+            with self.subTest(version=version):
+                (self.source / build.CONTRACT).write_text(f"info:\n  version: {version}\n")
+                with self.assertRaisesRegex(build.BuildError, "OpenAPI 版本不符"):
+                    build.validate_source(layout, self.source)
+                with patch.object(build, "output", return_value=json.dumps(version)):
+                    with self.assertRaisesRegex(build.BuildError, "OpenAPI 版本不符"):
+                        build.contract_versions(self.source, self.source, {})
+
     def test_package(self):
         layout = self.fixture()
         release = layout["release"]
@@ -119,7 +130,7 @@ class InputsTest(unittest.TestCase):
 
         def describe(args, cwd, env):
             if args[0] == "node":
-                return "1.0.0"
+                return json.dumps("2.0.0")
             package = build.COMMANDS[Path(args[-1]).read_text()].split("/", 1)[1]
             return (f"binary: go1.27.5\n\tpath\t{package}\n\tbuild\tGOOS=linux\n"
                     "\tbuild\tGOARCH=arm64\n\tbuild\tCGO_ENABLED=0")
@@ -127,7 +138,7 @@ class InputsTest(unittest.TestCase):
             build.assemble(layout, sha, self.source, stage, "go", {}, images, inputs)
         manifest = json.loads((stage / "manifest.json").read_text())
         self.assertEqual(manifest["sha"], sha)
-        self.assertEqual(manifest["contractVersions"], {build.CONTRACT: "1.0.0"})
+        self.assertEqual(manifest["contractVersions"], {build.CONTRACT: "2.0.0"})
         self.assertEqual(manifest["images"], images)
         self.assertEqual(json.loads((stage / release["buildInputs"]).read_text()), dict(sha=sha, **inputs))
         self.assertEqual(len(manifest["files"]), 17)
@@ -136,6 +147,11 @@ class InputsTest(unittest.TestCase):
         self.assertTrue((stage / "bin/airedale-worker").stat().st_mode & 0o111)
         trusted = load_layout(ROOT)
         self.assertEqual(verify_release(stage, trusted), manifest)
+        for versions in ({build.CONTRACT: "1.0.0"}, {build.CONTRACT: "2.0.0", "extra": "2.0.0"}):
+            (stage / "manifest.json").write_text(json.dumps(dict(manifest, contractVersions=versions)))
+            with self.assertRaisesRegex(ValueError, "發行契約版本不符"):
+                verify_release(stage, trusted)
+        (stage / "manifest.json").write_text(json.dumps(manifest))
 
         extra = "web/airedale/extra.js"
         (stage / extra).write_text("fixture")

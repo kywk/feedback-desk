@@ -301,11 +301,13 @@ NGINX_HTTP = """    include /etc/nginx/mime.types;
 
 def proxy_location(path, upstream, *, prefix=False, tls_name=None):
     modifier = "^~" if prefix else "="
-    lines = [
-        f"        location {modifier} {path} {{",
+    lines = [f"        location {modifier} {path} {{"]
+    if path == "/api/client-capabilities":
+        lines.append("            if ($request_method != GET) { return 405; }")
+    lines.extend([
         f"            set $backend {upstream};",
         "            proxy_pass $backend;",
-    ]
+    ])
     if tls_name:
         lines.extend([
             "            proxy_ssl_server_name on;",
@@ -341,6 +343,7 @@ def gateway_config(direct_webhook):
     # Compress static files only. On an API reply gzip would turn the strong
     # ETag that every versioned write depends on into a weak one.
     config += """        location /api/ { return 404; }
+        location /oauth/ { return 404; }
         location /mcp { return 404; }
         location /bridge { return 404; }
         location /webhooks/ { return 404; }

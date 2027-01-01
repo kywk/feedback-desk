@@ -74,7 +74,7 @@ function mountedOperations() {
       mounted.set(id, { method, path })
     }
   }
-  assert.equal([...mounted.keys()].filter(id => !added.has(id)).length, 158, 'U9 Airedale API operations')
+  assert.equal([...mounted.keys()].filter(id => !added.has(id) && !duke.has(id)).length, 158, 'U9 Airedale API operations')
 
   const relay = read('../../services/webhook-receiver/internal/relay/http.go')
   assert(!relay.includes('retention.Register('), 'Maintenance cannot use the public relay')
@@ -324,7 +324,79 @@ for (const [id, [method, suffix, query = []]] of directory) {
   assert.deepEqual(result['Cache-Control'], { required: true, schema: { const: 'no-store' } }, id)
   if (method === 'get') assert.deepEqual(result.ETag.schema, doc.components.parameters['If-Match'].schema, id)
 }
-const added = require('./sdlc-map.cjs')(doc)
+function checkDuke(method, op, params, header) {
+  const id = op.operationId
+  const policy = op['x-idempotency']
+  const source = op['x-if-match-source']
+  assert.deepEqual(op['x-acceptance'], ['D' + op['x-wave'][1]], id)
+  const required = params.filter(p => p.required && ['cookie', 'query'].includes(p.in))
+  const expected = {
+    authorizeDesktop: ['response_type', 'client_id', 'redirect_uri', 'state', 'code_challenge',
+      'code_challenge_method', 'scope'].map(name => 'query:' + name),
+    readDesktopGrant: ['cookie:desktop_transaction'],
+    decideDesktopGrant: ['cookie:desktop_transaction'],
+    finishOidcV2: ['cookie:oidc_transaction'],
+    listArtifacts: ['query:visitId'],
+  }[id] ?? []
+  assert.deepEqual(required.map(p => p.in + ':' + p.name).sort(), expected.sort(), id)
+  const read = method === 'get' || id === 'lookupOperationReceipt'
+  assert.equal(policy, read ? 'read' : 'operation-key', id)
+  const create = ['exchangeDesktopCode', 'loginLocalV2', 'startOidcV2', 'finishOidcV2'].includes(id)
+  assert.equal(Boolean(source), !read && !create, id)
+  if (method === 'get' || method === 'delete') assert.equal(op.requestBody, undefined, id)
+  else {
+    assert.equal(op.requestBody.required, true, id)
+    const type = id === 'exchangeDesktopCode' ? 'application/x-www-form-urlencoded' : 'application/json'
+    assert.deepEqual(Object.keys(op.requestBody.content), [type], id)
+    media(op.requestBody)
+  }
+  assert.equal(header('Idempotency-Key'), policy === 'operation-key', id)
+  assert.equal(header('If-Match'), Boolean(source), id)
+  for (const name of ['If-Match', 'Idempotency-Key']) {
+    const matches = params.filter(p => p.in === 'header' && p.name.toLowerCase() === name.toLowerCase())
+    assert.deepEqual(matches, header(name) ? [doc.components.parameters[name]] : [], id)
+  }
+  if (source) {
+    const readOp = duke.get(source)
+    assert(readOp && Object.values(doc.paths).some(item => item.get === readOp), id)
+    assert.equal(resolve(readOp.responses[200]).headers.ETag.required, true, id)
+  }
+  const redirect = { authorizeDesktop: 302, decideDesktopGrant: 303 }[id]
+  if (redirect) {
+    const result = op.responses[redirect]
+    assert.equal(result.headers.Location.required, true, id)
+    assert.deepEqual(result.headers['Referrer-Policy'], { required: true, schema: { const: 'no-referrer' } }, id)
+    assert.equal(result.content, undefined, id)
+  } else {
+    const success = op.responses[200] ?? op.responses[201] ?? op.responses[202]
+    assert(success, id)
+    const type = { streamMyEvents: 'text/event-stream', readArtifactContent: 'application/octet-stream' }[id]
+    assert.deepEqual(Object.keys(success.content), [type || 'application/json'], id)
+    if (method === 'get' && !['streamMyEvents', 'readClientCapabilities'].includes(id)) {
+      assert.deepEqual(success.headers.ETag, { required: true, schema: doc.components.parameters['If-Match'].schema }, id)
+    }
+  }
+  for (const [code, response] of Object.entries(op.responses)) {
+    const result = resolve(response)
+    assert.deepEqual(result.headers['Cache-Control'], { required: true, schema: { const: 'no-store' } }, id)
+    if (id === 'readArtifactContent' && ['200', '206'].includes(code)) {
+      assert.deepEqual(result.content['application/octet-stream'].schema, { type: 'string', format: 'binary' }, id)
+      assert.equal(result.headers['X-Content-Type-Options'].schema.const, 'nosniff', id)
+      if (code === '206') assert.equal(result.headers['Content-Range'].required, true, id)
+    }
+    if (Number(code) >= 400) {
+      if (['authorizeDesktop', 'exchangeDesktopCode'].includes(id)) {
+        assert.equal(result.content['application/json'].schema.$ref, '#/components/schemas/OAuthError', id)
+      } else if (id === 'importAnnotations' && code === '400') {
+        assert(result.content['application/json'].schema.required.includes('index'), id)
+      } else assert.equal(response.$ref, '#/components/responses/Error' + code + 'V2', id)
+    }
+    media(response)
+  }
+}
+
+const { legacy, duke } = require('./duke.cjs')(doc)
+const added = require('./sdlc-map.cjs')({ ...doc, paths: legacy })
 const mounted = mountedOperations()
 for (const id of directory.keys()) assert(mounted.has(id), id)
 const localTable = read('README.md').split('| 範圍 | 已掛載的 operationId |')[1]?.split('\n\n')[0]
@@ -342,7 +414,8 @@ for (const [path, methods] of Object.entries(doc.paths)) {
     assert(!routes.has(route), route)
     routes.add(route)
     assert.equal(op['x-status'], mounted.has(id) ? 'local' : 'planned', id + ' x-status')
-    if (op['x-wave'] === 'U7' || path.includes('/external-accounts')) assert(mounted.has(id), id)
+    const isDuke = duke.has(id)
+    if (!isDuke) assert(mounted.has(id), id + ' v1 must stay local')
     if (path.includes('/retention')) {
       const receiver = path.startsWith('/ops/')
       assert.equal(op['x-wave'], 'U9', id)
@@ -353,24 +426,27 @@ for (const [path, methods] of Object.entries(doc.paths)) {
         : id === 'setOrganizationRetention' ? 'organization-admin' : 'retention-admin', id)
       assert.deepEqual(op.security ?? doc.security, receiver ? [{ receiverMaintenance: [] }] : [{ bearer: [] }], id)
     }
-    if (!added.has(id)) {
-      assert(mounted.has(id), id)
+    if (!isDuke && !added.has(id)) {
       assert.match(op['x-wave'], /^U[1-9]$/)
       for (const test of op['x-acceptance']) assert.match(test, /^E(0[1-9]|1[0-2])$/)
     }
     assert(op['x-access'] && op['x-callers'].length && op['x-acceptance'].length, id)
     const security = op.security || doc.security
-    assert.equal(security.length === 0, unauthenticated.includes(id), id)
+    if (!isDuke) assert.equal(security.length === 0, unauthenticated.includes(id), id)
     for (const rule of security) {
       assert(Object.keys(rule).length)
       for (const key of Object.keys(rule)) assert(doc.components.securitySchemes[key], id)
     }
-    const params = op.parameters.map(resolve)
+    const params = (isDuke ? op.parameters ?? [] : op.parameters).map(resolve)
     assert.deepEqual(params.filter(p => p.in === 'path' && p.required).map(p => p.name).sort(),
       Array.from(path.matchAll(/{(\w+)}/g), m => m[1]).sort(), id)
     assert.equal(new Set(params.map(p => p.in + ':' + p.name)).size, params.length, id)
     for (const p of params) compile(p.schema)
     const header = name => params.some(p => p.name === name && p.in === 'header' && p.required)
+    if (isDuke) {
+      checkDuke(method, op, params, header)
+      continue
+    }
     if (sdlc.has(id)) checkSdlc(path, op, header)
     if (hub.has(id)) checkHub(path, method, op, params, header)
     if (sdlc.has(id) && method !== 'get') {
@@ -397,7 +473,9 @@ for (const [path, methods] of Object.entries(doc.paths)) {
   }
 }
 for (const [id, route] of mounted) assert.deepEqual(byTarget.get(id), route, 'Mounted route: ' + id)
-assert.equal(ops.size, 170 + added.size, 'U9, SDLC and workspace routes')
+assert.equal(ops.size - duke.size, 229, 'v1 operations')
+assert.equal(ops.size - duke.size, 170 + added.size, 'U9, SDLC and workspace routes')
+assert.equal(duke.size, 59, 'ADR 0030 A1–A5 operations')
 assert.deepEqual(new Set([...sdlc.keys(), ...hub.keys(), ...membershipLookups, ...directory.keys()]), new Set(added.keys()))
 const declaredEvents = []
 for (const [id, row] of added) {
@@ -450,7 +528,7 @@ const extra = new Set()
 for (const line of read('migration.tsv').trim().split('\n').slice(1)) {
   const fields = line.split('\t')
   const [source, method, path, id, target, caller] = fields
-  assert(fields.length === 6 && caller && ops.has(target), line)
+  assert(fields.length === 6 && caller && ops.has(target) && !duke.has(target), line)
   const key = [source, method, path, id].join('\t')
   const destination = byTarget.get(target)
   assert.equal(destination.method, method, key)

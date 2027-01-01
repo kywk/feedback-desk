@@ -124,7 +124,7 @@ def smoke(sha, work):
     write(manifest, json.dumps({
         "layoutVersion": 2, "sha": sha, "platform": "linux/arm64", "files": files,
         "images": {key: image["id"] for key, image in spec["images"].items()},
-        "contractVersions": {contract: "1.0.0"},
+        "contractVersions": {contract: "2.0.0"},
     }).encode())
     manifest.chmod(0o644)
     original_manifest = manifest.read_bytes()
@@ -192,6 +192,8 @@ def smoke(sha, work):
         ("platform", "linux/amd64", "manifest-identity-mismatch"),
         ("images", {}, "manifest-images-mismatch"),
         ("contractVersions", {}, "contract-versions-mismatch"),
+        ("contractVersions", {contract: "1.0.0"}, "contract-versions-mismatch"),
+        ("contractVersions", {contract: "2.0.0", "extra": "2.0.0"}, "contract-versions-mismatch"),
     ):
         with manifest_edit(lambda m: m.update({field: value})):
             invoke(f"wrong {field}", "freeze", sha, release, work / "rejected.json", reason=reason)

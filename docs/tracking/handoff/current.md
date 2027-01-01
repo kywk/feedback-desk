@@ -1,11 +1,19 @@
 # Airedale 開發交接
 
+## Duke 契約 2.0.0｜本機整合
+
+[契約與回應範例](../../../contracts/unified/README.md) · [操作清單](../../../contracts/unified/duke.tsv) · [驗證紀錄](../devlog/duke-v2.md) · [相容性例外與回退](../../adr/0030-duke-contract.md)
+
+- 保留 229 項 v1 操作及 1 個外送 Webhook。新增的 59 項中，只有免登入的 `GET /api/client-capabilities` 已掛載，CLI 可用 `readClientCapabilities` 查詢。站台仍回報業務主版 1。Duke 遇到主版不符、缺能力或查無端點時須停止相關寫入。
+- 下一步從 A1 真人授權與裝置撤銷開始。其餘 58 項標為 `planned`，gateway 不放行。每項先實作、驗權及回歸，再同步清單、產生碼、gateway 與能力回應。
+- 本輪沒有變更兩庫 V1 或部署。下方 LabMasa 紀錄僅適用於原候選，不能用於新版放行。
+
 ## W1～W6 已部署 LabMasa，正式放行待驗
 
 六批功能與 WA01～WA12 的分批證據見[驗收矩陣](../acceptance-w.md)。WA11、WA12 已完成本機及模擬驗收。整合基準 `f9fc666a218edc4380e1ea5a01830d0a1708e7e0`，窄版英文頂欄修正版 `6020712` 通過雙引擎針對性複驗。[Web 與整合驗證](../devlog/w6-qa.md) · [實庫與安裝驗證](../devlog/w6-db.md)
 
 - LabMasa 版本為 `c722af3`，含 `6020712` 的修正。完整建置與驗證在 W6 整合基準執行，後續僅精簡外殼測試及修正窄版樣式。選單中英文對照集中於 V25，角色限制由既有權限案例涵蓋。
-- 主庫和 Receiver 的 Flyway V1 已定版。後續一律新增 V2、V3 等遷移，首次升版須同步更新發行與驗庫工具。避免 Breaking Change，保留既有用戶端行為。[相容性與升級規範](../../adr/0029-migration-baseline.md)
+- W 系列的主庫和 Receiver 的 Flyway V1 已定版。Duke 例外見上方 ADR 0030。後續一律新增 V2、V3 等遷移，首次升版須同步更新發行與驗庫工具。避免 Breaking Change，保留既有用戶端行為。[相容性與升級規範](../../adr/0029-migration-baseline.md)
 - 優先確認可信觀測來源如何寫入 `dispatch_sources` 的觀測與到期時間。執行心跳不能替代節點健康。另追蹤大量工作區的逐區查詢成本及實站延遲。
 - 群組僅維護名冊。矩陣不授予工作區寫權，變更直接角色須切區重驗。最後管理員提示依賴 409 訊息格式，無法辨識時只顯示通用衝突。
 
@@ -35,7 +43,7 @@ W1 的 Chromium、WebKit 模擬回歸、本機整合建置與驗證、兩項 Pos
 ## 前一輪維護基準
 
 1. 先核對 `git status` 與 `git rev-parse HEAD`。前輪[看板與流程效能驗證](../devlog/desk-flow.md)以 `fda525d` 為基準，包含先前的 Web 子路徑與 Corgi 代理前綴修正。
-2. [S1～S9](../tasks/ai-sdlc.md) 已合入 main。[本機驗收紀錄](../devlog/ai-sdlc.md)涵蓋 Linux arm64 新裝、同版復工及隔離還原。現行[單一契約](../../../contracts/unified/README.md)有 229 項 HTTP 操作及 1 個外送 Webhook。依[驗證規則](../../../.agent-rules/verification.md)重建隔離環境。
+2. [S1～S9](../tasks/ai-sdlc.md) 已合入 main。[本機驗收紀錄](../devlog/ai-sdlc.md)涵蓋 Linux arm64 新裝、同版復工及隔離還原。當時的[單一契約](../../../contracts/unified/README.md)有 229 項 HTTP 操作及 1 個外送 Webhook。依[驗證規則](../../../.agent-rules/verification.md)重建隔離環境。
 3. 尚未正式發行。須重新凍結候選，以同一 SHA 核對[建置](../../../scripts/release/BUILD.md)、[發行](../../../deploy/release/README.md)與[驗收矩陣](../acceptance-u.md)。若獲授權部署 LabMasa，先讀主機上的 `/nfs/src/AGENTS.md`，盤點既有服務、資料和掛載。禁止覆寫現有資料。
 
 ## 放行缺口

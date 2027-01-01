@@ -1,5 +1,9 @@
 # Airedale 交付路線圖
 
+## Duke｜桌面整合
+
+[契約 2.0.0](../../contracts/unified/README.md) 已定義 A1～A5，已實作登入前能力查詢。真人授權、責任與決策、討論與事件、成果審閱及受控執行依序待接。實作狀態以[操作清單](../../contracts/unified/duke.tsv)與[交接](handoff/current.md)為準。
+
 ## W 系列｜跨工作區工作台
 
 [Issue #1](https://github.com/kywk/airedale/issues/1) · [工作分解](tasks/workspace-hub.md) · [驗收矩陣](acceptance-w.md) · [交接](handoff/current.md)

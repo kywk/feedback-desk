@@ -81,6 +81,12 @@ func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Tim
 	mux.Handle("GET /readyz", platform.Readiness(p))
 	operations := make(map[string]bool)
 	route := func(pattern, op string, fn endpoint) {
+		if op == "readClientCapabilities" {
+			// Handle every method here so even HEAD and 405 responses are no-store.
+			pattern = strings.TrimPrefix(pattern, "GET ")
+			mux.HandleFunc(pattern, capabilitiesHandler(fn))
+			return
+		}
 		operations[op] = true
 		mux.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 			q := &request{now: now, operations: operations, vault: vault, ctx: r.Context(), r: r, trace: id(), receipt: id(), op: op, status: 200, limit: 50}
@@ -133,6 +139,7 @@ func handlerWithClock(p *pgxpool.Pool, vault *secrets.Vault, now func() time.Tim
 			}
 		})
 	}
+	registerCapabilities(route)
 	registerAuth(route)
 	registerVault(route)
 	registerConnections(route)

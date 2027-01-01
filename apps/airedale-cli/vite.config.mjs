@@ -4,6 +4,7 @@ import { parse } from 'yaml'
 // Only embed the public operations used by the CLI. Resolve local references at build time.
 const spec = parse(readFileSync('../../contracts/unified/openapi.yaml', 'utf8'))
 const allowed = new Set([
+  'readClientCapabilities',
   'createTicket', 'listTickets', 'readTicket', 'updateTicket',
   'deleteTicket', 'postMessage', 'listMessages', 'acceptTicket',
   'listAcceptances', 'controlTicket', 'readTask', 'cancelTask',
@@ -56,6 +57,7 @@ function expand(value) {
 for (const [path, methods] of Object.entries(spec.paths)) {
   for (const [method, op] of Object.entries(methods)) {
     if (!allowed.delete(op.operationId)) continue
+    if (op.operationId === 'readClientCapabilities' && op['x-status'] !== 'local') continue
     const properties = {}
     const required = []
     const parameters = expand([...(methods.parameters ?? []), ...(op.parameters ?? [])])

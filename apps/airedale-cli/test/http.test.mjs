@@ -74,6 +74,15 @@ test('獨立產物只走公開 HTTP，憑證與錯誤本文不進輸出', async 
     return result
   }
 
+  {
+    const data = { protocolMajor: 1, loginMethods: ['local'], features: [], minimumClientVersion: '1.0.0' }
+    const result = await run('readClientCapabilities', {}, 'GET', '/api/client-capabilities', data, { anonymous: true })
+    assert.deepEqual(result.data, data)
+    assert.equal(calls.at(-1).bytes.length, 0)
+    assert.equal(calls.at(-1).headers.cookie, undefined)
+    await run('readClientCapabilities', {}, 'GET', '/api/client-capabilities', {}, { anonymous: true, status: 404, fail: true })
+  }
+
   const credential = { accessToken: secret, expiresAt }
   const login = { body: { login: 'sample', password } }
   const principal = { userId, displayName: 'Sample', kind: 'human', platformAdmin: false }

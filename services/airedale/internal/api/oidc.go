@@ -29,10 +29,15 @@ type discovery struct {
 	Keys   string `json:"jwks_uri"`
 }
 
-func oidcConfig() provider {
+func configuredOIDC() (provider, bool) {
 	get := func(k string) string { return os.Getenv("AIREDALE_OIDC_" + k) }
 	p := provider{get("PROVIDER_ID"), get("ISSUER"), get("CLIENT_ID"), get("CLIENT_SECRET"), get("REDIRECT_URL")}
-	require(uuid7.MatchString(p.id) && p.client != "" && safeEndpoint(p.issuer) && safeEndpoint(p.redirect), 503)
+	return p, uuid7.MatchString(p.id) && p.client != "" && safeEndpoint(p.issuer) && safeEndpoint(p.redirect)
+}
+
+func oidcConfig() provider {
+	p, ok := configuredOIDC()
+	require(ok, 503)
 	return p
 }
 func safeEndpoint(s string) bool {

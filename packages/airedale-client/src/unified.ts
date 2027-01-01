@@ -1,5 +1,5 @@
 // Generated from contracts/unified/openapi.yaml. Do not edit.
-// SHA-256: 6a6776166a881b40c6b386888f01352909235350ef3a4151e7ab287f77f64fba
+// SHA-256: 7cd35ae5c353f3b59df7996e23f4fcceb70853f4bbda2e6089ce0cddc9684607
 export interface paths {
     "/api/v1/workspaces/{workspaceId}/tickets": {
         parameters: {
@@ -9319,6 +9319,13 @@ export interface components {
             /** Format: uuid */
             receiptId: string;
         };
+        /**
+         * Format: uri
+         * @description 預先登記的精確 loopback IP 與路徑，只允許實際監聽埠 1–65535。
+         */
+        DesktopRedirectUri: string;
+        /** @description 僅版本清單中的相對路徑，禁止穿越及外部 URL。伺服器另須逐筆核對版本清單。 */
+        ArtifactRelativePath: string;
         /** @description 只公布已掛載且可用的登入與能力。名稱如 desktopGrant.v1、receiptLookup.v1、thread.v1、followUp.v1、events.v1、artifacts.v1、feedback.v1、review.v1。能力不授權。 protocolMajor 依實際業務路由判定，僅 v1 時固定 1 且 features 為空，與 info.version 無關。 */
         ClientCapabilities: {
             /** @enum {integer} */
@@ -9337,11 +9344,7 @@ export interface components {
             /** @constant */
             client_id: "duke-desktop";
             code: components["schemas"]["WorkText"];
-            /**
-             * Format: uri
-             * @description 預先登記的精確 loopback IP 與路徑，只允許實際監聽埠 1–65535。
-             */
-            redirect_uri: string;
+            redirect_uri: components["schemas"]["DesktopRedirectUri"];
             code_verifier: string;
         };
         /** @description 短效獨立真人會話，期限以秒計，不簽發 refresh token。只留原生程序記憶體，另讀 readSessionV2 取得版本。 */
@@ -9563,8 +9566,7 @@ export interface components {
             caseId: components["schemas"]["WorkText"];
         };
         ReviewFile: {
-            /** @description 僅版本清單中的相對路徑，禁止穿越及外部 URL。 */
-            path: string;
+            path: components["schemas"]["ArtifactRelativePath"];
             /** @description SHA-256 小寫十六進位 */
             fingerprint: string;
         };
@@ -9578,8 +9580,7 @@ export interface components {
         ImageRegion: {
             /** @constant */
             v: 1;
-            /** @description 僅版本清單中的相對路徑，禁止穿越及外部 URL。 */
-            src: string;
+            src: components["schemas"]["ArtifactRelativePath"];
             sourceLine: components["schemas"]["SdlcRevision"];
             naturalWidth: components["schemas"]["SdlcRevision"];
             naturalHeight: components["schemas"]["SdlcRevision"];
@@ -9607,8 +9608,7 @@ export interface components {
             repo: components["schemas"]["SdlcId"];
             base: components["schemas"]["WorkText"];
             head: components["schemas"]["WorkText"];
-            /** @description 僅版本清單中的相對路徑，禁止穿越及外部 URL。 */
-            path: string;
+            path: components["schemas"]["ArtifactRelativePath"];
             /** @enum {string} */
             side: "base" | "head";
             startLine: components["schemas"]["SdlcRevision"];
@@ -9616,8 +9616,7 @@ export interface components {
         } | {
             /** @constant */
             kind: "file";
-            /** @description 僅版本清單中的相對路徑，禁止穿越及外部 URL。 */
-            path: string;
+            path: components["schemas"]["ArtifactRelativePath"];
         } | {
             /** @constant */
             kind: "image";
@@ -9640,8 +9639,7 @@ export interface components {
             snapshot?: components["schemas"]["ReviewSnapshot"];
             files?: components["schemas"]["ReviewFile"][];
             images?: {
-                /** @description 僅版本清單中的相對路徑，禁止穿越及外部 URL。 */
-                src: string;
+                src: components["schemas"]["ArtifactRelativePath"];
                 width: components["schemas"]["SdlcRevision"];
                 height: components["schemas"]["SdlcRevision"];
             }[];
@@ -9742,8 +9740,7 @@ export interface components {
              */
             role: "feedback" | "context";
             text: components["schemas"]["WorkText"];
-            /** @description 僅版本清單中的相對路徑，禁止穿越及外部 URL。 */
-            filePath?: string;
+            filePath?: components["schemas"]["ArtifactRelativePath"];
             inReplyTo?: components["schemas"]["WorkText"];
             attachmentIds?: components["schemas"]["SdlcId"][];
             /** @enum {string} */
@@ -9766,8 +9763,7 @@ export interface components {
              */
             role: "feedback" | "context";
             text?: components["schemas"]["WorkText"];
-            /** @description 僅版本清單中的相對路徑，禁止穿越及外部 URL。 */
-            filePath?: string;
+            filePath?: components["schemas"]["ArtifactRelativePath"];
             inReplyTo?: components["schemas"]["WorkText"];
             attachmentIds?: components["schemas"]["SdlcId"][];
             /**
@@ -19626,7 +19622,7 @@ export interface operations {
             query: {
                 response_type: "code";
                 client_id: "duke-desktop";
-                redirect_uri: string;
+                redirect_uri: components["schemas"]["DesktopRedirectUri"];
                 state: components["schemas"]["WorkText"];
                 code_challenge: string;
                 code_challenge_method: "S256";

@@ -13702,11 +13702,12 @@ paths:
       summary: 登入前查詢協定與可用能力
       description: 不得揭露租戶或人員。404 視為舊站，不推測能力、不送密碼。主版不合、低於最低版本或未知必要列舉停止相關寫入，不降版或代理舊路徑。
       x-wave: A1
-      x-status: planned
+      x-status: local
       x-access: public
       x-callers:
         - web
         - api
+        - cli
       x-acceptance:
         - D1
       x-idempotency: read
@@ -13766,10 +13767,7 @@ paths:
           in: query
           required: true
           schema:
-            type: string
-            format: uri
-            pattern: ^http://(127\.0\.0\.1|\[::1\]):[1-9][0-9]{0,4}/duke/callback$
-            description: 預先登記的精確 loopback IP 與路徑，只允許實際監聽埠 1–65535。
+            $ref: "#/components/schemas/DesktopRedirectUri"
         - name: state
           in: query
           required: true
@@ -30036,6 +30034,15 @@ components:
             - taskId
             - state
             - receiptId
+    DesktopRedirectUri:
+      type: string
+      format: uri
+      description: 預先登記的精確 loopback IP 與路徑，只允許實際監聽埠 1–65535。
+      pattern: ^http://(127\.0\.0\.1|\[::1\]):([1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-5])/duke/callback$
+    ArtifactRelativePath:
+      type: string
+      description: 僅版本清單中的相對路徑，禁止穿越及外部 URL。伺服器另須逐筆核對版本清單。
+      pattern: ^(?!/|[a-zA-Z][a-zA-Z0-9+.-]*:|.*\\|(?:.*/)?\.{1,2}(?:/|$))\S.*$
     ClientCapabilities:
       type: object
       additionalProperties: false
@@ -30113,10 +30120,7 @@ components:
         code:
           $ref: "#/components/schemas/WorkText"
         redirect_uri:
-          type: string
-          format: uri
-          pattern: ^http://(127\.0\.0\.1|\[::1\]):[1-9][0-9]{0,4}/duke/callback$
-          description: 預先登記的精確 loopback IP 與路徑，只允許實際監聽埠 1–65535。
+          $ref: "#/components/schemas/DesktopRedirectUri"
         code_verifier:
           type: string
           pattern: ^[A-Za-z0-9._~-]{43,128}$
@@ -30769,9 +30773,7 @@ components:
         - fingerprint
       properties:
         path:
-          type: string
-          pattern: ^(?!/|[A-Za-z]:|.*\\|(?:.*/)?\.{1,2}(?:/|$))\S.*$
-          description: 僅版本清單中的相對路徑，禁止穿越及外部 URL。
+          $ref: "#/components/schemas/ArtifactRelativePath"
         fingerprint:
           type: string
           pattern: ^[0-9a-f]{64}$
@@ -30807,9 +30809,7 @@ components:
         v:
           const: 1
         src:
-          type: string
-          pattern: ^(?!/|[A-Za-z]:|.*\\|(?:.*/)?\.{1,2}(?:/|$))\S.*$
-          description: 僅版本清單中的相對路徑，禁止穿越及外部 URL。
+          $ref: "#/components/schemas/ArtifactRelativePath"
         sourceLine:
           $ref: "#/components/schemas/SdlcRevision"
         naturalWidth:
@@ -30885,9 +30885,7 @@ components:
             head:
               $ref: "#/components/schemas/WorkText"
             path:
-              type: string
-              pattern: ^(?!/|[A-Za-z]:|.*\\|(?:.*/)?\.{1,2}(?:/|$))\S.*$
-              description: 僅版本清單中的相對路徑，禁止穿越及外部 URL。
+              $ref: "#/components/schemas/ArtifactRelativePath"
             side:
               type: string
               enum:
@@ -30906,9 +30904,7 @@ components:
             kind:
               const: file
             path:
-              type: string
-              pattern: ^(?!/|[A-Za-z]:|.*\\|(?:.*/)?\.{1,2}(?:/|$))\S.*$
-              description: 僅版本清單中的相對路徑，禁止穿越及外部 URL。
+              $ref: "#/components/schemas/ArtifactRelativePath"
         - type: object
           additionalProperties: false
           required:
@@ -30994,9 +30990,7 @@ components:
               - height
             properties:
               src:
-                type: string
-                pattern: ^(?!/|[A-Za-z]:|.*\\|(?:.*/)?\.{1,2}(?:/|$))\S.*$
-                description: 僅版本清單中的相對路徑，禁止穿越及外部 URL。
+                $ref: "#/components/schemas/ArtifactRelativePath"
               width:
                 $ref: "#/components/schemas/SdlcRevision"
               height:
@@ -31294,9 +31288,7 @@ components:
         text:
           $ref: "#/components/schemas/WorkText"
         filePath:
-          type: string
-          pattern: ^(?!/|[A-Za-z]:|.*\\|(?:.*/)?\.{1,2}(?:/|$))\S.*$
-          description: 僅版本清單中的相對路徑，禁止穿越及外部 URL。
+          $ref: "#/components/schemas/ArtifactRelativePath"
         inReplyTo:
           $ref: "#/components/schemas/WorkText"
         attachmentIds:
@@ -31368,9 +31360,7 @@ components:
         text:
           $ref: "#/components/schemas/WorkText"
         filePath:
-          type: string
-          pattern: ^(?!/|[A-Za-z]:|.*\\|(?:.*/)?\.{1,2}(?:/|$))\S.*$
-          description: 僅版本清單中的相對路徑，禁止穿越及外部 URL。
+          $ref: "#/components/schemas/ArtifactRelativePath"
         inReplyTo:
           $ref: "#/components/schemas/WorkText"
         attachmentIds:

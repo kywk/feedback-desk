@@ -35,13 +35,30 @@ module.exports = ({ doc, ops, compile, resolve }) => {
       redirect_uri: 'http://127.0.0.1:49152/duke/callback', code_verifier: 'a'.repeat(43) }
     valid(exchange, grant)
     reject(exchange, { ...grant, code_verifier: 'a'.repeat(42) })
-    reject(exchange, { ...grant, redirect_uri: 'http://example.invalid:49152/duke/callback' })
+    const redirect = required('redirect_uri')
+    for (const host of ['127.0.0.1:1', '[::1]:65535']) {
+      const url = 'http://' + host + '/duke/callback'
+      valid(redirect, url)
+      valid(exchange, { ...grant, redirect_uri: url })
+    }
+    for (const host of ['example.invalid:49152', '127.0.0.1:0', '[::1]:65536']) {
+      const url = 'http://' + host + '/duke/callback'
+      reject(redirect, url)
+      reject(exchange, { ...grant, redirect_uri: url })
+    }
     reject(exchange, { ...grant, client_secret: 'forbidden' })
     const etag = compile(doc.components.parameters['If-Match'].schema)
     valid(etag, '"revision-2"')
     for (const value of ['*', 'revision-2', 'W/"revision-2"']) reject(etag, value)
   }
   {
+    const note = compile(doc.components.schemas.CodeAnnotationImport)
+    const context = { source: 'lint', scope: 'file', role: 'context', text: '單位為分鐘' }
+    valid(note, { ...context, filePath: 'src/time.rs' })
+    for (const filePath of [undefined, 'src/../time.rs', 'https://example.invalid/a', '/absolute']) {
+      reject(note, { ...context, filePath })
+    }
+    reject(note, { ...context, scope: 'general' })
     const post = request('postThreadMessage')
     const ref = { annotationId: id(1), revision: 2, artifactId: id(2), artifactRevision: 3 }
     const message = { visitId: id(3), body: '請補測試', annotationRefs: [ref] }

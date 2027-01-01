@@ -1,6 +1,28 @@
 # Airedale 整併契約
 
-[OpenAPI 3.1](openapi.yaml) 定義唯一的 Airedale V1.0 API、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
+[OpenAPI 3.1](openapi.yaml) 定義 Airedale 契約 2.0.0 的 v1 與 v2 路徑、`webhooks.ticketStatus` 與 `x-events`。波次 `x-wave` 表示預定開始供應的階段。依 [U 任務卡](../../docs/tracking/tasks/U.md) 與 [E01～E12](../../docs/tracking/acceptance-u.md) 分波驗證。
+
+## Duke A1–A5 契約
+
+[ADR 0030](../../docs/adr/0030-duke-contract.md) · [新操作清單](duke.tsv) · [CLI](../../apps/airedale-cli/README.md)
+
+文件版本 2.0.0 包含原先 229 項 HTTP 操作和 59 項新增操作。只有新增的 `GET /api/client-capabilities` 已掛載。登入前直接查詢，勿帶 Bearer。回應禁止快取，未設定 OIDC 時只列本機登入。以下為目前未設定 OIDC 的回應。
+
+```json
+{"protocolMajor":1,"loginMethods":["local"],"features":[],"minimumClientVersion":"1.0.0"}
+```
+
+`protocolMajor` 表示可用的業務主版。收到 404、主版不符或缺少必要能力時，停止相關寫入，不能改送舊路徑。1.0.0 是目前的最低用戶端基準。後續啟用新功能須先實作公開路由與逐筆驗權，再更新 gateway、驗證器、清單與發現回應。沒有任何 `/api/v2/` 或 `/oauth/` 路徑因型別產生而開放。
+
+| 契約批次 | 操作數 | 使用限制 |
+| --- | ---: | --- |
+| A1 | 16 | 發現、真人會話、PKCE、裝置和選區。只允許精確 loopback 回呼。一次性代碼、瀏覽器交易與 OIDC 分開 |
+| A2 | 20 | 責任、決策、原單、交付與查核。遺失回應後以原鍵查核，不自動重送 |
+| A3 | 4 | 討論、去向與 SSE。內部留言無放行效果，事件只通知重讀 |
+| A4 | 12 | 成果、版本、標註與已閱進度。背景不得成為回饋，匯入整批成功或零寫入 |
+| A5 | 7 | 嘗試、租約、受理與執行。僅接受可信且綁定當次輸入的證據，心跳不構成受理 |
+
+`duke.tsv` 供審查操作、權限、狀態、冪等與版本前提。先改 OpenAPI，再以 `node contracts/unified/duke.cjs` 輸出候選清單核對差異，最後執行 `make generate`、`make test-contracts check-generated`。舊版對照只套用原有路徑。結構驗證不能取代伺服器核對實際造訪、來源、可見性、錨點範圍與收據。
 
 ## W6-C 組織矩陣與群組凍結
 
@@ -412,10 +434,11 @@ S1 新增 10 項 HTTP 操作，至 S3 已全部掛載。新增表的 wave 指定
 
 ## 本機掛載狀態
 
-229 個 HTTP 操作均為 `local`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 217 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
+288 個 HTTP 操作中，230 個為 `local`，58 個為 `planned`。[Airedale API](../../services/airedale/internal/api/http.go) 掛載 218 項，Receiver 的[中繼入口](../../services/webhook-receiver/internal/relay/http.go) 掛載 7 項，另有 5 項只在啟用[維運入口](../../services/webhook-receiver/cmd/receiver/main.go)時掛載。外送 Webhook `notifyTicketStatus` 另計，為 `local`。掛載不代表實站可用。
 
 | 範圍 | 已掛載的 operationId |
 | --- | --- |
+| 登入前能力發現 | `readClientCapabilities` |
 | 組織矩陣與群組 | `readAccessMatrix`、`listOrganizationGroups`、`createOrganizationGroup`、`readOrganizationGroup`、`replaceOrganizationGroup`、`deleteOrganizationGroup`、`lookupOrganizationGroupReceipt` |
 | 本人工作總覽與收藏 | `readOverview`、`readFavorites`、`replaceFavorites`、`lookupFavoritesReceipt` |
 | 流程編輯與整單移轉 | `readWorkflowDraft`、`saveWorkflowDraft`、`validateWorkflowDraft`、`publishWorkflowVersion`、`previewWorkflowTransfer`、`transferTicketWorkflow` |

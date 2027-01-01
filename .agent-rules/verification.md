@@ -27,7 +27,7 @@
 
 ## 相容性與升版
 
-修改公開介面時驗證現有用戶端與既有資料仍可用。兩庫 V1 的固定雜湊由 `node --test scripts/build/flyway-baseline.test.mjs` 檢查，納入 `make verify`。不得為通過檢查更新基準。結構異動只新增版本，依 [ADR 0029](../docs/adr/0029-migration-baseline.md) 驗空庫、前版帶資料升級、同版重啟、非法歷史拒絕及復原。
+[ADR 0030](../docs/adr/0030-duke-contract.md) 的核准範圍另須驗證新舊組合拒絕混用。契約先行階段保留兩庫 V1 定版檢查。修改公開介面時驗證現有用戶端與既有資料仍可用。兩庫 V1 的固定雜湊由 `node --test scripts/build/flyway-baseline.test.mjs` 檢查，納入 `make verify`。不得為通過檢查更新基準。結構異動只新增版本，依 [ADR 0029](../docs/adr/0029-migration-baseline.md) 驗空庫、前版帶資料升級、同版重啟、非法歷史拒絕及復原。
 
 ## 發行驗收
 

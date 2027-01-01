@@ -1,5 +1,5 @@
 operationId	method	path	wave	status	access	callers	tests	security	idempotency	ifMatch	responses
-readClientCapabilities	GET	/api/client-capabilities	A1	planned	public	web,api	D1	[]	read	-	200,400,429,503
+readClientCapabilities	GET	/api/client-capabilities	A1	local	public	web,api,cli	D1	[]	read	-	200,400,429,503
 authorizeDesktop	GET	/oauth/authorize	A1	planned	public-client	web,api	D1	[]	read	-	302,400,429,503
 exchangeDesktopCode	POST	/oauth/token	A1	planned	authorization-code-pkce	web,api	D1	[]	operation-key	-	200,400,409,413,422,429,503
 readDesktopGrant	GET	/api/v2/auth/desktop/grants/{transactionId}	A1	planned	human-browser-transaction	web,api	D1	[{"bearer":[]}]	read	-	200,400,401,403,404,429,503

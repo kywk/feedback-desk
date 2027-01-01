@@ -1,5 +1,9 @@
 # Airedale 重建規格
 
+## Duke 契約
+
+[ADR 0030](docs/adr/0030-duke-contract.md) 限定本輪相容性和主庫重訂例外。OpenAPI 文件版本、站台實際支援的業務主版、發行版面和 Flyway 版本各自判定。Duke 先讀公開能力，再依已啟用版本及個人權限操作。未掛載的路徑只供開發與型別產生，禁止直接送件或降版重試。
+
 ## W 系列交付
 
 [W 系列](docs/requirements/workspace-hub.md) 擴充個人總覽、流程雙檢視、節點健康與 RBAC。已分六批實作，驗收範圍見[分批紀錄](docs/tracking/acceptance-w.md)。W3 的個人工作與工作區排列更新 U Q22 的側欄順序，W2 更新 S V7 的本人篩選。其餘沿用現行基準，未通過驗收前不列為現有能力。
@@ -15,7 +19,7 @@
 | 使用情境與規則 | [產品故事](docs/requirements/product.md)、[決策 Q1～Q35](docs/requirements/unified-airedale.md) |
 | 模組、資料責任、公開操作 | [整併架構](docs/architecture/unified.md)、[ADR 0021](docs/adr/0021-unified-airedale.md)、[0022](docs/adr/0022-modular-airedale.md)、[0023](docs/adr/0023-unified-release.md) |
 | 狀態、競態、中斷 | [流程](docs/workflows/unified.md) |
-| 欄位、路徑、狀態碼 | [OpenAPI](contracts/unified/openapi.yaml)，共 229 項 HTTP 操作，另有 1 個外送 Webhook |
+| 欄位、路徑、狀態碼 | [OpenAPI](contracts/unified/openapi.yaml)，共 288 項 HTTP 操作（230 已掛載、58 規劃中），另有 1 個外送 Webhook |
 | 資料表、RLS、權限 | [主庫 V1](services/airedale/db/migrations/V1__init.sql)、[Receiver V1](services/webhook-receiver/db/migrations/V1__init.sql) |
 | 畫面與互動 | [DESIGN.md](DESIGN.md) |
 | AI 接入與限制 | [AI 契約](docs/requirements/ai-integration.md) |
@@ -26,7 +30,7 @@
 
 ## 系統形狀
 
-- **單站**：一個 HTTPS gateway 提供 Web、`/api/v1`、`/mcp` 與直連 Webhook。API、Worker 及管理命令是同一個 Go 模組的三個程式，共用一座 PostgreSQL 16。附件放私有 S3 相容儲存。
+- **單站**：一個 HTTPS gateway 提供 Web、`GET /api/client-capabilities`、`/api/v1`、`/mcp` 與直連 Webhook。API、Worker 及管理命令是同一個 Go 模組的三個程式，共用一座 PostgreSQL 16。附件放私有 S3 相容儲存。
 - **選配 DMZ**：Receiver 只收經驗證的通知，使用獨立專庫。內網主動拉取，先落盤再確認。
 - **執行隔離**：修復執行器不持有主庫帳號、站台密鑰或 Docker socket。
 - **Web**：Vue 3 的 setup 函式與 `h()`、hash 路由、自有請求層，無狀態管理套件。工作階段與案件只存記憶體。
@@ -45,7 +49,7 @@
 5. **版本封鎖**：接手、失權、結案或輸入改變先提高版本，再停止在途工作。舊結果只能記為拒用。
 6. **內容分離**：原文、整理結果、團隊草稿與公開回覆分開保存。AI 出處不因審閱而消失。
 7. **沒有 AI 也能用**：報案、接單、對話、交接與驗收不依賴模型。
-8. **資料庫版本**：兩庫 V1 已定版。依 [ADR 0029](docs/adr/0029-migration-baseline.md) 採向後相容的增量遷移，每庫從 V2、V3 依序新增。現行 V1 工具只允許空庫新裝或同版復工，不符即停。
+8. **資料庫版本**：兩庫 V1 仍沿用既有位元組。除上述限定例外外，依 [ADR 0029](docs/adr/0029-migration-baseline.md) 採向後相容的增量遷移，每庫從 V2、V3 依序新增。現行 V1 工具只允許空庫新裝或同版復工，不符即停。
 9. **前端清空**：切換範圍、失權或過期時清除內容、取消請求、丟棄晚到回應。
 
 ## 從原單到交付

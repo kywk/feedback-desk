@@ -16,6 +16,19 @@ suite('D1 本機與 OIDC 登入後明示決定，拒絕不安全的回呼', asyn
   const redirectUri = (unsafe ? callback.replace('127.0.0.1', '127.1') : callback) + '?' + query
   const calls = []
   await page.context().addCookies([{ url: issuer, name: 'desktop_transaction', value: 'proof', httpOnly: true, secure: true }])
+  // WebKit 的攔截標頭可能省略 Cookie，逐筆記錄瀏覽器實際使用的授權請求設定。
+  await page.addInitScript(grants => {
+    const fetch = window.fetch
+    window.grantRequests = []
+    window.fetch = (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : input, document.baseURI)
+      if (url.pathname.startsWith(grants)) {
+        const { method, mode, credentials } = init ?? {}
+        window.grantRequests.push({ origin: location.origin, url: url.href, method, mode, credentials })
+      }
+      return fetch(input, init)
+    }
+  }, grants)
   await page.route('**/*', async route => {
     const req = route.request()
     const url = new URL(req.url())
@@ -41,7 +54,18 @@ suite('D1 本機與 OIDC 登入後明示決定，拒絕不安全的回呼', asyn
     }
     if (key === '/api/v2/auth/local') return route.fulfill({ json: session })
     const headers = await req.allHeaders()
-    assert.match(headers.cookie, /desktop_transaction=proof/)
+    assert.deepEqual(await page.evaluate(() => window.grantRequests.shift()), {
+      origin: issuer, url: req.url(), method: key === grants ? 'POST' : 'GET',
+      mode: 'same-origin', credentials: 'same-origin',
+    })
+    const cookies = await page.context().cookies(req.url())
+    const proof = cookies.filter(cookie => cookie.name === 'desktop_transaction')
+    assert.equal(proof.length, 1)
+    assert.equal(proof[0].value, 'proof')
+    assert.equal(proof[0].httpOnly, true)
+    assert.equal(proof[0].secure, true)
+    if (page.context().browser().browserType().name() !== 'webkit' || headers.cookie !== undefined)
+      assert.match(headers.cookie, /(?:^|;\s*)desktop_transaction=proof(?:;|$)/)
     assert.equal(headers.authorization, 'Bearer ' + session.accessToken)
     if (key === grants + '/' + transactionId) return route.fulfill({
       headers: { ETag: '"grant"' }, json: { transactionId, issuer, account: 'QA user', deviceName: 'QA device',

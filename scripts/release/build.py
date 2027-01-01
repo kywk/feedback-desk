@@ -16,7 +16,9 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import zlib
+
+
+database_files = runpy.run_path(str(Path(__file__).with_name("layout.py")))["database_files"]
 
 
 class BuildError(Exception):
@@ -160,18 +162,12 @@ def database_inputs(source, databases):
         folder = f"services/{module}/db"
         require(relative(db["sourceDir"]) == Path(folder) and relative(db["releaseDir"]) == Path("db", name),
                 f"{name} 資料庫路徑不符")
-        migration = required(source / folder / "migrations/V1__init.sql")
-        require(regular_files(migration.parent) == [migration], f"{name} 僅准單一 Flyway V1")
-        manifest = required(source / folder / "manifest.json")
-        fingerprint = json.loads(manifest.read_text())
-        # Flyway checks the UTF-8 lines without BOM or line separators.
-        sql = migration.read_text(encoding="utf-8-sig").replace("\n", "")
-        crc = zlib.crc32(sql.encode())
-        checksum = crc if crc < 2**31 else crc - 2**32
-        require(fingerprint["database"] == name and re.fullmatch(r"[0-9a-f]{64}", fingerprint["sha256"])
-                and fingerprint["flywayV1Checksum"] == checksum, f"{name} 指紋或 Flyway 校驗值不符")
-        yield migration, Path(db["releaseDir"]) / "migrations/V1__init.sql"
-        yield manifest, Path(db["releaseDir"]) / "manifest.json"
+        try:
+            files = database_files(source / folder, name)
+        except (ValueError, OSError) as error:
+            raise BuildError(str(error)) from error
+        for leaf in files:
+            yield required(source / folder / leaf), Path(db["releaseDir"]) / leaf
 
 
 def check_binary(go, origin, source, env, package):

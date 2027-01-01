@@ -1,4 +1,4 @@
-// Package dbcheck verifies a V1 database before serving traffic or claiming work.
+// Package dbcheck verifies a database before serving traffic or claiming work.
 package dbcheck
 
 import (
@@ -24,6 +24,7 @@ type DB interface {
 type manifest struct {
 	Database    string `json:"database"`
 	Checksum    int32  `json:"flywayV1Checksum"`
+	V2          *int32 `json:"flywayV2Checksum,omitempty"`
 	Fingerprint string `json:"sha256"`
 }
 
@@ -113,13 +114,15 @@ func inspect(ctx context.Context, db DB, service string) (manifest, error) {
 	if !ok {
 		return m, errors.New("unsafe database identity, privileges or schema")
 	}
-	err = tx.QueryRow(ctx, `
- SELECT checksum FROM public.flyway_schema_history
- WHERE installed_rank=1 AND version='1' AND type='SQL' AND success
- AND script='V1__init.sql' AND description='init' AND installed_by=$1::text||'_migrator'
- AND (SELECT count(*) FROM public.flyway_schema_history)=1`, service).Scan(&m.Checksum)
+	history, err := tx.Query(ctx, `
+ SELECT installed_rank, version, description, type, script, checksum, installed_by, success
+ FROM public.flyway_schema_history ORDER BY installed_rank LIMIT 3`)
 	if err != nil {
-		return m, errors.New("expected exactly one successful Flyway V1")
+		return m, errors.New("cannot read Flyway history")
+	}
+	entries, err := pgx.CollectRows(history, pgx.RowToStructByPos[migration])
+	if err != nil || !m.acceptHistory(service, entries) {
+		return m, errors.New("unexpected Flyway history")
 	}
 	rows, err := tx.Query(ctx, catalog, service)
 	if err != nil {
@@ -143,4 +146,35 @@ func inspect(ctx context.Context, db DB, service string) (manifest, error) {
 	m.Database = service
 	m.Fingerprint = fmt.Sprintf("%x", h.Sum(nil))
 	return m, nil
+}
+
+type migration struct {
+	Rank                               int32
+	Version, Description, Type, Script string
+	Checksum                           int32
+	Installer                          string
+	Success                            bool
+}
+
+// Only the main database can advance beyond the frozen V1. Verify compares
+// the resulting exact sequence (including a possible zero CRC) to the manifest.
+func (m *manifest) acceptHistory(service string, rows []migration) bool {
+	if len(rows) < 1 || len(rows) > 2 {
+		return false
+	}
+	installer := service + "_migrator"
+	first := rows[0].Checksum
+	if rows[0] != (migration{1, "1", "init", "SQL", "V1__init.sql", first, installer, true}) ||
+		service == "airedale" && first != -1977506686 || service == "receiver" && first != -196038191 {
+		return false
+	}
+	m.Checksum = first
+	if len(rows) == 2 {
+		second := rows[1].Checksum
+		if service != "airedale" || rows[1] != (migration{2, "2", "duke", "SQL", "V2__duke.sql", second, installer, true}) {
+			return false
+		}
+		m.V2 = &second
+	}
+	return true
 }

@@ -144,15 +144,19 @@ func (q *request) bearer() {
 
 func (q *request) authenticate() {
 	q.bearer()
-	session, err := identity.Authenticate(q.ctx, q.tx, q.secret, q.op == "switchWorkspace" || q.op == "logout")
+	session, err := identity.Authenticate(q.ctx, q.tx, q.secret, q.op == "switchWorkspace" || q.op == "logout" || q.op == "revokeDevice")
 	require(!errors.Is(err, pgx.ErrNoRows), 401)
 	check(err)
 	q.session, q.user, q.platformAdmin = session.ID, session.UserID, session.PlatformAdmin
 	q.selectedOrg, q.selectedWS = session.OrganizationID, session.WorkspaceID
 	q.kind = "session"
 	q.actor = q.user
+	deviceID := q.authenticateDevice()
 	if q.op == "switchWorkspace" || q.op == "readPrincipal" || q.op == "readSession" || q.op == "logout" {
 		q.output = object{"userId": q.user, "displayName": session.DisplayName, "kind": "human", "platformAdmin": q.platformAdmin}
+		if q.v2 {
+			q.output["deviceSessionId"] = deviceID
+		}
 		if q.selectedWS != "" {
 			q.output["organizationId"] = q.selectedOrg
 			q.output["workspaceId"] = q.selectedWS
@@ -170,9 +174,9 @@ func switchWorkspace(q *request) {
 	q.enter()
 	raw := token()
 	var expires time.Time
-	check(q.row(`WITH old AS (UPDATE credentials SET revoked_at=clock_timestamp() WHERE id=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp() RETURNING user_id,expires_at)
- INSERT INTO credentials(id,user_id,kind,digest,expires_at,organization_id,workspace_id,created_at)
- SELECT $2,user_id,'session',$3,expires_at,$4,$5,clock_timestamp() FROM old RETURNING expires_at`, q.session, id(), digest(raw), q.org, q.ws).Scan(&expires))
+	check(q.row(`WITH old AS (UPDATE credentials SET revoked_at=clock_timestamp() WHERE id=$1 AND revoked_at IS NULL AND expires_at>clock_timestamp() RETURNING user_id,expires_at,coalesce(device_session_id,id) AS root_id,client_type)
+ INSERT INTO credentials(id,user_id,kind,digest,expires_at,organization_id,workspace_id,created_at,device_session_id,client_type)
+ SELECT $2,user_id,'session',$3,expires_at,$4,$5,clock_timestamp(),root_id,client_type FROM old RETURNING expires_at`, q.session, id(), digest(raw), q.org, q.ws).Scan(&expires))
 	q.systemAudit(q.user, q.session)
 	q.output = object{"accessToken": raw, "userId": q.user, "expiresAt": expires}
 }

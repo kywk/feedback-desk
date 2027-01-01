@@ -296,14 +296,36 @@ NGINX_HTTP = """    include /etc/nginx/mime.types;
     proxy_connect_timeout 5s;
     proxy_read_timeout 120s;
     proxy_send_timeout 120s;
+    map $uri $event_query {
+        default "";
+        ~^/api/v2/organizations/[^/]+/me/events$ $args;
+    }
 """
 
 
 def proxy_location(path, upstream, *, prefix=False, tls_name=None):
     modifier = "^~" if prefix else "="
     lines = [f"        location {modifier} {path} {{"]
-    if path == "/api/client-capabilities":
-        lines.append("            if ($request_method != GET) { return 405; }")
+    method = {"/api/client-capabilities": "GET", "/oauth/authorize": "GET", "/oauth/token": "POST"}.get(path)
+    if method:
+        lines.append(f"            if ($request_method != {method}) {{ return 405; }}")
+    if method or path == "/api/v2/":
+        # Cover gateway errors too, without duplicating upstream headers.
+        lines.extend([
+            "            proxy_hide_header Cache-Control;",
+            "            add_header Cache-Control no-store always;",
+            "            proxy_hide_header Referrer-Policy;",
+            "            add_header Referrer-Policy no-referrer always;",
+            "            proxy_next_upstream off;",
+        ])
+    if path == "/oauth/token":
+        lines.append('            if ($args != "") { return 400; }')
+    if path == "/api/v2/":
+        lines.extend([
+            '            if ($event_query != "") { return 400; }',
+            "            proxy_ignore_headers X-Accel-Buffering;",
+            "            proxy_pass_header X-Accel-Buffering;",
+        ])
     lines.extend([
         f"            set $backend {upstream};",
         "            proxy_pass $backend;",
@@ -342,7 +364,9 @@ def gateway_config(direct_webhook):
             config += proxy_location(path, item["upstream"], prefix=path.endswith("/"), tls_name="airedale-api")
     # Compress static files only. On an API reply gzip would turn the strong
     # ETag that every versioned write depends on into a weak one.
-    config += """        location /api/ { return 404; }
+    config += """        location = /api/v2 { return 404; }
+        location /api/ { return 404; }
+        location = /oauth { return 404; }
         location /oauth/ { return 404; }
         location /mcp { return 404; }
         location /bridge { return 404; }

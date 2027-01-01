@@ -16,7 +16,9 @@
 - API 與來源同步 Worker 另用 `secrets/airedale-vault.txt` 產生 `AIREDALE_VAULT_DATABASE_URL`，唯讀掛載 `config/airedale-vault.json` 到 `AIREDALE_VAULT_CONFIG_FILE=/run/v1/config/vault.json`。首次產生不同的 MAC 及 v1 主金鑰。保存全部歷史版本，外部版本檔限 `config/vault-external/` 下單層私檔，容器路徑為 `/run/v1/vault-external/{檔名}`。
 - API 使用 `AIREDALE_ADDR=0.0.0.0:8080`、TLS 憑證及私桶 `airedale-attachments` 的專用 `AIREDALE_S3_*` 設定。S3 根帳密限 S3 及儲存工作。復工缺少桶憑證或 Vault 設定時保留現場。
 - `gateway` 只提供一個 HTTPS 8443 listener，上游為 `https://airedale-api:8080`，驗 CA 與主機名。公開 `/api/v1/`、`/mcp`、`/readyz`，直接模式另開 `/webhooks/jira/`、`/webhooks/gitlab/`。合成來源使用 `https://gateway:8443`，DMZ 改用 `https://receiver:8443`。
-- 直連與 DMZ 的 gateway 都只精確代理 `GET /api/client-capabilities`，同路徑其他方法回 405。除這個端點和既有 `/api/v1/` 外，`/api/` 下其餘路徑均回 404。未掛載的 `/oauth/authorize` 與 `/oauth/token` 由 `/oauth/` 回 404，避免回傳 SPA。
+- 直連與 DMZ 都原路代理 `/api/v2/`，精確代理 `GET /api/client-capabilities`、`GET /oauth/authorize` 與 `POST /oauth/token`。三個精確路徑的其他方法回 405。未匹配的 `/api/`、`/oauth/` 路徑回 404，不回傳 SPA。依 [ADR 0030](../../docs/adr/0030-duke-contract.md)，代理設定不代表 API 已掛載。仍標為 `planned` 的操作不得送件或作為放行證據，主版不符不得降版重送。
+- 上述代理關閉自動重試，回應一律帶 `Cache-Control: no-store` 與 `Referrer-Policy: no-referrer`。gateway 關閉存取日誌。換證資料放在請求本文，勿記錄授權查詢、授權碼、憑證或游標。
+- `GET /api/v2/organizations/{organizationId}/me/events` 以 `Authorization` 驗證，續讀用 `Last-Event-ID`。串流與換證均拒絕非空查詢字串（400）。gateway 關閉代理緩衝，透傳 SSE 的 `X-Accel-Buffering: no`，僅壓縮靜態資產。上游兩次寫入間隔須短於 120 秒。
 - Gateway 和 Receiver 分別綁定獨立發布網路，只發布至主機 127.0.0.1 動態埠。DMZ 轉接只監聽 airedale-edge 固定 IP 的 8443 與 9443，目的地分別為 Receiver 及合成來源。Receiver 不持主庫或 Worker 憑證。
 
 ## 私有環境範本

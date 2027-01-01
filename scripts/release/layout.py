@@ -10,7 +10,7 @@ import zlib
 
 # 固定可信任的版面，避免以待建置版本自行宣告的映像、目標與路徑作為白名單。
 # 變更版面須一併審查下列 _check_layout 計算的排序 JSON 摘要。
-_LAYOUT_SHA256 = "ac4d7db6c731df341ca08991e343f9162e54c17a880341e6502ba001eedd39c4"
+_LAYOUT_SHA256 = "0512ff288bad883bd487ef560bae2f4fda9c8c03e7173bb3fbf4cf646d8cfe8c"
 _SHA256 = re.compile(r"[0-9a-f]{64}")
 _MODULES = ("services/airedale", "services/dbcheck", "services/webhook-receiver",
             "runtimes/agent-bridge", "runtimes/agent-runtime", "runtimes/repair-runner")

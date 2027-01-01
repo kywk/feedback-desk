@@ -6,13 +6,18 @@
 
 [ADR 0030](../../docs/adr/0030-duke-contract.md) · [新操作清單](duke.tsv) · [CLI](../../apps/airedale-cli/README.md)
 
-文件版本 2.0.0 包含原先 229 項 HTTP 操作和 59 項新增操作。只有新增的 `GET /api/client-capabilities` 已掛載。登入前直接查詢，勿帶 Bearer。回應禁止快取，未設定 OIDC 時只列本機登入。以下為目前未設定 OIDC 的回應。
+既有 229 項和新增 59 項 HTTP 操作皆已掛載。登入前以 `GET /api/client-capabilities` 查詢，不帶 Bearer，不快取。未設定 OIDC 與桌面發行者時，回應如下。
 
 ```json
-{"protocolMajor":1,"loginMethods":["local"],"features":[],"minimumClientVersion":"1.0.0"}
+{"protocolMajor":2,"loginMethods":["local"],"features":["receiptLookup.v1","thread.v1","followUp.v1","events.v1","artifacts.v1","feedback.v1","review.v1"],"minimumClientVersion":"1.0.0"}
 ```
 
-`protocolMajor` 表示可用的業務主版。收到 404、主版不符或缺少必要能力時，停止相關寫入，不能改送舊路徑。1.0.0 是目前的最低用戶端基準。後續啟用新功能須先實作公開路由與逐筆驗權，再更新 gateway、驗證器、清單與發現回應。沒有任何 `/api/v2/` 或 `/oauth/` 路徑因型別產生而開放。
+設定 [HTTPS 發行者](../../deploy/v1/RENDER.md) 後才公布 `desktopGrant.v1`。主版不符、404 或缺少必要能力時，停止相關寫入。能力清單不授予個人權限。保留 1.0.0 為最低用戶端版本，實際呼叫仍須確認業務主版與功能。
+
+1. 桌面以 S256 和一次性 state 開啟 `/oauth/authorize`。瀏覽器在 `/desktop/authorize` 登入、核對帳戶及裝置，再明示同意或拒絕。一般回應為 303，同源授權頁指定 `Accept: application/json` 時改回 200 與 `redirectUri`，核對發行者與回呼後才導向。
+2. 交易有效五分鐘。桌面核對 state、iss、精確路徑與 loopback 監聽位址，60 秒內以表單和原 verifier 向 `/oauth/token` 交換一次性授權碼。桌面會話一小時，僅能呼叫新版。切區會輪替憑證並保留裝置身分。撤銷須在最近 15 分鐘內完成認證。
+3. 寫入帶 `Idempotency-Key`，更新另帶來源資源強 ETag。回應遺失時以原操作、目標、鍵查本人收據。操作查核不能判定為失敗時，不自動重送。串流採有限批次 SSE，重連帶 `Last-Event-ID`，每批重新驗權。409 或 410 時清除游標並重讀。
+4. 成果摘要於寫入結果時收錄。其他檔案由可信來源在同一交易透過 `storeReviewArtifact` 寫入，不接受任意外部網址。內容支援單一位元組範圍。標註查詢的版本與 ETag 都符合才回 304。批次匯入失敗回傳從零起算的索引。
 
 | 契約批次 | 操作數 | 使用限制 |
 | --- | ---: | --- |

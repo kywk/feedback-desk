@@ -19,8 +19,8 @@
 | 使用情境與規則 | [產品故事](docs/requirements/product.md)、[決策 Q1～Q35](docs/requirements/unified-airedale.md) |
 | 模組、資料責任、公開操作 | [整併架構](docs/architecture/unified.md)、[ADR 0021](docs/adr/0021-unified-airedale.md)、[0022](docs/adr/0022-modular-airedale.md)、[0023](docs/adr/0023-unified-release.md) |
 | 狀態、競態、中斷 | [流程](docs/workflows/unified.md) |
-| 欄位、路徑、狀態碼 | [OpenAPI](contracts/unified/openapi.yaml)，共 288 項 HTTP 操作（230 已掛載、58 規劃中），另有 1 個外送 Webhook |
-| 資料表、RLS、權限 | [主庫 V1](services/airedale/db/migrations/V1__init.sql)、[Receiver V1](services/webhook-receiver/db/migrations/V1__init.sql) |
+| 欄位、路徑、狀態碼 | [OpenAPI](contracts/unified/openapi.yaml)，共 288 項 HTTP 操作（全部已掛載），另有 1 個外送 Webhook |
+| 資料表、RLS、權限 | [主庫 V1](services/airedale/db/migrations/V1__init.sql)、[主庫 V2](services/airedale/db/migrations/V2__duke.sql)、[Receiver V1](services/webhook-receiver/db/migrations/V1__init.sql) |
 | 畫面與互動 | [DESIGN.md](DESIGN.md) |
 | AI 接入與限制 | [AI 契約](docs/requirements/ai-integration.md) |
 | 程序、埠、映像、環境變數 | [layout.json](deploy/v1/layout.json) |

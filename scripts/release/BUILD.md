@@ -25,7 +25,7 @@ scripts/release/build.sh "$sha"
 - 僅接受 [layout 2](../../deploy/v1/layout.json)。核對唯一 go.work 的六模組、SDK 校驗值、九個目標、部署入口、Compose 服務和啟動命令、API 與 Receiver 的 HTTPS 探針。正式建置另以 `scripts/build/check-sdk.mjs` 在建置前後驗證 SDK 選版。
 - 正式建置僅 inspect 本機預載的七項映像，逐項比對 ref 對應的完整 ID 與 linux/arm64。映像由環境預載，包中記錄 ID。腳本不拉取映像、不啟服務。
 - 唯一契約為 `contracts/unified/openapi.yaml`，來源、封裝與 `manifest.json` 的 `contractVersions` 只接受 `2.0.0`。保留 layoutVersion 2、兩庫 V1 和既有 `/api/v1/` 路由。
-- 發行目錄只收 Airedale 網頁、CLI、API、Worker、管理命令、Receiver、dbcheck、agent-bridge、repair-runner、兩庫各自的單一 V1 與指紋、統一 OpenAPI、建置清單及 manifest。Go 產物核對入口套件、工具版本、GOOS、GOARCH 及 CGO_ENABLED=0。逐庫重算 Flyway 校驗值。實際結構指紋與角色權限由部署驗庫核對。
+- 發行目錄只收 Airedale 網頁、CLI、API、Worker、管理命令、Receiver、dbcheck、agent-bridge、repair-runner、主庫 V1、V2 及升版前後指紋、Receiver V1 及指紋、統一 OpenAPI、建置清單及 manifest。Go 產物核對入口套件、工具版本、GOOS、GOARCH 及 CGO_ENABLED=0。逐庫重算 Flyway 校驗值。實際結構指紋與角色權限由部署驗庫核對。
 - `ops/build-inputs.json` 記錄 sha、aiModules、workers 與 sha256，涵蓋 go.work、go.work.sum、六份 go.mod、三份服務 go.sum 與 pnpm-lock.yaml。`manifest.json` 記錄 layoutVersion、sha、platform、files、images、contractVersions，files 涵蓋除 manifest 本身外的每個檔案。部署設定由同 SHA 儲存庫提供，不打包現場憑證。
 - 私人快照、暫存及快取建於本樹 `local/`，正常結束或檢查失敗時自動清除。標準錯誤顯示階段與成功出包的 manifest.json SHA-256，供 RC 獨立核對。完成 `verify_release` 後才原子更名，不覆寫既有發行目錄。新裝、同版復原、隔離與實站證據另由 QA 驗收。
 

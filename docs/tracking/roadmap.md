@@ -2,7 +2,7 @@
 
 ## Duke｜桌面整合
 
-[契約 2.0.0](../../contracts/unified/README.md) 已定義 A1～A5，已實作登入前能力查詢。真人授權、責任與決策、討論與事件、成果審閱及受控執行依序待接。實作狀態以[操作清單](../../contracts/unified/duke.tsv)與[交接](handoff/current.md)為準。
+[契約 2.0.0](../../contracts/unified/README.md) 的 A1～A5 已在本機實作。桌面授權、責任與決策、內部討論、成果審閱及派工關聯的驗證範圍見[開發紀錄](devlog/duke-api.md)。實站放行待驗。
 
 ## W 系列｜跨工作區工作台
 

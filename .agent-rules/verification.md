@@ -27,10 +27,10 @@
 
 ## 相容性與升版
 
-[ADR 0030](../docs/adr/0030-duke-contract.md) 的核准範圍另須驗證新舊組合拒絕混用。契約先行階段保留兩庫 V1 定版檢查。修改公開介面時驗證現有用戶端與既有資料仍可用。兩庫 V1 的固定雜湊由 `node --test scripts/build/flyway-baseline.test.mjs` 檢查，納入 `make verify`。不得為通過檢查更新基準。結構異動只新增版本，依 [ADR 0029](../docs/adr/0029-migration-baseline.md) 驗空庫、前版帶資料升級、同版重啟、非法歷史拒絕及復原。
+[ADR 0030](../docs/adr/0030-duke-contract.md) 的核准範圍另須驗證新舊組合拒絕混用。主庫在 services/airedale 執行 `sh db/test.sh verify`，核對 V1 到 V2 及備份還原。Receiver 仍為 V1。修改公開介面時驗證現有用戶端與既有資料仍可用。兩庫 V1 的固定雜湊由 `node --test scripts/build/flyway-baseline.test.mjs` 檢查，納入 `make verify`。不得為通過檢查更新基準。結構異動只新增版本，依 [ADR 0029](../docs/adr/0029-migration-baseline.md) 驗空庫、前版帶資料升級、同版重啟、非法歷史拒絕及復原。
 
 ## 發行驗收
 
-- 依[建置手冊](../scripts/release/BUILD.md)與[發行清單](../deploy/v1/layout.json)核對完整 SHA、依賴、映像、契約、兩庫各自的 V1 與指紋。輸入檢查、交叉編譯及本機測試均不能代替[候選凍結與獨立重驗](../deploy/release/README.md)。
+- 依[建置手冊](../scripts/release/BUILD.md)與[發行清單](../deploy/v1/layout.json)核對完整 SHA、依賴、映像、契約、主庫 V1、V2 與 Receiver V1 及各版指紋。輸入檢查、交叉編譯及本機測試均不能代替[候選凍結與獨立重驗](../deploy/release/README.md)。
 - 使用同一包、全新隔離資源與合成資料，依[單站啟停](../docs/architecture/unified.md#單站啟停)分驗直連及 DMZ。另驗備份還原、資料庫與物件一致、金鑰與授權復原、異常保留及無舊別名。啟停成功只證明該次啟停。
 - S 系列 D01～D13、U 系列 E01～E12 與歷史回歸 V01～V28、AI01～AI12 回歸分列模擬、本機、受控實站及跳過原因。記錄候選識別、環境及去敏證據。舊版結果不能簽核新候選，缺證維持待驗。

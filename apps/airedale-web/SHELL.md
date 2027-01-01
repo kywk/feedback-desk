@@ -4,6 +4,10 @@
 
 正式建置從 `index.html` 載入 `src/index.ts`，同源呼叫 `/api/v1`。合成入口見 [PREVIEW.md](PREVIEW.md)。兩者共用 DESIGN 2.6.0 的側欄、工作台元件、表單、品牌與樣式。共用元件 `dogstack.css` 由 DogStack 同步，隨工作區頁面載入，不進登入頁關鍵路徑。沿用 Whippet 1.0.0、Husky 1.0.1 的側欄斷點與鍵盤行為，功能分組與可見身分依 [導覽與權限](../../DESIGN.md#導覽與權限)。
 
+## 桌面授權
+
+`/desktop/authorize?transactionId=…` 由同源 gateway 導至正式 Web 入口，經 `src/unified/desktop.ts` 呼叫 v2。僅使用發起交易的瀏覽器、當頁真人憑證與交易 Cookie。OIDC 回程以分頁內的交易 ID 和 state 摘要找回交易。頁面離開、過期或失權時停止請求，不自動重送決定。瀏覽器回歸見 `desktop.test.cjs`。
+
 ## 登入與切區
 
 - `#/login` 支援本機帳密及提供者 ID。OIDC 導回正式頁，讀取 query 的 code、state 後立即移除，透過同源 Cookie 完成回呼。提供者與安全 Cookie 須由伺服器配置。

@@ -1,12 +1,12 @@
 # Airedale 開發交接
 
-## Duke 契約 2.0.0｜本機整合
+## Duke A1～A5｜本機 API 整合
 
-[契約與回應範例](../../../contracts/unified/README.md) · [操作清單](../../../contracts/unified/duke.tsv) · [驗證紀錄](../devlog/duke-v2.md) · [相容性例外與回退](../../adr/0030-duke-contract.md)
+[契約與回應範例](../../../contracts/unified/README.md) · [操作清單](../../../contracts/unified/duke.tsv) · [實作驗證](../devlog/duke-api.md) · [升版與回退](../../adr/0030-duke-contract.md)
 
-- 保留 229 項 v1 操作及 1 個外送 Webhook。新增的 59 項中，只有免登入的 `GET /api/client-capabilities` 已掛載，CLI 可用 `readClientCapabilities` 查詢。站台仍回報業務主版 1。Duke 遇到主版不符、缺能力或查無端點時須停止相關寫入。
-- 下一步從 A1 真人授權與裝置撤銷開始。其餘 58 項標為 `planned`，gateway 不放行。每項先實作、驗權及回歸，再同步清單、產生碼、gateway 與能力回應。
-- 本輪沒有變更兩庫 V1 或部署。下方 LabMasa 紀錄僅適用於原候選，不能用於新版放行。
+- 288 項 HTTP 操作含 Duke 59 項皆已掛載。外送 Webhook 仍為 1 項。CLI 可用 `readClientCapabilities` 查詢業務主版 2。桌面授權需同源 Web 與 [HTTPS 發行者設定](../../../deploy/v1/RENDER.md)。
+- 主庫以 V2 新增裝置、討論、成果審閱、回饋與派工關聯。主庫與 Receiver 的 V1 保持原樣。新版 API 和 Worker 不接受主庫 V1。升版前停止寫入、備份並驗證現有資料與 V1 指紋。不在既有庫重設歷史。
+- 後續以同一候選驗證 Duke 真機、OIDC、真實轉接器與直連及 DMZ 部署。下方 LabMasa 紀錄僅適用於舊候選。本輪未部署。
 
 ## W1～W6 已部署 LabMasa，正式放行待驗
 

@@ -415,7 +415,7 @@ function candidate(sha, directory) {
     workers: Object.fromEntries(release.aiWorkers.map(key => [key, release.artifacts[key].path])),
   };
   const expectedVersions = { [contract]: yaml(api).info?.version };
-  check(expectedVersions[contract] === '1.0.0', 'invalid-contract-version');
+  check(expectedVersions[contract] === '2.0.0', 'invalid-contract-version');
   check(equal(manifest.contractVersions, expectedVersions), 'contract-versions-mismatch');
 
   const names = Object.keys(inventory).filter(name => name !== 'manifest.json').sort();

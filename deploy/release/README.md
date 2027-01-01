@@ -31,7 +31,7 @@ node deploy/release/rc.mjs freeze "$sha" "$release_dir" "$rc_dir/rc.json"
 | --- | --- |
 | `airedale-v1-rc/2`、SHA、平台、layout 與 manifest 摘要 | 讀取指定 commit 的 [layout](../v1/layout.json)，限定 layoutVersion 2，逐位元組計算兩份 JSON 的摘要 |
 | 產物與模式 | 單一網站與 CLI、API、Worker、管理工具、Receiver、dbcheck、agent-bridge、repair-runner。核對所有實檔、模式與 manifest，拒絕額外入口、連結、空檔及檢查期間變動 |
-| 資料庫與契約 | 主庫與 Receiver 各自的 V1 SQL、指紋及唯一的 contracts/unified/openapi.yaml 與指定 SHA 原文一致。OpenAPI 版本為 1.0.0 |
+| 資料庫與契約 | 主庫與 Receiver 各自的 V1 SQL、指紋及唯一的 contracts/unified/openapi.yaml 與指定 SHA 原文一致。OpenAPI 的 `info.version` 與 manifest 的唯一契約版本均須為 `2.0.0`。依 [ADR 0030](../../docs/adr/0030-duke-contract.md)，計畫中的操作不列為已掛載能力 |
 | 映像與工具鏈 | manifest 的七項映像 ID 須與 layout 相符。逐支 Go 執行檔驗 ELF arm64、平台、CGO 關閉、trimpath、編譯器、命令及實際連結模組 |
 | `ops/build-inputs.json` | 逐欄驗 SHA、兩項 AI 模組鎖定、API 與 Worker 路徑。從 Git 重算 go.work、go.work.sum、pnpm-lock.yaml、六份 go.mod 及三份服務 go.sum 共 12 筆摘要 |
 | `dependencies` | 保存建置入口、工作區檔案摘要、根與四套件版本、pnpm 兩份 YAML 文件的解析版本與 integrity、Go 連結模組及校驗碼或本庫路徑 |

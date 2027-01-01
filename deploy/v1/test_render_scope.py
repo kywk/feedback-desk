@@ -143,13 +143,24 @@ class ScopeTest(unittest.TestCase):
         for direct in (True, False):
             config = render.gateway_config(direct)
             self.assertEqual(config.count("listen "), 1)
-            self.assertIn("location ^~ /api/v1/", config)
+            self.assertEqual([line.strip() for line in config.splitlines()
+                              if "location " in line and ("/api/" in line or "/oauth/" in line)], [
+                "location ^~ /api/v1/ {",
+                "location = /api/client-capabilities {",
+                "location /api/ { return 404; }",
+                "location /oauth/ { return 404; }",
+            ])
+            discovery = config.split("location = /api/client-capabilities {")[1].split("\n        }")[0]
+            self.assertIn("if ($request_method != GET) { return 405; }", discovery)
+            self.assertIn("set $backend https://airedale-api:8080;", discovery)
+            self.assertIn("proxy_pass $backend;", discovery)
+            self.assertEqual(config.count("$request_method"), 1)
             for path in ("/readyz", "/mcp"):
                 self.assertIn("location = " + path + " {", config)
             for path in ("jira", "gitlab"):
                 self.assertEqual("location ^~ /webhooks/" + path + "/" in config, direct)
-            self.assertEqual(config.count("proxy_ssl_name airedale-api;"), 5 if direct else 3)
-            self.assertEqual(config.count("proxy_ssl_verify on;"), 5 if direct else 3)
+            self.assertEqual(config.count("proxy_ssl_name airedale-api;"), 6 if direct else 4)
+            self.assertEqual(config.count("proxy_ssl_verify on;"), 6 if direct else 4)
             self.assertNotIn("http://", config)
             # API replies keep strong ETags, so only static files are compressed.
             self.assertEqual(config.count("gzip on;"), 1)

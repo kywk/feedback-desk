@@ -29,7 +29,7 @@ func TestDispatchV2Postgres(t *testing.T) {
 			if err := f.owner.QueryRow(t.Context(), "SELECT id FROM work_items WHERE ticket_id=$1", tid).Scan(&item); err != nil {
 				t.Fatal(err)
 			}
-			return f.path + "/work-items/" + item + "/claim"
+			return f.path + "/work-items/" + item
 		}
 		call := func(want int, auth, path, key, match string, body object) object {
 			t.Helper()
@@ -65,7 +65,7 @@ func TestDispatchV2Postgres(t *testing.T) {
 			return out
 		}
 		get := func(path string) object { t.Helper(); return call(200, f.dev, path, "", "", nil) }
-		reserve := func(path string) (object, object) {
+		reserve := func(path string, operation any) (object, object) {
 			t.Helper()
 			view := get(path)
 			body := object{"synthetic": true, "expected": view["context"], "mode": "pull", "key": prior["key"], "instanceId": prior["instanceId"]}
@@ -79,18 +79,45 @@ func TestDispatchV2Postgres(t *testing.T) {
 			call(409, f.dev, path, "", tag, body)
 			r := dispatchMap(dispatchMap(first, "decision"), "reservation")
 			in := dispatchMap(first, "dispatchInput")
-			if in["attemptId"] != r["attemptId"] || in["feedbackSetId"] == nil || in["operationId"] != dispatchMap(first, "receipt")["operationId"] {
+			if operation == nil {
+				operation = dispatchMap(first, "receipt")["operationId"]
+			}
+			if in["attemptId"] != r["attemptId"] || in["feedbackSetId"] == nil || in["operationId"] != operation {
 				t.Fatal(first)
 			}
 			a := object{"attemptId": r["attemptId"], "reservationId": r["reservationId"], "key": r["key"], "instanceId": r["instanceId"], "state": "sent_unknown"}
 			return r, object{"synthetic": true, "expected": view["context"], "dispatchInput": in, "leaseId": first["leaseId"], "acceptance": a}
 		}
-		path := create()
+		card := create()
+		act := func(action string) object {
+			t.Helper()
+			v := get(card)
+			return dispatchMap(call(200, f.dev, card+"/actions", "", f.tag, object{
+				"action": action, "reason": "合成派工", "ticket": v["ticket"], "expected": v["current"],
+			}), "receipt")
+		}
+		paused := act("pause")
+		resumed := act("resume")
+		path := card + "/claim"
 		call(403, f.viewer, path, "", "", nil)
-		r, accept := reserve(path)
+		r, accept := reserve(path, resumed["operationId"])
 		x.reservation = r
 		run := f.path + "/runs/" + r["runId"].(string)
 		input := dispatchMap(accept, "dispatchInput")
+		follow := func(receipt object) object {
+			t.Helper()
+			return call(200, x.human, f.path+"/operations/"+receipt["operationId"].(string)+"/follow-up", "", "", nil)
+		}
+		checkRoute := func(state string, acceptance, version any) {
+			t.Helper()
+			got := follow(resumed)
+			if got["receiptId"] != resumed["receiptId"] || got["inputRevision"] != input["inputRevision"] ||
+				got["runId"] != r["runId"] || got["attemptId"] != r["attemptId"] || got["feedbackSetId"] != input["feedbackSetId"] ||
+				got["routeState"] != state || got["acceptanceReceiptId"] != acceptance || hash(got["resultVersion"]) != hash(version) {
+				t.Fatalf("follow-up want %s, got %v", state, got)
+			}
+		}
+		checkRoute("queued", nil, nil)
 		report := func(d, s object) object {
 			b := x.body(d, s)
 			b["dispatchInput"] = input
@@ -103,6 +130,7 @@ func TestDispatchV2Postgres(t *testing.T) {
 		call(403, x.human, path+"/acceptance", "", f.tag, accept)
 		get(path)
 		call(200, f.dev, path+"/acceptance", "", f.tag, accept)
+		checkRoute("held", nil, nil)
 		d := get(run)
 		if dispatchMap(d, "run")["state"] != "sent_unknown" {
 			t.Fatal(d)
@@ -127,6 +155,7 @@ func TestDispatchV2Postgres(t *testing.T) {
 		if hash(first) != hash(call(200, f.dev, path+"/acceptance", key, tag, accept)) {
 			t.Fatal("acceptance replay")
 		}
+		checkRoute("accepted", a["acceptanceReceiptId"], nil)
 		get(run + "/context")
 		get(run + "/handoff")
 		if call(200, x.human, run, "", "", nil)["leaseId"] != nil {
@@ -165,6 +194,7 @@ func TestDispatchV2Postgres(t *testing.T) {
 		if dispatchMap(call(200, f.dev, run+"/events", "", tag, report(d, result)), "run")["state"] != "pending" {
 			t.Fatal("expected cleanup")
 		}
+		checkRoute("held", a["acceptanceReceiptId"], nil)
 		d = get(run)
 		var query any
 		for _, v := range asList(d["events"]) {
@@ -179,12 +209,25 @@ func TestDispatchV2Postgres(t *testing.T) {
 		if dispatchMap(call(200, f.dev, run+"/events", "", f.tag, report(d, stop)), "run")["state"] != "released" {
 			t.Fatal("release")
 		}
+		current := dispatchMap(dispatchMap(accept, "expected"), "current")
 		var saved object
-		if err := f.owner.QueryRow(t.Context(), `SELECT manual_detail#>'{results,0,version}' FROM work_items WHERE id=$1`, dispatchMap(dispatchMap(accept, "expected"), "current")["workItemId"]).Scan(&saved); err != nil || hash(saved) != hash(version) {
+		if err := f.owner.QueryRow(t.Context(), `SELECT manual_detail#>'{results,0,version}' FROM work_items WHERE id=$1`, current["workItemId"]).Scan(&saved); err != nil || hash(saved) != hash(version) {
 			t.Fatal("result version", saved, err)
 		}
-		path = create()
-		_, accept = reserve(path)
+		checkRoute("result_ready", a["acceptanceReceiptId"], version)
+		if got := follow(paused); got["routeState"] != "recorded" || got["runId"] != nil || got["acceptanceReceiptId"] != nil || got["resultVersion"] != nil {
+			t.Fatal("unrelated operation inherited dispatch", got)
+		}
+		visit := dispatchMap(current, "visit")["visitId"].(string)
+		items := asList(call(200, x.human, card+"/artifacts?visitId="+visit, "", "", nil)["items"])
+		if len(items) != 1 || hash(items[0].(object)["resultVersion"]) != hash(version) {
+			t.Fatal("review artifact", items)
+		}
+		// A human reread must not advertise a result that has since been invalidated.
+		f.sql(`UPDATE work_items SET manual_detail=jsonb_set(manual_detail,'{results,0,valid}','false') WHERE id=$1`, current["workItemId"])
+		checkRoute("held", a["acceptanceReceiptId"], nil)
+		path = create() + "/claim"
+		_, accept = reserve(path, nil)
 		get(path)
 		x.now = x.now.Add(121 * time.Second)
 		call(409, f.dev, path+"/acceptance", "", f.tag, accept)

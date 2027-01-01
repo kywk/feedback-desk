@@ -6,6 +6,7 @@
 
 - 288 項 HTTP 操作含 Duke 59 項皆已掛載。外送 Webhook 仍為 1 項。CLI 可用 `readClientCapabilities` 查詢業務主版 2。桌面授權需同源 Web 與 [HTTPS 發行者設定](../../../deploy/v1/RENDER.md)。
 - 主庫以 V2 新增裝置、討論、成果審閱、回饋與派工關聯。主庫與 Receiver 的 V1 保持原樣。新版 API 和 Worker 不接受主庫 V1。升版前停止寫入、備份並驗證現有資料與 V1 指紋。不在既有庫重設歷史。
+- 本機整合 `688fce4` 配 Duke `b429bc7`。在實體工作樹根目錄執行 `sh services/airedale/internal/api/duke-live.sh`，配合 Duke 的 `docs/tracking/devlog/live.md`。此隔離服務提供 HTTPS API 與一次性合成資料，無 Web 授權頁。用相同命令加 `stop` 清理。禁止保存或輸出 seed。TestDispatchV2Postgres 已追查人工恢復至受理、成果版本與失效。
 - 後續以同一候選驗證 Duke 真機、OIDC、真實轉接器與直連及 DMZ 部署。下方 LabMasa 紀錄僅適用於舊候選。本輪未部署。
 
 ## W1～W6 已部署 LabMasa，正式放行待驗
